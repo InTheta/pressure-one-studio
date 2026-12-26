@@ -383,7 +383,13 @@ fn default_ui_font_is_manrope_and_previous_font_remains_available() {
 fn pressure_night_keeps_labels_and_transport_states_readable() {
     let (_, theme) = built_in_themes().into_iter().find(|(id, _)| *id == "pressure-night").unwrap();
     let c = |variable: &str| theme.color(variable);
-    for surface in ["window-background", "panel-background", "control-background", "panel-hoverBackground"] {
+    for surface in [
+        "window-background",
+        "panel-background",
+        "control-background",
+        "panel-hoverBackground",
+        "control-hoverBackground",
+    ] {
         for label in ["text-primary", "text-secondary", "text-hint", "browser-text-secondary", "browser-text-hint"] {
             assert!(contrast(c(label), c(surface)) >= 4.5, "{label} on {surface}");
         }
@@ -395,8 +401,12 @@ fn pressure_night_keeps_labels_and_transport_states_readable() {
         ("text-inverse", "control-selectedBackground"),
         ("text-playing", "control-playingBackground"),
         ("text-primary", "track-headerSelectedBackground"),
+        ("text-primary", "control-activeBackground"),
+        ("text-primary", "control-playingBackground"),
         ("text-value", "control-activeBackground"),
         ("text-primary", "recording-background"),
+        ("browser-text-value", "panel-background"),
+        ("browser-text-value", "panel-hoverBackground"),
     ] {
         assert!(contrast(c(label), c(surface)) >= 4.5, "{label} on {surface}");
     }
