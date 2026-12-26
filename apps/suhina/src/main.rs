@@ -316,7 +316,7 @@ fn main() -> ExitCode {
     window.app.projects_mut().set_backup_folder(backups);
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("Pressure Studio")
+        .with_title("Pressure One")
         .with_decorations(!cfg!(target_os = "windows"))
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([640.0, 400.0])

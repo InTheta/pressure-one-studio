@@ -1,0 +1,37 @@
+# Copyright (C) 2026 The Suhina contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Stage the static site from a verified local copy of the published session video."""
+import argparse
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+
+
+def build(video, output):
+    source = Path(__file__).resolve().parent
+    digest = hashlib.sha256(video.read_bytes()).hexdigest()
+    if digest != "832dd0861d2394d52b8eddebb4ba8cc69c9eb894d8bc6cb1c822e88514783a4e":
+        raise ValueError("Expected Pressure-One-Sunshine-Motel.mp4 from the beta 1 release")
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
+                 "Manrope-LICENSE.txt", "manrope.woff2"):
+        shutil.copyfile(source / name, output / name)
+    shutil.copyfile(source.parent / "assets/pressure-one/codex.png", output / "codex.png")
+    shutil.copyfile(video, output / "sunshine.mp4")
+    # These four-bar passages already include the matched playback trim and delay correction.
+    for name, beat in [("mix", 160), ("master", 176)]:
+        start = round(beat * 60 * 48000 / 127.68)
+        end = start + round(16 * 60 * 48000 / 127.68)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn",
+                        "-af", f"atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS,afade=t=in:ns=96,afade=t=out:ss={end-start-96}:ns=96",
+                        "-c:a", "pcm_s16le", str(output / (name + ".wav"))], check=True)
+    (output / ".nojekyll").touch()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("video", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    build(args.video, args.output)

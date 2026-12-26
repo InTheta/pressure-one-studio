@@ -500,7 +500,7 @@ impl Engineer {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         if ui.available_width() >= 560. {
-                            ui.strong("Pressure Studio");
+                            ui.strong("Pressure One");
                             ui.separator();
                         }
                         let mut focus = None;

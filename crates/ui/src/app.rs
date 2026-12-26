@@ -3382,9 +3382,9 @@ impl App {
             Some(id) => {
                 let name = self.projects.name(id).unwrap_or("Untitled");
                 let unsaved = self.projects.get(id).is_some_and(Session::has_unsaved_changes);
-                format!("{name}{} - Pressure Studio", if unsaved { " •" } else { "" })
+                format!("{name}{} - Pressure One", if unsaved { " •" } else { "" })
             }
-            None => "Pressure Studio".to_string(),
+            None => "Pressure One".to_string(),
         };
         if title != self.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));

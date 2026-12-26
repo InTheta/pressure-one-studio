@@ -1,4 +1,4 @@
-# Pressure Studio native companion
+# Pressure One native companion
 
 The desktop fork is based on Suhina. Keep the built-in project format and command registry authoritative.
 The worker has a separate Cargo workspace so it can be omitted by upstream-compatible builds.
@@ -66,7 +66,7 @@ The attached CLI can advertise its tools before the editor opens. On a disconnec
 Never resubmit an interrupted edit without checking its effects. A terminated stdio
 process requires a client-side MCP reload. Restarting the editor cannot restore a closed pipe.
 
-## Pressure Studio transport recovery
+## Pressure One transport recovery
 
 Use Check local MCP in Agents for a read-only check of the active tab and local inventory.
 A successful check cannot establish the state of another application's stdio pipe.

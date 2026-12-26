@@ -56,7 +56,7 @@ impl Peer {
         }
     }
     pub fn init(&mut self) -> R<()> {
-        self.init_as("Pressure Studio")
+        self.init_as("Pressure One")
     }
     pub fn init_as(&mut self, name: &str) -> R<()> {
         self.request(
@@ -76,7 +76,7 @@ impl Peer {
 fn source_tools() -> V {
     let mut items = vec![];
     for (name, desc, keys) in [
-        ("studio_takes", "List local Pressure Studio takes and audio paths.", ""),
+        ("studio_takes", "List local Pressure One takes and audio paths.", ""),
         ("studio_lyria_draft", "Stage text in Generation for review. No external call or payment.", "prompt"),
         ("suno_status", "Check plan and usage.", ""),
         (
@@ -140,7 +140,7 @@ pub fn serve(scope: Option<PathBuf>) -> R<()> {
         let p = &req["params"];
         let result = match req["method"].as_str() {
             Some("initialize") => {
-                json!({"protocolVersion":"2025-06-18","serverInfo":{"name":"Pressure Studio","version":"1.0"},"capabilities":{"tools":{}}})
+                json!({"protocolVersion":"2025-06-18","serverInfo":{"name":"Pressure One","version":"1.0"},"capabilities":{"tools":{}}})
             }
             Some("ping") => json!({}),
             Some("tools/list") => json!({"tools":tools}),

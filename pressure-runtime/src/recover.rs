@@ -22,7 +22,7 @@ fn connect_as(source: bool, name: &str) -> R<Peer> {
 }
 
 fn connect(source: bool) -> R<Peer> {
-    connect_as(source, "Pressure Studio recovery")
+    connect_as(source, "Pressure One recovery")
 }
 
 /// Probe only the two local MCP endpoints. A healthy endpoint cannot attest

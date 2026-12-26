@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f5ee">
+<title>Pressure One — An open-source DAW for you and your agent</title>
+<meta name="description" content="Make music in a native Rust DAW with live MCP control. Watch Codex arrange 12 Suno stems, chop a vocal and compare a mix and master in Pressure One.">
+<meta property="og:image" content="https://intheta.github.io/suhina-daw/codex.png">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script src="player.js" defer></script>
+</head>
+<body>
+<svg hidden xmlns="http://www.w3.org/2000/svg">
+ <symbol id="play" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22.5 12 21 13L8 21Q6 22 6 20Z" fill="currentColor"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4v16M18 4v16" stroke-width="5" stroke="currentColor"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+</svg>
+<header id="top"><nav class="wrap" aria-label="Main">
+<a class="brand" href="#top"><img width="39" height="39" src="mark.svg" alt="">Pressure One</a>
+<div class="links"><a href="#session">Workflow</a><a href="#compare">Compare</a><a href="https://github.com/InTheta/suhina-daw">GitHub ↗</a></div>
+<a href="#get" class="navcta">Get the beta <svg><use href="#down"/></svg></a>
+</nav></header>
+<main>
+<section class="wrap hero" aria-label="Introduction">
+<div class="lead">
+<div class="status"><i></i>Open source <span>/</span> Windows beta</div>
+<h1>Make music<br>with your<br><em>agent.</em></h1>
+<p>Turn Suno stems or local recordings into a finished track. Let Codex or Claude cut, automate and master alongside you in a native Rust DAW.</p>
+<div class="actions"><button class="primary" id="watch"><svg><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
+</div>
+<div id="deck" aria-label="Interactive Sunshine Motel demo">
+<div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="viz" aria-pressed="true">Spectrum</button><button id="film" aria-pressed="false">Video</button></div></div>
+<div class="screen">
+<video preload="metadata" playsinline src="sunshine.mp4" aria-label="Codex editing Sunshine Motel via MCP" hidden><track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
+<canvas width="1280" height="720" aria-hidden="true"></canvas>
+<button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg><use href="#play"/></svg>Play track</span></button>
+</div>
+<div class="transport">
+<button id="pp" aria-label="Play"><svg><use href="#play"/></svg></button>
+<time id="now">0:00</time><input id="seek" type="range" aria-label="Playback position" min="0" max="94" step=".05" value="0"><time>1:34</time>
+<button id="mute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path class="sound" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="muted" d="m16 9 6 6m0-6-6 6"/></svg></button>
+<button id="full" aria-label="Full screen video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</div>
+<div class="eq">
+<label>Bass <output for="bass">0 dB</output><input type="range" id="bass" min="-12" max="12" step="1" value="0"></label>
+<label>Mid <output for="mid">0 dB</output><input type="range" id="mid" min="-12" max="12" step="1" value="0"></label>
+<label>Air <output for="air">0 dB</output><input type="range" id="air" min="-12" max="12" step="1" value="0"></label>
+<button id="reset" title="Reset equaliser" aria-label="Reset equaliser">↺</button>
+</div>
+<div id="error" role="status" hidden>Playback unavailable. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download the MP4</a></div>
+</div>
+</section>
+<section id="session" class="wrap">
+<div class="sectionhead"><h2>One prompt.<br>Every edit in reach.</h2>
+<p>Follow a real Codex session. The agent controls the same clips, faders and effects you do through the Model Context Protocol (MCP). Select a moment to watch it happen.</p></div>
+<div class="story"><div class="steps">
+<button data-time="8" aria-pressed="false"><time>0:08</time>Find the Suno stems</button>
+<button data-time="30" aria-pressed="false"><time>0:30</time>Chop the vocal</button>
+<button data-time="41.5" aria-pressed="false"><time>0:41</time>Automate the build</button>
+<button data-time="60" aria-pressed="false"><time>1:00</time>Build the master</button>
+<button data-time="75.2" aria-pressed="false"><time>1:15</time>Compare at equal loudness</button>
+</div><button id="still" aria-label="Play the arrangement edit"><img src="codex.png" alt="Four vocal cuts with the volume envelope and Codex command feed" width="1440" height="810" loading="lazy"><svg><use href="#play"/></svg></button></div>
+<div class="caption">Recorded in the first Windows beta, then called Pressure Studio. The prompt summarises the session. The command feed and curve show recorded MCP calls. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download video</a></div>
+<div class="listen">
+<div><h3>Can you hear the master?</h3><p>Switch between the same four bars. We trimmed the master by 6.33 dB and aligned the kick so you can listen for tone and width.</p></div>
+<div><div class="strip" role="group" aria-label="Match loudness and compare">
+<button id="audition" aria-label="Play comparison"><svg><use href="#play"/></svg></button>
+<button class="side" aria-pressed="true">A &nbsp; Mix</button>
+<button class="side" aria-pressed="false">B &nbsp; Master</button>
+</div><div class="meter"><span></span></div><small id="notice" role="status">Matched playback · EQ bypassed</small></div>
+</div>
+</section>
+<section class="wrap" id="compare">
+<h2>Choose your workflow.</h2>
+<p>Start with a sample, generate a song or take the stems into your own session.</p>
+<div class="table"><table>
+<thead><tr><th>Workflow</th><th>Pressure One</th><th>Splice Create</th><th>Suno Studio 2.0</th></tr></thead>
+<tbody>
+<tr><th>Starting point</th><td>Local recordings, clips and Suno stems</td><td>Splice sounds, instruments and sample discovery</td><td>Generate, extend and edit songs in your browser</td></tr>
+<tr><th>Assistant</th><td>Connect Codex, Claude Code or an external MCP client to the open project</td><td>Tell Rheo what to change by voice or text, or ask for a guided walkthrough</td><td>Prompt new parts and describe custom effects in chat</td></tr>
+<tr><th>Production</th><td>Clip launching, automation, hosted plug-ins and level-matched master review</td><td>Stem separation, audio to MIDI and assisted effect chains</td><td>Stem separation, MIDI synths, effects and automation</td></tr>
+<tr><th>Access</th><td>Free Windows beta. Edit and render locally. Online providers charge separately.</td><td>Free to try. A subscription unlocks project exports and sample licensing.</td><td>Studio 2.0 is included with Premier and Platinum.</td></tr>
+</tbody></table></div>
+<div class="caption">Checked December 2026 against <a href="https://support.splice.com/en/articles/18233829-how-does-create-use-ai">Splice’s AI guide</a>, <a href="https://support.splice.com/en/articles/17787804-splice-create-faq">Create FAQ</a> and <a href="https://help.suno.com/en/articles/13670529">Suno Studio 2.0</a>.</div>
+</section>
+<section id="get"><div class="wrap"><div><h2>Open your first session.</h2><p>Extract the ZIP, run <b>Pressure.exe</b> and choose <b>2 min demo</b> to try Night Signal offline. Use a copy of your project while testing the beta.</p></div>
+<div><a class="primary" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><svg><use href="#down"/></svg>Download for Windows</a>
+<small>Unsigned x64 beta 2 · <a href="https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2">Notes &amp; checksums</a></small></div></div></section>
+</main>
+<footer class="wrap"><span>Pressure One · Built on <a href="https://github.com/suhina-daw/suhina-daw">Suhina</a> · GPLv3+</span><a href="https://github.com/InTheta/suhina-daw#connect-an-agent">Set up MCP</a><a href="https://github.com/InTheta/suhina-daw">Source code ↗</a></footer>
+</body>
+</html>

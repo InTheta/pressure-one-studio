@@ -20,7 +20,7 @@ pub(super) fn with_outcome(text: &str, outcome: &str) -> String {
     if let Some((_, body)) = text.split_once('\n')
         && let Some(label) = heading(outcome)
     {
-        return format!("Pressure Studio · {label}\n{body}");
+        return format!("Pressure One · {label}\n{body}");
     }
     text.to_owned()
 }
@@ -130,7 +130,7 @@ pub(super) fn report(pair: &Value, plan: &Value, outcome: &str) -> Option<String
     if pair["blind"] != false {
         return None;
     }
-    let mut lines = vec![format!("Pressure Studio · {}", heading(outcome)?)];
+    let mut lines = vec![format!("Pressure One · {}", heading(outcome)?)];
     if measurements(pair, &mut lines, outcome == "preview").is_none() {
         if outcome == "preview" {
             return None;
