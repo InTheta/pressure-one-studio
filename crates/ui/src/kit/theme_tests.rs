@@ -380,6 +380,29 @@ fn default_ui_font_is_manrope_and_previous_font_remains_available() {
 }
 
 #[test]
+fn pressure_night_keeps_labels_and_transport_states_readable() {
+    let (_, theme) = built_in_themes().into_iter().find(|(id, _)| *id == "pressure-night").unwrap();
+    let c = |variable: &str| theme.color(variable);
+    for surface in ["window-background", "panel-background", "control-background", "panel-hoverBackground"] {
+        for label in ["text-primary", "text-secondary", "text-hint", "browser-text-secondary", "browser-text-hint"] {
+            assert!(contrast(c(label), c(surface)) >= 4.5, "{label} on {surface}");
+        }
+        for mark in ["accent", "selection", "meter-normal", "meter-hot", "recording"] {
+            assert!(contrast(c(mark), c(surface)) >= 3.0, "{mark} on {surface}");
+        }
+    }
+    for (label, surface) in [
+        ("text-inverse", "control-selectedBackground"),
+        ("text-playing", "control-playingBackground"),
+        ("text-primary", "track-headerSelectedBackground"),
+        ("text-value", "control-activeBackground"),
+        ("text-primary", "recording-background"),
+    ] {
+        assert!(contrast(c(label), c(surface)) >= 4.5, "{label} on {surface}");
+    }
+}
+
+#[test]
 fn studio_themes_keep_text_readable_and_round_trip() {
     for (id, theme) in built_in_themes().into_iter().filter(|(id, _)| id.starts_with("suhina-studio-")) {
         let c = |variable: &str| theme.color(variable);
