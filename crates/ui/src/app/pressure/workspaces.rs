@@ -28,6 +28,14 @@ enum View {
 }
 
 #[derive(Default)]
+struct CliOptions {
+    model: String,
+    effort: usize,
+}
+
+const EFFORTS: [&str; 3] = ["low", "medium", "high"];
+
+#[derive(Default)]
 pub(in crate::app) struct Workspace {
     beats: beats::Panel,
     calibration: calibration::Reading,
@@ -38,6 +46,7 @@ pub(in crate::app) struct Workspace {
     pub(in crate::app) create_height: f32,
     open_create: bool,
     goal: String,
+    cli_options: Option<CliOptions>,
     level_draft: Option<(u32, String, f64)>,
     access: bool,
     pending_connections: usize,
@@ -144,6 +153,52 @@ impl Workspace {
         })
     }
 
+    pub(super) fn reset_cli_options(&mut self) {
+        self.cli_options = None;
+        self.consent = false;
+    }
+
+    fn task_options(&mut self, ui: &mut Ui, name: &str, supported: bool) {
+        if name == "OpenRouter" || !supported {
+            if self.cli_options.is_some() {
+                self.reset_cli_options();
+            }
+            if name == "OpenRouter" {
+                ui.small("Live edits · openai/gpt-5-mini · default reasoning");
+            }
+            return;
+        }
+        let options = self.cli_options.get_or_insert_with(Default::default);
+        ui.horizontal(|ui| {
+            ui.small("Live model");
+            let model = text_input(
+                ui,
+                egui::TextEdit::singleline(&mut options.model)
+                    .desired_width(ui.available_width())
+                    .char_limit(96)
+                    .hint_text("CLI default"),
+            );
+            model.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live task model"));
+            if model
+                .on_hover_text("Enter a model ID available to your account. Leave blank for the CLI default.")
+                .changed()
+            {
+                self.consent = false;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.small("Reasoning");
+            for (i, label) in EFFORTS.iter().enumerate() {
+                let choice = choice_word(ui, label, &format!("Reasoning {label}"), options.effort == i);
+                show_focus(ui, &choice);
+                if choice.clicked() && options.effort != i {
+                    options.effort = i;
+                    self.consent = false;
+                }
+            }
+        });
+    }
+
     fn draft_level(&mut self, track: u32, name: String, db: f64) {
         self.level_draft = Some((track, name, db));
         self.goal = format!(
@@ -154,7 +209,18 @@ impl Workspace {
 
     fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, name: &str, ready: bool) {
         section_heading(ui, "Edit with an agent");
-        ui.small("Write a request or start with a track below. Nothing runs until you approve.");
+        ui.horizontal_wrapped(|ui| {
+            ui.small(format!("{} / 1500", self.goal.chars().count()));
+            if !self.goal.is_empty() && self.task.is_none() {
+                let clear = crate::kit::controls::button_named(ui, "×", "Clear draft").on_hover_text("Clear draft");
+                show_focus(ui, &clear);
+                if clear.clicked() {
+                    self.level_draft = None;
+                    self.goal.clear();
+                    self.consent = false;
+                }
+            }
+        });
         if self.goal.trim().is_empty() && self.task.is_none() {
             ui.horizontal_wrapped(|ui| {
                 let mut choices: Vec<_> = live_rows::tracks(s.project()).filter(|t| !t.mute && t.db > -149.).collect();
@@ -174,16 +240,16 @@ impl Workspace {
                 }
             });
         }
-        if text_input(
+        let request = text_input(
             ui,
             egui::TextEdit::multiline(&mut self.goal)
                 .desired_width(ui.available_width())
-                .desired_rows(6)
+                .desired_rows(3)
                 .char_limit(1500)
-                .hint_text("Lower bass by 1 dB, pan hats slightly right and add EQ to Main."),
-        )
-        .changed()
-        {
+                .hint_text("Lower Bass by 1 dB. Verify the fader and leave other tracks unchanged."),
+        );
+        request.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live edit request"));
+        if request.changed() {
             self.consent = false;
             self.level_draft = None;
         }
@@ -193,11 +259,6 @@ impl Workspace {
             if stale {
                 self.consent = false;
                 ui.label("The track changed. Clear this draft and pick the track again.");
-            }
-            if self.task.is_none() && button(ui, "Clear draft").clicked() {
-                self.level_draft = None;
-                self.goal.clear();
-                self.consent = false;
             }
         }
         ui.small(format!(
@@ -645,15 +706,13 @@ impl Engineer {
             (View::Agents, 0) => {
                 section_heading(ui, "Agent connection");
                 self.workspace.connection_panel(ui, s, id);
-                let before = self.provider;
-                self.providers(ui);
-                if before != self.provider {
-                    self.workspace.consent = false;
-                }
+                ui.add_enabled_ui(self.workspace.task.is_none(), |ui| self.providers(ui));
                 let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
                 let ready =
                     self.status.as_ref().is_some_and(|v| v[name].as_str().is_some_and(|t| t.starts_with("Connected")));
+                let supported = self.status.as_ref().is_some_and(|v| v["cli_task_options"] == 1);
                 let w = &mut self.workspace;
+                ui.add_enabled_ui(w.task.is_none(), |ui| w.task_options(ui, name, supported));
                 w.control(ui, s, id, name, ready);
             }
             (View::Agents, 1) => {
@@ -783,6 +842,21 @@ mod tests {
         h.key_press(egui::Key::ArrowRight);
         h.run();
         assert_eq!(h.state().workspace.view, View::Agents);
+    }
+
+    #[test]
+    fn changing_cli_effort_revokes_approval_and_switching_provider_clears_options() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 180.)).build_ui_state(
+            |ui, w: &mut Workspace| w.task_options(ui, "Codex", true),
+            Workspace { consent: true, ..Default::default() },
+        );
+        h.run();
+        h.get_by_label("Reasoning high").click();
+        h.run();
+        assert!(!h.state().consent);
+        assert_eq!(h.state().cli_options.as_ref().unwrap().effort, 2);
+        h.state_mut().reset_cli_options();
+        assert!(h.state().cli_options.is_none());
     }
 
     #[test]

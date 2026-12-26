@@ -475,8 +475,14 @@ impl Engineer {
         }
         ui.horizontal_wrapped(|ui| {
             for (i, name) in PROVIDERS.iter().enumerate() {
-                if ui.add_enabled(self.waiting.is_none(), egui::Button::selectable(self.provider == i, *name)).clicked()
-                {
+                let choice = ui
+                    .add_enabled_ui(self.waiting.is_none(), |ui| {
+                        crate::kit::controls::choice_word(ui, name, name, self.provider == i)
+                    })
+                    .inner;
+                studio::show_focus(ui, &choice);
+                if choice.clicked() && self.provider != i {
+                    self.workspace.reset_cli_options();
                     self.provider = i;
                     self.consent = false;
                 }
@@ -487,7 +493,12 @@ impl Engineer {
             let msg =
                 self.status.as_ref().map(|v| v[name].as_str().unwrap_or("Unavailable")).unwrap_or("Checking sign-in…");
             ui.small(msg);
-            if self.checking.is_none() && (self.status.is_none() || ui.small_button("Refresh").clicked()) {
+            if self.checking.is_none()
+                && (self.status.is_none()
+                    || crate::kit::controls::button_named(ui, "↻", "Refresh provider status")
+                        .on_hover_text("Refresh provider status")
+                        .clicked())
+            {
                 let (tx, rx) = channel();
                 if std::thread::Builder::new()
                     .name("pressure-status".into())

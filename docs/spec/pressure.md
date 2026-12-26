@@ -172,6 +172,13 @@ operation. Native connection decisions still apply. Track names, mixer data and 
 positions may be shared, never source paths or audio. Each task allows up to twelve
 bounded edits. The receipt records successful commands. Partial edits remain undoable.
 
+The live task composer accepts an optional CLI model ID and low, medium or high
+reasoning effort when the worker advertises cli_task_options version 1. The CLI
+chooses its default model for a blank ID. Availability depends on the account.
+Changing the provider resets both options. Changing either option clears approval.
+OpenRouter live tasks use openai/gpt-5-mini with provider default reasoning.
+Mix and mastering reviews retain their own defaults.
+
 ### Playback responsiveness
 
 The Main parameter list only constructs rows in or near the viewport.
