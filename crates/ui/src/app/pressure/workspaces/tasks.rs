@@ -169,8 +169,16 @@ impl Workspace {
         };
         let key = random_id()?;
         let request = random_id()?;
-        let payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
+        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
             "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
+        if let Some(options) = &self.cli_options {
+            let model = options.model.trim();
+            if model.starts_with('-') || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+                return Err("Use a model ID with letters, digits, dots, underscores or hyphens.".into());
+            }
+            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
+            payload["cli_options"] = json!({"model":model,"effort":effort});
+        }
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
