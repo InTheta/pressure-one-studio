@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-0.1.0-beta.1-windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
-  <a href="#connect-an-agent">Connect an agent</a>
+  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
+  <a href="https://intheta.github.io/suhina-daw/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
 [![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
@@ -17,15 +17,15 @@
 
 **[Sunshine Motel · 1080p MP4 · 15 MB](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)** — At **0:30** watch the cuts land. At **0:49** hear the break. At **1:15** compare the mix and master.
 
-The video records the running Windows beta, named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
+The video records the first Windows beta, then named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
 
 ## Try it in two minutes
 
-1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-0.1.0-beta.1-windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
+1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
 2. Choose **2 min demo** to open *Night Signal* offline. No provider account, plug-in purchase or audio upload is needed.
 3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
 
-This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-v0.1.0-beta.1) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
+This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
 ## From Suno to an editable arrangement
 

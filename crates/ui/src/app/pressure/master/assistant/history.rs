@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn preview_and_export_fit_a_narrow_panel_and_disappear_when_blind() {
         let mut session = Session::new(suhina_session::blank_project());
-        session.dismiss_master_review(42, "Pressure Studio · Discarded\nNo rendered comparison".into(), false);
+        session.dismiss_master_review(42, "Pressure One · Discarded\nNo rendered comparison".into(), false);
         let t = session.master_reviews().next().unwrap().unix_seconds % 86400;
         let title = format!("Discarded   {:02}:{:02}:{:02} UTC", t / 3600, t / 60 % 60, t % 60);
         let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(292., 500.)).build_ui_state(

@@ -61,7 +61,7 @@ pub(super) fn show(
     // a group. The settings say which group the app's name and the project's information go in.
     let (mut start, mut center) = (Vec::new(), Vec::new());
     // Leave room for the project and timing in compact windows.
-    let app_name = if body.width() >= 480.0 { "Pressure Studio" } else { "Pressure" };
+    let app_name = if body.width() >= 480.0 { "Pressure One" } else { "Pressure" };
     if settings.app_name_centered {
         center.push(("app-name", app_name));
     } else {

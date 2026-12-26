@@ -1,4 +1,4 @@
-# Pressure Studio for Windows x64
+# Pressure One for Windows x64
 
 This portable preview is for private testing. Keep the archives, recordings and project
 copies local. The Git commit identifies the source snapshot. The packager accepts prebuilt
