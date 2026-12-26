@@ -4,11 +4,33 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 
-def build(video, output):
+PAGES_IMAGE = "https://intheta.github.io/suhina-daw/codex.png"
+
+
+def domain_name(value):
+    """Accept a bare host name such as pressureone.app."""
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if len(value) > 253 or not re.fullmatch(rf"(?:{label}\.)+{label}", value):
+        raise argparse.ArgumentTypeError(f"expected a host name such as pressureone.app, got {value!r}")
+    return value
+
+
+def set_domain(output, domain):
+    """Point the staged copy at a custom domain. The source page stays unchanged."""
+    page = output / "index.html"
+    html = page.read_bytes()
+    if html.count(PAGES_IMAGE.encode()) != 1:
+        raise ValueError("Expected one GitHub Pages og:image in index.html")
+    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/codex.png".encode()))
+    (output / "CNAME").write_bytes(f"{domain}\n".encode())
+
+
+def build(video, output, domain=None):
     source = Path(__file__).resolve().parent
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
     if digest != "832dd0861d2394d52b8eddebb4ba8cc69c9eb894d8bc6cb1c822e88514783a4e":
@@ -27,11 +49,15 @@ def build(video, output):
                         "-af", f"atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS,afade=t=in:ns=96,afade=t=out:ss={end-start-96}:ns=96",
                         "-c:a", "pcm_s16le", str(output / (name + ".wav"))], check=True)
     (output / ".nojekyll").touch()
+    if domain:
+        set_domain(output, domain)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--domain", type=domain_name,
+                        help="write CNAME and use this host for og:image, such as pressureone.app")
     args = parser.parse_args()
-    build(args.video, args.output)
+    build(args.video, args.output, args.domain)

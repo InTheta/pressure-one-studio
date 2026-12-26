@@ -35,7 +35,10 @@
 <div id="deck" aria-label="Interactive Sunshine Motel demo">
 <div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="film" aria-pressed="true">Video</button><button id="viz" aria-pressed="false">Spectrum</button></div></div>
 <div class="screen">
-<video preload="metadata" playsinline src="sunshine.mp4" aria-label="Codex editing Sunshine Motel via MCP" poster="codex.png"><track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
+<video preload="metadata" playsinline crossorigin="anonymous" aria-label="Codex editing Sunshine Motel via MCP" poster="codex.png">
+<source src="sunshine.mp4" type="video/mp4">
+<source src="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4" type="video/mp4">
+<track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
 <canvas id="visual" hidden width="1280" height="720" aria-hidden="true"></canvas>
 <button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg aria-hidden="true"><use href="#play"/></svg>Play demo</span></button>
 </div>
@@ -46,11 +49,12 @@
 <button id="full" aria-label="Full screen video"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
 </div>
 <div class="eq">
-<label>Bass <output for="bass">0 dB</output><input type="range" id="bass" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
-<label>Mid <output for="mid">0 dB</output><input type="range" id="mid" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
-<label>Air <output for="air">0 dB</output><input type="range" id="air" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
+<label>Bass <output for="bass">0 dB</output><input type="range" id="bass" aria-label="Bass" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
+<label>Mid <output for="mid">0 dB</output><input type="range" id="mid" aria-label="Mid" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
+<label>Air <output for="air">0 dB</output><input type="range" id="air" aria-label="Air" aria-valuetext="0 dB" min="-12" max="12" step="1" value="0"></label>
 <button id="reset" title="Reset equaliser" aria-label="Reset equaliser"><svg aria-hidden="true"><use href="#reset-icon"/></svg></button>
 </div>
+<div id="eqnote" role="status" hidden>EQ unavailable here. The video plays with its original sound.</div>
 <div id="error" role="status" hidden>Playback unavailable. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download the MP4</a></div>
 </div>
 </section></div>
@@ -93,8 +97,8 @@
 <article class="cap">
 <span class="cap-kicker">03 · DSP &amp; SDK</span>
 <h3>Native Rust DSP &amp; instruments</h3>
-<p>18+ built-in processors and instruments—EQ, Multiband, Utility, Limiter, Compressor, FM Synth (with DX7 <code>.syx</code>), Subtractive, Sampler/Slicer/Granular, NAM Amp &amp; Cab—plus the Rust Device SDK.</p>
-<div class="cap-meta">18+ built-in devices · Rust Device SDK</div>
+<p>20 built-in instruments, effects and MIDI devices—including EQ, Multiband, Utility, Limiter, Compressor, FM Synth (with DX7 <code>.syx</code>), Subtractive, Sampler/Slicer/Granular, NAM Amp &amp; Cab—plus data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">20 built-in devices · Rust Device SDK</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">04 · Timing</span>
@@ -115,21 +119,45 @@
 <div class="cap-meta">.als · .flp · .dawproject · GPL-3.0-or-later</div>
 </article>
 </div>
+<div class="measured">
+<h3>Measured on Windows x64</h3>
+<dl>
+<div><dt>Median offline render</dt><dd><strong>42.91× real-time</strong>94.23 s of 48 kHz stereo float32 WAV in 2.20 s. Range 2.00–4.00 s, N=5. All 5 WAVs byte-identical.</dd></div>
+<div><dt>Median fresh CLI start</dt><dd><strong>102.32 ms</strong><code>suhina-cli --help</code>, launch to exit. Range 77.87–186.37 ms, N=5.</dd></div>
+<div><dt>Built-in Rust devices</dt><dd><strong>20</strong>Instruments, effects and MIDI. Build and share more as data-only <code>.sd</code> files with the Device SDK.</dd></div>
+</dl>
+<p class="scope">Windows 11 Pro, Intel Core i9-10900K, beta 2 <code>suhina-cli.exe</code>, 48-bar built-in demo, 26 December 2026. One warm-up run excluded per test. Background load was not controlled. Offline throughput only. These figures say nothing about audio hardware or driver latency.</p>
+</div>
 </section>
 <section class="wrap" id="compare">
-<h2>Choose your workflow.</h2>
-<p>Start with a sample, generate a song or take the stems into your own local session.</p>
+<h2>Bring your own agent.<br>Keep your session.</h2>
+<p>Splice Create is built around its own assistant, Rheo, and the Splice catalog. Suno Studio runs in the browser around Suno’s generation. Pressure One is local-first and provider-agnostic, so you choose each part.</p>
+<ul class="open">
+<li><strong>Your agent</strong>Codex, Claude Code, OpenRouter, T3 Code or another MCP client.</li>
+<li><strong>Your audio</strong>Local WAVs, Suno stems, Lyria drafts, and <code>.als</code>, <code>.flp</code> or <code>.dawproject</code> files.</li>
+<li><strong>Your plug-ins</strong>Compatible CLAP, VST3 and VST2 plug-ins you already own.</li>
+<li><strong>Your code</strong>GPL-3.0-or-later. Read it, change it, share it.</li>
+</ul>
 <div class="table"><table>
 <thead><tr><th>Workflow</th><th>Pressure One</th><th>Splice Create</th><th>Suno Studio 2.0</th></tr></thead>
 <tbody>
-<tr><th>Starting point</th><td>Local recordings, clips, <code>.stem.mp4</code> and Suno stems; opens <code>.als</code>, <code>.flp</code> and <code>.dawproject</code></td><td>Splice sounds, instruments and sample discovery</td><td>Generate, extend and edit songs in your browser</td></tr>
-<tr><th>Assistant</th><td>Connect Codex, Claude Code, OpenRouter or any external MCP client to the open project with scoped approval</td><td>Tell Rheo what to change by voice or text, or ask for a guided walkthrough</td><td>Prompt new parts and describe custom effects in chat</td></tr>
-<tr><th>Audio engine &amp; plug-in safety</th><td>Native Rust real-time engine (WASAPI &amp; ASIO); CLAP, VST3 and VST2 plug-ins sandboxed out of process</td><td>Desktop/browser workflow with Splice instruments and effects; export to a separate DAW for third-party plug-ins</td><td>Cloud-hosted browser studio with built-in synths and effects; no local VST/CLAP hosting</td></tr>
-<tr><th>Warp, tempo &amp; mastering</th><td>Real-time warp markers, beat-grid attack inspection, 18+ built-in devices and LUFS-matched A/B master review</td><td>Key and tempo matching for samples, audio to MIDI and assisted effect chains</td><td>Tempo and arrangement editing, MIDI synths, effects and automation</td></tr>
+<tr><th>Starting point</th><td>Local recordings, clips, <code>.stem.mp4</code> and Suno stems; opens <code>.als</code>, <code>.flp</code> and <code>.dawproject</code></td><td>Splice sounds, instruments and sample discovery, plus your own sample folders</td><td>Generate, extend and edit songs in your browser</td></tr>
+<tr><th>Assistant</th><td>Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client to the open project with scoped approval</td><td>Built-in Rheo. Tell it what to change by voice or text, or ask for a guided walkthrough</td><td>Built-in chat. Prompt new parts and describe custom effects</td></tr>
+<tr><th>Audio engine &amp; plug-in safety</th><td>Native Rust real-time engine (WASAPI &amp; ASIO); CLAP, VST3 and VST2 plug-ins sandboxed out of process</td><td>Desktop app for macOS and Windows with Splice instruments and effects; loads plug-ins you own</td><td>Browser studio with built-in synths and effects; not compatible with VST or Audio Units plug-ins</td></tr>
+<tr><th>Warp, tempo &amp; mastering</th><td>Real-time warp markers, beat-grid attack inspection, 20 built-in devices and LUFS-matched A/B master review</td><td>Key and tempo matching for samples, audio to MIDI and assisted effect chains</td><td>Tempo and arrangement editing, MIDI synths, effects and automation</td></tr>
 <tr><th>Stems &amp; project portability</th><td>Multi-track WAV, Suno stems and <code>.stem.mp4</code> import; <code>.suhina</code> and <code>.dawproject</code> save; offline stem separation in development</td><td>Built-in stem separation; subscription unlocks project exports and sample licensing</td><td>Built-in stem separation and audio/MIDI export inside Premier and Platinum plans</td></tr>
 <tr><th>Ownership &amp; license</th><td>Open source (GPL-3.0-or-later), free Windows beta; local project files and offline rendering; optional online providers charge separately</td><td>Proprietary; free to try, paid subscription for project exports and sample licensing</td><td>Proprietary cloud platform; Studio 2.0 included with Premier and Platinum subscriptions</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against <a href="https://support.splice.com/en/articles/18233829-how-does-create-use-ai">Splice’s AI guide</a>, <a href="https://support.splice.com/en/articles/17787804-splice-create-faq">Create FAQ</a> and <a href="https://help.suno.com/en/articles/13670529">Suno Studio 2.0</a>.</div>
+<aside class="roadmap" aria-labelledby="roadmap-title">
+<div><h3 id="roadmap-title">On the roadmap</h3><p>Planned work. None of it ships in beta 2.</p></div>
+<ul>
+<li><strong>Splice folder</strong>Watch your local Splice folder in the side browser.</li>
+<li><strong>SoundCloud drafts</strong>Sign in with OAuth and export a draft.</li>
+<li><strong>Release Pack</strong>Check a 24-bit WAV’s LUFS and dBTP before you send it to a distributor.</li>
+<li><strong>Voice and threads</strong>Dictate to your agent in the app and keep a thread for each song.</li>
+</ul>
+</aside>
 </section>
 <section id="get"><div class="wrap"><div><h2>Open your first session.</h2><p>Extract the ZIP, run <b>Pressure.exe</b> and choose <b>2 min demo</b> to try Night Signal offline. Use a copy of your project while testing the beta.</p></div>
 <div><a class="primary" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Windows</a>

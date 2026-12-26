@@ -34,6 +34,11 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 - **Warp, beat-grid & attack inspection.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes.
 - **Level-matched mastering A/B.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched playback and sample-accurate delay compensation, while exported masters keep full level.
 - **Open & local-first (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK.
+- **Bring your own stack.** Use Codex, Claude Code, OpenRouter or another MCP client with local audio, Suno stems, Lyria drafts and compatible plug-ins you already own.
+
+**Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). Pressure One includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
+
+*Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
 
 ## From Suno to an editable arrangement
 

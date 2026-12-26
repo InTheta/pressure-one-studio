@@ -7,27 +7,66 @@ const seek = $('#seek'), pp = $('#pp'), mute = $('#mute')
 const knobs = [...document.querySelectorAll('.eq input')]
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const bands = [['lowshelf',140],['peaking',1200],['highshelf',6500]]
-let audio, analyser, filters, bins, raf, visible = true
+const release = video.querySelector('source:last-of-type').src
+let audio, analyser, filters, bins, raf, visible = true, external = false, native = false
 const format = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2,'0')
 const fill = el => el.style.setProperty('--at',100 * (el.value - el.min) / (el.max - el.min) + '%')
+function setEq(on) {
+  for (const el of [...knobs,$('#reset')]) el.disabled = !on
+  $('#eqnote').hidden = on
+}
+// Web Audio is optional. Nothing here may stop the video from playing.
 function connect() {
-  if (!audio && window.AudioContext) {
-    audio = new AudioContext()
-    const src = audio.createMediaElementSource(video)
-    filters = bands.map(([type,f],i) => {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)()
+    if (audio.state === 'running') route()
+    else audio.resume().then(route).catch(() => {})
+  } catch { setEq(false) }
+}
+// A routed video is silent while its context is blocked, so wait until the context runs.
+// Metadata must be loaded too, because the release copy would be silent in Web Audio.
+function route() {
+  if (filters || external || audio?.state !== 'running' || video.readyState < 1) return
+  try {
+    const nodes = bands.map(([type,f],i) => {
       const node = audio.createBiquadFilter()
       node.type = type
       node.frequency.value = f
       node.gain.value = Number(knobs[i].value)
       return node
     })
-    analyser = audio.createAnalyser()
-    analyser.fftSize = 2048
-    analyser.smoothingTimeConstant = .76
-    bins = new Uint8Array(analyser.frequencyBinCount)
-    filters.reduce((prev, node) => prev.connect(node), src).connect(analyser).connect(audio.destination)
-  }
-  if (audio?.state === 'suspended') audio.resume().catch(() => {})
+    const meter = audio.createAnalyser()
+    meter.fftSize = 2048
+    meter.smoothingTimeConstant = .76
+    bins = new Uint8Array(meter.frequencyBinCount)
+    nodes.reduce((prev, node) => prev.connect(node)).connect(meter).connect(audio.destination)
+    audio.createMediaElementSource(video).connect(nodes[0])
+    analyser = meter
+    filters = nodes
+    setEq(true)
+  } catch { setEq(false) }
+}
+function nativeControls() {
+  screen(true)
+  if (document.activeElement === $('#toggle')) pp.focus({preventScroll:true})
+  $('#toggle').hidden = true
+  video.controls = native = true
+}
+function showError() {
+  $('#error').hidden = false
+  nativeControls()
+}
+// GitHub release files send no CORS headers. Drop crossorigin to play one, without the EQ.
+function useRelease() {
+  if (external || filters) return false
+  external = true
+  const again = !video.paused, at = video.currentTime
+  setEq(false)
+  video.removeAttribute('crossorigin')
+  video.src = release
+  if (again) start(at)
+  else if (at) video.currentTime = at
+  return true
 }
 function screen(film) {
   video.hidden = !film
@@ -47,12 +86,14 @@ function update() {
 }
 function start(time) {
   stopPair()
-  try {
-    connect()
-    if (typeof time === 'number') video.currentTime = time
-    $('#error').hidden = true
-    video.play().catch(err => { if (err.name !== 'AbortError') $('#error').hidden = false })
-  } catch { $('#error').hidden = false }
+  $('#error').hidden = true
+  if (typeof time === 'number') video.currentTime = time
+  // Play inside the click. Audio setup runs beside it and never delays it.
+  video.play()?.catch(err => {
+    if (err.name === 'AbortError') return
+    if (err.name !== 'NotSupportedError' || !useRelease()) showError()
+  })
+  connect()
 }
 function watch(t) {
   screen(true)
@@ -65,14 +106,20 @@ $('#viz').onclick = () => screen(false)
 $('#film').onclick = () => screen(true)
 pp.onclick = $('#toggle').onclick = () => video.paused ? start() : video.pause()
 for (const ev of ['pause','play','ended']) video.addEventListener(ev,update)
-video.onerror = () => $('#error').hidden = false
+for (const ev of ['playing','canplay']) video.addEventListener(ev,() => { $('#error').hidden = true })
+video.addEventListener('playing',() => setTimeout(() => { if (!filters) setEq(false) },800))
+video.onerror = () => { if (!useRelease()) showError() }
+video.querySelectorAll('source').forEach(el => { el.onerror = useRelease })
 video.ontimeupdate = () => {
   seek.value = video.currentTime
   $('#now').textContent = format(video.currentTime)
   seek.setAttribute('aria-valuetext',format(video.currentTime))
   fill(seek)
 }
-video.onloadedmetadata = () => { if (isFinite(video.duration)) seek.max = video.duration }
+video.onloadedmetadata = () => {
+  if (isFinite(video.duration)) seek.max = video.duration
+  route()
+}
 seek.oninput = () => {
   const t = Number(seek.value)
   video.currentTime = t
@@ -87,11 +134,11 @@ video.onvolumechange = () => {
 }
 $('#full').onclick = () => {
   screen(true)
-  if (video.requestFullscreen) video.requestFullscreen().catch(() => video.controls = true)
+  if (video.requestFullscreen) video.requestFullscreen().catch(nativeControls)
   else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen()
-  else video.controls = true
+  else nativeControls()
 }
-document.onfullscreenchange = () => { video.controls = !!document.fullscreenElement }
+document.onfullscreenchange = () => { video.controls = native || !!document.fullscreenElement }
 knobs.forEach((el,i) => {
   el.oninput = () => {
     const val = Number(el.value)
@@ -188,6 +235,8 @@ new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;animate()}).ob
 document.addEventListener('visibilitychange',()=>animate())
 reduced.addEventListener('change',()=>animate())
 animate()
+// The sources can fail before this deferred script adds its listeners.
+if (video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) useRelease()
 
 // Both four-bar buffers share one audio clock. Change gain, never seek on a switch.
 const audition = $('#audition'), sides = [...document.querySelectorAll('.side')]
