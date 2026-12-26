@@ -1,25 +1,59 @@
-# Pressure One · native Suhina fork
+# Pressure Studio
 
-This development branch builds on [Suhina](https://github.com/suhina-daw/suhina-daw).
-Pressure adds a collapsible mix engineer and reversible fader auditions. Upstream project
-information follows below. Upstream downloads do not include Pressure changes.
+A Rust DAW for taking separate stems through arrangement, mixing and mastering.
+Pressure builds on [Suhina](https://github.com/suhina-daw/suhina-daw). Work in the
+timeline yourself or let an approved agent operate the same project through MCP.
 
-Build with `cargo build --locked -p suhina -p suhina-plugin-host -p suhina-lua-runner`.
-Open a copy of a project, choose **F10**, play a section, then **Analyze playback**.
-Stage a small trim by entering an active track's exact name followed by a signed dB value.
-Compare **A Original** and **B Preview** during playback. **Apply** records a single undo
-step. **Discard** clears the proposal. Pins are local to the current capture. See the
-[review and preview specification](docs/spec/pressure.md).
+[Pressure source](https://github.com/InTheta/suhina-daw/tree/pressure) · [Windows setup and MCP](pressure-runtime/README.md) · [Mixer review](docs/spec/pressure.md)
 
-Audio editing and local review work without a provider. The optional provider adapter
-is developed separately and is not included here. Use only a trusted local adapter.
-For an audio regression test that needs no DAW projects, third-party plug-ins or audio
-hardware, run `cargo test --locked -p suhina-session --test main audio_input::`.
+## Try a session
 
-Changes to this fork, including the Rust mixer preview and panel, are provided under
-GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [ATTRIBUTION.md](ATTRIBUTION.md).
+Open **2 min demo** to explore a local project without a provider account.
+For your own music, work on a copy and keep the recordings alongside the project.
+
+| Workspace | What you can do |
+| --- | --- |
+| Arrangement | Audition local WAVs, load stems on separate tracks, cut, loop and reverse clips. Zoom the ruler to place playback from whole bars down to 1/32 notes and finer. Hold Alt for free placement. |
+| Generation | Browse Suno material, preview available stems, prepare drafts and bring downloaded audio into the arrangement. Availability depends on sign-in and provider access. |
+| Agents | Connect Codex, Claude Code or OpenRouter. Review proposed changes, compare mixes and grant a task access to the current project. F10 opens the compact mix engineer. |
+| Mastering | Compare built-in EQ, stereo width, multiband dynamics and limiting with installed plug-ins. Review gain-matched playback, meters, history and exports. Ozone requires a separate installation and licence. |
+
+### Protect the pickup
+
+A kick or bass note can start before a bar line. Select a drum stem, open **Beat grid**,
+choose the bar and press **Check attacks**. Repeat on bass. Audition the earliest relevant hit
+and keep the lead-in before splitting. For aligned unwarped stems at zero, you can correct
+project tempo before cutting while preserving playback speed.
+
+Agents can do this through MCP. Verify the target with `project.list` and `project.info`,
+then read `project.clips` for IDs. For bar 17 in 4/4, call `clip.beatGrid` with
+`{"clip":42,"around":64}`, replacing 42 with the actual clip ID. Review the attacks before
+passing a chosen `safe_split_beat` to `clip.split`. Use `studio.ruler` to preview placement
+in an attached editor. Audio sharing is a separate opt-in from local analysis.
+
+## Build Pressure
+
+Use the `pressure` branch of this fork. Install the upstream platform dependencies, then build
+the editor and companion programs.
+
+```sh
+cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
+cargo build --locked --manifest-path pressure-runtime/Cargo.toml
+```
+
+Follow the [companion setup](pressure-runtime/README.md) to assemble the Windows package.
+Keep the worker and CLI beside the editor to enable Studio and connect to its MCP endpoint.
+Online services may charge for generation or downloads. Local editing and rendering work offline.
+
+**Downloads** · Check [this fork’s releases](https://github.com/InTheta/suhina-daw/releases)
+for published Pressure builds. The links and badges below belong to upstream Suhina.
+Its installers do not include Pressure Studio.
+
+GPL-3.0-or-later · [License](LICENSE) · [Notices](NOTICE) · [Credits](ATTRIBUTION.md)
 
 ---
+
+## Upstream Suhina
 
 <h1 align="center">
   <a href="https://suhina.org"><img width="520" alt="Suhina" src="https://github.com/user-attachments/assets/7efa72b4-fba5-42f3-9503-0ea9f4e864f6"></a>
