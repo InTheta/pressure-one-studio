@@ -73,7 +73,13 @@ video.ontimeupdate = () => {
   fill(seek)
 }
 video.onloadedmetadata = () => { if (isFinite(video.duration)) seek.max = video.duration }
-seek.oninput = () => { video.currentTime = Number(seek.value); fill(seek) }
+seek.oninput = () => {
+  const t = Number(seek.value)
+  video.currentTime = t
+  $('#now').textContent = format(t)
+  seek.setAttribute('aria-valuetext',format(t))
+  fill(seek)
+}
 mute.onclick = () => { video.muted = !video.muted }
 video.onvolumechange = () => {
   mute.setAttribute('aria-pressed',video.muted)
@@ -235,7 +241,7 @@ async function compare() {
     $('#notice').textContent = 'Looping four bars · EQ bypassed'
     function move(){
       const phase = Math.max(audio.currentTime-when,0)/data[0].duration
-      $('.meter span').style.transform = 'scaleX('+ (phase%1) +')'
+      $('.meter span').style.transform = 'scaleX('+ (reduced.matches ? 1 : phase%1) +')'
       if(!reduced.matches) progress=requestAnimationFrame(move)
     }
     move()

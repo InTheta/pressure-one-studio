@@ -56,7 +56,7 @@ Pressure exposes the open session through the **Model Context Protocol (MCP)**. 
 
 ### Connect an agent
 
-**Inside Pressure**, enable agent access in Settings and open **Agents**. Choose Codex, Claude Code or OpenRouter. Read what the task will share, approve the scope and review the result. Codex and Claude Code need their own installed, signed-in clients. OpenRouter requires a key. Local analysis and sharing audio are separate choices.
+**Inside Pressure**, enable agent access in Settings and open **Agents**. Choose Codex, Claude Code or OpenRouter. In this source build, choose a model and a supported reasoning level for live edits. Install the matching companion alongside the editor. The worker reads the local Codex catalogue and offers Claude aliases and a curated OpenRouter list. Availability depends on your account. Read what the task will share, approve the scope and review the result. Codex and Claude Code need their own installed, signed-in clients. OpenRouter requires a key. Local analysis and sharing audio are separate choices.
 
 <img src="assets/pressure-one/agents.png" alt="Native Agents panel showing Codex connected to Sunshine Motel, the task input and the Allow this task control" width="720">
 
@@ -92,7 +92,22 @@ The *Sunshine Motel* chain uses the built-in **EQ → Utility → Multiband → 
 | A · Edited mix | −19.99 LUFS | −6.82 dBTP |
 | B · Built-in master | −13.65 LUFS | −1.45 dBTP |
 
-The master was **6.33 dB louder**. Pressure turned it down for playback and compensated for 489 frames of delay. Listen to the snare and the width of the vocal at the switch. The exported master keeps its original level.
+For the beta 1 comparison, Pressure trimmed B by **6.33 dB** during playback and compensated for 489 frames at 48 kHz (10.19 ms). The table shows rounded full-render readings. The encoded video has its own levels. Listen to the snare and the width of the vocal at the switch. The exported master keeps its original level.
+
+## Playback measurements
+
+How much work does the UI do while the same 12 tracks play? A redraw change helped the mastering view most.
+
+| View and last processor | Frame work before | Frame work after | Renderer load after | Reported plug-in delay after |
+| --- | ---: | ---: | ---: | ---: |
+| Mastering · Limiter | 19.022 ms | 2.050 ms | 8.0% | 0 frames |
+| Mastering · Ozone 11 Maximizer | 17.948 ms | 2.138 ms | 10.6% | 810 frames |
+| Arrangement · Limiter | 5.324 ms | 5.061 ms | 8.1% | 0 frames |
+| Arrangement · Ozone 11 Maximizer | 5.144 ms | 5.164 ms | 11.1% | 810 frames |
+
+Historical Windows builds [`532eb1f1` and `cea53fda`](https://github.com/InTheta/suhina-daw/compare/532eb1f1d1823e9c53a41a175a5544051178fe74...cea53fda6f623bae749cae58b82275c315fca574), AudioBox Go over shared WASAPI at 48 kHz with 480-frame periods. EQ, Utility and Multiband preceded each final processor. Frame work and renderer load are medians of three per-run p95s after five seconds of warm-up and 15 seconds of measurement each. No misses were recorded in the short runs. Longer Maximizer runs reported project changes and are excluded.
+
+The hosted processor reported 16.875 ms of delay. Estimated output latency was around 80 ms for both chains. A 10 ms device period and zero reported plug-in delay do not establish hardware round-trip latency. These measurements cover one machine and earlier builds. They cannot establish listening preference or current release performance.
 
 ## Build the fork
 

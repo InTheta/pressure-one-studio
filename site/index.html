@@ -12,7 +12,8 @@
 <script src="player.js" defer></script>
 </head>
 <body>
-<svg hidden xmlns="http://www.w3.org/2000/svg">
+<svg aria-hidden="true" hidden xmlns="http://www.w3.org/2000/svg">
+ <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22.5 12 21 13L8 21Q6 22 6 20Z" fill="currentColor"/></symbol>
  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4v16M18 4v16" stroke-width="5" stroke="currentColor"/></symbol>
  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
@@ -20,7 +21,7 @@
 <header id="top"><nav class="wrap" aria-label="Main">
 <a class="brand" href="#top"><img width="39" height="39" src="mark.svg" alt="">Pressure One</a>
 <div class="links"><a href="#session">Workflow</a><a href="#compare">Compare</a><a href="https://github.com/InTheta/suhina-daw">GitHub ↗</a></div>
-<a href="#get" class="navcta">Get the beta <svg><use href="#down"/></svg></a>
+<a href="#get" class="navcta">Get the beta <svg aria-hidden="true"><use href="#down"/></svg></a>
 </nav></header>
 <main>
 <div class="mast"><canvas id="field" width="1920" height="900" aria-hidden="true"></canvas>
@@ -29,26 +30,26 @@
 <div class="status"><i></i>Open source <span>/</span> Windows beta</div>
 <h1>Make music<br>with your<br><em>agent.</em></h1>
 <p>Turn Suno stems or local recordings into a finished track. Let Codex or Claude cut, automate and master alongside you in a native Rust DAW.</p>
-<div class="actions"><button class="primary" id="watch"><svg><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
+<div class="actions"><button class="primary" id="watch"><svg aria-hidden="true"><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
 </div>
 <div id="deck" aria-label="Interactive Sunshine Motel demo">
 <div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="film" aria-pressed="true">Video</button><button id="viz" aria-pressed="false">Spectrum</button></div></div>
 <div class="screen">
 <video preload="metadata" playsinline src="sunshine.mp4" aria-label="Codex editing Sunshine Motel via MCP" poster="codex.png"><track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
 <canvas id="visual" hidden width="1280" height="720" aria-hidden="true"></canvas>
-<button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg><use href="#play"/></svg>Play demo</span></button>
+<button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg aria-hidden="true"><use href="#play"/></svg>Play demo</span></button>
 </div>
 <div class="transport">
-<button id="pp" aria-label="Play"><svg><use href="#play"/></svg></button>
-<time id="now">0:00</time><input id="seek" type="range" aria-label="Playback position" min="0" max="94" step=".05" value="0"><time>1:34</time>
-<button id="mute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path class="sound" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="muted" d="m16 9 6 6m0-6-6 6"/></svg></button>
-<button id="full" aria-label="Full screen video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+<button id="pp" aria-label="Play"><svg aria-hidden="true"><use href="#play"/></svg></button>
+<time id="now">0:00</time><input id="seek" aria-valuetext="0:00" type="range" aria-label="Playback position" min="0" max="94" step=".05" value="0"><time>1:34</time>
+<button id="mute" aria-label="Mute" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path class="sound" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="muted" d="m16 9 6 6m0-6-6 6"/></svg></button>
+<button id="full" aria-label="Full screen video"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
 </div>
 <div class="eq">
-<label>Bass <output for="bass">0 dB</output><input type="range" id="bass" min="-12" max="12" step="1" value="0"></label>
-<label>Mid <output for="mid">0 dB</output><input type="range" id="mid" min="-12" max="12" step="1" value="0"></label>
-<label>Air <output for="air">0 dB</output><input type="range" id="air" min="-12" max="12" step="1" value="0"></label>
-<button id="reset" title="Reset equaliser" aria-label="Reset equaliser">↺</button>
+<label>Bass <output for="bass">0 dB</output><input type="range" id="bass" min="-12" max="12" step="1" value="0" aria-valuetext="0 dB"></label>
+<label>Mid <output for="mid">0 dB</output><input type="range" id="mid" min="-12" max="12" step="1" value="0" aria-valuetext="0 dB"></label>
+<label>Air <output for="air">0 dB</output><input type="range" id="air" min="-12" max="12" step="1" value="0" aria-valuetext="0 dB"></label>
+<button id="reset" title="Reset equaliser" aria-label="Reset equaliser"><svg aria-hidden="true"><use href="#reset-icon"/></svg></button>
 </div>
 <div id="error" role="status" hidden>Playback unavailable. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download the MP4</a></div>
 </div>
@@ -62,19 +63,31 @@
 <button data-time="41.5" aria-pressed="false"><time>0:41</time>Automate the build</button>
 <button data-time="60" aria-pressed="false"><time>1:00</time>Build the master</button>
 <button data-time="75.2" aria-pressed="false"><time>1:15</time>Compare at equal loudness</button>
-</div><button id="still" aria-label="Play the arrangement edit"><img src="codex.png" alt="Four vocal cuts with the volume envelope and Codex command feed" width="1440" height="810" loading="lazy"><svg><use href="#play"/></svg></button></div>
+</div><button id="still" aria-label="Play the arrangement edit"><img src="codex.png" alt="Four vocal cuts with the volume envelope and Codex command feed" width="1440" height="810" loading="lazy"><svg aria-hidden="true"><use href="#play"/></svg></button></div>
 <div class="caption">Recorded in the first Windows beta, then called Pressure Studio. The prompt summarises the session. The command feed and curve show recorded MCP calls. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download video</a></div>
 <div class="listen">
 <div><h3>Can you hear the master?</h3><p>Switch between the same four bars. We trimmed the master by 6.33 dB and aligned the kick so you can listen for tone and width.</p></div>
 <div><div class="strip" role="group" aria-label="Match loudness and compare">
-<button id="audition" aria-label="Play comparison"><svg><use href="#play"/></svg></button>
+<button id="audition" aria-label="Play comparison"><svg aria-hidden="true"><use href="#play"/></svg></button>
 <button class="side" aria-pressed="true">A &nbsp; Mix</button>
 <button class="side" aria-pressed="false">B &nbsp; Master</button>
 </div><div class="meter"><span></span></div><small id="notice" role="status">Matched playback · EQ bypassed</small></div>
 </div>
 </section>
 <section class="wrap" id="compare">
-<h2>Choose your workflow.</h2>
+<h2>Hear the cut.<br>Check the numbers.</h2>
+<p>In Sunshine Motel, the kick landed at beat 32.143. Sliding the linked stems together by 61.6 ms brought it to 32.012 at 127.68 BPM. That’s one edit you can check against the grid.</p>
+<figure class="bench">
+<figcaption>Mastering view · UI work per frame</figcaption>
+<div class="bar"><span>Before redraw fix</span><i style="--size:95.11%"></i><b>19.022 ms</b></div>
+<div class="bar"><span>After redraw fix</span><i style="--size:10.25%"></i><b>2.050 ms</b></div>
+<p>The redraw fix cut time spent drawing the mastering view by 89% with the built-in limiter. Arrangement changed much less, from 5.324 to 5.061 ms.</p>
+<details><summary>How we measured it</summary>
+<p>Historical Windows builds 532eb1f1 and cea53fda. Same 12-track project, AudioBox Go, shared WASAPI, 48 kHz, 480 frames. Median of three 15-second runs’ 95th percentiles after five seconds of warm-up per run.</p>
+<p>With Ozone 11 Maximizer in the limiter slot, mastering UI time went from 17.948 to 2.138 ms. Estimated output latency stayed near 80 ms in both chains. These short tests measure drawing work. Hardware round-trip latency and sound quality need separate tests.</p>
+<a href="https://github.com/InTheta/suhina-daw#playback-measurements">See loads, delays and limitations</a></details>
+</figure>
+<h3>Where do you want to start?</h3>
 <p>Start with a sample, generate a song or take the stems into your own session.</p>
 <div class="table"><table>
 <thead><tr><th>Workflow</th><th>Pressure One</th><th>Splice Create</th><th>Suno Studio 2.0</th></tr></thead>
@@ -82,12 +95,12 @@
 <tr><th>Starting point</th><td>Local recordings, clips and Suno stems</td><td>Splice sounds, instruments and sample discovery</td><td>Generate, extend and edit songs in your browser</td></tr>
 <tr><th>Assistant</th><td>Connect Codex, Claude Code or an external MCP client to the open project</td><td>Tell Rheo what to change by voice or text, or ask for a guided walkthrough</td><td>Prompt new parts and describe custom effects in chat</td></tr>
 <tr><th>Production</th><td>Clip launching, automation, hosted plug-ins and level-matched master review</td><td>Stem separation, audio to MIDI and assisted effect chains</td><td>Stem separation, MIDI synths, effects and automation</td></tr>
-<tr><th>Access</th><td>Free Windows beta. Edit and render locally. Online providers charge separately.</td><td>Free to try. A subscription unlocks project exports and sample licensing.</td><td>Studio 2.0 is included with Premier and Platinum.</td></tr>
+<tr><th>Access</th><td>GPL-3.0-or-later Windows beta. Edit and render local project files. Online providers charge separately.</td><td>Free to try. A subscription unlocks project exports and sample licensing.</td><td>Studio 2.0 is included with Premier and Platinum.</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against <a href="https://support.splice.com/en/articles/18233829-how-does-create-use-ai">Splice’s AI guide</a>, <a href="https://support.splice.com/en/articles/17787804-splice-create-faq">Create FAQ</a> and <a href="https://help.suno.com/en/articles/13670529">Suno Studio 2.0</a>.</div>
 </section>
 <section id="get"><div class="wrap"><div><h2>Open your first session.</h2><p>Extract the ZIP, run <b>Pressure.exe</b> and choose <b>2 min demo</b> to try Night Signal offline. Use a copy of your project while testing the beta.</p></div>
-<div><a class="primary" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><svg><use href="#down"/></svg>Download for Windows</a>
+<div><a class="primary" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Windows</a>
 <small>Unsigned x64 beta 2 · <a href="https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2">Notes &amp; checksums</a></small></div></div></section>
 </main>
 <footer class="wrap"><span>Pressure One · Built on <a href="https://github.com/suhina-daw/suhina-daw">Suhina</a> · GPLv3+</span><a href="https://github.com/InTheta/suhina-daw#connect-an-agent">Set up MCP</a><a href="https://github.com/InTheta/suhina-daw">Source code ↗</a></footer>

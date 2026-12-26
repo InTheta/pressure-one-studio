@@ -8,7 +8,16 @@ a:hover{color:var(--green)}
 button,input{font:inherit;cursor:pointer;color:inherit;touch-action:manipulation}
 button{border:0;background:none;padding:0}
 button,a{transition:color .17s,background-color .17s,transform .17s}
-:focus-visible{outline:3px solid #ef7545;outline-offset:4px}
+:focus-visible{outline:3px solid #106452;outline-offset:4px}
+#deck :focus-visible,#get :focus-visible{outline-color:var(--melon)}
+.bench{padding:clamp(16px,4vw,46px);margin:32px 0 52px;background:var(--paper);border:1px solid var(--line);border-radius:20px}
+.bench figcaption{font-size:clamp(18px,2vw,26px);font-weight:800;margin-bottom:24px}
+.bar{display:grid;grid-template-columns:10em 1fr 6em;gap:10px;align-items:center;margin:12px 0;font-size:clamp(12px,1.2vw,17px);font-variant-numeric:tabular-nums}
+.bar b{text-align:right}
+.bar i{height:16px;border-radius:3px;background:linear-gradient(to right,var(--green) var(--size),#dce9df var(--size))}
+.bench summary{cursor:pointer;font-weight:750;color:var(--green);padding:12px 0}
+#compare .bench p{font-size:16px;max-width:76ch;margin:18px 0}
+@media(max-width:540px){.bar{grid-template-columns:1fr auto}.bar i{grid-column:1/-1;grid-row:2}}
 svg{height:20px;width:20px;flex:none}
 .wrap{width:min(90%,1390px);margin:auto}
 nav,.brand,.links,.actions,.primary,.navcta,.status,footer,.rack,.tabs,.transport,.eq,#get .wrap,.steps button,#start{display:flex;align-items:center}
@@ -60,7 +69,7 @@ input::-moz-range-thumb{background:var(--paper);width:14px;height:14px;border:0;
 .eq{gap:5%;padding-top:15px;border-top:1px solid #38504d}
 .eq label{flex:1;min-width:0;font-weight:700;font-size:14px}
 output{float:right;color:var(--mint)}
-#reset{font:normal 25px Arial;color:#dbe4dc}
+#reset{color:#dbe4dc}
 #reset:hover,.transport button:hover{color:var(--melon)}
 #error{font-size:14px;color:var(--melon)}
 #session,#compare{padding:84px 0;border-top:1px solid var(--line)}
@@ -108,8 +117,8 @@ nav{height:72px;gap:12px}.links a{display:none}.links a[href="#compare"]{display
 .brand{font-size:20px;gap:7px}.brand img{width:32px;height:32px}.navcta{padding:7px 10px;font-size:13px}.navcta svg{display:none}
 .hero{padding:32px 0 44px}h1{font-size:clamp(40px,11.2vw,64px)}
 .lead p{font-size:16px}.actions{font-size:14px;gap:15px}.actions .primary{gap:7px;padding:14px}
-#deck{padding:0 11px 10px;border-radius:17px}.rack{height:54px}.rack strong{font-size:14px}.tabs button{padding:5px 8px;font-size:11px}
-.transport{height:55px;gap:7px}.transport button,#reset{width:22px}#pp{width:32px;height:32px}.transport time,.eq label,output{font-size:11px}
+#deck{padding:0 11px 10px;border-radius:17px}.rack{height:54px}.rack strong{font-size:14px}.tabs button{padding:7px 10px;font-size:11px}
+.transport{height:55px;gap:4px}#pp{width:38px;height:38px}.transport time,.eq label,output{font-size:11px}
 .eq{gap:4%;padding-top:10px}#start{font-size:12px;padding:6px 12px}
 #compare p{margin-bottom:8px}#get .wrap{padding:46px 0}footer{gap:13px}footer span{width:100%}
 }
