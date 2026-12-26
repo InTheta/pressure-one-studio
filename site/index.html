@@ -23,6 +23,7 @@
 <a href="#get" class="navcta">Get the beta <svg><use href="#down"/></svg></a>
 </nav></header>
 <main>
+<div class="mast"><canvas id="field" width="1920" height="900" aria-hidden="true"></canvas>
 <section class="wrap hero" aria-label="Introduction">
 <div class="lead">
 <div class="status"><i></i>Open source <span>/</span> Windows beta</div>
@@ -31,11 +32,11 @@
 <div class="actions"><button class="primary" id="watch"><svg><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
 </div>
 <div id="deck" aria-label="Interactive Sunshine Motel demo">
-<div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="viz" aria-pressed="true">Spectrum</button><button id="film" aria-pressed="false">Video</button></div></div>
+<div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="film" aria-pressed="true">Video</button><button id="viz" aria-pressed="false">Spectrum</button></div></div>
 <div class="screen">
-<video preload="metadata" playsinline src="sunshine.mp4" aria-label="Codex editing Sunshine Motel via MCP" hidden><track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
-<canvas width="1280" height="720" aria-hidden="true"></canvas>
-<button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg><use href="#play"/></svg>Play track</span></button>
+<video preload="metadata" playsinline src="sunshine.mp4" aria-label="Codex editing Sunshine Motel via MCP" poster="codex.png"><track kind="captions" src="demo.vtt" label="English" srclang="en"></video>
+<canvas id="visual" hidden width="1280" height="720" aria-hidden="true"></canvas>
+<button id="toggle" aria-label="Play Sunshine Motel" title="Play or pause"><span id="start"><svg><use href="#play"/></svg>Play demo</span></button>
 </div>
 <div class="transport">
 <button id="pp" aria-label="Play"><svg><use href="#play"/></svg></button>
@@ -51,7 +52,7 @@
 </div>
 <div id="error" role="status" hidden>Playback unavailable. <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download the MP4</a></div>
 </div>
-</section>
+</section></div>
 <section id="session" class="wrap">
 <div class="sectionhead"><h2>One prompt.<br>Every edit in reach.</h2>
 <p>Follow a real Codex session. The agent controls the same clips, faders and effects you do through the Model Context Protocol (MCP). Select a moment to watch it happen.</p></div>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict'
 const $ = s => document.querySelector(s)
-const deck = $('#deck'), video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d')
+const deck = $('#deck'), video = $('video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
 const seek = $('#seek'), pp = $('#pp'), mute = $('#mute')
 const knobs = [...document.querySelectorAll('.eq input')]
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -31,6 +31,7 @@ function connect() {
 }
 function screen(film) {
   video.hidden = !film
+  $('#start').lastChild.textContent = film ? 'Play demo' : 'Play track'
   canvas.hidden = film
   $('#viz').setAttribute('aria-pressed',!film)
   $('#film').setAttribute('aria-pressed',film)
@@ -106,96 +107,82 @@ document.querySelectorAll('.steps button').forEach(el => {
 document.querySelectorAll('tbody td').forEach(el => {
   el.dataset.name = document.querySelector('thead tr').cells[el.cellIndex].textContent
 })
-// Paint the fixed sky once. The wing outline stays recognisable at silent passages.
-const sky = document.createElement('canvas')
-sky.width=1280
-sky.height=720
-const g=sky.getContext('2d')
-const skyColor=g.createLinearGradient(0,0,0,720)
-skyColor.addColorStop(0,'#081f26')
-skyColor.addColorStop(.6,'#16423e')
-skyColor.addColorStop(1,'#082225')
-g.fillStyle=skyColor
-g.fillRect(0,0,1280,720)
-const glow=g.createRadialGradient(640,287,80,640,287,530)
-glow.addColorStop(0,'#ffa04d77')
-glow.addColorStop(.6,'#ff96531f')
-glow.addColorStop(1,'#ff965300')
-g.fillStyle=glow
-g.fillRect(0,0,1280,720)
-for(let i=1;i<194;i++){
-  g.fillStyle='rgba(237,248,211,'+(.22+(i%9)*.05)+')'
-  const x=(i*739)%1280,y=i*i*97%564,r=i%3+1
-  g.fillRect(x,y,r,r)
-  if(i%14===0){ g.fillRect(x-6,y,15,2);g.fillRect(x,y-6,2,15) }
+// The page and the video deck share one analyser. Sample bands logarithmically.
+const background = $('#field'), field = background.getContext('2d')
+let pointer = .7, target = .7, lift = 0, targetLift = 0, lastPaint = 0
+const hero = $('.hero')
+hero.addEventListener('pointermove',e=>{
+  const bounds=hero.getBoundingClientRect()
+  target=(e.clientX-bounds.left)/bounds.width
+  targetLift=1-(e.clientY-bounds.top)/bounds.height
+})
+hero.addEventListener('pointerleave',()=>{targetLift=0})
+function ribbons(g,night,t,levels) {
+  const w=g.canvas.width, h=g.canvas.height
+  g.clearRect(0,0,w,h)
+  if(night){
+    const sky=g.createLinearGradient(0,0,0,h)
+    sky.addColorStop(0,'#07252b')
+    sky.addColorStop(1,'#28665d')
+    g.fillStyle=sky
+    g.fillRect(0,0,w,h)
+    const sun=g.createLinearGradient(0,94,0,476)
+    sun.addColorStop(0,'#ffe7a9')
+    sun.addColorStop(1,'#f67548')
+    g.fillStyle=sun
+    g.beginPath()
+    g.arc(w*.56,h*.46,192+levels[5]*18,0,Math.PI*2)
+    g.fill()
+  }
+  const step=w/(levels.length-1), count=night?40:32
+  for(let j=0;j<count;j++){
+    const k=j/count
+    g.beginPath()
+    for(let i=0;i<levels.length;i++){
+      const r=i/(levels.length-1)
+      const swell=Math.sin(r*10+t*.76+k*3.7)*.11 + Math.cos(r*18-t*.54-k*4.2)*.06
+      const touch=Math.exp(-((r-pointer)**2)*40)*lift*.23
+      const y=h*((night ? .54 : .8)+k*.23+swell-touch-levels[i]*(1-k)*.32)
+      if(i===0)g.moveTo(0,y)
+      else g.lineTo(i*step,y)
+    }
+    g.strokeStyle=night?(j<12?'#ffe2a3':'#69e9bf'):(j<12?'#ea793d':'#167961')
+    g.globalAlpha=night ? .9 : .52
+    g.lineWidth=night?2.6:1.6
+    g.stroke()
+  }
+  g.globalAlpha=1
 }
-g.save()
-g.beginPath()
-g.arc(640,306,224,0,Math.PI*2)
-g.clip()
-const sun=g.createLinearGradient(0,85,0,502)
-sun.addColorStop(0,'#ffe3a0')
-sun.addColorStop(.5,'#ff9464')
-sun.addColorStop(1,'#f46557')
-g.fillStyle=sun
-g.fillRect(412,80,456,204)
-for(let i=0;i<16;i++)g.fillRect(412,284+i*16,456,Math.max(2,15-i))
-g.restore()
-g.strokeStyle='#ddffcf28'
-for(let r of [252,320,428,546]){
-  g.beginPath()
-  g.arc(640,315,r,0,2*Math.PI)
-  g.stroke()
-}
-g.font='bold 20px monospace'
-g.fillStyle='#bcdfce'
-g.fillText('◉  48 kHz',36,50)
-g.textAlign='right'
-g.fillText('STEREO',1244,50)
-const topLine=[[0,272],[.044,267],[.09,198],[.115,300],[.17,312],[.34,244],[.54,194],[.75,163],[1,142]]
-const lowLine=[[0,560],[.17,406],[.28,397],[.405,464],[.45,385],[.58,347],[.71,380],[.72,295],[.81,220],[1,142]]
-function interpolate(line,r){
-  const k=line.findIndex(([x])=>x>=r)
-  if(k<=0)return line[0][1]
-  const [a,u]=line[k-1],[b,v]=line[k]
-  return u+(v-u)*(r-a)/(b-a)
-}
-const ink=ctx.createLinearGradient(0,146,0,570)
-ink.addColorStop(0,'#c5fcd9')
-ink.addColorStop(.45,'#64edc2')
-ink.addColorStop(1,'#17a298')
-function paint(t) {
-  ctx.drawImage(sky,0,0)
+const levels=new Float32Array(181)
+function paint(now){
+  const t=now/1000
   const live=analyser&&!video.paused&&!video.muted
   if(live)analyser.getByteFrequencyData(bins)
-  for(let i=-68;i<=68;i++){
-    const r=Math.abs(i)/68, x=640+i*8.45, band=Math.min(2,Math.floor(r*3))
-    const amp=live?bins[Math.floor(2*Math.pow(390,r))]/255:.36+.22*Math.cos(t*.002+i*.37)*Math.sin(t*.003-i*.9)
-    const move=(amp-.38)*70+Number(knobs[band].value)*2
-    const y=interpolate(topLine,r)-move*(1-r*.65)
-    const bottom=interpolate(lowLine,r)+move*.4
-    const h=Math.max(5,bottom-y)
-    ctx.fillStyle='#082d30'
-    ctx.fillRect(x-4.45,y-7,8.9,h+14)
-    ctx.fillStyle=ink
-    ctx.fillRect(x-2.9,y,5.8,h)
-    ctx.fillStyle='#f7ffdc'
-    ctx.fillRect(x-2.9,bottom-h*amp*.68,5.8,h*amp*.68)
-    if(Math.abs(i)>15){
-      ctx.fillStyle='#a8ffdf65'
-      ctx.fillRect(x-2,634-amp*29,4,amp*58+2)
-    }
+  pointer+=(target-pointer)*.13
+  lift+=(targetLift-lift)*.09
+  for(let i=0;i<levels.length;i++){
+    const r=i/(levels.length-1)
+    const bin=Math.floor(2*Math.pow(402,r))
+    const level=live?bins[bin]/255:.22+.10*Math.sin(t*2.1+r*17)+.08*Math.cos(t+r*30)
+    levels[i]=Math.max(.01,level+.012*Number(knobs[Math.min(2,Math.floor(r*3))].value))
   }
+  ribbons(field,false,t,levels)
+  if(video.hidden)ribbons(ctx,true,t,levels)
 }
-function animate() {
+function animate(now=performance.now()) {
   cancelAnimationFrame(raf)
-  if (canvas.hidden || !visible) return
-  paint(reduced.matches?0:performance.now())
-  if (!reduced.matches) raf=requestAnimationFrame(animate)
+  if (!visible || document.hidden) return
+  if (reduced.matches || now-lastPaint>=32) {
+    paint(reduced.matches?0:now)
+    lastPaint=now
+  }
+  if(!reduced.matches)raf=requestAnimationFrame(animate)
 }
-new IntersectionObserver(([entry]) => { visible=entry.isIntersecting;animate() }).observe(deck)
-reduced.addEventListener('change',animate)
+new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;animate()}).observe(hero)
+document.addEventListener('visibilitychange',()=>animate())
+reduced.addEventListener('change',()=>animate())
 animate()
+
 // Both four-bar buffers share one audio clock. Change gain, never seek on a switch.
 const audition = $('#audition'), sides = [...document.querySelectorAll('.side')]
 let clips, playing = false, current = 0, sources = [], gains = [], progress, ticket = 0
