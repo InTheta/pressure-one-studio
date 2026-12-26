@@ -53,6 +53,7 @@ mod header;
 mod header_layout;
 mod lane_menu;
 mod markers_loop;
+pub(crate) mod ruler;
 mod state;
 mod tools;
 mod value_controls;
@@ -652,10 +653,10 @@ fn show_lanes(
             state.remember_zoom();
             state.gesture.begin(Gesture::RulerZoom { origin, width: state.beat_width, scroll: state.scroll.x });
         } else {
-            let grid = arrangement_grid(state.grid, state.beat_width, bar_beats);
             let free = ui.input(|i| i.modifiers.alt);
             let raw = f64::from((origin.x - time.left() + state.scroll.x) / state.beat_width);
-            state.gesture.begin(Gesture::RulerSelect { from: ruler_beat(raw, grid, free), kept: None });
+            let from = ruler::position(&timeline.meter, raw, state.beat_width, state.grid, free).0;
+            state.gesture.begin(Gesture::RulerSelect { from, kept: None });
         }
     }
     // The drag owns horizontal navigation through its release frame. Vertical scrolling stays live.
@@ -854,10 +855,47 @@ fn show_lanes(
         .with_clip_rect(Rect::from_x_y_ranges(time.x_range(), egui::Rangef::new(lanes_area.top(), area.bottom())));
     let (grid_bar, grid_beat) = (grid_color(true), grid_color(false));
     for bar in first_bar..=last_bar {
+        let start = meter.bar_start(bar);
+        let x = x_of(start).round() + 0.5;
+        let pos = meter.position(start);
+        let step = ruler::step(state.beat_width, pos.bar_beats, state.grid.triplet);
+        let pulse = 4. / f64::from(pos.time_signature.denominator.max(1));
+        let first = ((first_beat - start) / step).ceil().max(1.) as u32;
+        let end = (((last_beat - start) / step).floor() as u32).min((pos.bar_beats / step).ceil() as u32);
+        for n in first..=end {
+            let offset = f64::from(n) * step;
+            if offset >= pos.bar_beats - 1e-8 {
+                break;
+            }
+            let tick = x_of(start + offset).round() + 0.5;
+            let count = offset / pulse;
+            let whole = (count - count.round()).abs() < 1e-7;
+            let height = if whole {
+                0.56
+            } else if n % 2 == 0 {
+                0.34
+            } else {
+                0.19
+            };
+            ruler_painter.vline(tick, ruler.bottom() - height * ruler.height()..=ruler.bottom(), ruler_tick);
+            if whole && number_shown && state.beat_width * pulse as f32 >= 52. {
+                let rect = Rect::from_min_max(Pos2::new(tick + 3., ruler.top()), Pos2::new(tick + 46., ruler.bottom()));
+                widgets::text_in(
+                    &ruler_painter,
+                    rect,
+                    Align2::LEFT_CENTER,
+                    &format!("{}.{}", u64::from(bar) + 1, count.round() as u32 + 1),
+                    theme::mono_font(number_size),
+                    number_ink.gamma_multiply(0.78),
+                );
+            }
+        }
         if bar % label_every != 0 {
+            if state.beat_width * pos.bar_beats as f32 >= 6. {
+                ruler_painter.vline(x, ruler.y_range(), ruler_tick);
+            }
             continue;
         }
-        let x = x_of(meter.bar_start(bar)).round() + 0.5;
         ruler_painter.vline(x, ruler.y_range(), ruler_tick);
         let label = Rect::from_min_max(Pos2::new(x + 3.0, ruler.top()), Pos2::new(x + 40.0, ruler.bottom()));
         if number_shown {
@@ -998,7 +1036,7 @@ fn show_lanes(
     {
         let free = ui.input(|i| i.modifiers.alt);
         let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
-        let beat = ruler_beat(raw, grid, free);
+        let beat = ruler::position(meter, raw, state.beat_width, state.grid, free).0;
         state.ruler_previous_start = (!timeline.running).then_some(timeline.start_beat);
         if timeline.running {
             let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
@@ -1033,7 +1071,7 @@ fn show_lanes(
     {
         let free = ui.input(|i| i.modifiers.alt);
         let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
-        let to = ruler_beat(raw, grid, free);
+        let to = ruler::position(meter, raw, state.beat_width, state.grid, free).0;
         let tracks: Vec<TrackId> = timeline.lanes.iter().map(|l| l.track).collect();
         let (start, end) = (from.min(to), from.max(to));
         let shift = ui.input(|i| i.modifiers.shift);
@@ -1052,6 +1090,7 @@ fn show_lanes(
             play_from_selection(state, timeline, actions);
         }
     }
+    // Marker edits keep Suhina's nearest edit-grid point, independently of transport placement.
     let beat_at = |x: f32, free: bool, state: &ArrangementViewState| {
         ruler_beat(
             f64::from((x - time.left() + state.scroll.x) / state.beat_width),
@@ -1081,7 +1120,10 @@ fn show_lanes(
         {
             let free = ui.input(|i| i.modifiers.alt);
             let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
-            actions.push(Action::new("transport.jump", json!({ "beats": ruler_beat(raw, grid, free) })));
+            actions.push(Action::new(
+                "transport.jump",
+                json!({ "beats": ruler::position(meter, raw, state.beat_width, state.grid, free).0 }),
+            ));
         }
         handles.push(response.clone());
         // Only the primary button: a middle-button pan that reaches the ruler moves nothing.

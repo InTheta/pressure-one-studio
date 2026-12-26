@@ -65,7 +65,7 @@ impl Mapping {
     }
 
     /// Content beats one project beat plays.
-    fn rate(&self) -> f64 {
+    pub(crate) fn rate(&self) -> f64 {
         match self {
             Self::Linear { rate, .. } => *rate,
             Self::Warp(_) => 1.0,

@@ -8,6 +8,7 @@ use crate::kit::{
 };
 use suhina_engine::model::TrackId;
 
+mod beats;
 mod calibration;
 mod latency;
 mod live_rows;
@@ -28,6 +29,7 @@ enum View {
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
+    beats: beats::Panel,
     calibration: calibration::Reading,
     latency: Option<latency::Proposal>,
     pub(super) preview_peak: Option<f32>,
@@ -373,6 +375,7 @@ impl crate::app::App {
 
     pub(in crate::app) fn studio_navigation(&mut self, ui: &mut Ui, project: &str, timing: &str) {
         self.engineer.navigation(ui, project, timing);
+        self.show_beat_grid(ui);
         if std::mem::take(&mut self.engineer.workspace.open_create) {
             self.open_studio_create(ui.ctx(), None);
         }
@@ -545,6 +548,13 @@ impl Engineer {
                             if response.clicked() {
                                 self.open_workspace(ui.ctx(), page);
                             }
+                        }
+                        if self.workspace.view == View::Arrangement
+                            && choice_word(ui, "Beat grid", "Beat grid", self.workspace.beats.open)
+                                .on_hover_text("Review attacks before splitting stems")
+                                .clicked()
+                        {
+                            self.workspace.beats.open ^= true;
                         }
                         let label = if self.demo.busy() { "Preparing…" } else { "2 min demo" };
                         let entry = button_if(ui, label, !self.demo.busy())
