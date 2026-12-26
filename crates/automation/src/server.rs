@@ -46,6 +46,8 @@ mod export_tests;
 mod preset_confine_tests;
 
 mod audio;
+mod knowledge;
+mod listen;
 mod policy;
 mod studio;
 mod studio_files;
@@ -84,7 +86,13 @@ project.switch and the `project` argument act on the window's tabs. Tool calls w
 connection. Standard project commands cannot open projects from disk or close tabs. Studio editors may list guarded \
 studio.open and studio.close commands. You cannot change the app's settings. You may write \
 inside folders allowed by the person in Settings > Agents and updates (by default the project's folder), and read the project's folder and the \
-browser's library folders. Transport commands play on the window's audio output.";
+browser's library folders. Before choosing sounds, look at what the person has: library.search finds their samples, \
+presets and installed plug-ins, library.folders lists the folders they added and what each is kept for (samples, presets or all files), library.recent and library.pinned what \
+they use, and soundmap.layout gives each analysed sample's kind (kick, snare, hat). Use their instruments and \
+samples before built-in stand-ins; device.addPlugin adds a plug-in and device.loadPreset loads a preset file into \
+it. When library.folders is empty, say in passing that no sample library is added to the browser and carry on with \
+what there is; the person adds folders themselves. Use agent_knowledge for music guides and patterns. \
+Transport commands play on the window's audio output.";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -350,6 +358,24 @@ impl SuhinaMcp {
 #[tool_router]
 impl SuhinaMcp {
     #[tool(
+        description = "Browse the built-in music guides and draft patterns. Omit arguments for the index, give an id to read a guide or pattern, or query to search patterns by words."
+    )]
+    async fn agent_knowledge(&self, Parameters(p): Parameters<knowledge::Lookup>) -> Result<CallToolResult, McpError> {
+        Ok(match knowledge::lookup(p) {
+            Ok(value) => ok_json(&value),
+            Err(message) => fail(message),
+        })
+    }
+
+    #[tool(
+        name = "audio_listen",
+        description = "Request a stereo WAV from an approved desktop connection with audio sharing enabled. For what just played, prefer recent=true (active main output, last 30 seconds, optional before in seconds, no start or other source, no render). Offline: choose one clip, track/group, sample or reference file, or omit all for the mix. start and seconds are source-relative seconds. Up to four seconds per call. Continue at next_start until null. For local measurements use command_run audio.analyze."
+    )]
+    async fn audio_listen(&self, Parameters(p): Parameters<listen::ListenParams>) -> Result<CallToolResult, McpError> {
+        Ok(self.listen(p).await.unwrap_or_else(fail))
+    }
+
+    #[tool(
         description = "Open a Suhina project (.suhina) or a Live Set (.als) below the read root and make it the active project. Returns a summary and the warnings from reading it (unsupported content is skipped, not fatal)."
     )]
     async fn project_open(&self, Parameters(p): Parameters<OpenParams>) -> Result<CallToolResult, McpError> {
@@ -444,6 +470,16 @@ impl SuhinaMcp {
         if let Some(why) = refused(&p.id, p.params.as_ref(), attached) {
             return Err(why);
         }
+        if p.id == "audio.analyze"
+            && let Host::App(app) = &self.host
+        {
+            let (data, params) = listen::prepare(app, p.project, p.params.unwrap_or_else(|| json!({})), None).await?;
+            return tokio::task::spawn_blocking(move || {
+                suhina_session::excerpt::analyze(data, &params).map_err(String::from)
+            })
+            .await
+            .map_err(|e| format!("analysis worker failed: {e}"))?;
+        }
         if p.id == "project.export"
             && let Host::App(app) = &self.host
         {
@@ -485,7 +521,9 @@ impl SuhinaMcp {
         if p.steps.iter().any(|step| step.id.starts_with("studio.")) {
             return Ok(fail("Use command_run for each Studio action and inspect studio.state before the next action"));
         }
-        if self.is_attached() && p.steps.iter().any(|step| step.id == "project.export") {
+        if self.is_attached()
+            && p.steps.iter().any(|step| matches!(step.id.as_str(), "project.export" | "audio.analyze"))
+        {
             let mut results = Vec::new();
             let mut failed = false;
             for step in p.steps {
@@ -681,6 +719,10 @@ impl ExportRequest {
         let workspace = Files::PerProject.workspace(projects, Some(id));
         // Permission changes during preparation apply before any worker can write.
         self.params = confine(&workspace, "project.export", self.params.clone(), None)?;
+        self.gather(projects, id)
+    }
+
+    fn gather(&mut self, projects: &mut Projects, id: ProjectId) -> Result<Option<suhina_session::ExportData>, String> {
         let env = projects.plugin_env();
         let session = projects.get_mut(id).ok_or("the export's project was closed")?;
         session.rack_mut().set_env(env);
@@ -807,7 +849,7 @@ fn annotated(mut tool: Tool) -> Tool {
     let words = tool.name.replace('_', " ");
     let mut chars = words.chars();
     let title = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
-    let read_only = matches!(tool.name.as_ref(), "project_inspect" | "command_list");
+    let read_only = matches!(tool.name.as_ref(), "project_inspect" | "command_list" | "agent_knowledge");
     // Opening replaces the session's project; commands and renders change the project or files.
     let destructive = matches!(tool.name.as_ref(), "project_open" | "command_run" | "command_batch" | "project_render");
     tool.title = Some(title.clone());
@@ -878,6 +920,7 @@ mod refused_tests {
             "audio.setTrackInput",
             "midi.setInput",
             "plugin.setHosting",
+            "plugin.setPresetPlugin",
             "plugin.setEnabled",
             "plugin.setAraEnabled",
             "plugin.setOwned",

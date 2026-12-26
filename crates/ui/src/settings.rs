@@ -614,6 +614,8 @@ pub struct Settings {
     pub agents: bool,
     /// Remember consent only for an OS-verified Codex MCP connection.
     pub trust_local_codex: bool,
+    /// Allow approved MCP clients to request audio excerpts.
+    pub mcp_audio: bool,
     /// Attached agents may write within the project folder, including subfolders.
     pub mcp_project_folder: bool,
     /// Additional write folders granted by the person, including subfolders.
@@ -700,6 +702,7 @@ impl Default for Settings {
             freeze_space_custom: 20,
             agents: false,
             trust_local_codex: false,
+            mcp_audio: false,
             mcp_project_folder: true,
             mcp_write_folders: Vec::new(),
             auto_arm: false,
