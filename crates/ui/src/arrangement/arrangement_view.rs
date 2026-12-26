@@ -1090,15 +1090,13 @@ fn show_lanes(
             play_from_selection(state, timeline, actions);
         }
     }
+    // Marker edits keep Suhina's nearest edit-grid point, independently of transport placement.
     let beat_at = |x: f32, free: bool, state: &ArrangementViewState| {
-        ruler::position(
-            meter,
+        ruler_beat(
             f64::from((x - time.left() + state.scroll.x) / state.beat_width),
-            state.beat_width,
-            state.grid,
+            arrangement_grid(state.grid, state.beat_width, bar_beats),
             free,
         )
-        .0
     };
     // A time-signature change's line on the ruler drags along it to another bar line; it lands
     // on the nearest one, in one undo step (#1259). The line takes clicks too, as the ruler under
