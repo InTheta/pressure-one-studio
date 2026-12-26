@@ -27,6 +27,14 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
+## Why Pressure One
+
+- **Pure Rust real-time engine.** Zero-allocation audio callback, lock-free graph swaps, one render path for live playback and offline WAV export, and native Windows WASAPI and ASIO support.
+- **Sandboxed out-of-process plug-in host.** CLAP, VST3 and VST2 plug-ins run in an isolated host process over shared-memory IPC, so a crashing plug-in never takes down your session.
+- **Warp, beat-grid & attack inspection.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes.
+- **Level-matched mastering A/B.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched playback and sample-accurate delay compensation, while exported masters keep full level.
+- **Open & local-first (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK.
+
 ## From Suno to an editable arrangement
 
 Open **Generation** and search your Suno library in the side browser. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
@@ -92,7 +100,9 @@ The *Sunshine Motel* chain uses the built-in **EQ → Utility → Multiband → 
 | A · Edited mix | −19.99 LUFS | −6.82 dBTP |
 | B · Built-in master | −13.65 LUFS | −1.45 dBTP |
 
-The master was **6.33 dB louder**. Pressure turned it down for playback and compensated for 489 frames of delay. Listen to the snare and the width of the vocal at the switch. The exported master keeps its original level.
+The master was **6.33 dB louder**. Pressure turned it down for playback and compensated for 489 frames of delay (10.2 ms at 48 kHz). Listen to the snare and the width of the vocal at the switch. The exported master keeps its original level.
+
+*Measurement provenance: ITU-R BS.1770-4 / EBU R128 integrated loudness and true peak measured over the full 48 kHz rendered WAVs from the Windows x64 beta 1 build; the 6.33 dB delta uses unrounded LUFS values (`−13.65 − (−19.99) = 6.34` when rounded to two decimals).*
 
 ## Build the fork
 
