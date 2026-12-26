@@ -196,6 +196,17 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     },
 ];
 
+pub(super) fn correct_beat_grid(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    let source = crate::BeatSource::read(session, params, true)?;
+    if !source.eligible {
+        return Err("Correct tempo before splitting or moving stems. Use unwarped audio starting at zero.".into());
+    }
+    if (Args::new(params).f64("expectedBpm")? - session.project().transport.tempo_bpm).abs() > 1e-6 {
+        return Err("Project tempo changed. Review the beat grid again.".into());
+    }
+    set_tempo(session, params)
+}
+
 fn set_tempo(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
     let bpm = Args::new(params).f64("bpm")?;
     if !(20.0..=999.0).contains(&bpm) {

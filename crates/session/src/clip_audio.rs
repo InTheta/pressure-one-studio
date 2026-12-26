@@ -16,7 +16,7 @@ use crate::{CommandError, Session};
 
 /// The clip `params` names, where it is, and the audio region it plays; fails for a clip without
 /// audio, with "only an audio clip {what}"; a selector that names no clip keeps its own error.
-fn audio_clip(
+pub(crate) fn audio_clip(
     session: &Session,
     params: &Value,
     what: &str,

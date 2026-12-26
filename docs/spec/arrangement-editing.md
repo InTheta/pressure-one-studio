@@ -815,7 +815,12 @@ waiting are queued again for the next boundary from the new beat. Time-stretched
 silent until the stretch worker has caught up with the new place (about one block in practice).
 
 **In the Arrangement view** a click on the ruler runs `transport.jump`: the beat under the
-pointer, on [the grid](#the-grid) (Alt held, or the grid `none`: free, to a thousandth of a beat).
+pointer snaps to the visible ruler ticks. At overview zoom it chooses the start of the
+containing bar. Zooming in reveals quarters, eighths, sixteenths and thirty-seconds, then
+finer ticks. It follows meter changes, triplets and snap off independently of the fixed
+clip [grid](#the-grid). Alt or snap off places freely to a thousandth of a beat.
+An attached Pressure agent can preview this with `studio.ruler {beat, free?}` (quarter notes).
+
 The marker is a small triangle hanging from the ruler's lower edge; the playhead is a line through
 the ruler and the lanes, at the marker while stopped (measurements in
 [components](../design/components.md) › Arrangement view). The Stop button and the play/stop key

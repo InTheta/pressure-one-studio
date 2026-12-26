@@ -96,6 +96,28 @@ impl App {
         {
             return Err("Finish the open editor dialog first".into());
         }
+        if id == "studio.ruler" {
+            let raw = params["beat"].as_f64().filter(|x| (0.0..=10_000_000.).contains(x)).ok_or("Expected a beat")?;
+            let meter = self.session().ok_or("Project closed")?.project().transport.meter();
+            let state = &self.arrangement;
+            let (beat, step) = crate::arrangement::arrangement_view::ruler::position(
+                &meter,
+                raw,
+                state.beat_width,
+                state.grid,
+                params["free"].as_bool().unwrap_or(false),
+            );
+            return Ok(json!({"project":target.0,"beat":beat,"step":step}));
+        }
+        if id == "studio.gridPanel" {
+            let open = params["open"].as_bool().ok_or("Expected open")?;
+            self.engineer.workspace.beats.open = open;
+            if open {
+                self.engineer.workspace.view = View::Arrangement;
+            }
+            ctx.request_repaint();
+            return Ok(json!({"open":open}));
+        }
         if matches!(id, "studio.demoOpen" | "studio.demoState" | "studio.demoControl") {
             return self.demo_command(target, id, params);
         }
@@ -249,6 +271,20 @@ mod tests {
         app.frame_ctx = Some(Context::default());
         let target = app.studio_target().unwrap().0;
         (app, target)
+    }
+    #[test]
+    fn ruler_uses_live_zoom_and_respects_the_active_project() {
+        let (mut app, id) = app();
+        app.arrangement.beat_width = 8.;
+        let p = json!({"beat":6.67});
+        assert!(app.studio_command(None, "studio.ruler", &p).is_err());
+        assert_eq!(app.studio_command(Some(id), "studio.ruler", &p).unwrap()["beat"], 4.);
+        app.arrangement.beat_width = 128.;
+        let r = app.studio_command(Some(id), "studio.ruler", &p).unwrap();
+        assert_eq!(r["beat"], 6.625);
+        assert_eq!(r["step"], 0.125);
+        app.studio_command(Some(id), "studio.gridPanel", &json!({"open":true})).unwrap();
+        assert!(app.engineer.workspace.beats.open);
     }
     #[test]
     fn studio_placement_is_project_checked_and_does_not_edit() {

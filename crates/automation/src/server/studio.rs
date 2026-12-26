@@ -138,6 +138,20 @@ pub(super) fn commands() -> Vec<Value> {
             json!({"review":{"type":"string","description":"Current review token from studio.state"},"start":{"type":"number","minimum":0,"maximum":10000000}}),
             json!(["review"]),
         ),
+        (
+            "studio.ruler",
+            "Preview ruler snapping at current zoom in quarter notes. Pass beat to transport.setStart as beats.",
+            "read",
+            json!({"beat":{"type":"number","minimum":0,"maximum":10000000},"free":{"type":"boolean"}}),
+            json!(["beat"]),
+        ),
+        (
+            "studio.gridPanel",
+            "Show or hide the arrangement beat grid review.",
+            "edit",
+            json!({"open":{"type":"boolean"}}),
+            json!(["open"]),
+        ),
         ("studio.waveform", "Read the waveform of a reviewed file.", "read", json!({"file":file}), json!(["file"])),
     ] {
         let mut params =
@@ -236,6 +250,11 @@ fn valid(id: &str, p: &Value) -> bool {
             token(&p["file"], 16)
                 && (single || (fields.len() == 2 && p["seconds"].as_f64().is_some_and(|v| v.is_finite() && v >= 0.)))
         }
+        "studio.ruler" => {
+            p["beat"].as_f64().is_some_and(|b| (0.0..=10_000_000.).contains(&b))
+                && (single || (fields.len() == 2 && p["free"].is_boolean()))
+        }
+        "studio.gridPanel" => single && p["open"].is_boolean(),
         "studio.waveform" => single && token(&p["file"], 16),
         "studio.import" | "studio.placement" => {
             let import = id == "studio.import";
@@ -322,6 +341,11 @@ mod tests {
 
     #[test]
     fn reviewed_media_accepts_only_the_documented_fields() {
+        assert!(valid("studio.ruler", &json!({"beat":7.12,"free":true})));
+        assert!(!valid("studio.ruler", &json!({"beat":-1})));
+        assert!(!valid("studio.ruler", &json!({"beat":1,"other":false})));
+        assert!(valid("studio.gridPanel", &json!({"open":true})));
+        assert!(!valid("studio.gridPanel", &json!({"open":1})));
         assert!(valid("studio.demoOpen", &json!({})));
         assert!(!valid("studio.demoOpen", &json!({"path":"other"})));
         assert!(valid("studio.demoControl", &json!({"action":"status"})));

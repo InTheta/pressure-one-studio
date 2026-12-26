@@ -485,3 +485,23 @@ Pass the exact returned `review` with `play`, `a`, `b`, `stop`, `blind`,
 a reviewed change with permission. Read status again before undo. If an edit
 intervenes, recheck the project and never undo an unrelated edit.
 No agent access is needed to run the guide from the editor.
+
+## Check a cut before splitting stems
+
+In Arrangement, select an unlooped audio clip, open **Beat grid**, enter the bar
+and choose **Check attacks**. The editor checks two quarter notes before the
+boundary by default and one after. Select a hit to set the start, add a marker or
+split the selected clip 12 ms before it. For linked music, review the bass and
+drums separately and use the earliest relevant cut for all stems.
+
+With MCP, read project.clips and call clip.beatGrid with the clip ID and around
+in zero-based quarter notes (64 for bar 17 in 4/4). Optional lookback is 0.125
+to 16. Review transients, source seconds, pickup and safe_split_beat before using
+clip.split. The pickup is a candidate, not a downbeat classification. A null
+source_bpm means there was no reliable pulse between 60 and 210 BPM.
+For aligned unwarped stems at zero, clip.correctBeatGrid takes clip, expectedBpm
+and bpm. It changes constant project tempo with undo. It does not warp audio or
+move a pickup onto the bar. Review again after a tempo change. Tempo maps and
+looped clips are excluded. In an attached editor, studio.gridPanel takes open
+and studio.ruler takes beat and optional free. Send the returned beat as beats
+to transport.jump for the same seek as a ruler click.
