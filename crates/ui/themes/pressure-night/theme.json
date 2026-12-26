@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "Pressure Night",
+  "author": "Pressure One",
+  "description": "Graphite panels, blue focus, violet selection and mint playback for late sessions.",
+  "swatch": "var(--window-background)",
+  "color-scheme": "dark"
+}
