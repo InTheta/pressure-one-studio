@@ -21,6 +21,12 @@ mod studio;
 mod workspaces;
 use studio::Page;
 
+fn review_button(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
+    let response = crate::kit::controls::button_if(ui, label, enabled);
+    studio::show_focus(ui, &response);
+    response
+}
+
 fn key() -> egui::Id {
     egui::Id::unique("pressure-open")
 }
@@ -127,7 +133,7 @@ impl Health {
         ui.small(&self.description);
         let [under, late, busy, render] = self.delta();
         let status = if under + late + busy + render == 0 { "Audio diagnostics" } else { "Check audio timing" };
-        ui.collapsing(status, |ui| {
+        let diagnostics = ui.collapsing(status, |ui| {
             ui.label(&self.timings);
             ui.label(format!("Captured playback · {under} underruns, {render} late renders"));
             ui.label(format!("Plug-ins · {late} late, {busy} unsent"));
@@ -138,6 +144,7 @@ impl Health {
             }
             ui.small("Output latency includes queued mix audio. These are sampled counters.");
         });
+        studio::show_focus(ui, &diagnostics.header_response);
     }
 }
 fn role(s: &str) -> &'static str {
@@ -211,6 +218,18 @@ fn review(payload: Value) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout)
         .map_err(|_| "Review failed. Check the provider installation and sign-in.".into())
 }
+const MIX_PROMPTS: [(&str, &str); 3] = [
+    ("Balance", "Review the active tracks for level outliers. Suggest minimal fader changes and explain the tradeoff."),
+    (
+        "Bass and drums",
+        "Compare bass and drum levels. Preserve drum attack and bass headroom. Identify checks that require listening.",
+    ),
+    (
+        "Master plan",
+        "Leave all faders unchanged. Suggest a short, conditional Main chain using EQ, Utility width, Multiband, Limiter or Ozone. Explain what to listen for before each insert.",
+    ),
+];
+
 const PROVIDERS: [&str; 3] = ["Codex", "Claude Code", "OpenRouter"];
 
 struct Song {
@@ -492,12 +511,9 @@ impl Engineer {
         ui.horizontal_wrapped(|ui| {
             let msg =
                 self.status.as_ref().map(|v| v[name].as_str().unwrap_or("Unavailable")).unwrap_or("Checking sign-in…");
-            ui.small(msg);
+            crate::kit::controls::note(ui, msg);
             if self.checking.is_none()
-                && (self.status.is_none()
-                    || crate::kit::controls::button_named(ui, "↻", "Refresh provider status")
-                        .on_hover_text("Refresh provider status")
-                        .clicked())
+                && (self.status.is_none() || studio::Action::RefreshProvider.draw(ui, true).clicked())
             {
                 let (tx, rx) = channel();
                 if std::thread::Builder::new()
@@ -689,13 +705,17 @@ impl Engineer {
         let b = s.comparing_mix();
         let mut done = false;
         ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(!b, "A   Original").clicked()
+            let original = crate::kit::controls::choice(ui, "A   Original", !b);
+            studio::show_focus(ui, &original);
+            if original.clicked()
                 && b
                 && let Err(err) = self.audition(s, false)
             {
                 self.note = err;
             }
-            if ui.add_enabled(count > 0, egui::Button::selectable(b, "B   Preview")).clicked()
+            let preview = ui.add_enabled_ui(count > 0, |ui| crate::kit::controls::choice(ui, "B   Preview", b)).inner;
+            studio::show_focus(ui, &preview);
+            if preview.clicked()
                 && !b
                 && let Err(err) = self.audition(s, true)
             {
@@ -709,13 +729,13 @@ impl Engineer {
             ui.small("Live fader comparison · no loudness matching");
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(count > 0, egui::Button::new(format!("Apply ({count})"))).clicked() {
+            if review_button(ui, &format!("Apply ({count})"), count > 0).clicked() {
                 match self.apply(s) {
                     Ok(()) => done = true,
                     Err(err) => self.note = err,
                 }
             }
-            if ui.add_enabled(count > 0, egui::Button::new("Discard")).clicked() {
+            if review_button(ui, "Discard", count > 0).clicked() {
                 match self.audition(s, false) {
                     Ok(()) => {
                         for r in &mut self.rows {
@@ -726,8 +746,7 @@ impl Engineer {
                     Err(err) => self.note = err,
                 }
             }
-            if ui
-                .add_enabled(count > 0, egui::Button::new("Pin mix"))
+            if review_button(ui, "Pin mix", count > 0)
                 .on_hover_text("Keep up to four variations for this capture")
                 .clicked()
             {
@@ -736,9 +755,9 @@ impl Engineer {
         });
         if !self.versions.is_empty() {
             ui.horizontal_wrapped(|ui| {
-                ui.small("Recall");
+                crate::kit::controls::note(ui, "Recall");
                 for (i, (label, v)) in self.versions.iter().enumerate() {
-                    if ui.add_enabled(!b, egui::Button::new(format!("Mix {}", i + 1))).on_hover_text(label).clicked() {
+                    if review_button(ui, &format!("Mix {}", i + 1), !b).on_hover_text(label).clicked() {
                         for (r, delta) in self.rows.iter_mut().zip(v) {
                             r.delta = *delta;
                         }
@@ -916,7 +935,7 @@ impl Engineer {
         ui.small(format!("{} tracks   /   {} readings", s.project().tracks.len(), self.frames.len()));
         if self.rows.is_empty() {
             ui.label("Play a section, then review its levels. Audio stays on this computer.");
-            if ui.add_enabled(self.frames.len() >= 6, egui::Button::new("Analyze playback")).clicked() {
+            if review_button(ui, "Analyze playback", self.frames.len() >= 6).clicked() {
                 self.analyze(s);
             }
         } else {
@@ -925,7 +944,7 @@ impl Engineer {
         if !s.comparing_mix()
             && self.waiting.is_none()
             && !self.frames.is_empty()
-            && ui.button("Measure again").clicked()
+            && review_button(ui, "Measure again", true).clicked()
         {
             self.reset_capture(key);
         }
@@ -941,70 +960,67 @@ impl Engineer {
             ui.ctx().request_repaint_after(Duration::from_millis(250));
         } else {
             ui.add_enabled_ui(!s.comparing_mix(), |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            for (label,task) in [
-                                ("Balance", "Review the active tracks for level outliers. Suggest minimal fader changes and explain the tradeoff."),
-                                ("Bass and drums", "Compare bass and drum levels. Preserve drum attack and bass headroom. Identify checks that require listening."),
-                                ("Master plan", "Leave all faders unchanged. Suggest a short, conditional Main chain using EQ, Utility width, Multiband, Limiter or Ozone. Explain what to listen for before each insert.")
-                            ] {
-                                if crate::kit::controls::button(ui,label).clicked(){
-                                    self.request=task.into();
-                                    self.consent=false;
-                                }
-                            }
-                        });
-                        ui.label("Mix request");
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.request)
-                                .desired_rows(2)
-                                .desired_width(f32::INFINITY)
-                                .char_limit(500)
-                                .hint_text("Sub Clean -0.5   or   ask AI about the kick and bass"),
-                        );
-                        if ui
-                            .button("Stage local trim")
-                            .on_hover_text("Full track name followed by a signed dB amount")
-                            .clicked()
-                        {
-                            self.trim();
-                        }
-                        ui.checkbox(
-                            &mut self.consent,
-                            format!("Share request, IDs, roles and levels with {provider}. Uses plan or credits."),
-                        );
-                        if ui
-                            .add_enabled(
-                                self.consent
-                                    && self.status.as_ref().is_some_and(|v| {
-                                        v[provider].as_str().is_some_and(|m| m.starts_with("Connected"))
-                                    }),
-                                egui::Button::new(format!("Ask {provider}")),
-                            )
-                            .clicked()
-                        {
-                            let tracks: Vec<_> = self
-                                .rows
-                                .iter()
-                                .map(
-                                    |r| json!({"id":r.id,"role":r.role,"protected":r.locked,"rms":r.rms,"peak":r.peak}),
-                                )
-                                .collect();
-                            let payload = self.payload(provider, tracks);
-                            let (tx, rx) = channel();
+                ui.horizontal_wrapped(|ui| {
+                    for (label, task) in MIX_PROMPTS {
+                        if review_button(ui, label, true).clicked() {
+                            self.request = task.into();
                             self.consent = false;
-                            if std::thread::Builder::new()
-                                .name("pressure-review".into())
-                                .spawn(move || {
-                                    let _ = tx.send(review(payload));
-                                })
-                                .is_ok()
-                            {
-                                self.waiting = Some(rx);
-                            } else {
-                                self.note = "Could not start reviewer.".into();
-                            }
                         }
-                    });
+                    }
+                });
+                ui.label("Mix request");
+                let request = crate::kit::widgets::text_area(
+                    ui,
+                    egui::TextEdit::multiline(&mut self.request)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(500)
+                        .hint_text("Sub Clean -0.5   or   ask AI about the kick and bass"),
+                );
+                request
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Mix request"));
+                studio::show_focus(ui, &request);
+                if request.changed() {
+                    self.consent = false;
+                }
+                if review_button(ui, "Stage local trim", true)
+                    .on_hover_text("Full track name followed by a signed dB amount")
+                    .clicked()
+                {
+                    self.trim();
+                }
+                ui.small(format!("Share request, IDs, roles and levels with {provider}. Uses plan or credits."));
+                let consent = crate::kit::controls::check_box(ui, "Allow mix review", self.consent);
+                studio::show_focus(ui, &consent);
+                if consent.clicked() {
+                    self.consent = !self.consent;
+                }
+                let ready = self
+                    .status
+                    .as_ref()
+                    .is_some_and(|v| v[provider].as_str().is_some_and(|m| m.starts_with("Connected")));
+                if review_button(ui, &format!("Ask {provider}"), self.consent && ready).clicked() {
+                    let tracks: Vec<_> = self
+                        .rows
+                        .iter()
+                        .map(|r| json!({"id":r.id,"role":r.role,"protected":r.locked,"rms":r.rms,"peak":r.peak}))
+                        .collect();
+                    let payload = self.payload(provider, tracks);
+                    let (tx, rx) = channel();
+                    self.consent = false;
+                    if std::thread::Builder::new()
+                        .name("pressure-review".into())
+                        .spawn(move || {
+                            let _ = tx.send(review(payload));
+                        })
+                        .is_ok()
+                    {
+                        self.waiting = Some(rx);
+                    } else {
+                        self.note = "Could not start reviewer.".into();
+                    }
+                }
+            });
             let count = self.rows.iter().filter(|r| r.delta != 0.).count();
             applied = self.compare_controls(ui, s, count);
             ui.small("Drag dB to adjust. Ctrl+Z undoes the group.");
@@ -1018,18 +1034,24 @@ impl Engineer {
                         ui.small(format!("{:.2} → {:.2} dB", r.db, r.db + r.delta));
                     }
                     ui.horizontal_wrapped(|ui| {
-                        ui.small(format!("{:.1} RMS   {:.1} peak", r.rms, r.peak));
+                        crate::kit::controls::note(ui, &format!("{:.1} RMS   {:.1} peak", r.rms, r.peak));
                         if r.locked {
                             ui.small("Protected");
                         } else {
-                            ui.add_enabled(
-                                !s.comparing_mix() && self.waiting.is_none(),
-                                egui::DragValue::new(&mut r.delta)
-                                    .speed(0.1)
-                                    .range(-2.0..=2.0)
-                                    .fixed_decimals(1)
-                                    .suffix(" dB"),
-                            );
+                            let delta = ui
+                                .add_enabled_ui(!s.comparing_mix() && self.waiting.is_none(), |ui| {
+                                    crate::kit::widgets::number_input(
+                                        ui,
+                                        None,
+                                        egui::DragValue::new(&mut r.delta)
+                                            .speed(0.1)
+                                            .range(-2.0..=2.0)
+                                            .fixed_decimals(1)
+                                            .suffix(" dB"),
+                                    )
+                                })
+                                .inner;
+                            studio::show_focus(ui, &delta);
                         }
                     });
                     ui.separator();

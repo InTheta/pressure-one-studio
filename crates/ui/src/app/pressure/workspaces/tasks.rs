@@ -12,6 +12,7 @@ pub(super) struct Task {
     target: Target,
     request: String,
     provider: String,
+    settings: String,
     pub(super) connection: Option<u64>,
     cancel: Option<Sender<()>>,
     progress: Receiver<String>,
@@ -32,6 +33,7 @@ impl Workspace {
                 target,
                 request: "demo-12-stems".into(),
                 provider: "Codex".into(),
+                settings: "CLI default · low".into(),
                 connection: None,
                 cancel: Some(channel().0),
                 progress: channel().1,
@@ -81,7 +83,7 @@ impl Task {
         Receipt {
             target: self.target,
             title: format!("{} · {} · Tab {} · {}", self.provider, status, self.target.0, self.request),
-            detail,
+            detail: format!("Requested: {}\n{detail}", self.settings),
         }
     }
 }
@@ -171,14 +173,16 @@ impl Workspace {
         let request = random_id()?;
         let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
             "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
-        if let Some(options) = &self.cli_options {
-            let model = options.model.trim();
-            if model.starts_with('-') || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
-                return Err("Use a model ID with letters, digits, dots, underscores or hyphens.".into());
-            }
+        let settings = if let Some(options) = &self.cli_options {
+            let model = options.model(provider)?;
             let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
             payload["cli_options"] = json!({"model":model,"effort":effort});
-        }
+            format!("{} · {effort}", model_label(Some(model)))
+        } else if provider == "OpenRouter" {
+            format!("{ROUTER_DEFAULT} · default reasoning")
+        } else {
+            "CLI default · default reasoning".into()
+        };
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
@@ -195,6 +199,7 @@ impl Workspace {
             target,
             request,
             provider: provider.to_owned(),
+            settings,
             connection: None,
             cancel: Some(cancel),
             progress,
@@ -248,7 +253,9 @@ impl Workspace {
     pub(super) fn task_button(&mut self, ui: &mut Ui) {
         if let Some(task) = &self.task {
             ui.label(format!("{} · Tab {}", task.phase, task.target.0));
-            if button_if(ui, "Cancel task", task.cancel.is_some()).clicked() {
+            let cancel = button_if(ui, "Cancel task", task.cancel.is_some());
+            show_focus(ui, &cancel);
+            if cancel.clicked() {
                 self.cancel_task();
             }
         }
@@ -328,6 +335,7 @@ mod tests {
             target: TARGET,
             request: "public-id".into(),
             provider: "Codex".into(),
+            settings: "CLI default · low".into(),
             connection: None,
             cancel: Some(cancel),
             progress,
@@ -392,6 +400,7 @@ mod tests {
         let task = f.engineer.workspace.task.as_ref().unwrap();
         let mut v = verified();
         assert!(task.receipt(Ok(v.clone())).title.contains("Verified"));
+        assert!(task.receipt(Ok(v.clone())).detail.contains("CLI default · low"));
         v["receipts"][0]["outcome"] = json!("uncertain");
         assert!(task.receipt(Ok(v.clone())).title.contains("Partial"));
         for key in ["request_id", "provider", "project"] {

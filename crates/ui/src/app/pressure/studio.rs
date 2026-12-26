@@ -37,6 +37,8 @@ pub(super) fn show_focus(ui: &Ui, response: &egui::Response) {
 pub(super) enum Action {
     Add,
     Refresh,
+    RefreshProvider,
+    ClearDraft,
     Search,
     Link,
 }
@@ -48,6 +50,8 @@ impl Action {
         let (label, hint) = match self {
             Self::Add => ("Add to arrangement", "Add to arrangement, one new track per file, warp off"),
             Self::Refresh => ("Refresh", "Refresh local takes"),
+            Self::RefreshProvider => ("Refresh provider status", "Refresh provider status"),
+            Self::ClearDraft => ("Clear draft", "Clear draft"),
             Self::Search => ("Search", "Search Suno songs"),
             Self::Link => ("Link file", "Show or hide the local audio file path"),
         };
@@ -71,7 +75,11 @@ impl Action {
                 line(1., 3., 8., 3.);
                 line(4.5, -0.5, 4.5, 6.5);
             }
-            Self::Refresh => {
+            Self::ClearDraft => {
+                line(-5., -5., 5., 5.);
+                line(-5., 5., 5., -5.);
+            }
+            Self::Refresh | Self::RefreshProvider => {
                 let arc = (0..=24)
                     .map(|i| {
                         let angle = i as f32 * 0.22;

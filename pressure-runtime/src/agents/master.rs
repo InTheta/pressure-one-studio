@@ -191,7 +191,7 @@ pub(crate) fn ask(v: &V) -> R<V> {
     let dir = tempfile::tempdir()?;
     let scope = json!({"live":false,"master":true,"capture":input});
     fs::write(dir.path().join("scope.json"), serde_json::to_vec(&scope)?)?;
-    let raw = cli_provider(name, dir.path(), &["master_context"], PROMPT, CliOptions::DEFAULT, || false)?;
+    let raw = cli_provider(name, dir.path(), &["master_context"], PROMPT, TaskOptions::DEFAULT, || false)?;
     if fs::read_to_string(dir.path().join("read"))? != input["capture_id"] {
         return Err("Missing context read".into());
     }
