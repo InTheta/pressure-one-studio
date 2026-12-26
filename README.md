@@ -1,57 +1,117 @@
-# Pressure Studio
+<h1 align="center">Pressure One</h1>
 
-A Rust DAW for taking separate stems through arrangement, mixing and mastering.
-Pressure builds on [Suhina](https://github.com/suhina-daw/suhina-daw). Work in the
-timeline yourself or let an approved agent operate the same project through MCP.
+<p align="center">
+  <strong>Give your agent a track to work on. Keep every edit on the timeline.</strong><br>
+  An open-source Rust DAW built on <a href="https://github.com/suhina-daw/suhina-daw">Suhina</a>, with live MCP control for Codex and Claude Code.
+</p>
 
-[Pressure source](https://github.com/InTheta/suhina-daw/tree/pressure) · [Windows setup and MCP](pressure-runtime/README.md) · [Mixer review](docs/spec/pressure.md)
+<p align="center">
+  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-0.1.0-beta.1-windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
+  <a href="#connect-an-agent">Connect an agent</a>
+</p>
 
-## Try a session
+[![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
 
-Open **2 min demo** to explore a local project without a provider account.
-For your own music, work on a copy and keep the recordings alongside the project.
+> Find *Sunshine Motel* in Suno. Load the 12 stems. Cut the drums for two bars, repeat half a beat of the vocal four times and fade the repeats. Bring the kick back on bar nine. Master it and let me compare at the same loudness.
 
-| Workspace | What you can do |
+**[Sunshine Motel · 1080p MP4 · 15 MB](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)** — At **0:30** watch the cuts land. At **0:49** hear the break. At **1:15** compare the mix and master.
+
+The video records the running Windows beta, named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
+
+## Try it in two minutes
+
+1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-0.1.0-beta.1-windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
+2. Choose **2 min demo** to open *Night Signal* offline. No provider account, plug-in purchase or audio upload is needed.
+3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
+
+This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-v0.1.0-beta.1) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
+
+## From Suno to an editable arrangement
+
+Open **Generation** and search your Suno library in the side browser. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
+
+![Pressure's native Suno browser listing the Sunshine Motel stems alongside the Codex command feed](assets/pressure-one/suno.png)
+
+For *Sunshine Motel*, we used an existing Suno export and verified all 12 WAVs against Take 1 in the original ZIP. The agent removed the stereo guide before loading the stems. The video uses no new generation or paid split. Online generation, stem access and downloads depend on your provider account and may use credits.
+
+### Keep the kick intact
+
+Tempo and downbeat position are separate decisions. Select the drum stem, open **Beat grid**, choose the bar and press **Check attacks**. Check the bass too. A pickup can start before the kick.
+
+In this session, the kick landed about **67 ms late** at bar nine. Codex moved all twelve stems together, checked the attack again, then cut the drums and bass at different points. The four green clips below are copies of one vocal slice. Drag any one of them to change the rhythm.
+
+![Four green vocal chops in the live arrangement and the ten volume points sent by Codex](assets/pressure-one/codex.png)
+
+## MCP first, in the same project
+
+Pressure exposes the open session through the **Model Context Protocol (MCP)**. An approved agent can read clip IDs, change real tracks and check the result. You can follow along in the editor, take over by hand or undo an edit. No mouse coordinates or screen scraping are needed to control the DAW.
+
+| What you ask for | What the agent uses |
 | --- | --- |
-| Arrangement | Audition local WAVs, load stems on separate tracks, cut, loop and reverse clips. Zoom the ruler to place playback from whole bars down to 1/32 notes and finer. Hold Alt for free placement. |
-| Generation | Browse Suno material, preview available stems, prepare drafts and bring downloaded audio into the arrangement. Availability depends on sign-in and provider access. |
-| Agents | Connect Codex, Claude Code or OpenRouter. Review proposed changes, compare mixes and grant a task access to the current project. F10 opens the compact mix engineer. |
-| Mastering | Compare built-in EQ, stereo width, multiband dynamics and limiting with installed plug-ins. Review gain-matched playback, meters, history and exports. Ozone requires a separate installation and licence. |
+| “Find my song and load the stems.” | `studio.browser.open` searches Suno. `clip.addFiles` puts prepared files on separate tracks. |
+| “Check the drop before cutting.” | `clip.beatGrid` reports attacks and candidate split points. `studio.ruler` previews grid placement. |
+| “Chop that vocal and fade the repeats.” | `clip.split`, `clip.duplicate` and `automation.addPoint` create editable clips and a volume envelope. |
+| “Let me hear the master at the same level.” | `device.add` and `device.setParam` build the chain. `project_render` exports WAVs. `studio.masterLoad` and `studio.masterControl` compare them. |
 
-### Protect the pickup
+### Connect an agent
 
-A kick or bass note can start before a bar line. Select a drum stem, open **Beat grid**,
-choose the bar and press **Check attacks**. Repeat on bass. Audition the earliest relevant hit
-and keep the lead-in before splitting. For aligned unwarped stems at zero, you can correct
-project tempo before cutting while preserving playback speed.
+**Inside Pressure**, enable agent access in Settings and open **Agents**. Choose Codex, Claude Code or OpenRouter. Read what the task will share, approve the scope and review the result. Codex and Claude Code need their own installed, signed-in clients. OpenRouter requires a key. Local analysis and sharing audio are separate choices.
 
-Agents can do this through MCP. Verify the target with `project.list` and `project.info`,
-then read `project.clips` for IDs. For bar 17 in 4/4, call `clip.beatGrid` with
-`{"clip":42,"around":64}`, replacing 42 with the actual clip ID. Review the attacks before
-passing a chosen `safe_split_beat` to `clip.split`. Use `studio.ruler` to preview placement
-in an attached editor. Audio sharing is a separate opt-in from local analysis.
+<img src="assets/pressure-one/agents.png" alt="Native Agents panel showing Codex connected to Sunshine Motel, the task input and the Allow this task control" width="720">
 
-## Build Pressure
+**From an external MCP client**, register the bundled CLI as a stdio server. Use the absolute path where you extracted the beta. For clients that accept JSON, an example is below.
 
-Use the `pressure` branch of this fork. Install the upstream platform dependencies, then build
-the editor and companion programs.
+```json
+{
+  "mcpServers": {
+    "pressure_live": {
+      "command": "C:\\Pressure\\suhina-cli.exe",
+      "args": ["mcp", "--attach"]
+    }
+  }
+}
+```
+
+Open the editor and review the connection prompt. Start with a read-only request.
+
+> List my open projects. Confirm the active project ID and file path. Find the drum and bass clips and report the earliest attack near bar nine. Make no changes.
+
+The client can use `command_list` to discover supported commands and `command_run` to call them. Check `project.list` and `project.info` first, then use the verified project ID and the clip IDs from `project.clips`. In 4/4, bar nine begins at beat 32. Recheck the target after changing tabs or restarting the editor.
+
+[Runtime and provider setup](pressure-runtime/README.md) · [Command reference](docs/commands.md) · [Mixer review and undo](docs/spec/pressure.md)
+
+## Judge the master by ear
+
+The *Sunshine Motel* chain uses the built-in **EQ → Utility → Multiband → Limiter**. It keeps the low end mono below 115 Hz and widens the rest. You can also load compatible plug-ins such as Ozone if you own and install them separately.
+
+![Mastering workspace comparing the two rendered WAV files with matched playback enabled](assets/pressure-one/master.png)
+
+| Full render | Integrated loudness | True peak |
+| --- | ---: | ---: |
+| A · Edited mix | −19.99 LUFS | −6.82 dBTP |
+| B · Built-in master | −13.65 LUFS | −1.45 dBTP |
+
+The master was **6.33 dB louder**. Pressure turned it down for playback and compensated for 489 frames of delay. Listen to the snare and the width of the vocal at the switch. The exported master keeps its original level.
+
+## Build the fork
+
+Use this repository’s **pressure** branch and the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
 
 ```sh
 cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
 cargo build --locked --manifest-path pressure-runtime/Cargo.toml
 ```
 
-Follow the [companion setup](pressure-runtime/README.md) to assemble the Windows package.
-Keep the worker and CLI beside the editor to enable Studio and connect to its MCP endpoint.
-Online services may charge for generation or downloads. Local editing and rendering work offline.
+Pressure One builds on Suhina’s clip launcher, arrangement, audio engine and MCP support. The fork adds the Studio workspaces, provider integrations, scoped agent tasks and mastering comparisons shown here. Upstream installers do not include the fork’s features.
 
-**Downloads** · Check [this fork’s releases](https://github.com/InTheta/suhina-daw/releases)
-for published Pressure builds. The links and badges below belong to upstream Suhina.
-Its installers do not include Pressure Studio.
-
-GPL-3.0-or-later · [License](LICENSE) · [Notices](NOTICE) · [Credits](ATTRIBUTION.md)
+Software licensed under GPL-3.0-or-later · [License](LICENSE) · [Notices](NOTICE) · [Credits](ATTRIBUTION.md)
 
 ---
+
+<details>
+<summary><strong>Upstream Suhina README</strong> · Features, platform dependencies and contributor guides</summary>
+
 
 ## Upstream Suhina
 
@@ -406,3 +466,5 @@ render loop, reverse, slice, granular and tempo graphs using one shared resident
 
 Suhina is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE).
 Contributions are licensed the same way.
+
+</details>
