@@ -74,7 +74,13 @@ impl Task {
             };
             let message = value["message"].as_str().unwrap_or_default();
             let actions = value["actions"].as_str().unwrap_or_default();
-            (status, format!("{message}\n{actions}").chars().take(32768).collect::<String>())
+            let selection = &value["requested_options"];
+            let model = selection["model"].as_str().filter(|id| !id.is_empty()).unwrap_or("CLI default");
+            let requested = selection["effort"]
+                .as_str()
+                .map(|e| format!("Requested {model} · reasoning {e}\n"))
+                .unwrap_or_default();
+            (status, format!("{requested}{message}\n{actions}").chars().take(32768).collect::<String>())
         } else {
             ("Unverified", "No matching final receipt. Check changes before running another task.".into())
         };
@@ -171,14 +177,8 @@ impl Workspace {
         let request = random_id()?;
         let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
             "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
-        if let Some(options) = &self.cli_options {
-            let model = options.model.trim();
-            if model.starts_with('-') || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
-                return Err("Use a model ID with letters, digits, dots, underscores or hyphens.".into());
-            }
-            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
-            payload["cli_options"] = json!({"model":model,"effort":effort});
-        }
+        let options = self.options.get(provider).filter(|_| self.options_valid).ok_or("Check live model selection")?;
+        payload["cli_options"] = json!({"model":options.model,"effort":options.effort});
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
@@ -391,6 +391,8 @@ mod tests {
         f.engineer.reset_capture(Some((Some(7), 42)));
         let task = f.engineer.workspace.task.as_ref().unwrap();
         let mut v = verified();
+        v["requested_options"] = json!({"model":"opus","effort":"high"});
+        assert!(task.receipt(Ok(v.clone())).detail.contains("Requested opus · reasoning high"));
         assert!(task.receipt(Ok(v.clone())).title.contains("Verified"));
         v["receipts"][0]["outcome"] = json!("uncertain");
         assert!(task.receipt(Ok(v.clone())).title.contains("Partial"));

@@ -157,10 +157,10 @@ fn http() -> ureq::Agent {
         .into()
 }
 fn router(body: V) -> R<ureq::Body> {
-    let r = http()
-        .post("https://openrouter.ai/api/v1/chat/completions")
-        .header("Authorization", format!("Bearer {}", key()?))
-        .send_json(body)?;
+    post_chat("https://openrouter.ai/api/v1/chat/completions", &key()?, body)
+}
+fn post_chat(url: &str, token: &str, body: V) -> R<ureq::Body> {
+    let r = http().post(url).header("Authorization", format!("Bearer {token}")).send_json(body)?;
     if r.status().as_u16() != 200 {
         return Err("OpenRouter failed".into());
     }
@@ -169,7 +169,7 @@ fn router(body: V) -> R<ureq::Body> {
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
         "status" => Ok(
-            json!({"cli_task_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
+            json!({"last_live":home().ok().map(|base|agents::last_live(&base)),"live_models":agents::catalog(),"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),

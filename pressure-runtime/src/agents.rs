@@ -213,6 +213,86 @@ fn model_json(raw: &str) -> R<V> {
         raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim(),
     )?)
 }
+// Persist only a validated model and effort, never prompts or approval.
+fn preference(base: &Path, name: &str) -> R<PathBuf> {
+    let file = match name {
+        "Codex" => "codex.json",
+        "Claude Code" => "claude.json",
+        "OpenRouter" => "openrouter.json",
+        _ => return Err("Unknown provider".into()),
+    };
+    Ok(base.join("live-models").join(file))
+}
+
+fn remember(base: &Path, name: &str, options: CliOptions<'_>) -> R<()> {
+    let path = preference(base, name)?;
+    let dir = base.join("live-models");
+    fs::create_dir_all(&dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(&mut temp, &json!({"model":options.model,"effort":options.effort}))?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+pub(super) fn last_live(base: &Path) -> V {
+    let mut saved = json!({});
+    for name in ["Codex", "Claude Code", "OpenRouter"] {
+        if let Some(v) = preference(base, name)
+            .ok()
+            .and_then(|path| fs::File::open(path).ok())
+            .and_then(|f| serde_json::from_reader::<_, V>(f.take(512)).ok())
+            && let (Some(model), Some(effort)) = (v["model"].as_str(), v["effort"].as_str())
+            && model.len() <= 96
+            && effort.len() <= 16
+        {
+            saved[name] = json!({"model":model,"effort":effort});
+        }
+    }
+    saved
+}
+
+// Local discovery only. Never probe an account or send a prompt to populate the picker.
+pub(super) fn catalog() -> V {
+    let common = json!(["low", "medium", "high"]);
+    let mut models = json!({
+        "Codex":{"":[]},
+        "Claude Code":{"":[],"sonnet":common,"opus":common,"haiku":[]},
+        "OpenRouter":{"openai/gpt-5-mini":common,"openai/gpt-5":common,"openai/gpt-4.1-mini":[]}
+    });
+    let root = env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home().ok()?.parent()?.parent().map(|p| p.join(".codex")));
+    if let Some(cache) = root
+        .and_then(|r| fs::File::open(r.join("models_cache.json")).ok())
+        .and_then(|f| serde_json::from_reader::<_, V>(f.take(8_388_608)).ok())
+    {
+        for item in cache["models"].as_array().into_iter().flatten().take(64) {
+            let Some(id) = item["slug"].as_str() else { continue };
+            if item["visibility"] == "hide"
+                || id.is_empty()
+                || id.len() > 96
+                || id.starts_with('-')
+                || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                continue;
+            }
+            models["Codex"][id] = V::Array(
+                item["supported_reasoning_levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r["effort"].as_str())
+                    .filter(|e| {
+                        matches!(*e, "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent")
+                    })
+                    .map(V::from)
+                    .collect(),
+            );
+        }
+    }
+    models
+}
+
 #[derive(Clone, Copy)]
 struct CliOptions<'a> {
     model: &'a str,
@@ -224,24 +304,33 @@ impl CliOptions<'_> {
 
     fn parse<'a>(name: &str, request: &'a V) -> R<CliOptions<'a>> {
         let Some(options) = request.get("cli_options") else { return Ok(CliOptions::DEFAULT) };
-        if !matches!(name, "Codex" | "Claude Code") {
-            return Err("CLI options require a CLI provider".into());
-        }
         let model = options["model"].as_str().ok_or("Expected model ID")?;
         let effort = options["effort"].as_str().ok_or("Expected reasoning effort")?;
-        if !matches!(effort, "low" | "medium" | "high")
-            || model.len() > 96
-            || model.starts_with('-')
-            || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        let models = catalog();
+        let levels = &models[name][model];
+        if !levels.is_array()
+            || (effort != "default" && !levels.as_array().is_some_and(|items| items.iter().any(|item| item == effort)))
         {
-            return Err("Invalid CLI task options".into());
+            return Err("Unsupported model or effort. Refresh provider status.".into());
         }
         Ok(CliOptions { model, effort })
+    }
+
+    fn router_body(self, messages: V) -> V {
+        let mut body = json!({"model":if self.model.is_empty() {"openai/gpt-5-mini"} else {self.model},
+            "provider":{"require_parameters":true},"response_format":{"type":"json_object"},"messages":messages});
+        if !self.model.is_empty() && self.effort != "default" {
+            body["reasoning"] = json!({"effort":self.effort});
+        }
+        body
     }
 
     fn apply(self, command: &mut Command, name: &str) {
         if !self.model.is_empty() {
             command.args(["--model", self.model]);
+        }
+        if self.effort == "default" {
+            return;
         }
         if name == "Codex" {
             command.arg("-c").arg(format!("model_reasoning_effort={:?}", self.effort));
@@ -273,7 +362,7 @@ fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, o
         } else {
             MIX.into()
         };
-        let body = json!({"model":"openai/gpt-5-mini","response_format":{"type":"json_object"},"messages":[{"role":"system","content":system},{"role":"user","content":json!({"request":text,"context":input}).to_string()}]});
+        let body = options.router_body(json!([{"role":"system","content":system},{"role":"user","content":json!({"request":text,"context":input}).to_string()}]));
         if cancelled() {
             return Err("Cancelled".into());
         }
@@ -404,6 +493,9 @@ pub fn ask(v: &V, live: bool) -> R<V> {
     let job = if live { Some(Job::open(v)?) } else { None };
     if let Some(job) = &job {
         job.progress("Connecting")?;
+        if v.get("cli_options").is_some() {
+            let _ = home().and_then(|base| remember(&base, name, options));
+        }
     }
     let dir = tempfile::tempdir()?;
     let base = dir.path();
@@ -423,7 +515,9 @@ pub fn ask(v: &V, live: bool) -> R<V> {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
-        return Ok(job::report(v, base, job.cancelled(), result));
+        let mut report = job::report(v, base, job.cancelled(), result);
+        report["requested_options"] = v["cli_options"].clone();
+        return Ok(report);
     }
     if !read {
         return Err("No capture".into());
@@ -479,13 +573,71 @@ mod cli_task_tests {
             CliOptions::parse(name, request).unwrap().apply(&mut cmd, name);
             cmd.get_args().map(|x| x.to_string_lossy().into_owned()).collect::<Vec<_>>()
         };
-        let v = json!({"cli_options":{"model":"example-1.2","effort":"high"}});
-        assert_eq!(args("Claude Code", &v), ["--model", "example-1.2", "--effort", "high"]);
-        assert_eq!(args("Codex", &v), ["--model", "example-1.2", "-c", r#"model_reasoning_effort="high""#]);
+        let v = json!({"cli_options":{"model":"opus","effort":"high"}});
+        assert_eq!(args("Claude Code", &v), ["--model", "opus", "--effort", "high"]);
+        assert!(args("Codex", &json!({"cli_options":{"model":"","effort":"default"}})).is_empty());
+        let mut cmd = Command::new("stub");
+        CliOptions { model: "example", effort: "high" }.apply(&mut cmd, "Codex");
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            ["--model", "example", "-c", r#"model_reasoning_effort="high""#]
+        );
         assert_eq!(args("Claude Code", &json!({})), ["--effort", "low"]);
         assert!(CliOptions::parse("OpenRouter", &v).is_err());
     }
 
+    #[test]
+    fn preferences_are_scoped_and_contain_no_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        remember(dir.path(), "Claude Code", CliOptions { model: "opus", effort: "high" }).unwrap();
+        assert_eq!(last_live(dir.path()), json!({"Claude Code":{"model":"opus","effort":"high"}}));
+        assert!(preference(dir.path(), "../bad").is_err());
+    }
+
+    #[test]
+    fn router_sends_selected_options_over_http() {
+        use std::io::{BufRead, BufReader};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/chat", server.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut len = 0;
+            for line in reader.by_ref().lines() {
+                let line = line.unwrap().to_ascii_lowercase();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(n) = line.strip_prefix("content-length:") {
+                    len = n.trim().parse::<usize>().unwrap();
+                }
+            }
+            assert!(len > 0 && len < 4096);
+            let mut bytes = vec![0; len];
+            reader.read_exact(&mut bytes).unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+            serde_json::from_slice::<V>(&bytes).unwrap()
+        });
+        let options = CliOptions { model: "openai/gpt-5", effort: "medium" };
+        post_chat(&url, "offline", options.router_body(json!([]))).unwrap();
+        let sent = peer.join().unwrap();
+        assert_eq!(sent["model"], "openai/gpt-5");
+        assert_eq!(sent["reasoning"]["effort"], "medium");
+        assert_eq!(sent["response_format"]["type"], "json_object");
+    }
+    #[test]
+    fn router_respects_capabilities() {
+        let mut v = json!({"cli_options":{"model":"openai/gpt-5-mini","effort":"high"}});
+        let body = CliOptions::parse("OpenRouter", &v).unwrap().router_body(json!([]));
+        assert_eq!(body["reasoning"]["effort"], "high");
+        assert_eq!(body["provider"]["require_parameters"], true);
+        v["cli_options"]["model"] = json!("openai/gpt-4.1-mini");
+        assert!(CliOptions::parse("OpenRouter", &v).is_err());
+        v["cli_options"]["effort"] = json!("default");
+        let body = CliOptions::parse("OpenRouter", &v).unwrap().router_body(json!([]));
+        assert_eq!(body["model"], "openai/gpt-4.1-mini");
+        assert!(body.get("reasoning").is_none());
+    }
     #[test]
     fn rejects_flags_invalid_ids_and_unrecognized_effort() {
         for model in ["--help", "two words", "a/b", "a\nb", &"x".repeat(97)] {

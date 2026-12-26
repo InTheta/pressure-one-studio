@@ -172,12 +172,13 @@ operation. Native connection decisions still apply. Track names, mixer data and 
 positions may be shared, never source paths or audio. Each task allows up to twelve
 bounded edits. The receipt records successful commands. Partial edits remain undoable.
 
-The live task composer accepts an optional CLI model ID and low, medium or high
-reasoning effort when the worker advertises cli_task_options version 1. The CLI
-chooses its default model for a blank ID. Availability depends on the account.
-Changing the provider resets both options. Changing either option clears approval.
-OpenRouter live tasks use openai/gpt-5-mini with provider default reasoning.
-Mix and mastering reviews retain their own defaults.
+The live composer lists models from the worker. Codex reads its local model cache.
+Claude Code offers CLI aliases. OpenRouter offers a curated JSON-capable list.
+Default effort sends no override. Account access is checked by the provider at run time.
+Switching providers retains choices and clears approval. The worker remembers
+the last submitted model and effort per provider locally, without task approval. Changing
+model or effort also clears approval. The worker validates the pair again and
+records the requested values. Mix and mastering reviews retain their own defaults.
 
 ### Playback responsiveness
 

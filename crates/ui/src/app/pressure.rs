@@ -463,6 +463,7 @@ impl Engineer {
         if let Some(rx) = &self.checking {
             match rx.try_recv() {
                 Ok(Ok(v)) => {
+                    self.workspace.restore_models(&v);
                     self.status = Some(v);
                     self.checking = None;
                 }
@@ -492,12 +493,9 @@ impl Engineer {
         ui.horizontal_wrapped(|ui| {
             let msg =
                 self.status.as_ref().map(|v| v[name].as_str().unwrap_or("Unavailable")).unwrap_or("Checking sign-in…");
-            ui.small(msg);
+            crate::kit::controls::note(ui, msg);
             if self.checking.is_none()
-                && (self.status.is_none()
-                    || crate::kit::controls::button_named(ui, "↻", "Refresh provider status")
-                        .on_hover_text("Refresh provider status")
-                        .clicked())
+                && (self.status.is_none() || studio::Action::RefreshProviders.draw(ui, true).clicked())
             {
                 let (tx, rx) = channel();
                 if std::thread::Builder::new()

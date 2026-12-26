@@ -30,10 +30,9 @@ enum View {
 #[derive(Default)]
 struct CliOptions {
     model: String,
-    effort: usize,
+    effort: String,
+    filter: String,
 }
-
-const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
@@ -46,7 +45,8 @@ pub(in crate::app) struct Workspace {
     pub(in crate::app) create_height: f32,
     open_create: bool,
     goal: String,
-    cli_options: Option<CliOptions>,
+    options: std::collections::BTreeMap<String, CliOptions>,
+    options_valid: bool,
     level_draft: Option<(u32, String, f64)>,
     access: bool,
     pending_connections: usize,
@@ -153,50 +153,89 @@ impl Workspace {
         })
     }
 
+    pub(super) fn restore_models(&mut self, status: &Value) {
+        for name in PROVIDERS {
+            let saved = &status["last_live"][name];
+            if let (Some(model), Some(effort)) = (saved["model"].as_str(), saved["effort"].as_str()) {
+                self.options.entry(name.into()).or_insert_with(|| CliOptions {
+                    model: model.into(),
+                    effort: effort.into(),
+                    filter: String::new(),
+                });
+            }
+        }
+    }
+
     pub(super) fn reset_cli_options(&mut self) {
-        self.cli_options = None;
+        self.options_valid = false;
         self.consent = false;
     }
 
-    fn task_options(&mut self, ui: &mut Ui, name: &str, supported: bool) {
-        if name == "OpenRouter" || !supported {
-            if self.cli_options.is_some() {
-                self.reset_cli_options();
-            }
-            if name == "OpenRouter" {
-                ui.small("Live edits · openai/gpt-5-mini · default reasoning");
-            }
+    fn task_options(&mut self, ui: &mut Ui, name: &str, models: &Value) {
+        let Some(list) = models.as_object() else {
+            self.reset_cli_options();
+            ui.small("Refresh status with the matching Pressure worker for live edits.");
             return;
-        }
-        let options = self.cli_options.get_or_insert_with(Default::default);
-        ui.horizontal(|ui| {
-            ui.small("Live model");
-            let model = text_input(
-                ui,
-                egui::TextEdit::singleline(&mut options.model)
-                    .desired_width(ui.available_width())
-                    .char_limit(96)
-                    .hint_text("CLI default"),
-            );
-            model.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live task model"));
-            if model
-                .on_hover_text("Enter a model ID available to your account. Leave blank for the CLI default.")
-                .changed()
-            {
-                self.consent = false;
-            }
+        };
+        let options = self.options.entry(name.into()).or_insert_with(|| CliOptions {
+            model: if name == "OpenRouter" { "openai/gpt-5-mini" } else { "" }.into(),
+            effort: "default".into(),
+            filter: String::new(),
         });
+        let selected = if options.model.is_empty() { "CLI default" } else { &options.model };
+        ui.label(format!("Live model · {selected}"));
+        if list.len() > 4 {
+            let search = text_input(
+                ui,
+                egui::TextEdit::singleline(&mut options.filter)
+                    .hint_text("Filter models")
+                    .char_limit(96)
+                    .desired_width(ui.available_width()),
+            );
+            search.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Filter models"));
+        }
+        let query = options.filter.to_ascii_lowercase();
+        let mut found = false;
         ui.horizontal_wrapped(|ui| {
-            ui.small("Reasoning");
-            for (i, label) in EFFORTS.iter().enumerate() {
-                let choice = choice_word(ui, label, &format!("Reasoning {label}"), options.effort == i);
+            for id in list.keys() {
+                let label = if id.is_empty() { "CLI default" } else { id.as_str() };
+                if !label.to_ascii_lowercase().contains(&query) {
+                    continue;
+                }
+                found = true;
+                let choice = choice_word(ui, label, &format!("Model {label}"), options.model == *id);
                 show_focus(ui, &choice);
-                if choice.clicked() && options.effort != i {
-                    options.effort = i;
+                if choice.clicked() && options.model != *id {
+                    options.model.clone_from(id);
+                    options.effort = "default".into();
                     self.consent = false;
                 }
             }
         });
+        if !found {
+            ui.small("No matches. Clear the filter to see all models.");
+        }
+        let levels = models[&options.model].as_array();
+        ui.horizontal_wrapped(|ui| {
+            crate::kit::controls::note(ui, "Live reasoning");
+            for label in std::iter::once("default").chain(levels.into_iter().flatten().filter_map(Value::as_str)) {
+                let choice = choice_word(ui, label, &format!("Reasoning {label}"), options.effort == label);
+                show_focus(ui, &choice);
+                if choice.clicked() && options.effort != label {
+                    options.effort = label.into();
+                    self.consent = false;
+                }
+            }
+        });
+        self.options_valid =
+            levels.is_some_and(|l| options.effort == "default" || l.iter().any(|e| e == &options.effort));
+        if !self.options_valid {
+            self.consent = false;
+            ui.label("Selection unavailable. Choose a listed model and reasoning level.");
+        } else if levels.is_some_and(Vec::is_empty) {
+            ui.small("Only provider default reasoning is available here.");
+        }
+        ui.small("Live edits only. Account access and cost vary by model.");
     }
 
     fn draft_level(&mut self, track: u32, name: String, db: f64) {
@@ -210,10 +249,9 @@ impl Workspace {
     fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, name: &str, ready: bool) {
         section_heading(ui, "Edit with an agent");
         ui.horizontal_wrapped(|ui| {
-            ui.small(format!("{} / 1500", self.goal.chars().count()));
+            crate::kit::controls::note(ui, &format!("{} / 1500", self.goal.chars().count()));
             if !self.goal.is_empty() && self.task.is_none() {
-                let clear = crate::kit::controls::button_named(ui, "×", "Clear draft").on_hover_text("Clear draft");
-                show_focus(ui, &clear);
+                let clear = studio::Action::ClearDraft.draw(ui, true);
                 if clear.clicked() {
                     self.level_draft = None;
                     self.goal.clear();
@@ -240,7 +278,7 @@ impl Workspace {
                 }
             });
         }
-        let request = text_input(
+        let request = crate::kit::widgets::text_area(
             ui,
             egui::TextEdit::multiline(&mut self.goal)
                 .desired_width(ui.available_width())
@@ -274,6 +312,8 @@ impl Workspace {
             Some("Enable AI agents in Settings")
         } else if !ready {
             Some("Connect the selected provider first")
+        } else if !self.options_valid {
+            Some("Select an available live model and reasoning level")
         } else if id.is_none() || s.comparing_mix() {
             Some("Return to the current project before editing")
         } else if stale {
@@ -460,7 +500,7 @@ impl crate::app::App {
             }
         }
         let mut selected = None;
-        egui::Panel::top("studio-projects").exact_size(34.).show(ui, |ui| {
+        egui::Panel::top("studio-projects").exact_size(38.).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
             egui::ScrollArea::horizontal().id_salt("studio-project-scroll").show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -553,7 +593,7 @@ impl Engineer {
             return;
         }
         let task_row = self.workspace.task.is_some() && ui.available_width() < 810.;
-        egui::Panel::top("studio-nav").exact_size(if task_row { 64. } else { 34. }).show(ui, |ui| {
+        egui::Panel::top("studio-nav").exact_size(if task_row { 68. } else { 38. }).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
             egui::ScrollArea::horizontal().id_salt("studio-tabs").show(ui, |ui| {
                 ui.allocate_ui_with_layout(
@@ -710,7 +750,7 @@ impl Engineer {
                 let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
                 let ready =
                     self.status.as_ref().is_some_and(|v| v[name].as_str().is_some_and(|t| t.starts_with("Connected")));
-                let supported = self.status.as_ref().is_some_and(|v| v["cli_task_options"] == 1);
+                let supported = self.status.as_ref().map_or(&Value::Null, |v| &v["live_models"][name]);
                 let w = &mut self.workspace;
                 ui.add_enabled_ui(w.task.is_none(), |ui| w.task_options(ui, name, supported));
                 w.control(ui, s, id, name, ready);
@@ -845,18 +885,46 @@ mod tests {
     }
 
     #[test]
-    fn changing_cli_effort_revokes_approval_and_switching_provider_clears_options() {
+    fn changing_cli_effort_revokes_approval_and_switching_provider_keeps_preferences() {
         let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 180.)).build_ui_state(
-            |ui, w: &mut Workspace| w.task_options(ui, "Codex", true),
+            |ui, w: &mut Workspace| w.task_options(ui, "Codex", &json!({"":["high"]})),
             Workspace { consent: true, ..Default::default() },
         );
         h.run();
         h.get_by_label("Reasoning high").click();
         h.run();
         assert!(!h.state().consent);
-        assert_eq!(h.state().cli_options.as_ref().unwrap().effort, 2);
+        assert_eq!(h.state().options["Codex"].effort, "high");
         h.state_mut().reset_cli_options();
-        assert!(h.state().cli_options.is_none());
+        assert!(!h.state().options_valid);
+        assert_eq!(h.state().options["Codex"].effort, "high");
+    }
+
+    #[test]
+    fn router_picker_restricts_effort_at_narrow_widths() {
+        for scale in [1., 1.25, 1.5] {
+            let mut w = Workspace::default();
+            w.restore_models(&json!({"last_live":{"OpenRouter":{"model":"openai/gpt-5-mini","effort":"high"}}}));
+            let mut h =
+                Harness::builder().with_pixels_per_point(scale).with_size(egui::vec2(310., 340.)).build_ui_state(
+                    |ui, w: &mut Workspace| {
+                        w.task_options(
+                            ui,
+                            "OpenRouter",
+                            &json!({"openai/gpt-5-mini":["high"],"openai/gpt-4.1-mini":[]}),
+                        )
+                    },
+                    w,
+                );
+            h.run();
+            assert!(h.state().options_valid);
+            h.state_mut().consent = true;
+            h.get_by_label("Model openai/gpt-4.1-mini").click();
+            h.run();
+            assert!(!h.state().consent);
+            assert_eq!(h.state().options["OpenRouter"].effort, "default");
+            assert!(h.query_by_label("Reasoning high").is_none());
+        }
     }
 
     #[test]
