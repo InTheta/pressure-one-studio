@@ -1,0 +1,51 @@
+/* Pressure Night. Keep navigation, selection, playback and recording distinct. */
+@property --ground { syntax: "<color>"; initial-value: #11141B; label: "Background"; group: "Colors"; }
+@property --surface { syntax: "<color>"; initial-value: #1B202A; label: "Panels"; group: "Colors"; }
+@property --ink { syntax: "<color>"; initial-value: #F0F4FC; label: "Text"; group: "Colors"; }
+@property --tint { syntax: "<color>"; initial-value: #4DB8FF; label: "Accent"; group: "Colors"; }
+@property --highlight { syntax: "<color>"; initial-value: #B48EFF; label: "Selection"; group: "Colors"; }
+@property --mint { syntax: "<color>"; initial-value: #3CE6A8; label: "Playback"; group: "Colors"; }
+:root {
+  --window-background: var(--ground);
+  --panel-background: var(--surface);
+  --panel-hoverBackground: color-mix(in oklab, var(--surface), var(--tint) 12%);
+  --track-headerBackground: var(--surface);
+  --track-headerSelectedBackground: color-mix(in oklab, var(--surface), var(--highlight) 20%);
+  --track-mutedBackground: color-mix(in oklab, var(--ground), var(--surface) 40%);
+  --control-background: color-mix(in oklab, var(--surface), var(--ink) 7%);
+  --control-hoverBackground: color-mix(in oklab, var(--surface), var(--ink) 13%);
+  --control-activeBackground: color-mix(in oklab, var(--surface), var(--tint) 24%);
+  --control-playingBackground: color-mix(in oklab, var(--surface), var(--mint) 18%);
+  --control-selectedBackground: var(--tint);
+  --border: color-mix(in oklab, var(--surface), var(--ink) 15%);
+  --border-strong: color-mix(in oklab, var(--surface), var(--ink) 28%);
+  --grid-major: color-mix(in oklab, var(--ground), var(--ink) 18%);
+  --grid-minor: color-mix(in oklab, var(--ground), var(--ink) 9%);
+  --slot-empty: color-mix(in oklab, var(--surface), var(--ink) 18%);
+  --pan-background: var(--ground);
+  --pan-center: var(--text-hint);
+  --accent: var(--tint);
+  --automation-pin: var(--highlight);
+  --selection: var(--highlight);
+  --selection-background: color-mix(in oklab, var(--highlight), var(--ink) 30%);
+  --text-primary: var(--ink);
+  --text-secondary: color-mix(in oklab, var(--ink), var(--surface) 20%);
+  --text-hint: color-mix(in oklab, var(--ink), var(--surface) 32%);
+  --text-value: var(--ink);
+  --browser-text-primary: var(--ink);
+  --browser-text-secondary: var(--text-secondary);
+  --browser-text-hint: var(--text-hint);
+  --browser-text-value: var(--tint);
+  --text-inverse: var(--ground);
+  --text-onColorDark: #090C12;
+  --text-onColorLight: #FFFFFF;
+  --text-playing: var(--mint);
+  --recording: #FF6B7B;
+  --recording-background: color-mix(in oklab, var(--surface), var(--recording) 18%);
+  --meter-normal: var(--mint);
+  --meter-hot: #FFBF47;
+  --browser-icon-midi: var(--mint);
+  --browser-icon-sample: var(--tint);
+  --browser-icon-instrument: var(--highlight);
+  --browser-icon-effect: var(--meter-hot);
+}
