@@ -113,6 +113,12 @@ impl App {
         if self.projects.active().is_some() {
             projects.push(Item::new("menu.closeProject", "Close project").into());
         }
+        let mut help = Vec::new();
+        if self.studio_enabled() {
+            help.push(Item::new("menu.nightSignal", "Open Night Signal demo").into());
+        }
+        help.push(Item::new("menu.checkUpdates", "Check for updates…").into());
+        help.push(item("help.about", "About Suhina").into());
         vec![
             Menu { title: "File", entries: file },
             Menu { title: "Edit", entries: edit },
@@ -125,13 +131,7 @@ impl App {
                     item("menu.separationModels", "Separation models…").into(),
                 ],
             },
-            Menu {
-                title: "Help",
-                entries: vec![
-                    Item::new("menu.checkUpdates", "Check for updates…").into(),
-                    item("help.about", "About Suhina").into(),
-                ],
-            },
+            Menu { title: "Help", entries: help },
         ]
     }
 
@@ -197,6 +197,7 @@ impl App {
             }
             "menu.separationModels" => self.open_separation(None),
             "settings.open" => self.settings_open = true,
+            "menu.nightSignal" => self.request_night_signal(),
             "menu.checkUpdates" => self.updates.open_dialog(),
             "help.about" => self.about_open = true,
             recent if recent.starts_with("menu.recent.") => {

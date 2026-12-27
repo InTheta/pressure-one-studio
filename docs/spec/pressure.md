@@ -384,7 +384,7 @@ fallback authorization for a different route.
 
 ## Night Signal · offline listening guide
 
-Choose **2 min demo** in the Studio navigation with transport and previews
+Choose **Help → Open Night Signal demo** with transport and previews
 stopped. The editor creates a fresh folder in Pressure Demos under the local
 settings directory. It opens a separate project after verifying six stereo
 stems at 48 kHz, 16 bars at 132 BPM. The source project stays in its tab.

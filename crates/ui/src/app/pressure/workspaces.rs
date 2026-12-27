@@ -740,16 +740,6 @@ impl Engineer {
                                 self.workspace.beats.open ^= true;
                             }
                         }
-                        let label = if self.demo.busy() { "Preparing…" } else { "2 min demo" };
-                        let entry = button_if(ui, label, !self.demo.busy())
-                            .on_hover_text("Open Night Signal in a new tab · six local stems · no sign-in");
-                        show_focus(ui, &entry);
-                        if entry.clicked() {
-                            self.demo.requested = true;
-                        }
-                        if let Some(message) = self.demo.message() {
-                            entry.on_hover_text(message);
-                        }
                         if !task_row {
                             self.workspace.task_button(ui);
                         }
