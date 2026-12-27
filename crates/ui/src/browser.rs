@@ -7,9 +7,12 @@
 //! never waits for the disk. `browser_view` draws it.
 
 pub mod browser_view;
+mod result_card;
+mod results_layout;
 pub mod sample_map;
 mod sample_map_crowd;
 pub mod sample_map_panel;
+mod visuals;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,6 +29,7 @@ use suhina_session::{Category, Found, Projects};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 
 use crate::kit::waveform::{Peaks, peaks};
+use crate::settings::view_settings::BrowserView;
 
 use egui::Pos2;
 
@@ -520,7 +524,15 @@ pub struct BrowserState {
     pub(crate) handled_press: Option<String>,
     /// Why the sample waiting to preview could not be read, to show once.
     preview_error: Option<String>,
+    /// In the List view's points, in every view ([`results_layout`]).
     pub scroll: f32,
+    /// How the results show: the setting, as of this frame.
+    pub(crate) view: BrowserView,
+    /// The keyboard moved the selection: the next frame scrolls it into the view.
+    reveal: bool,
+    layout: Option<results_layout::ResultsLayout>,
+    /// The waveforms and pictures of the views that show them.
+    visuals: visuals::Visuals,
     rows: Arc<Vec<Row>>,
     rows_key: Option<String>,
     /// The query and filters `rows` were built for: when these change, a rebuilt list forgets
@@ -593,6 +605,10 @@ impl Default for BrowserState {
             preview_error: None,
             handled_press: None,
             scroll: 0.0,
+            view: BrowserView::List,
+            reveal: false,
+            layout: None,
+            visuals: visuals::Visuals::default(),
             rows: Arc::default(),
             rows_key: None,
             rows_scope: None,
@@ -651,6 +667,20 @@ impl BrowserState {
         Arc::clone(&self.rows)
     }
 
+    /// The results laid out for the view at `width`, kept while neither changes.
+    fn take_layout(&mut self, width: f32) -> results_layout::ResultsLayout {
+        self.layout
+            .take()
+            .filter(|layout| layout.fits(&self.rows, self.view, width))
+            .unwrap_or_else(|| results_layout::ResultsLayout::new(Arc::clone(&self.rows), self.view, width))
+    }
+
+    /// Waits until the waveforms and pictures the last frame asked for are read, so a test can
+    /// look at them without waiting for time to pass.
+    pub fn sync_visuals(&self) {
+        self.visuals.settle();
+    }
+
     /// Forgets what was listed, so folders are read again (after a refresh or a change): the
     /// tags' counts too, whose cache keys only on a revision that a replaced library may
     /// carry again (or a moved file's records, [#1196]).
@@ -660,6 +690,7 @@ impl BrowserState {
         self.tag_counts_revision = None;
         self.generation = self.generation.wrapping_add(1);
         self.rows_key = None;
+        self.visuals.recheck();
     }
 
     /// Where the library's own presets save ([`crate::app::App::set_library_base`]); the

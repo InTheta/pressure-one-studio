@@ -104,6 +104,18 @@ impl App {
                     self.settings_changed = true;
                 }
             }
+            "browser.nextView" => {
+                if !self.settings.browser_open {
+                    self.toggle_browser();
+                } else if self.browser.mode == ResultsMode::Other {
+                    // The sample map gives the files back in the view they were in.
+                    self.browser.mode = ResultsMode::List;
+                } else {
+                    let view = &mut self.settings.view.browser_view;
+                    *view = view.next();
+                    self.settings_changed = true;
+                }
+            }
             "browser.search" if !self.close_settings() => {}
             "browser.search" => {
                 if !self.settings.browser_open {

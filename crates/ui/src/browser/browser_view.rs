@@ -15,7 +15,7 @@ use suhina_engine::model::TrackId;
 use suhina_library::{FolderContent, FolderState, Group, Item, SectionKind};
 use suhina_session::{Category, Projects};
 
-use crate::browser::{BrowserState, Place, Row, duration_text};
+use crate::browser::{BrowserState, Place, Row, duration_text, result_card, results_layout};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use crate::interaction::status::Status;
 use crate::kit::element::{
@@ -26,6 +26,7 @@ use crate::kit::theme::{self, BROWSER_ROW as ROW, PAD};
 use crate::kit::widgets::play_glyph;
 use crate::kit::{motion, widgets};
 use crate::settings::Settings;
+use crate::settings::view_settings::BrowserView;
 
 pub const SEARCH: f32 = 26.0;
 pub const FILTER: f32 = 16.0;
@@ -109,6 +110,8 @@ const DOT: f32 = 6.0;
 /// nearer one dot cannot answer with the next dot's tag.
 const DOT_HIT: f32 = DOT + 4.0;
 const PLAY: f32 = 22.0;
+/// The width of a button of the view switch.
+const VIEW_BUTTON: f32 = 20.0;
 /// The strip above the results that holds the Plug-ins category's Instruments | Effects switch,
 /// and the strip of its columns' headings.
 const MODE_SWITCH: f32 = 22.0;
@@ -135,6 +138,8 @@ pub struct BrowserOut {
     pub pick_folder: bool,
     /// The preview strip's Auto switch was clicked: turn the automatic preview on or off.
     pub toggle_autoplay: bool,
+    /// A button of the view switch was clicked: how the results show from now on.
+    pub view: Option<BrowserView>,
     /// Copy to folder… in a row's menu: these files, into a folder the system's dialog picks
     /// (`library.copyTo`, #865).
     pub copy_to: Vec<PathBuf>,
@@ -225,46 +230,45 @@ fn icon_default(id: &str) -> Option<Color32> {
     COLORED.iter().position(|known| *known == id).and_then(|at| defaults.get(at).copied().flatten())
 }
 
-/// Our own simple stroke icons, 12 px.
-fn icon(painter: &egui::Painter, rect: Rect, kind: ItemKind, color: Color32) {
-    let stroke = Stroke::new(1.1, color);
+/// Our own simple stroke icons, drawn for 12 px and scaled to `rect`.
+pub(super) fn icon(painter: &egui::Painter, rect: Rect, kind: ItemKind, color: Color32) {
+    let scale = rect.width() / 12.0;
+    let v = |x: f32, y: f32| Vec2::new(x, y) * scale;
+    let stroke = Stroke::new(1.1 * scale.sqrt(), color);
     let c = rect.center();
     match kind {
         ItemKind::Folder | ItemKind::Heading => {
-            let body = Rect::from_center_size(c + Vec2::new(0.0, 1.0), Vec2::new(10.0, 7.0));
+            let body = Rect::from_center_size(c + v(0.0, 1.0), v(10.0, 7.0));
             painter.rect_stroke(body, 0.0, stroke, egui::StrokeKind::Inside);
-            painter.line_segment([body.left_top(), body.left_top() + Vec2::new(4.0, 0.0)], stroke);
-            painter
-                .line_segment([body.left_top() + Vec2::new(0.0, -1.5), body.left_top() + Vec2::new(3.5, -1.5)], stroke);
+            painter.line_segment([body.left_top(), body.left_top() + v(4.0, 0.0)], stroke);
+            painter.line_segment([body.left_top() + v(0.0, -1.5), body.left_top() + v(3.5, -1.5)], stroke);
         }
         ItemKind::Sample => {
             for (dx, h) in [(-4.0, 2.0), (-2.0, 5.0), (0.0, 8.0), (2.0, 4.0), (4.0, 2.5)] {
-                painter.line_segment([c + Vec2::new(dx, -h / 2.0), c + Vec2::new(dx, h / 2.0)], stroke);
+                painter.line_segment([c + v(dx, -h / 2.0), c + v(dx, h / 2.0)], stroke);
             }
         }
         ItemKind::Midi => {
-            painter.circle_stroke(c + Vec2::new(-1.5, 2.5), 2.0, stroke);
-            painter.line_segment([c + Vec2::new(0.5, 2.5), c + Vec2::new(0.5, -4.5)], stroke);
-            painter.line_segment([c + Vec2::new(0.5, -4.5), c + Vec2::new(3.5, -3.0)], stroke);
+            painter.circle_stroke(c + v(-1.5, 2.5), 2.0 * scale, stroke);
+            painter.line_segment([c + v(0.5, 2.5), c + v(0.5, -4.5)], stroke);
+            painter.line_segment([c + v(0.5, -4.5), c + v(3.5, -3.0)], stroke);
         }
         ItemKind::Instrument | ItemKind::Effect | ItemKind::AudioEffect | ItemKind::MidiEffect => {
-            let body = Rect::from_center_size(c, Vec2::splat(9.0));
+            let body = Rect::from_center_size(c, v(9.0, 9.0));
             painter.rect_stroke(body, 0.0, stroke, egui::StrokeKind::Inside);
-            painter.circle_stroke(c, 2.0, stroke);
+            painter.circle_stroke(c, 2.0 * scale, stroke);
         }
         ItemKind::Preset => {
             for (dx, y) in [(-3.0, -1.0), (0.0, 2.0), (3.0, -2.0)] {
-                painter.line_segment([c + Vec2::new(dx, -4.5), c + Vec2::new(dx, 4.5)], stroke);
-                painter.line_segment([c + Vec2::new(dx - 1.5, y), c + Vec2::new(dx + 1.5, y)], stroke);
+                painter.line_segment([c + v(dx, -4.5), c + v(dx, 4.5)], stroke);
+                painter.line_segment([c + v(dx - 1.5, y), c + v(dx + 1.5, y)], stroke);
             }
         }
         ItemKind::Project => {
-            let page = Rect::from_center_size(c, Vec2::new(8.0, 10.0));
+            let page = Rect::from_center_size(c, v(8.0, 10.0));
             painter.rect_stroke(page, 0.0, stroke, egui::StrokeKind::Inside);
-            painter
-                .line_segment([page.left_top() + Vec2::new(2.0, 3.5), page.right_top() + Vec2::new(-2.0, 3.5)], stroke);
-            painter
-                .line_segment([page.left_top() + Vec2::new(2.0, 6.0), page.right_top() + Vec2::new(-2.0, 6.0)], stroke);
+            painter.line_segment([page.left_top() + v(2.0, 3.5), page.right_top() + v(-2.0, 3.5)], stroke);
+            painter.line_segment([page.left_top() + v(2.0, 6.0), page.right_top() + v(-2.0, 6.0)], stroke);
         }
     }
 }
@@ -323,6 +327,7 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
 
     let mut out = BrowserOut::default();
     let Context { projects, settings, selected_track, search_key, other_results } = cx;
+    state.view = settings.view.browser_view;
     ui.allocate_rect(area, Sense::hover());
     let painter = ui.painter_at(area);
     // The panel's own background, over the window's (#1233); the browser is laid out in its
@@ -373,18 +378,23 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
         }
     }
     if samples && map {
-        chips.extend([("List".to_string(), Chip::List), (SAMPLE_MAP.to_string(), Chip::Map)]);
+        chips.extend([("Files".to_string(), Chip::List), (SAMPLE_MAP.to_string(), Chip::Map)]);
     }
     let showing_map = state.mode == crate::browser::ResultsMode::Other;
+    // The view switch has the right end of the first row; the chips wrap before it.
+    let switch = Vec2::new(VIEW_BUTTON * BrowserView::ALL.len() as f32, FILTER);
+    let switch = Rect::from_min_size(Pos2::new(area.right() - PAD - switch.x, y), switch);
+    view_switch(ui, switch, state, &mut out);
     for (title, chip) in &chips {
-        // The List / Sample map switch starts its own row after Recent's kinds, so it doesn't
+        // The Files / Sample map switch starts its own row after Recent's kinds, so it doesn't
         // read as two more kinds.
         if matches!(chip, Chip::List) && x > area.left() + PAD {
             x = area.left() + PAD;
             y += FILTER + FILTER_GAP;
         }
         let width = widgets::text_width(ui, title, small.clone()) + FILTER_PAD * 2.0;
-        if x + width > area.right() - PAD && x > area.left() + PAD {
+        let right = if y < switch.bottom() { switch.left() - FILTER_GAP } else { area.right() - PAD };
+        if x + width > right && x > area.left() + PAD {
             x = area.left() + PAD;
             y += FILTER + FILTER_GAP;
         }
@@ -427,9 +437,6 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
     if !samples {
         state.mode = crate::browser::ResultsMode::List;
     }
-    if chips.is_empty() {
-        y -= FILTER + 2.0;
-    }
     y += FILTER + 6.0;
     painter.hline(area.x_range(), y - 0.5, theme::hairline(rule()));
 
@@ -447,6 +454,8 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
         (crate::browser::ResultsMode::Other, Some(draw)) => draw(ui, results, state, projects),
         _ => results_view(ui, results, state, projects, settings, selected_track, &mut out),
     }
+    let library = projects.file_library_mut();
+    state.visuals.exchange(ui.ctx(), || library.folders().into_iter().map(|folder| folder.path).collect());
     let strip = Rect::from_min_max(Pos2::new(area.left(), bottom), Pos2::new(area.right(), bottom + PREVIEW));
     preview_strip(ui, strip, state, projects, settings, selected_track, &mut out);
     let footer = Rect::from_min_max(Pos2::new(area.left(), strip.bottom()), area.max);
@@ -523,7 +532,7 @@ fn search_field(ui: &mut Ui, rect: Rect, state: &mut BrowserState, key: &str, ou
             )
         });
         if down || up {
-            move_selection(state, if down { 1 } else { -1 });
+            move_line(state, down);
         }
         if enter && !state.selected.is_empty() {
             if let Some(item) = state.selected.last()
@@ -599,7 +608,7 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
         )
     });
     if down || up {
-        move_selection(state, if down { 1 } else { -1 });
+        move_line(state, down);
     }
     if let Some(key) = state.selected.last().map(|item| item.key.clone())
         && state.studio_source() == Some("suno")
@@ -617,6 +626,11 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
         return;
     };
     let Some(row) = rows.get(current) else { return };
+    // Among tiles the arrow keys go where they point.
+    if state.view == BrowserView::Image && results_layout::is_card(row) {
+        move_selection(state, if right { 1 } else { -1 });
+        return;
+    }
     let (opens, open, depth, node) = (row.opens, row.open, row.depth, row.node().to_string());
     if right && opens && !open {
         state.toggle(&node);
@@ -627,6 +641,20 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
     } else if left && let Some(parent) = rows.get(..current).and_then(|r| r.iter().rposition(|r| r.depth < depth)) {
         move_selection(state, parent as isize - current as isize);
     }
+}
+
+/// Moves the selection to the line under or over its own: the next row, or the nearest tile.
+fn move_line(state: &mut BrowserState, down: bool) {
+    let rows = state.frame_rows();
+    let current = state.selected.last().and_then(|s| rows.iter().position(|r| r.item.key == s.key));
+    let step = match (current, &state.layout) {
+        (Some(current), Some(layout)) if layout.of(&rows, state.view) => {
+            layout.line(current, down) as isize - current as isize
+        }
+        _ if down => 1,
+        _ => -1,
+    };
+    move_selection(state, step);
 }
 
 fn move_selection(state: &mut BrowserState, step: isize) {
@@ -643,7 +671,11 @@ fn move_selection(state: &mut BrowserState, step: isize) {
         let item = row.item.clone();
         state.anchor = Some(row.node().to_string());
         state.select(vec![item]);
-        state.scroll = state.scroll.min(next as f32 * ROW).max(next as f32 * ROW - ROW * 8.0);
+        if state.view == BrowserView::List {
+            state.scroll = state.scroll.min(next as f32 * ROW).max(next as f32 * ROW - ROW * 8.0);
+        } else {
+            state.reveal = true;
+        }
     }
 }
 
@@ -1131,6 +1163,7 @@ fn results_view(
     }
     let painter = ui.painter_at(area);
     let rows = state.frame_rows();
+    let layout = state.take_layout(area.width());
     let previous_menu = state.open_row_menu.take();
     // The drop targets are this frame's own, cleared before an empty list returns: a target
     // an outside change emptied the list under would otherwise still take the drop
@@ -1169,16 +1202,23 @@ fn results_view(
         return;
     }
     // Scrolling with the wheel over the list.
-    let content = rows.len() as f32 * ROW;
+    let content = layout.height();
     let max_scroll = (content - area.height()).max(0.0);
+    let mut offset = layout.offset(state.scroll);
     if ui.rect_contains_pointer(area) {
         let wheel = ui.input(|i| i.smooth_scroll_delta.y);
-        state.scroll -= wheel;
+        offset -= wheel;
     }
-    state.scroll = state.scroll.clamp(0.0, max_scroll);
-    let first = (state.scroll / ROW).floor() as usize;
+    if std::mem::take(&mut state.reveal)
+        && let Some(index) = state.selected.last().and_then(|s| rows.iter().position(|r| r.item.key == s.key))
+    {
+        let place = layout.place(index);
+        offset = offset.max(place.bottom() + PAD - area.height()).min(place.top() - PAD);
+    }
+    offset = offset.clamp(0.0, max_scroll);
+    state.scroll = layout.scroll(offset);
+    let scrolled = state.scroll;
     let tags = projects.file_library_mut().tag_flat();
-    let visible = (area.height() / ROW).ceil() as usize + 1;
     let mono = theme::mono_font(theme::TEXT_TINY);
     let font = theme::ui_font(theme::TEXT_SMALL);
     let mut clicked: Option<(usize, Modifiers)> = None;
@@ -1190,10 +1230,9 @@ fn results_view(
     // Samples dragged over a folder row go into that folder when dropped (#943).
     let dragging_samples = state.drag.as_ref().is_some_and(|items| items.iter().any(|i| i.kind == ItemKind::Sample));
     let pointer = ui.input(|i| i.pointer.latest_pos());
-    for index in first..(first + visible).min(rows.len()) {
+    for index in layout.visible(offset, offset + area.height()) {
         let Some(row) = rows.get(index) else { continue };
-        let top = area.top() + index as f32 * ROW - state.scroll;
-        let rect = Rect::from_min_size(Pos2::new(area.left(), top), Vec2::new(area.width(), ROW));
+        let rect = layout.place(index).translate(area.min.to_vec2() - Vec2::new(0.0, offset));
         let shown = rect.intersect(area);
         if shown.height() <= 0.0 {
             continue;
@@ -1223,75 +1262,98 @@ fn results_view(
         // lands on it; its `color` is the name's.
         let row_style = BROWSER_ROW_ELEMENT.response(&response).attr(Selected, selected);
         let row_style = if drop_here || tag_here { row_style.attribute("kind", "drop") } else { row_style }.enter();
-        paint_faded_row(&painter, &row_style, shown, widgets::hover(ui, &response));
-        let mut x = rect.left() + 4.0 + row.depth as f32 * INDENT;
-        let lead = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(10.0, ROW));
-        let previewable = matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
-        if row.opens {
-            widgets::chevron(&painter, lead.center(), row.open, tier.hint);
-        } else if previewable && (selected || response.hovered()) {
-            let button = widgets::button_area(
-                ui,
-                lead,
-                row_id(row.node(), index).with("play"),
-                format!("Preview {}", row.item.name),
-            );
-            let playing = state.preview_active_for(&row.item.key);
-            // `browser-play`, `[checked]` while it plays, `color` its glyph.
-            let play_style = BROWSER_PLAY.id("browser-play").response(&button).attr(Checked, playing).enter();
-            let ink = if button.hovered() { tier.primary } else { tier.secondary };
-            play_glyph(&painter, lead.center(), playing, play_style.color_or(ink), 7.0);
-            if button.clicked() {
-                play = Some(index);
-            }
-        }
-        x = lead.right() + 2.0;
-        let icon_rect = Rect::from_min_size(Pos2::new(x, rect.top() + 2.5), Vec2::splat(12.0));
-        icon(&painter, icon_rect, row.item.kind, icon_color(row.item.kind, tier.secondary));
-        x = icon_rect.right() + 5.0;
-        // The plug-ins' list's columns, those there is room for.
-        if let Some(columns) = &row.columns {
-            let small = theme::ui_font(theme::TEXT_TINY);
-            if let Some((left, right)) = column_span(area, 1) {
-                let span = Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(right, rect.bottom()));
-                widgets::text_in(&painter, span, Align2::RIGHT_CENTER, columns.format, small, tier.hint);
-            }
-        }
-        // On the right: a sample's length, a device's kind, where a search found it. The
-        // plug-ins' list says what each row is in its columns instead.
-        let meta = match row.item.kind {
-            _ if state.studio_source().is_some() => row.context.clone(),
-            _ if row.columns.is_some() => None,
-            ItemKind::Sample | ItemKind::Midi => {
-                row.item.path().and_then(|p| state.info(&p, false).and_then(|i| i.seconds)).map(duration_text)
-            }
-            ItemKind::Instrument if row.item.plugin => Some("plug-in".into()),
-            ItemKind::Effect if row.item.plugin => Some("plug-in".into()),
-            ItemKind::AudioEffect => Some("AudioEffect".into()),
-            ItemKind::MidiEffect => Some("MIDI effect".into()),
-            _ => None,
-        }
-        .unwrap_or_default();
-        let name_right = match row.columns {
-            Some(_) => column_span(area, 0).map_or(rect.right() - PAD, |(_, right)| right),
-            None => rect.right() - PAD,
-        };
-        let meta_width = if meta.is_empty() {
-            0.0
-        } else {
-            widgets::text_width(ui, &meta, mono.clone()).min(area.width() * 0.4) + PAD
-        };
-        let name_space = (name_right - meta_width - x).max(0.0);
+        let card = (state.view != BrowserView::List && results_layout::is_card(row))
+            .then(|| result_card::parts(state.view, rect, row.depth as f32 * INDENT));
+        let ground = card.map_or(shown, |card| card.ground.intersect(area));
+        paint_faded_row(&painter, &row_style, ground, widgets::hover(ui, &response));
         let item_tags = projects.file_library_mut().item_tags(&row.item.key);
         let dots = item_tags.len() as f32 * DOT_HIT;
+        let previewable = matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
+        let playing = state.preview_active_for(&row.item.key);
+        // The button that previews a row, over its lead or its picture; `true` when it was clicked.
+        let preview = |button: Rect| {
+            let id = row_id(row.node(), index).with("play");
+            let response = widgets::button_area(ui, button, id, format!("Preview {}", row.item.name));
+            // `browser-play`, `[checked]` while it plays, `color` its glyph.
+            let style = BROWSER_PLAY.id("browser-play").response(&response).attr(Checked, playing).enter();
+            if card.is_some() {
+                result_card::paint_play(&painter, button, playing, style.color_or(tier.primary));
+            } else {
+                let ink = if response.hovered() { tier.primary } else { tier.secondary };
+                play_glyph(&painter, button.center(), playing, style.color_or(ink), 7.0);
+            }
+            response.clicked()
+        };
+        let name = if let Some(card) = &card {
+            file_card(&painter, card, row, state, projects, tier);
+            if previewable && (selected || playing || response.hovered()) && preview(card.play) {
+                play = Some(index);
+            }
+            card.name
+        } else {
+            let mut x = rect.left() + 4.0 + row.depth as f32 * INDENT;
+            let lead = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(10.0, rect.height()));
+            if row.opens {
+                widgets::chevron(&painter, lead.center(), row.open, tier.hint);
+            } else if previewable && (selected || response.hovered()) && preview(lead) {
+                play = Some(index);
+            }
+            x = lead.right() + 2.0;
+            let icon_rect = Rect::from_min_size(Pos2::new(x, rect.center().y - 6.0), Vec2::splat(12.0));
+            icon(&painter, icon_rect, row.item.kind, icon_color(row.item.kind, tier.secondary));
+            x = icon_rect.right() + 5.0;
+            // The plug-ins' list's columns, those there is room for.
+            if let Some(columns) = &row.columns {
+                let small = theme::ui_font(theme::TEXT_TINY);
+                if let Some((left, right)) = column_span(area, 1) {
+                    let span = Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(right, rect.bottom()));
+                    widgets::text_in(&painter, span, Align2::RIGHT_CENTER, columns.format, small, tier.hint);
+                }
+            }
+            // On the right: a sample's length, a device's kind, where a search found it. The
+            // plug-ins' list says what each row is in its columns instead.
+            let meta = match row.item.kind {
+                _ if state.studio_source().is_some() => row.context.clone(),
+                _ if row.columns.is_some() => None,
+                ItemKind::Sample | ItemKind::Midi => {
+                    row.item.path().and_then(|p| state.info(&p, false).and_then(|i| i.seconds)).map(duration_text)
+                }
+                ItemKind::Instrument if row.item.plugin => Some("plug-in".into()),
+                ItemKind::Effect if row.item.plugin => Some("plug-in".into()),
+                ItemKind::AudioEffect => Some("AudioEffect".into()),
+                ItemKind::MidiEffect => Some("MIDI effect".into()),
+                _ => None,
+            }
+            .unwrap_or_default();
+            let name_right = match row.columns {
+                Some(_) => column_span(area, 0).map_or(rect.right() - PAD, |(_, right)| right),
+                None => rect.right() - PAD,
+            };
+            let meta_width = if meta.is_empty() {
+                0.0
+            } else {
+                widgets::text_width(ui, &meta, mono.clone()).min(area.width() * 0.4) + PAD
+            };
+            if !meta.is_empty() {
+                let meta_rect = Rect::from_min_max(
+                    Pos2::new(rect.right() - meta_width, rect.top()),
+                    rect.max - Vec2::new(PAD, 0.0),
+                );
+                widgets::text_in(&painter, meta_rect, Align2::RIGHT_CENTER, &meta, mono.clone(), tier.hint);
+            }
+            Rect::from_min_size(
+                Pos2::new(x, rect.top()),
+                Vec2::new((name_right - meta_width - x).max(0.0), rect.height()),
+            )
+        };
         let color = row_style.color_or(if selected { tier.primary } else { tier.value });
-        let galley = widgets::fitted(&painter, &row.item.name, font.clone(), color, (name_space - dots).max(0.0));
-        let name_pos = Pos2::new(x, rect.center().y - galley.size().y / 2.0);
+        let galley = widgets::fitted(&painter, &row.item.name, font.clone(), color, (name.width() - dots).max(0.0));
+        let name_pos = Pos2::new(name.left(), name.center().y - galley.size().y / 2.0);
         let name_end = name_pos.x + galley.size().x;
         widgets::paint_text(&painter, name_pos, galley, color);
         for (i, tag_id) in item_tags.iter().enumerate() {
             if let Some(tag) = tags.iter().find(|t| t.id == *tag_id) {
-                let center = tag_dot_center(name_end, i, rect.center().y);
+                let center = tag_dot_center(name_end, i, name.center().y);
                 // `browser-tag-dot { opacity; border-color }`; its fill stays the tag's color.
                 let dot = crate::kit::element::BROWSER_TAG_DOT.enter();
                 let style = dot.style();
@@ -1314,11 +1376,6 @@ fn results_view(
                     out.status = Some(Status::Hint(format!("Tag {}", tag.name)));
                 }
             }
-        }
-        if !meta.is_empty() {
-            let meta_rect =
-                Rect::from_min_max(Pos2::new(rect.right() - meta_width, rect.top()), rect.max - Vec2::new(PAD, 0.0));
-            widgets::text_in(&painter, meta_rect, Align2::RIGHT_CENTER, &meta, mono.clone(), tier.hint);
         }
         if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             pressed = Some((index, ui.input(|i| i.modifiers)));
@@ -1498,7 +1555,114 @@ fn results_view(
     }
     // The scroll bar every scroll area has, dragged and clicked like a device panel's; after
     // the rows, so it takes the pointer over them (#867).
-    crate::kit::scroll::vertical_bar(ui, area, "browser-results-scroll", content, &mut state.scroll);
+    crate::kit::scroll::vertical_bar(ui, area, "browser-results-scroll", content, &mut offset);
+    // A click above that went to another place put the scroll at its top; that stays.
+    if state.scroll == scrolled {
+        state.scroll = layout.scroll(offset);
+    }
+    state.layout = Some(layout);
+}
+
+/// Draws a file's card in the Detail, Wave and Image views, all but its name and its button.
+fn file_card(
+    painter: &egui::Painter,
+    card: &result_card::Parts,
+    row: &Row,
+    state: &mut BrowserState,
+    projects: &Projects,
+    tier: Inks,
+) {
+    let kind = row.item.kind;
+    let Some(path) = row.item.path() else { return };
+    let sounds = kind != ItemKind::Project;
+    let info = if sounds { state.info(&path, false).cloned() } else { None }.unwrap_or_default();
+    let art = state.visuals.art(&path);
+    let picture = art.as_ref().and_then(Option::as_ref);
+    let tile = state.view == BrowserView::Image;
+    // A tile with no picture shows its sound there instead.
+    let strip =
+        if tile { matches!(art, Some(None)).then(|| card.art.shrink2(card.art.size() * 0.14)) } else { card.wave }
+            .filter(|_| sounds);
+    let wave = (strip.is_some() && kind == ItemKind::Sample).then(|| state.visuals.wave(&path)).flatten();
+    let color = icon_color(kind, tier.secondary);
+    let drawn = matches!(wave, Some(Ok(_))) || info.notes.is_some();
+    if tile && strip.is_some() && drawn {
+        painter.rect_filled(card.art, result_card::ROUND, result_card::tinted(color));
+    } else {
+        result_card::paint_art(painter, card.art, picture, (kind, color));
+    }
+    if let Some(strip) = strip {
+        // `browser-preview-wave`, as the preview strip under the list draws it; on a tile the
+        // sound is the picture and takes its kind's color.
+        let el = crate::kit::element::BROWSER_PREVIEW_WAVE.enter();
+        let inks = if tile {
+            result_card::WaveInks { played: tier.primary, ahead: color.gamma_multiply(0.8) }
+        } else {
+            let ahead = el.style().filter(|s| s.authored.border).map_or(tier.hint, |s| s.border);
+            result_card::WaveInks { played: el.color_or(tier.primary), ahead }
+        };
+        let played = if state.preview_active_for(&row.item.key) { preview_share(projects, info.seconds) } else { 0.0 };
+        match &wave {
+            Some(Ok(shape)) => {
+                let scale = crate::kit::waveform::scale(painter.ctx());
+                result_card::paint_wave(painter, strip, shape, scale, played, inks);
+            }
+            _ if info.notes.is_some() => result_card::paint_notes(painter, strip, &info, played, inks),
+            _ if tile => {}
+            Some(Err(why)) => result_card::paint_no_wave(painter, strip, Some(why), tier.hint),
+            None => {
+                let why = info.error.as_ref().map(|_| "Cannot be read");
+                result_card::paint_no_wave(painter, strip, why, tier.hint);
+            }
+        }
+    }
+    let mono = theme::mono_font(theme::TEXT_TINY);
+    let format = path.extension().and_then(|extension| extension.to_str());
+    let (words, align) = match state.view {
+        BrowserView::Wave => (info.seconds.map(duration_text).unwrap_or_default(), Align2::RIGHT_CENTER),
+        _ if !sounds => ("Project".to_string(), Align2::LEFT_CENTER),
+        BrowserView::Image => (result_card::facts(&info, None), Align2::LEFT_CENTER),
+        _ => {
+            let facts = result_card::facts(&info, format);
+            // Then where a search found it, or how a source's file stands.
+            (row.context.as_ref().map_or(facts.clone(), |context| format!("{facts} · {context}")), Align2::LEFT_CENTER)
+        }
+    };
+    widgets::text_in(painter, card.facts, align, &words, mono, tier.hint);
+}
+
+/// How far the preview voice is through a file `seconds` long, 0 to 1.
+fn preview_share(projects: &Projects, seconds: Option<f64>) -> f32 {
+    let monitor = projects.preview_session().and_then(|s| s.player()).map(|p| p.preview_monitor());
+    match (monitor.filter(|m| m.playing()), seconds) {
+        (Some(monitor), Some(seconds)) if seconds > 0.0 => (monitor.seconds() / seconds).clamp(0.0, 1.0) as f32,
+        _ => 0.0,
+    }
+}
+
+/// The List, Detail, Wave and Image buttons over the results. While the sample map shows none is
+/// lit, and any of them brings the files back.
+fn view_switch(ui: &mut Ui, area: Rect, state: &mut BrowserState, out: &mut BrowserOut) {
+    let painter = ui.painter_at(area.expand(1.0));
+    let shown = (state.mode == crate::browser::ResultsMode::List).then_some(state.view);
+    for (index, view) in BrowserView::ALL.into_iter().enumerate() {
+        let at = Pos2::new(area.left() + index as f32 * VIEW_BUTTON, area.top());
+        let rect = Rect::from_min_size(at, Vec2::new(VIEW_BUTTON, area.height()));
+        let label = format!("{} view", view.title());
+        let response = ui.interact(rect, Id::unique(("browser-view", view.title())), Sense::click());
+        let chosen = shown == Some(view);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, &label));
+        let response = response.on_hover_text(&label);
+        let lit = widgets::lit_toggle_words(ui, &response, BUTTON.builder(), &[Checked], chosen, "chip");
+        if response.clicked() {
+            state.mode = crate::browser::ResultsMode::List;
+            state.view = view;
+            out.view = Some(view);
+        }
+        let (fill, ink) = lit.colors();
+        widgets::toggle_surface(&painter, rect, &lit.el, &response, fill, lit.toggle.image(lit.lit), 0.0);
+        result_card::paint_view_icon(&painter, rect.center(), view, ink);
+    }
 }
 
 /// A heading or a folder opens and closes with a click anywhere on it; a preset bank only with
@@ -3239,8 +3403,7 @@ fn preview_strip(
         facts.push(duration_text(seconds));
     }
     if let Some(tempo) = info.tempo {
-        let mark = if tempo.source == suhina_media::info::TempoSource::Detected { "~" } else { "" };
-        facts.push(format!("{mark}{} BPM", (tempo.bpm * 100.0).round() / 100.0));
+        facts.push(result_card::tempo_text(tempo));
     }
     if let Some(key) = &info.key {
         facts.push(key.clone());

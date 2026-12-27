@@ -118,7 +118,7 @@ what is inside it).
 | Clip editor | Piano roll | Full-height piano roll covers, Piano roll toolbar size, Allow stacked notes, Piano key style, Piano key names, Note names, Default scale |
 | Clip editor | MPE | Pitch bends drawn as (Bent notes, the default; Lines), Bent note thickness (Thin; Medium, the default; Full row) |
 | Clip editor | Advanced | Covered notes |
-| Browser | Browser | Browser side, Recent item kinds layout, Dropping on a folder |
+| Browser | Browser | Browser side, Results view, Recent item kinds layout, Dropping on a folder |
 | Browser | Previews | Preview selected file, Preview volume |
 | Browser | Sample map | Sample map layout, Preview on map hover, Map sample length limit, Map labels |
 | Browser | Tags | Color tag limit |

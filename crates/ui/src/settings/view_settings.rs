@@ -115,6 +115,57 @@ impl DetailLayout {
     }
 }
 
+/// How the browser shows its results (`docs/spec/browser.md` › Views).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BrowserView {
+    /// One line a row.
+    #[default]
+    List,
+    /// A picture, the name and what is known of the file.
+    Detail,
+    /// A picture, the name and the waveform.
+    Wave,
+    /// Tiles with the picture large.
+    Image,
+}
+
+impl BrowserView {
+    pub const ALL: [Self; 4] = [Self::List, Self::Detail, Self::Wave, Self::Image];
+
+    /// The name it shows under.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Detail => "Detail",
+            Self::Wave => "Wave",
+            Self::Image => "Image",
+        }
+    }
+
+    /// The view after this one, the first after the last.
+    pub fn next(self) -> Self {
+        match self {
+            Self::List => Self::Detail,
+            Self::Detail => Self::Wave,
+            Self::Wave => Self::Image,
+            Self::Image => Self::List,
+        }
+    }
+
+    fn param(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Detail => "detail",
+            Self::Wave => "wave",
+            Self::Image => "image",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|view| view.param() == value)
+    }
+}
+
 /// What samples dropped on a folder in the browser do (#943).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FolderDrop {
@@ -348,6 +399,8 @@ pub struct ViewSettings {
     /// The browser shows Recent's kinds as chips over its list rather than as items indented
     /// under it in the sidebar (#711).
     pub recent_chips: bool,
+    /// How the browser shows its results.
+    pub browser_view: BrowserView,
     /// The Arrangement view leaves out the return tracks' rows (its "Hide returns" button).
     pub returns_hidden: bool,
     /// A new blank project gets the A and B return tracks (on by default); off, it starts with
@@ -444,6 +497,7 @@ impl Default for ViewSettings {
             fixed_track_color: false,
             new_clip_track_color: true,
             recent_chips: false,
+            browser_view: BrowserView::List,
             returns_hidden: false,
             new_returns: true,
             copy_wrapped: true,
@@ -471,7 +525,7 @@ impl ViewSettings {
     /// The lines this module adds to the settings file.
     pub fn to_text(&self) -> String {
         format!(
-            "device_list_scroll = {}\nsession_mixer_height = {}\nsession_strip_fader = {}\nsession_mixer_io = {}\nsession_mixer_io_restore = {}\ndetail_layout = {}\ndouble_click_clip = {}\nmenu_name_field = {}\nnotes_replace = {}\ncovered_notes = {}\ntime_select = {}\nstretch_alt_drag = {}\nrename_selected_clips = {}\nplay_from_selected_clip = {}\nnew_track_color = {}\nnew_clip_color = {}\nbrowser_recent = {}\narrangement_returns = {}\nnew_project_returns = {}\ncopy_names = {}\nalt_wheel = {}\nbrowser_folder_drop = {}\narrangement_toolbar = {}\nclip_drag = {}\nclip_grid = {}\nwaveform_zoom = {}\nautomation_click = {}\nautomation_group = {}\nautomation_top_lane = {}\n",
+            "device_list_scroll = {}\nsession_mixer_height = {}\nsession_strip_fader = {}\nsession_mixer_io = {}\nsession_mixer_io_restore = {}\ndetail_layout = {}\ndouble_click_clip = {}\nmenu_name_field = {}\nnotes_replace = {}\ncovered_notes = {}\ntime_select = {}\nstretch_alt_drag = {}\nrename_selected_clips = {}\nplay_from_selected_clip = {}\nnew_track_color = {}\nnew_clip_color = {}\nbrowser_recent = {}\nbrowser_view = {}\narrangement_returns = {}\nnew_project_returns = {}\ncopy_names = {}\nalt_wheel = {}\nbrowser_folder_drop = {}\narrangement_toolbar = {}\nclip_drag = {}\nclip_grid = {}\nwaveform_zoom = {}\nautomation_click = {}\nautomation_group = {}\nautomation_top_lane = {}\n",
             if self.device_list_vertical { "vertical" } else { "horizontal" },
             self.mixer_height,
             self.strip_fader,
@@ -489,6 +543,7 @@ impl ViewSettings {
             if self.fixed_track_color { "fixed" } else { "alternating" },
             if self.new_clip_track_color { "track" } else { "theme" },
             if self.recent_chips { "chips" } else { "indented" },
+            self.browser_view.param(),
             if self.returns_hidden { "hidden" } else { "shown" },
             if self.new_returns { "two" } else { "none" },
             self.copy_suffix(),
@@ -708,6 +763,9 @@ selection_custom_color = {}
             ("new_track_color", "fixed" | "alternating") => self.fixed_track_color = value == "fixed",
             ("new_clip_color", "track" | "theme") => self.new_clip_track_color = value == "track",
             ("browser_recent", "chips" | "indented") => self.recent_chips = value == "chips",
+            ("browser_view", view) if BrowserView::parse(view).is_some() => {
+                self.browser_view = BrowserView::parse(view).unwrap_or_default();
+            }
             ("arrangement_returns", "hidden" | "shown") => self.returns_hidden = value == "hidden",
             ("new_project_returns", "two" | "none") => self.new_returns = value == "two",
             ("copy_names", "wrapped" | "hash") => self.copy_wrapped = value == "wrapped",

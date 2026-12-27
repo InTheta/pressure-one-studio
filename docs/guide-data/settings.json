@@ -2649,6 +2649,39 @@
       "workInProgress": false
     },
     {
+      "id": "Browser/Browser/browser_view",
+      "page": "Browser",
+      "section": "Browser",
+      "name": "Results view",
+      "note": "Choose how the browser shows its results: List, Detail, Wave or Image.",
+      "keys": [
+        "browser_view"
+      ],
+      "sourceFingerprint": "a82eb58a20d2152d0457c23cc2c7813ed1174a6f27cd3d240a6af048f8d13ece",
+      "helpStatus": "reviewed",
+      "description": "Switches the browser results layout between compact single-line rows (List), cards with artwork and file metadata (Detail), cards with inline waveforms or MIDI notes (Wave), and an artwork tile grid (Image). Can also be switched from the four-button view bar above the results or with Ctrl+Alt+B.",
+      "options": [
+        {
+          "name": "List",
+          "description": "Compact single-line rows. This is the default."
+        },
+        {
+          "name": "Detail",
+          "description": "Cards with a 30 pt thumbnail, file name, duration, tempo, key and format."
+        },
+        {
+          "name": "Wave",
+          "description": "Cards with a thumbnail, file name, duration and an inline waveform or MIDI note strip."
+        },
+        {
+          "name": "Image",
+          "description": "A multi-column grid of square artwork tiles with name and metadata underneath."
+        }
+      ],
+      "whenToChange": "Use Wave to scan sample shapes visually, Detail for tempo and key metadata, Image for pack artwork, or List for maximum row density.",
+      "workInProgress": false
+    },
+    {
       "id": "Browser/Browser/browser_recent",
       "page": "Browser",
       "section": "Browser",

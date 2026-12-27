@@ -15,6 +15,7 @@ mod auto_arm;
 mod automation_lanes;
 mod browser;
 mod browser_preview;
+mod browser_views;
 mod detail_devices;
 mod detail_eq_panel;
 mod follow;

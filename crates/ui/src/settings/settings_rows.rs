@@ -13,7 +13,7 @@ use crate::kit::selection::SelectionColor;
 use crate::settings::settings_view::{ADVANCED, Role};
 use crate::settings::settings_view::{Entry, Page, block, row};
 use crate::settings::track_sizes::TrackSize;
-use crate::settings::view_settings::{AutomationColor, DetailLayout, FolderDrop, WaveformColor};
+use crate::settings::view_settings::{AutomationColor, BrowserView, DetailLayout, FolderDrop, WaveformColor};
 use crate::settings::{
     AtStart, DeviceLayout, EditorPlacement, FreezeSpace, Graphics, MixerControls, NoteSpelling, OnOpen, PianoKeyNames,
     PianoKeyStyle, PianoRollTop, PlayFrom, Side, StopReturn, ToolbarSize, WarpMode,
@@ -1056,6 +1056,14 @@ pub(crate) static ROWS: &[Entry] = &[
         "Which side of the window the browser is on",
         &["browser_side"],
         |cx, r| cx.choose(r, &[("Left", Side::Left), ("Right", Side::Right)], |s| &mut s.browser_side),
+    ),
+    row(
+        Page::Browser,
+        "Browser",
+        "Results view",
+        "How the browser shows files: a line each, with details, with their waveforms or as pictures",
+        &["browser_view"],
+        |cx, r| cx.choose(r, &BrowserView::ALL.map(|view| (view.title(), view)), |s| &mut s.view.browser_view),
     ),
     row(
         Page::Browser,

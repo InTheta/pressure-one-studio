@@ -59,6 +59,7 @@ fn view_settings_survive_a_round_trip_through_the_settings_file() {
         fixed_track_color: true,
         new_clip_track_color: false,
         recent_chips: true,
+        browser_view: BrowserView::Wave,
         returns_hidden: true,
         new_returns: false,
         copy_wrapped: false,

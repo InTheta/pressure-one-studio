@@ -230,6 +230,31 @@ reads the Presets folder again so its row leaves every place without a restart. 
 changed: a device already holding the preset's values keeps them. The status line reports the
 deletion; a refused or failed one changes nothing and says why.
 
+### Views
+
+The results area has four switchable views — **List**, **Detail**, **Wave** and **Image** —
+chosen from the four-button view switch at the right of the filter strip, from Settings ›
+Browser › Results view (`browser_view`), or cycled with `Ctrl+Alt+B` (`browser.nextView`). While
+the sample map is open, none of the four buttons is lit, and clicking any of them (or pressing
+`Ctrl+Alt+B`) brings the files back.
+
+- **List:** the compact single-line rows.
+- **Detail:** a 30 pt square picture (the cover in the file's ID3 or FLAC tags, a matching
+  sibling image or folder cover inside its library folder, or the item kind's icon on a tinted
+  ground when none exists), the name, and what is known of the file (duration, tempo with `~`
+  when detected, key, format and search/source context).
+- **Wave:** the picture, the name with duration at the right, and a waveform strip (or MIDI
+  note strip) colored by preview progress; files that cannot be read or exceed the thumbnail
+  length limit say so honestly.
+- **Image:** a grid of square artwork tiles with a corner preview button, name and facts
+  underneath; files without a cover show their waveform or MIDI notes (or kind icon) on a
+  tinted ground.
+
+Pictures and waveforms are read on a dedicated background worker off the UI and audio threads,
+with a bounded cache that drops unseen entries and cancels scrolled-past requests. Selection,
+search, dragging, right-click menus and keyboard navigation work in every view; in **Image**,
+the arrow keys follow the tile grid.
+
 ## Search field keys
 
 While the search field has the cursor: Up and Down move the selection in the results; Enter
