@@ -590,6 +590,7 @@ pub struct App {
     /// Projects closed since the app last asked, so it can let go of their audio.
     closed: Vec<ProjectId>,
     shown: View,
+    mixer_visible: Option<bool>,
     view: SessionViewState,
     arrangement: ArrangementViewState,
     status: Status,
@@ -1016,6 +1017,7 @@ impl App {
             remember_choice: false,
             player_request: None,
             closed: Vec::new(),
+            mixer_visible: None,
             shown: if std::env::var_os("PRESSURE_ARRANGE").is_some() { View::Arrangement } else { View::Session },
             view: SessionViewState::default(),
             meters_moved_at: 0.0,
@@ -4944,51 +4946,45 @@ impl App {
                     self.close_large_map();
                 }
             } else {
+                let mut inner = inner;
+                if self.shown == View::Arrangement
+                    && self.mixer_open()
+                    && let Some(grid) = &grid
+                {
+                    self.prepare_channels();
+                    if let Some((dock, layout)) = session_view::dock(&self.view, inner) {
+                        inner.max.y = dock.top();
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(dock), |ui| {
+                            ui.shrink_clip_rect(dock);
+                            session_view::show_layout(ui, grid, &[], &mut self.view, &mut actions, layout);
+                        });
+                        self.finish_channels(&mut actions);
+                    }
+                }
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| match (&grid, self.shown) {
                     // The piano roll pulled to the top over the whole window: no view.
                     _ if inner.height() < 1.0 => {}
                     (Some(grid), View::Session) => {
-                        self.view.keep_selection_on_launch = !self.settings.select_on_launch;
-                        self.view.knobs = self.settings.mixer_controls == MixerControls::Knob;
-                        // Both views fold the same groups: the Arrangement view keeps them.
-                        self.view.folded = self.arrangement.folds.groups();
-                        self.view.mixer_height = self.settings.view.mixer_height as f32;
-                        self.view.strip_fader = self.settings.view.strip_fader as f32;
-                        self.view.show_io = self.settings.view.mixer_io;
-                        self.view.io_restore = Some(self.settings.view.mixer_io_restore as f32).filter(|h| *h > 0.0);
-                        self.view.double_click_does_nothing = !self.settings.view.double_click_clip;
-                        self.view.device_picks = self.device_picks();
-                        // Both views select the same tracks (#208): the Arrangement view keeps them.
-                        self.view.selected_tracks.clone_from(&self.arrangement.selected_tracks);
-                        if let Some(&first) = self.view.selected_tracks.first()
-                            && !self.view.selected.is_some_and(|t| self.view.selected_tracks.contains(&t))
-                        {
-                            self.view.selected = Some(first);
-                        }
+                        self.prepare_channels();
                         self.frame_trace.mark("view setup");
-                        session_view::show(ui, grid, &progress, &mut self.view, &mut actions);
-                        self.arrangement.selected_tracks.clone_from(&self.view.selected_tracks);
+                        if self.mixer_open() {
+                            session_view::show(ui, grid, &progress, &mut self.view, &mut actions);
+                        } else {
+                            session_view::show_layout(
+                                ui,
+                                grid,
+                                &progress,
+                                &mut self.view,
+                                &mut actions,
+                                session_view::MixerLayout::SlotsOnly,
+                            );
+                        }
                         self.frame_trace.mark("launcher view");
                         self.frame_trace.note(|| format!("launcher view, {} tracks", grid.columns.len()));
-                        match self.view.device_event.take() {
-                            Some(session_view::DeviceEvent::Pick { track, index, add, run }) => {
-                                self.pick_device(track, detail_view::DeviceAt::at(index), add, run);
-                            }
-                            Some(session_view::DeviceEvent::Open { track, index, plugin }) => {
-                                self.pick_device(track, detail_view::DeviceAt::at(index), false, false);
-                                if plugin {
-                                    actions.push(Action::new(
-                                        "device.openEditor",
-                                        json!({ "track": track.0, "device": index }),
-                                    ));
-                                }
-                            }
-                            None => {}
-                        }
-                        self.arrangement.folds.set_groups(&self.view.folded);
-                        self.session_view_done();
+                        self.finish_channels(&mut actions);
                     }
                     (Some(_), View::Arrangement) => {
+                        ui.shrink_clip_rect(inner);
                         // The installed plug-ins that edit clips: an audio clip's menu offers
                         // to open it in each (ADR 0033 › Amendment: several ARA plug-ins on a
                         // track). Kept until the catalog or project changes.
@@ -5558,6 +5554,49 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn mixer_open(&self) -> bool {
+        self.mixer_visible.unwrap_or(self.shown == View::Session || self.engineer.studio_enabled)
+    }
+
+    fn prepare_channels(&mut self) {
+        self.view.keep_selection_on_launch = !self.settings.select_on_launch;
+        self.view.knobs = self.settings.mixer_controls == MixerControls::Knob;
+        // Both views fold the same groups: the Arrangement view keeps them.
+        self.view.folded = self.arrangement.folds.groups();
+        self.view.mixer_height = self.settings.view.mixer_height as f32;
+        self.view.strip_fader = self.settings.view.strip_fader as f32;
+        self.view.show_io = self.settings.view.mixer_io;
+        self.view.io_restore = Some(self.settings.view.mixer_io_restore as f32).filter(|h| *h > 0.0);
+        self.view.double_click_does_nothing = !self.settings.view.double_click_clip;
+        self.view.device_picks = self.device_picks();
+        // Both views select the same tracks (#208): the Arrangement view keeps them.
+        self.view.selected_tracks.clone_from(&self.arrangement.selected_tracks);
+        if let Some(&first) = self.view.selected_tracks.first()
+            && !self.view.selected.is_some_and(|t| self.view.selected_tracks.contains(&t))
+        {
+            self.view.selected = Some(first);
+        }
+    }
+
+    fn finish_channels(&mut self, actions: &mut Vec<Action>) {
+        self.arrangement.selected_tracks.clone_from(&self.view.selected_tracks);
+
+        match self.view.device_event.take() {
+            Some(session_view::DeviceEvent::Pick { track, index, add, run }) => {
+                self.pick_device(track, detail_view::DeviceAt::at(index), add, run);
+            }
+            Some(session_view::DeviceEvent::Open { track, index, plugin }) => {
+                self.pick_device(track, detail_view::DeviceAt::at(index), false, false);
+                if plugin {
+                    actions.push(Action::new("device.openEditor", json!({ "track": track.0, "device": index })));
+                }
+            }
+            None => {}
+        }
+        self.arrangement.folds.set_groups(&self.view.folded);
+        self.session_view_done();
     }
 
     fn session_view_done(&mut self) {

@@ -266,7 +266,7 @@ impl App {
                     (false, true) => RAM_BLOCK,
                     (false, false) => return None,
                 },
-                "views" => views,
+                "views" => views + VIEW_WIDTH + if self.settings.view.view_icons { VIEW_GAP } else { 12. },
                 "agents" if !self.agents.is_empty() => agents_width,
                 _ => return None,
             })
@@ -595,6 +595,31 @@ impl App {
                     if self.shown == view {
                         *underline = Some(line);
                     }
+                }
+                let at = Rect::from_center_size(
+                    Pos2::new(left + VIEW_WIDTH * 0.5, rect.center().y),
+                    Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
+                );
+                let on = self.mixer_open();
+                let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
+                    .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle mixer")
+                });
+                let face = crate::kit::element::BUTTON
+                    .attribute("kind", "view")
+                    .attr(crate::kit::element::Checked, on)
+                    .response(&response)
+                    .enter();
+                let ink = widgets::hover_face(ui, painter, at, &face, &response, on, 4.0);
+                let pen = egui::Stroke::new(1.4, ink);
+                for (x, y) in [(-6., -3.), (0., 3.), (6., -1.)] {
+                    let c = at.center() + Vec2::new(x, 0.);
+                    painter.line_segment([c - Vec2::new(0., 7.), c + Vec2::new(0., 7.)], pen);
+                    painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
+                }
+                if response.clicked() {
+                    self.mixer_visible = Some(!on);
                 }
             }
             "agents" => {

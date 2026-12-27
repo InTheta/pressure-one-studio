@@ -401,6 +401,38 @@ pub fn show(
     state: &mut SessionViewState,
     actions: &mut Vec<Action>,
 ) {
+    show_layout(ui, grid, progress, state, actions, MixerLayout::Launcher);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MixerLayout {
+    Launcher,
+    SlotsOnly,
+    Dock { height: f32, max: f32 },
+}
+
+/// Reserve a timeline above the strips even at the largest saved mixer height.
+pub(crate) fn dock(state: &SessionViewState, area: Rect) -> Option<(Rect, MixerLayout)> {
+    let max = area.height() - 128.0 - header_height() - 2.0 * MIXER_EDGE;
+    let min = crate::settings::view_settings::MIXER_HEIGHTS.0 as f32;
+    if max < min {
+        return None;
+    }
+    let height = state.mixer_dragged.unwrap_or(state.mixer_height).clamp(min, max);
+    let mut rect = area;
+    rect.min.y = area.bottom() - height - header_height() - 2.0 * MIXER_EDGE;
+    Some((rect, MixerLayout::Dock { height, max }))
+}
+
+pub(crate) fn show_layout(
+    ui: &mut Ui,
+    grid: &TrackGrid,
+    progress: &[Option<f32>],
+    state: &mut SessionViewState,
+    actions: &mut Vec<Action>,
+    layout: MixerLayout,
+) {
+    let docked = matches!(layout, MixerLayout::Dock { .. });
     let style_class = crate::kit::element::SESSION.enter();
     let mut styled_ui = style_class.ui(ui);
     let ui = &mut *styled_ui;
@@ -409,7 +441,10 @@ pub fn show(
     let painter = ui.painter_at(whole);
     // The view's own background, over the window's (#1233); the view is laid out in its content
     // box, inside its border and padding (#1336).
-    let area = style_class.paint(&painter, whole).content;
+    let mut area = style_class.paint(&painter, whole).content;
+    if docked {
+        area.min.y += 2.0 * MIXER_EDGE;
+    }
 
     // Fixed bands: header on top, mixer at the bottom, scene column on the right.
     let header = Rect::from_min_size(area.min, Vec2::new(area.width(), header_height()));
@@ -422,7 +457,11 @@ pub fn show(
         let [border_top, _, border_bottom, _] = plain.style().map_or([0.0; 4], |style| style.border_sides);
         (top, bottom, (border_top, border_bottom))
     };
-    let mixer_height = mixer_height(state, area.height(), grid.scenes.len(), rows_top + rows_bottom);
+    let mixer_height = match layout {
+        MixerLayout::Dock { .. } => (area.bottom() - header.bottom()).max(0.),
+        MixerLayout::SlotsOnly => 0.,
+        MixerLayout::Launcher => mixer_height(state, area.height(), grid.scenes.len(), rows_top + rows_bottom),
+    };
     let mixer =
         Rect::from_min_max(Pos2::new(area.left(), (area.bottom() - mixer_height).max(header.bottom())), area.max);
     let body =
@@ -459,7 +498,11 @@ pub fn show(
             || pointer.is_some_and(|pointer| lists.iter().any(|rect| rect.contains(pointer)));
         if !over_field {
             let delta = ui.input(|i| i.smooth_scroll_delta());
-            state.scroll -= delta;
+            if docked {
+                state.scroll.x -= if delta.x.abs() > delta.y.abs() { delta.x } else { delta.y };
+            } else {
+                state.scroll -= delta;
+            }
         }
     }
     // Free movement with the middle button held over the view: it follows the pointer both
@@ -478,7 +521,10 @@ pub fn show(
         state.panning = false;
     }
     if state.panning {
-        state.scroll -= delta;
+        state.scroll.x -= delta.x;
+        if !docked {
+            state.scroll.y -= delta.y;
+        }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
     // A track asked to be shown comes into view, its whole column when it fits (#918).
@@ -554,7 +600,10 @@ pub fn show(
     if state.slot_rect.is_some() && !ui.input(|i| i.pointer.primary_down()) {
         state.slot_rect = None;
     }
-    if state.selected_slots.len() > 1 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if !docked
+        && state.selected_slots.len() > 1
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
         state.clear_slots();
     }
     for (index, column) in grid.columns.iter().enumerate() {
@@ -587,7 +636,7 @@ pub fn show(
         Pos2::new(track_x.max(area.left()), area.top()),
         Pos2::new(returns_x - 1.0, mixer.top() - 1.0),
     );
-    if empty.width() > 24.0 {
+    if !docked && empty.width() > 24.0 {
         // Under the buttons, so they keep their clicks; a right-click there inserts tracks.
         let space = ui.interact(empty, Id::unique("session-empty-space"), Sense::click());
         let selection = state.header_tracks();
@@ -781,21 +830,26 @@ pub fn show(
             painter.rect_stroke(header_rect.shrink(0.5), 0.0, egui::Stroke::new(1.0, outline), StrokeKind::Inside);
         }
     }
-    scene_column(
-        ui,
-        &painter.with_clip_rect(Rect::from_x_y_ranges(scene_span, body.y_range())),
-        scene_span,
-        bands.top,
-        grid,
-        &mut state.launch_keys,
-        bands.lines,
-        actions,
-    );
+    if !docked {
+        scene_column(
+            ui,
+            &painter.with_clip_rect(Rect::from_x_y_ranges(scene_span, body.y_range())),
+            scene_span,
+            bands.top,
+            grid,
+            &mut state.launch_keys,
+            bands.lines,
+            actions,
+        );
+    }
     let main_mixer = Rect::from_x_y_ranges(scene_span, mixer.y_range());
     // Main: a click on its header or its strip selects it, so the detail area shows its devices,
     // and devices dropped there go onto it (#687); a double-click also opens a hidden detail area
     // on them, as a column's does (#1800). Under the strip's own controls, which keep their clicks.
     for (rect, id) in [(header_rect, "session-main-header"), (main_mixer, "session-main-strip")] {
+        if !rect.is_positive() {
+            continue;
+        }
         let response = ui.interact(rect, Id::unique(id), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Select Main"));
         if response.clicked() {
@@ -814,6 +868,9 @@ pub fn show(
         && !probe.clip
     {
         probe.offer(header_rect.union(main_mixer), DropTarget::Track(TrackId::MAIN));
+    }
+    if layout == MixerLayout::SlotsOnly {
+        return;
     }
     let main_fill = crate::kit::style_class::surface_or(crate::kit::element::MIXER.look().background());
     painter.rect_filled(main_mixer, 0.0, main_fill);
@@ -882,6 +939,19 @@ pub fn show(
     // The metronome in the main strip's toggle row, as the main channel's click control.
     if let Some(click) = parts.metronome {
         main_metronome(ui, &painter.with_clip_rect(main_mixer), click, (&grid.metronome, grid.click_route), actions);
+    }
+    if let MixerLayout::Dock { height, max } = layout {
+        let mut edge = whole;
+        edge.min.y += MIXER_EDGE;
+        mixer_edge(
+            ui,
+            &painter,
+            (whole, edge),
+            height,
+            (crate::settings::view_settings::MIXER_HEIGHTS.0 as f32, max),
+            state,
+        );
+        return;
     }
     let bounds = mixer_bounds(area.height(), grid.scenes.len(), rows_top + rows_bottom, state.show_io);
     mixer_edge(ui, &painter, (area, mixer), mixer_height, bounds, state);
@@ -1110,7 +1180,20 @@ fn draw_column(
     let header = Rect::from_x_y_ranges(span, bands.header.y_range()).intersect(clip);
     column_header(ui, painter, header, column, bands, state, actions);
     let body_clip = bands.body.intersect(clip);
-    column_body(ui, &painter.with_clip_rect(body_clip), body_clip, span, bands, column, progress, id, state, actions);
+    if bands.body.is_positive() {
+        column_body(
+            ui,
+            &painter.with_clip_rect(body_clip),
+            body_clip,
+            span,
+            bands,
+            column,
+            progress,
+            id,
+            state,
+            actions,
+        );
+    }
     let mixer_rect = Rect::from_x_y_ranges(span, bands.mixer.y_range());
     let mixer_painter = painter.with_clip_rect(bands.mixer.intersect(clip));
     // A return column has no slots: its body selects it and has its menu, as its header does.
@@ -1128,31 +1211,33 @@ fn draw_column(
             track_menu_on(&response, column, bands, actions);
         }
     }
-    let strip = crate::session::mixer_strip::show(
-        ui,
-        &mixer_painter,
-        mixer_rect,
-        column,
-        &crate::session::mixer_io::Ports {
-            midi_in: bands.midi_ports,
-            midi_out: bands.midi_output_ports,
-            input_channels: bands.input_channels,
-            groups: &bands.outputs,
-        },
-        track_number,
-        state,
-        id,
-        actions,
-    );
-    // Ctrl and Shift on the strip's background add to the selection, as on the header.
-    if strip.clicked() {
-        let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-        if command || shift {
-            select_header(state, &bands.order, column.track, command, shift);
+    if mixer_rect.is_positive() {
+        let strip = crate::session::mixer_strip::show(
+            ui,
+            &mixer_painter,
+            mixer_rect,
+            column,
+            &crate::session::mixer_io::Ports {
+                midi_in: bands.midi_ports,
+                midi_out: bands.midi_output_ports,
+                input_channels: bands.input_channels,
+                groups: &bands.outputs,
+            },
+            track_number,
+            state,
+            id,
+            actions,
+        );
+        // Ctrl and Shift on the strip's background add to the selection, as on the header.
+        if strip.clicked() {
+            let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+            if command || shift {
+                select_header(state, &bands.order, column.track, command, shift);
+            }
         }
+        // The strip's background has the track's menu, as its header does.
+        track_menu_on(&strip, column, bands, actions);
     }
-    // The strip's background has the track's menu, as its header does.
-    track_menu_on(&strip, column, bands, actions);
     // Column separator through header, grid and mixer.
     let full = egui::Rangef::new(bands.header.top(), bands.mixer.bottom());
     painter.with_clip_rect(clip).vline(span.max + 0.5, full, theme::hairline(bands.lines.column));

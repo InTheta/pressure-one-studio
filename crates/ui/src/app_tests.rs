@@ -4875,3 +4875,33 @@ fn studio_tabs_fall_back_to_a_blank_project_when_there_are_no_tabs() {
     app.open_at_start(None);
     assert!(matches!(app.new_request, Some(NewProject::Blank { .. })));
 }
+
+#[test]
+fn shared_mixer_follows_the_view_and_controls_the_same_tracks() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = freeze_window();
+    h.state_mut().engineer.studio_enabled = true;
+    h.run();
+    h.get_by_label("Arrangement view").click();
+    h.run();
+    assert!(h.query_by_label("Bass channel strip").is_some());
+    let strip = h.get_by_label("Bass channel strip").rect();
+    let mute = h.get_all_by_label("Turn Bass off").find(|n| strip.contains(n.rect().center())).unwrap();
+    mute.click();
+    h.run();
+    assert!(h.state().session().unwrap().project().channels[1].mute);
+    h.get_by_label("Launcher view").click();
+    h.run();
+    h.get_by_label("Turn Bass on").click();
+    h.run();
+    assert!(!h.state().session().unwrap().project().channels[1].mute);
+    h.get_by_label("Toggle mixer").click();
+    h.run();
+    assert!(h.query_by_label("Bass channel strip").is_none());
+    h.get_by_label("Arrangement view").click();
+    h.run();
+    assert!(h.query_by_label("Bass channel strip").is_none());
+    h.get_by_label("Toggle mixer").click();
+    h.run();
+    assert!(h.query_by_label("Bass channel strip").is_some());
+}
