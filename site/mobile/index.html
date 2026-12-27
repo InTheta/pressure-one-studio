@@ -3,21 +3,31 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101916">
+<meta name="theme-color" content="#111315">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pressure One • Mobile</title>
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="mobile.css">
+<link rel="stylesheet" href="brand.css">
 <script type="module" src="app.mjs"></script>
-<header><img src="icon-192.png" width="36" height="36" alt="">Pressure One <small>Mobile</small><button id="out" hidden>Sign out</button></header>
+<header><img src="icon-192.png" width="36" height="36" alt=""><span class="wordmark">Pressure One</span><small>Mobile</small><button id="out" hidden>Sign out</button></header>
 <main>
 <p id="message" role="status"></p>
 <section id="login">
-<small>Private studio</small>
-<h1>Open your mixes</h1>
-<p>Sign in to work with your cloud projects. Mobile requires an internet connection.</p>
-<button type="button" hidden id="google">Continue with Google</button>
+<div class="cover">
+<h1>Make music<br>with your <em>agent.</em></h1>
+<svg class="signal" viewBox="0 0 624 200" aria-hidden="true">
+<defs><linearGradient id="spectrum"><stop stop-color="#237366"/><stop offset=".44" stop-color="#55dfaf"/><stop offset=".68" stop-color="#bceacc"/><stop offset=".85" stop-color="#ffac76"/><stop offset="1" stop-color="#ab6447"/></linearGradient></defs>
+<path d="M0 100H624" stroke="#383d40"/>
+<path d="M4 97.5v5M12 96v8M20 94v12M28 84.5v31M36 88.5v23M44 84v32M52 68v64M60 84v32M68 81.5v37M76 73.5v53M84 89.5v21M92 88v24M100 81.5v37M108 89v22M116 79.5v41M124 58.5v83M132 78v44M140 62v76M148 41.5v117M156 77.5v45M164 67.5v65M172 63v74M180 87.5v25M188 81.5v37M196 73.5v53M204 86v28M212 65.5v69M220 43.5v113M228 74v52M236 43.5v113M244 32.5v135M252 76.5v47M260 58.5v83M268 63v74M276 88v24M284 76.5v47M292 70.5v59M300 84v32M308 53v94M316 40.5v119M324 73v54M332 33v134M340 38.5v123M348 78v44M356 57.5v85M364 69.5v61M372 88.5v23M380 74v52M388 72v56M396 83v34M404 47.5v105M412 48v104M420 74v52M428 35.5v129M436 54v92M444 81v38M452 64v72M460 79v42M468 90v20M476 75.5v49M484 78v44M492 84v32M500 53.5v93M508 65v70M516 78.5v43M524 52.5v95M532 74v52M540 86v28M548 77.5v45M556 89v22M564 92.5v15M572 84v32M580 88.5v23M588 89.5v21M596 78v44M604 87.5v25M612 91v18M620 89.5v21" stroke="url(#spectrum)" stroke-width="4" stroke-linecap="round"/>
+<path d="M399 4v192m-6-192h12l-6 8z" fill="#ffac76" stroke="#ffac76"/>
+</svg>
+</div>
+<div class="entry">
+<h2>Open your studio</h2>
+<p>Sign in to access your cloud mixes.</p>
+<button type="button" hidden id="google"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.6" d="M19 5.7A9.4 9.4 0 1 0 21.25 12H12"/></svg>Continue with Google</button>
 <form id="signin">
 <label>Sign in or create an account
 <select id="method">
@@ -26,11 +36,13 @@
 <option value="password">Password</option>
 <option value="forgot">Forgot password?</option>
 </select></label>
-<label>Email address<input id="email" type="email" required autocomplete="email" placeholder="artist@example.com"></label>
+<label>Email address<input id="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
 <label hidden id="challenge">Eight-digit code<input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
 <label id="secret" hidden>Password (12 to 128 characters)<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password"></label>
 <button class="primary" id="send">Email me a code</button><button type="reset" id="again" hidden>Start over</button>
 </form>
+<details class="install"><summary>Install on this device</summary><p>On iPhone or iPad, open Share in Safari and choose Add to Home Screen. On Android, choose Install app in Chrome. You’ll need an internet connection to work on mixes.</p></details>
+</div>
 </section>
 <fieldset id="desk" hidden>
 <section class="player"><small id="account"></small>
@@ -74,6 +86,6 @@
 </section>
 <section id="create" aria-label="Create"></section>
 </fieldset>
-<details><summary>Install on your phone</summary><p>In Safari, use Share → Add to Home Screen. In Chrome, open the menu and choose Install app or Add to Home screen.</p></details>
+
 </main>
 </html>

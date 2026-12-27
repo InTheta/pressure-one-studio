@@ -80,6 +80,9 @@ async function start() {
 }
 
 const assets = new Map([
+  ["/brand.css", ["brand.css", "text/css"]],
+  ["/manrope.woff2", ["../manrope.woff2", "font/woff2"]],
+  ["/Manrope-LICENSE.txt", ["../Manrope-LICENSE.txt", "text/plain; charset=utf-8"]],
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/create.mjs", ["create.mjs", "text/javascript"]],
   ["/create.css", ["create.css", "text/css"]],
@@ -103,7 +106,7 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
       (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
     const asset = assets.get(route);
-    if (projects && asset && req.method === "GET") {
+    if (projects && asset && (req.method === "GET" || req.method === "HEAD")) {
       try {
         const bytes = await readFile(new URL("../site/mobile/" + asset[0], import.meta.url));
         return res.writeHead(200, { "content-type": asset[1] }).end(bytes);
