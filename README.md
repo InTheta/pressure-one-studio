@@ -41,14 +41,27 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 
 *Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
 
+### In the source branch
+
+The Windows beta 2 ZIP predates these controls. Build the editor and its matching worker from the same revision to try them.
+
+- **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color individual audio clips by low, mid and high frequency content. Markers and regions support names, lengths and colors.
+- **Local stem separation.** Stop playback, right-click one arrangement audio clip and choose **Separate stems…**. Install a local [model manifest](docs/spec/stem-separation.md), select the model and split. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
+- **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
+- **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
+
+### Connecting other music tools
+
+You can open, edit and export local projects without a Pressure One account. Sign in to individual services only when using their online features.
+
+- [Splice](pressure-runtime/splice.md) — Browse synced WAVs, review a sample before saving it to the library, or import a WAV export from Create. Scan the INSTRUMENT VST3 in the plug-in browser. Splice manages installation and licensing.
+- [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.
+
 ### On the roadmap
 
-Items noted as *built in source* above are merged on the `pressure` branch for the next Windows beta package. Planned work beyond the current source branch:
-
-- **SoundCloud drafts** — Sign in with OAuth and export a draft directly from a session.
-- **macOS & Linux installers** — Signed native packages alongside the Windows x64 release.
-- **Native neural stem UI** — In-app model manager and stem-split workflow on top of the local `tract-onnx` registry.
-- **Main RGB waveform polish** — Frequency-colored Main and arrangement waveform rendering.
+1. **Mastering devices.** Expose the imager and maximizer DSP blocks as insertable devices, then check delay compensation and true peaks on exported audio.
+2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
+3. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
 
 ## From Suno to an editable arrangement
 
