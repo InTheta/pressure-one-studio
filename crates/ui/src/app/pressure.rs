@@ -20,6 +20,7 @@ mod playback;
 mod studio;
 mod workspaces;
 use studio::Page;
+use workspaces::composer;
 
 fn review_button(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
     let response = crate::kit::controls::button_if(ui, label, enabled);
@@ -478,20 +479,23 @@ impl Engineer {
             ..Self::default()
         };
     }
-    fn providers(&mut self, ui: &mut Ui) {
-        if let Some(rx) = &self.checking {
-            match rx.try_recv() {
-                Ok(Ok(v)) => {
-                    self.status = Some(v);
-                    self.checking = None;
-                }
-                Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.status = Some(json!({}));
-                    self.checking = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(200)),
+    fn poll_status(&mut self, ui: &Ui) {
+        let Some(rx) = &self.checking else { return };
+        match rx.try_recv() {
+            Ok(Ok(v)) => {
+                self.status = Some(v);
+                self.checking = None;
             }
+            Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.status = Some(json!({}));
+                self.checking = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(200)),
         }
+    }
+
+    fn providers(&mut self, ui: &mut Ui) {
+        self.poll_status(ui);
         ui.horizontal_wrapped(|ui| {
             for (i, name) in PROVIDERS.iter().enumerate() {
                 let choice = ui
@@ -507,27 +511,49 @@ impl Engineer {
                 }
             }
         });
+        self.status_row(ui, false);
+    }
+
+    /// Whether the chosen provider is signed in. A problem is always spelled out. `scope` adds the
+    /// button that shows what a live task shares and may change.
+    fn status_row(&mut self, ui: &mut Ui, scope: bool) {
         let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
-        ui.horizontal_wrapped(|ui| {
-            let msg =
-                self.status.as_ref().map(|v| v[name].as_str().unwrap_or("Unavailable")).unwrap_or("Checking sign-in…");
-            crate::kit::controls::note(ui, msg);
-            if self.checking.is_none()
-                && (self.status.is_none() || studio::Action::RefreshProvider.draw(ui, true).clicked())
-            {
-                let (tx, rx) = channel();
-                if std::thread::Builder::new()
-                    .name("pressure-status".into())
-                    .spawn(move || {
-                        let _ = tx.send(review(json!({"op":"status"})));
-                    })
-                    .is_ok()
-                {
-                    self.checking = Some(rx);
-                    ui.ctx().request_repaint_after(Duration::from_millis(200));
-                }
+        let ready = composer::connected(self.status.as_ref(), name);
+        let message = self.status.as_ref().map(|v| v[name].as_str().unwrap_or("Unavailable").to_owned());
+        let mut check = self.checking.is_none() && self.status.is_none();
+        ui.horizontal(|ui| {
+            ui.set_min_height(composer::ICON_ROW);
+            ui.spacing_mut().item_spacing.x = 4.;
+            let state = match &message {
+                None => "Checking sign-in…".to_owned(),
+                Some(_) if ready => format!("{name} connected"),
+                Some(_) => format!("{name} not connected"),
+            };
+            composer::state_dot(ui, ready, message.as_deref().unwrap_or(&state));
+            crate::kit::controls::note(ui, &state);
+            if self.checking.is_none() {
+                check |= studio::Action::RefreshProvider.draw(ui, true).clicked();
+            }
+            if scope && studio::Action::Scope.draw_toggle(ui, self.workspace.scope).clicked() {
+                self.workspace.scope ^= true;
             }
         });
+        if !ready && let Some(message) = message {
+            ui.small(message);
+        }
+        if check {
+            let (tx, rx) = channel();
+            if std::thread::Builder::new()
+                .name("pressure-status".into())
+                .spawn(move || {
+                    let _ = tx.send(review(json!({"op":"status"})));
+                })
+                .is_ok()
+            {
+                self.checking = Some(rx);
+                ui.ctx().request_repaint_after(Duration::from_millis(200));
+            }
+        }
     }
 
     fn poll(&mut self, s: &mut Session) {
@@ -705,7 +731,7 @@ impl Engineer {
         let b = s.comparing_mix();
         let mut done = false;
         ui.horizontal_wrapped(|ui| {
-            let original = crate::kit::controls::choice(ui, "A   Original", !b);
+            let original = crate::kit::controls::choice_word(ui, "A   Original", "A   Original", !b);
             studio::show_focus(ui, &original);
             if original.clicked()
                 && b
@@ -713,7 +739,9 @@ impl Engineer {
             {
                 self.note = err;
             }
-            let preview = ui.add_enabled_ui(count > 0, |ui| crate::kit::controls::choice(ui, "B   Preview", b)).inner;
+            let preview = ui
+                .add_enabled_ui(count > 0, |ui| crate::kit::controls::choice_word(ui, "B   Preview", "B   Preview", b))
+                .inner;
             studio::show_focus(ui, &preview);
             if preview.clicked()
                 && !b
@@ -922,6 +950,70 @@ impl Engineer {
         );
         applied
     }
+    fn mix_request(&mut self, ui: &mut Ui, provider: &'static str) {
+        let ready = composer::connected(self.status.as_ref(), provider);
+        let request_id = ui.scope_id().with("mix-request");
+        let focused = ui.memory(|m| m.has_focus(request_id));
+        let mut ask = false;
+        composer::card(ui, request_id, focused, |ui| {
+            let request = crate::kit::widgets::text_area(
+                ui,
+                egui::TextEdit::multiline(&mut self.request)
+                    .id(request_id)
+                    .desired_rows(2)
+                    .desired_width(ui.available_width())
+                    .char_limit(500)
+                    .hint_text("Sub Clean -0.5, or ask about the kick and bass"),
+            );
+            request.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Mix request"));
+            if request.changed() {
+                self.consent = false;
+            }
+            if review_button(ui, "Stage local trim", true)
+                .on_hover_text("Full track name followed by a signed dB amount. Stays on this computer.")
+                .clicked()
+            {
+                self.trim();
+            }
+            ui.horizontal(|ui| {
+                let consent = crate::kit::controls::check_box(ui, "Allow mix review", self.consent);
+                studio::show_focus(ui, &consent);
+                if consent.clicked() {
+                    self.consent = !self.consent;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = format!("Ask {provider}");
+                    let reason = if ready { "Select Allow mix review first" } else { "Connect the provider first" };
+                    ask = studio::Action::Send
+                        .draw_named(ui, self.consent && ready, &label, &label)
+                        .on_disabled_hover_text(reason)
+                        .clicked();
+                });
+            });
+        });
+        ui.small(format!("Sends request, IDs, roles and levels to {provider} · Uses plan or credits"));
+        if ask {
+            let tracks: Vec<_> = self
+                .rows
+                .iter()
+                .map(|r| json!({"id":r.id,"role":r.role,"protected":r.locked,"rms":r.rms,"peak":r.peak}))
+                .collect();
+            let payload = self.payload(provider, tracks);
+            let (tx, rx) = channel();
+            self.consent = false;
+            if std::thread::Builder::new()
+                .name("pressure-review".into())
+                .spawn(move || {
+                    let _ = tx.send(review(payload));
+                })
+                .is_ok()
+            {
+                self.waiting = Some(rx);
+            } else {
+                self.note = "Could not start reviewer.".into();
+            }
+        }
+    }
     fn mix_review(&mut self, ui: &mut Ui, s: &mut Session, key: Option<(Option<u32>, u64)>, choose: bool) -> bool {
         let mut applied = false;
         if choose {
@@ -929,10 +1021,16 @@ impl Engineer {
         }
         let provider = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
         self.health.draw(ui);
-        if let (Some((a, _)), Some((b, _))) = (self.frames.front(), self.frames.back()) {
-            ui.small(format!("Beats {a:.1} – {b:.1}"));
-        }
-        ui.small(format!("{} tracks   /   {} readings", s.project().tracks.len(), self.frames.len()));
+        let again = !s.comparing_mix() && self.waiting.is_none() && !self.frames.is_empty();
+        let mut measure = false;
+        ui.horizontal(|ui| {
+            let beats = match (self.frames.front(), self.frames.back()) {
+                (Some((a, _)), Some((b, _))) => format!(" · beats {a:.1} – {b:.1}"),
+                _ => String::new(),
+            };
+            crate::kit::controls::note(ui, &format!("{} readings{beats}", self.frames.len()));
+            measure = again && studio::Action::Measure.draw(ui, true).clicked();
+        });
         if self.rows.is_empty() {
             ui.label("Play a section, then review its levels. Audio stays on this computer.");
             if review_button(ui, "Analyze playback", self.frames.len() >= 6).clicked() {
@@ -941,11 +1039,7 @@ impl Engineer {
         } else {
             ui.label(format!("Main sample peak  {:.1} dBFS", self.peak));
         }
-        if !s.comparing_mix()
-            && self.waiting.is_none()
-            && !self.frames.is_empty()
-            && review_button(ui, "Measure again", true).clicked()
-        {
+        if measure {
             self.reset_capture(key);
         }
         if !self.note.is_empty() {
@@ -968,58 +1062,7 @@ impl Engineer {
                         }
                     }
                 });
-                ui.label("Mix request");
-                let request = crate::kit::widgets::text_area(
-                    ui,
-                    egui::TextEdit::multiline(&mut self.request)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY)
-                        .char_limit(500)
-                        .hint_text("Sub Clean -0.5   or   ask AI about the kick and bass"),
-                );
-                request
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Mix request"));
-                studio::show_focus(ui, &request);
-                if request.changed() {
-                    self.consent = false;
-                }
-                if review_button(ui, "Stage local trim", true)
-                    .on_hover_text("Full track name followed by a signed dB amount")
-                    .clicked()
-                {
-                    self.trim();
-                }
-                ui.small(format!("Share request, IDs, roles and levels with {provider}. Uses plan or credits."));
-                let consent = crate::kit::controls::check_box(ui, "Allow mix review", self.consent);
-                studio::show_focus(ui, &consent);
-                if consent.clicked() {
-                    self.consent = !self.consent;
-                }
-                let ready = self
-                    .status
-                    .as_ref()
-                    .is_some_and(|v| v[provider].as_str().is_some_and(|m| m.starts_with("Connected")));
-                if review_button(ui, &format!("Ask {provider}"), self.consent && ready).clicked() {
-                    let tracks: Vec<_> = self
-                        .rows
-                        .iter()
-                        .map(|r| json!({"id":r.id,"role":r.role,"protected":r.locked,"rms":r.rms,"peak":r.peak}))
-                        .collect();
-                    let payload = self.payload(provider, tracks);
-                    let (tx, rx) = channel();
-                    self.consent = false;
-                    if std::thread::Builder::new()
-                        .name("pressure-review".into())
-                        .spawn(move || {
-                            let _ = tx.send(review(payload));
-                        })
-                        .is_ok()
-                    {
-                        self.waiting = Some(rx);
-                    } else {
-                        self.note = "Could not start reviewer.".into();
-                    }
-                }
+                self.mix_request(ui, provider);
             });
             let count = self.rows.iter().filter(|r| r.delta != 0.).count();
             applied = self.compare_controls(ui, s, count);
@@ -1036,7 +1079,7 @@ impl Engineer {
                     ui.horizontal_wrapped(|ui| {
                         crate::kit::controls::note(ui, &format!("{:.1} RMS   {:.1} peak", r.rms, r.peak));
                         if r.locked {
-                            ui.small("Protected");
+                            crate::kit::controls::note(ui, "Protected");
                         } else {
                             let delta = ui
                                 .add_enabled_ui(!s.comparing_mix() && self.waiting.is_none(), |ui| {

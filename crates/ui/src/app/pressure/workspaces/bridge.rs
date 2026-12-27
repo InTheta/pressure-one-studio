@@ -22,8 +22,10 @@ pub(super) fn mcp_config(cli: Option<&str>) -> String {
 impl Workspace {
     pub(super) fn mode_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            for (label, external) in [("In-app prompt", false), ("External MCP", true)] {
-                let choice = choice_word(ui, label, label, self.external == external);
+            section_mark(ui, "Agent");
+            ui.add_space(8.);
+            for (face, label, external) in [("In-app", "In-app prompt", false), ("MCP", "External MCP", true)] {
+                let choice = choice_word(ui, face, label, self.external == external).on_hover_text(label);
                 show_focus(ui, &choice);
                 if choice.clicked() && self.external != external {
                     self.external = external;

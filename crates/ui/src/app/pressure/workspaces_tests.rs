@@ -87,10 +87,30 @@ fn workspace_keys_wrap_and_leave_text_editing_alone() {
     assert_eq!(h.state().workspace.view, View::Agents);
 }
 
+const ROUTER: usize = 2;
+
+/// A signed-in worker that takes a model and an effort for every provider.
+fn worker() -> Value {
+    json!({"Codex":"Connected","Claude Code":"Connected","OpenRouter":"Connected",
+        "cli_task_options":1,"router_task_options":1})
+}
+
+fn options(ui: &mut Ui, w: &mut Workspace, provider: &mut usize, status: &Value) {
+    w.task_options(ui, &mut composer::Agent { provider, locked: false, status: Some(status) });
+}
+
+fn compose(ui: &mut Ui, w: &mut Workspace, s: &mut Session, provider: &mut usize) {
+    let status = worker();
+    w.control(ui, s, Some(1), &mut composer::Agent { provider, locked: false, status: Some(&status) });
+}
+
 #[test]
 fn router_presets_custom_ids_and_legacy_worker() {
     let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 350.)).build_ui_state(
-        |ui, w: &mut Workspace| w.task_options(ui, "OpenRouter", w.access),
+        |ui, w: &mut Workspace| {
+            let status = if w.access { worker() } else { json!({"OpenRouter":"Connected"}) };
+            options(ui, w, &mut { ROUTER }, &status);
+        },
         Workspace { access: true, ..Default::default() },
     );
     h.run();
@@ -102,10 +122,13 @@ fn router_presets_custom_ids_and_legacy_worker() {
     assert!(!h.state().consent);
     assert_eq!(h.state().cli_options.as_ref().unwrap().model("OpenRouter"), Ok("anthropic/claude-sonnet-4.6"));
     h.state_mut().consent = true;
-    h.get_by_label("Live reasoning medium").click();
+    h.get_by_label("Live reasoning low").click();
+    h.run();
+    h.get_by_label("Medium").click();
     h.run();
     assert!(!h.state().consent);
     assert_eq!(h.state().cli_options.as_ref().unwrap().effort, 1);
+    h.get_by_label("Live reasoning medium");
     h.get_by_label("Live model anthropic/claude-sonnet-4.6").click();
     h.run();
     h.get_by_label("Custom…").click();
@@ -122,12 +145,13 @@ fn router_presets_custom_ids_and_legacy_worker() {
     h.state_mut().access = false;
     h.run();
     assert!(h.state().cli_options.is_none());
+    h.get_by_label("openai/gpt-5-mini · default reasoning");
 }
 
 #[test]
 fn invalid_model_blocks_run_inline_and_keeps_consent_at_narrow_widths() {
     for scale in [1., 1.25, 1.5] {
-        for width in [242., 310.] {
+        for width in [242., 310., 480.] {
             let w = Workspace {
                 access: true,
                 consent: true,
@@ -140,29 +164,29 @@ fn invalid_model_blocks_run_inline_and_keeps_consent_at_narrow_widths() {
                 .with_pixels_per_point(scale)
                 .with_size(egui::vec2(width, 640.))
                 .build_ui_state(
-                    |ui, (w, s): &mut (Workspace, Session)| {
-                        w.task_options(ui, "OpenRouter", true);
-                        w.control(ui, s, Some(1), "OpenRouter", true);
-                    },
+                    |ui, (w, s): &mut (Workspace, Session)| compose(ui, w, s, &mut { ROUTER }),
                     (w, Session::new(suhina_session::blank_project())),
                 );
             h.run();
             assert!(h.state().0.consent && h.state().0.notice.is_empty());
             assert!(h.get_by_label("Run with OpenRouter").accesskit_node().is_disabled());
             h.get_by_label("Use letters, digits or . _ - / : without a leading dash.");
-            for label in [
+            let rects = [
+                "Provider OpenRouter",
                 "Live model Custom…",
+                "Live reasoning low",
                 "Custom model ID",
-                "Live reasoning high",
-                "Clear draft",
                 "Allow this task",
+                "Dictate prompt",
+                "Clear draft",
                 "Run with OpenRouter",
-            ] {
-                assert!(h.get_by_label(label).rect().right() <= width + 1., "{scale} {width} {label}");
-            }
-            if width < 260. {
+            ]
+            .map(|label| h.get_by_label(label).rect());
+            for (index, rect) in rects.iter().enumerate() {
+                assert!(rect.is_positive() && rect.left() >= 0. && rect.right() <= width, "{scale} {width} {rects:?}");
                 assert!(
-                    h.get_by_label("Live model").rect().bottom() <= h.get_by_label("Live model Custom…").rect().top()
+                    rects.iter().take(index).all(|r| !rect.shrink(0.5).intersects(*r)),
+                    "{scale} {width} {rects:?}"
                 );
             }
             h.state_mut().0.cli_options.as_mut().unwrap().custom = "vendor/model:free".into();
@@ -173,32 +197,136 @@ fn invalid_model_blocks_run_inline_and_keeps_consent_at_narrow_widths() {
 }
 
 #[test]
-fn changing_cli_effort_revokes_approval_and_switching_provider_clears_options() {
-    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 280.)).build_ui_state(
-        |ui, e: &mut Engineer| {
-            e.providers(ui);
-            e.workspace.task_options(ui, PROVIDERS[e.provider], true);
-        },
-        Engineer { status: Some(json!({"Codex":"Connected","Claude Code":"Connected"})), ..Default::default() },
+fn an_empty_request_keeps_every_button_inside_the_pane() {
+    for width in [242., 310., 480.] {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(width, 640.)).build_ui_state(
+            |ui, (w, s): &mut (Workspace, Session)| compose(ui, w, s, &mut 0),
+            (Workspace { access: true, ..Default::default() }, Session::new(crate::demo::demo_project())),
+        );
+        h.run();
+        for label in ["Live edit request", "Live reasoning low", "Allow this task", "Dictate prompt", "Run with Codex"]
+        {
+            let rect = h.get_by_label(label).rect();
+            assert!(rect.is_positive() && rect.left() >= 0. && rect.right() <= width, "{width} {label} {rect:?}");
+        }
+        assert!(h.query_by_label("Clear draft").is_none());
+    }
+}
+
+#[test]
+fn changing_effort_or_provider_revokes_approval_and_clears_options() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(480., 400.)).build_ui_state(
+        |ui, (w, s, provider): &mut (Workspace, Session, usize)| compose(ui, w, s, provider),
+        (
+            Workspace { access: true, goal: "Check faders".into(), ..Default::default() },
+            Session::new(suhina_session::blank_project()),
+            0,
+        ),
     );
     h.run();
-    let refresh = h.get_by_label("Refresh provider status");
-    assert!(refresh.rect().width() >= 24. && refresh.rect().height() >= 20.);
-    refresh.focus();
+    h.state_mut().0.consent = true;
+    h.get_by_label("Live reasoning low").click();
     h.run();
-    h.state_mut().workspace.consent = true;
-    h.get_by_label("Live reasoning high").click();
+    h.get_by_label("High").click();
     h.run();
-    assert!(!h.state().workspace.consent);
-    assert_eq!(h.state().workspace.cli_options.as_ref().unwrap().effort, 2);
-    h.state_mut().workspace.consent = true;
+    assert!(!h.state().0.consent);
+    assert_eq!(h.state().0.cli_options.as_ref().unwrap().effort, 2);
+    h.state_mut().0.consent = true;
+    h.run();
+    assert!(!h.get_by_label("Run with Codex").accesskit_node().is_disabled());
+    h.get_by_label("Provider Codex").click();
+    h.run();
     h.get_by_label("Claude Code").click();
     h.run();
-    assert_eq!(h.state().provider, 1);
-    assert!(!h.state().workspace.consent);
-    let options = h.state().workspace.cli_options.as_ref().unwrap();
-    assert_eq!(options.effort, 0);
-    assert_eq!(options.preset, Some(""));
+    assert_eq!(h.state().2, 1);
+    assert!(!h.state().0.consent);
+    assert!(h.get_by_label("Run with Claude Code").accesskit_node().is_disabled());
+    let options = h.state().0.cli_options.as_ref().unwrap();
+    assert_eq!((options.effort, options.preset), (0, Some("")));
+}
+
+#[test]
+fn pickers_open_and_choose_from_the_keyboard() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(480., 400.)).build_ui_state(
+        |ui, (w, s, provider): &mut (Workspace, Session, usize)| compose(ui, w, s, provider),
+        (Workspace { access: true, ..Default::default() }, Session::new(suhina_session::blank_project()), 0),
+    );
+    h.run();
+    h.get_by_label("Provider Codex").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_label("OpenRouter").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().2, ROUTER);
+    h.get_by_label("Live model openai/gpt-5-mini");
+}
+
+#[test]
+fn the_send_shortcut_needs_the_same_approval_as_the_button() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(480., 400.)).build_ui_state(
+        |ui, (w, s, provider): &mut (Workspace, Session, usize)| compose(ui, w, s, provider),
+        (
+            Workspace { access: true, goal: "Check faders".into(), ..Default::default() },
+            Session::new(suhina_session::blank_project()),
+            0,
+        ),
+    );
+    const REASON: &str = "Select Allow this task to authorize this request";
+    h.run();
+    h.get_by_label("Live edit request").focus();
+    h.run();
+    assert!(h.query_by_label(REASON).is_none());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run();
+    let w = &h.state().0;
+    assert!(w.task.is_none() && w.notice.is_empty() && !w.consent);
+    assert_eq!(w.goal, "Check faders", "the shortcut types nothing");
+    h.get_by_label(REASON);
+    h.get_by_label("Allow this task").click();
+    h.run();
+    assert!(h.query_by_label(REASON).is_none());
+    // No project target is set, so an approved request reaches start_task and is refused there.
+    h.get_by_label("Live edit request").focus();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run();
+    let w = &h.state().0;
+    assert!(w.task.is_none() && !w.consent, "one approval covers one attempt");
+    assert_eq!(w.notice, "Check the active project and agent connection.");
+}
+
+#[test]
+fn provider_problems_stay_visible_and_scope_opens_on_request() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 300.)).build_ui_state(
+        |ui, e: &mut Engineer| {
+            e.status_row(ui, true);
+            e.workspace.scope_note(ui, PROVIDERS[e.provider]);
+        },
+        Engineer {
+            status: Some(json!({"Codex":"Connected · Plan","Claude Code":"Offline · Check provider sign-in"})),
+            ..Default::default()
+        },
+    );
+    h.run();
+    h.get_by_label("Codex connected");
+    h.get_by_label("Connected · Plan");
+    h.get_by_label("Sends mix data to Codex · Uses plan or credits");
+    let refresh = h.get_by_label("Refresh provider status").rect();
+    assert!(refresh.width() >= 24. && refresh.height() >= 20.);
+    assert!(h.query_by_label_contains("12 edits at most").is_none());
+    h.get_by_label("Task scope and data").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_label_contains("12 edits at most");
+    h.state_mut().provider = 1;
+    h.run();
+    h.get_by_label("Claude Code not connected");
+    // The mark names the problem, and the line under it spells it out.
+    assert_eq!(h.query_all_by_label("Offline · Check provider sign-in").count(), 2);
 }
 
 #[test]
@@ -313,7 +441,20 @@ fn copied_mcp_config_is_valid_json_with_and_without_the_cli() {
         (Workspace { access: true, clients: 2, ..Default::default() }, Session::new(suhina_session::blank_project())),
     );
     h.run();
-    h.get_by_label("Editor ready · 2 MCP clients");
+    // The mark carries the state. The line of its own waits behind the details button.
+    assert_eq!(h.query_all_by_label("Editor ready · 2 MCP clients").count(), 1);
+    h.get_by_label("Tab 3 · Unsaved project");
+    h.get_by_label("Connection details").click();
+    h.run();
+    assert_eq!(h.query_all_by_label("Editor ready · 2 MCP clients").count(), 2);
+    h.get_by_label("Connection details").click();
+    h.run();
+    h.state_mut().0.access = false;
+    h.run();
+    assert_eq!(h.query_all_by_label("Editor access off · Enable AI agents in Settings").count(), 2);
+    assert!(h.get_by_label("Check local MCP").accesskit_node().is_disabled());
+    h.state_mut().0.access = true;
+    h.run();
     assert!(h.query_by_label("Copy MCP config").is_none());
     h.state_mut().0.consent = true;
     h.get_by_label("External MCP").click();
@@ -347,7 +488,7 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     w.consent = true;
     w.cli_options = Some(TaskOptions { preset: Some("gpt-5.4"), effort: 2, ..Default::default() });
     h.run();
-    h.get_by_label("+ Idea").click();
+    h.get_by_label("New idea").click();
     h.run();
     let e = h.state_mut();
     assert!(e.workspace.goal.is_empty() && !e.workspace.consent);
@@ -356,7 +497,7 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     e.workspace.consent = true;
     e.provider = 2;
     e.workspace.cli_options = Some(TaskOptions { preset: Some(ROUTER_DEFAULT), ..Default::default() });
-    h.get_by_label("Rename").click();
+    h.get_by_label("Rename thread").click();
     h.run();
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.run();
@@ -376,6 +517,24 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     let e = h.state();
     assert_eq!((e.workspace.goal.as_str(), e.provider), ("Try a drop", 2));
     assert_eq!(e.workspace.cli_options.as_ref().unwrap().preset, Some(ROUTER_DEFAULT));
+}
+
+#[test]
+fn a_full_set_of_threads_wraps_inside_a_narrow_pane() {
+    let mut e = Engineer::default();
+    for _ in 0..11 {
+        e.new_thread();
+    }
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size(egui::vec2(310., 400.))
+        .build_ui_state(|ui, e: &mut Engineer| e.thread_bar(ui), e);
+    h.run();
+    for label in ["Thread Arrangement", "Thread Idea 6", "Thread Idea 12", "New idea", "Rename thread"] {
+        let rect = h.get_by_label(label).rect();
+        assert!(rect.left() >= 0. && rect.right() <= 310., "{label} {rect:?}");
+    }
+    assert!(h.get_by_label("New idea").accesskit_node().is_disabled());
 }
 
 #[test]
@@ -409,9 +568,9 @@ fn projects_keep_their_own_threads_until_they_close() {
 
 #[test]
 fn dictate_button_focuses_the_request_and_shows_the_shortcut() {
-    const HINT: &str = "Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak";
+    const HINT: &str = "Press Win+H, or your system's dictation shortcut, to speak";
     let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 640.)).build_ui_state(
-        |ui, (w, s): &mut (Workspace, Session)| w.control(ui, s, Some(1), "Codex", true),
+        |ui, (w, s): &mut (Workspace, Session)| compose(ui, w, s, &mut 0),
         (Workspace::default(), Session::new(suhina_session::blank_project())),
     );
     h.run();
@@ -426,4 +585,113 @@ fn dictate_button_focuses_the_request_and_shows_the_shortcut() {
     h.run();
     assert_eq!(h.state().0.goal, "Lower Bass");
     assert!(h.query_by_label(HINT).is_none());
+}
+
+fn measured() -> Engineer {
+    let row = |id, name: &str, role, db| Row {
+        id,
+        name: name.into(),
+        role,
+        db,
+        peak: -6.,
+        rms: -18.,
+        locked: false,
+        delta: 0.,
+    };
+    Engineer {
+        status: Some(worker()),
+        rows: vec![row(1, "Drums", "drums", 0.), row(2, "Bass", "bass", -3.)],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_mix_review_is_sent_only_after_its_own_approval() {
+    for width in [242., 310., 480.] {
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(width, 400.))
+            .build_ui_state(|ui, e: &mut Engineer| e.mix_request(ui, PROVIDERS[e.provider]), measured());
+        h.run();
+        let send = h.get_by_label("Ask Codex");
+        assert!(send.accesskit_node().is_disabled() && send.rect().right() <= width);
+        h.get_by_label("Sends request, IDs, roles and levels to Codex · Uses plan or credits");
+        h.get_by_label("Allow mix review").click();
+        h.run();
+        assert!(!h.get_by_label("Ask Codex").accesskit_node().is_disabled());
+        h.get_by_label("Mix request").focus();
+        h.run();
+        h.get_by_label("Mix request").type_text("Check bass");
+        h.run();
+        assert!(!h.state().consent && h.state().waiting.is_none());
+        assert!(h.get_by_label("Ask Codex").accesskit_node().is_disabled());
+        h.state_mut().consent = true;
+        h.state_mut().status = Some(json!({"Codex":"Offline"}));
+        h.run();
+        assert!(h.get_by_label("Ask Codex").accesskit_node().is_disabled());
+    }
+}
+
+#[test]
+fn both_sides_of_the_mix_comparison_fit_the_pane() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(242., 300.)).build_ui_state(
+        |ui, (e, s): &mut (Engineer, Session)| {
+            e.compare_controls(ui, s, 1);
+        },
+        (measured(), Session::new(suhina_session::blank_project())),
+    );
+    h.run();
+    let (a, b) = (h.get_by_label("A   Original").rect(), h.get_by_label("B   Preview").rect());
+    assert!(b.is_positive() && a.right() <= 242. && b.right() <= 242. && !a.intersects(b), "{a:?} {b:?}");
+}
+
+#[test]
+fn two_cards_in_one_column_keep_their_own_buttons() {
+    let mut e = measured();
+    e.workspace.access = true;
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(480., 560.)).build_ui_state(
+        |ui, (e, s): &mut (Engineer, Session)| {
+            compose(ui, &mut e.workspace, s, &mut e.provider);
+            e.mix_request(ui, PROVIDERS[e.provider]);
+        },
+        (e, Session::new(suhina_session::blank_project())),
+    );
+    h.run();
+    h.state_mut().0.consent = true;
+    h.run();
+    assert!(h.get_by_label("Run with Codex").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Ask Codex").accesskit_node().is_disabled());
+}
+
+/// Pictures of an approved request beside a mix request, from the demo project. Nothing is sent.
+#[test]
+#[ignore = "needs a GPU adapter; run with --ignored"]
+fn draws_the_approved_composer() {
+    use crate::app::App;
+    for width in [480., 1440.] {
+        let mut app = App::new();
+        app.set_session(Session::new(crate::demo::demo_project()), &[]);
+        app.settings.agents = true;
+        app.engineer.studio_enabled = true;
+        app.engineer.status = Some(worker());
+        app.engineer.workspace.view = View::Agents;
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(width, 900.))
+            .with_pixels_per_point(1.25)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+        crate::kit::theme::install(&h.ctx);
+        h.run_steps(8);
+        let e = &mut h.state_mut().engineer;
+        e.rows = measured().rows;
+        e.workspace.goal = "Lower Bass by 1 dB and leave other tracks unchanged.".into();
+        e.workspace.scope = true;
+        e.workspace.consent = true;
+        h.run_steps(4);
+        h.get_by_label("Live edit request").focus();
+        h.run_steps(8);
+        assert!(!h.get_by_label("Run with Codex").accesskit_node().is_disabled());
+        h.render().unwrap().save(format!("../../target/agent-composer-{width}.png")).unwrap();
+    }
 }

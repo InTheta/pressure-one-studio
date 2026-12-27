@@ -128,9 +128,11 @@ impl Engineer {
         let mut open = None;
         let mut add = false;
         let mut rename = false;
+        // As tall as the icons from the start, so the names sit on their middle line.
+        ui.spacing_mut().interact_size.y = composer::ICON_ROW;
         ui.horizontal_wrapped(|ui| {
-            note(ui, "Threads");
             for (index, thread) in song.threads.iter().enumerate() {
+                composer::wrap_for(ui, &thread.name);
                 ui.push_id(index, |ui| {
                     let label = format!("Thread {}", thread.name);
                     let choice =
@@ -142,18 +144,13 @@ impl Engineer {
                 });
             }
             let room = song.threads.len() < MAX_THREADS;
-            let idea = button_if(ui, "+ Idea", ready && room)
-                .on_hover_text("Start another prompt thread for this project. Threads last until the project closes.")
-                .on_disabled_hover_text(if room {
-                    "Wait for the mix review to finish"
-                } else {
-                    "This project has the most threads it can hold"
-                });
-            show_focus(ui, &idea);
+            let idea = Action::NewIdea.draw(ui, ready && room).on_disabled_hover_text(if room {
+                "Wait for the mix review to finish"
+            } else {
+                "This project has the most threads it can hold"
+            });
             add = idea.clicked();
-            let edit = button(ui, "Rename").on_hover_text("Rename the open thread");
-            show_focus(ui, &edit);
-            rename = edit.clicked();
+            rename = Action::Rename.draw(ui, true).clicked();
         });
         if rename && w.threads.rename.is_none() {
             w.threads.rename = song.threads.get(active).map(|t| t.name.clone());
