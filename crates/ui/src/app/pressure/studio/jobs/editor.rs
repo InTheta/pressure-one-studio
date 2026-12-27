@@ -65,6 +65,11 @@ impl Editor {
         *self = next;
     }
 
+    pub(super) fn set_upload_file(&mut self, path: &str) {
+        self.switch("upload");
+        self.source = path.into();
+    }
+
     fn has_audio_source(&self) -> bool {
         if self.operation.is_empty() {
             !self.custom && self.references.split(',').any(|id| !id.trim().is_empty())
