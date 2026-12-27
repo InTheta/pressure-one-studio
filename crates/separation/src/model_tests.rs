@@ -613,7 +613,7 @@ fn htdemucs_preset_checks_the_published_graph_before_installing() {
 #[test]
 fn htdemucs_rejects_runaway_peaks_without_clipping_legitimate_stems() {
     let input = [0., 0.5, -0.3, 0.2];
-    assert!(onnx::check_demucs_levels(&input, &[0., -0.9, 1.1, 0.]).is_ok());
-    assert!(onnx::check_demucs_levels(&input, &[0., -5.46, 0.]).is_err());
-    assert!(onnx::check_demucs_levels(&input, &[3.75]).is_err());
+    assert!(crate::onnx::check_demucs_levels(&input, &[0., -0.9, 1.1, 0.]).is_ok());
+    assert!(crate::onnx::check_demucs_levels(&input, &[0., -5.46, 0.]).is_err());
+    assert!(crate::onnx::check_demucs_levels(&input, &[3.75]).is_err());
 }
