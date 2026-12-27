@@ -187,25 +187,82 @@ fn picking_a_focus_opens_the_prompt_beside_the_project_without_an_approval() {
 }
 
 #[test]
-fn the_selection_button_lists_what_is_selected_from_the_keyboard() {
+fn the_selection_list_works_from_the_keyboard_beside_the_project_and_in_agents() {
+    for full in [false, true] {
+        let mut app = demo();
+        let (track, eq, _) = bass(&mut app);
+        app.arrangement.selected_tracks = vec![TrackId(track)];
+        app.selected_device = crate::detail::detail_view::DeviceAt::parse(&json!(eq)).map(|at| (TrackId(track), at));
+        app.engineer.workspace.beside = true;
+        if full {
+            app.engineer.workspace.view = View::Agents;
+        }
+        let mut h = window(app, (1280., 800.));
+        if !full {
+            toggle(&h.ctx);
+        }
+        h.run_steps(6);
+        let press = |h: &mut Harness<'static, App>, key| {
+            h.key_press(key);
+            h.run_steps(4);
+        };
+        const BUTTON: &str = "Focus on selection";
+        const DEVICE: &str = "Bass › EQ";
+        // The track's own name is on other controls too, so the item is the one that has the keys.
+        let on_track = |h: &Harness<'static, App>| h.query_all_by_label("Bass").any(|n| n.is_focused());
+        let button = h.get_by_label(BUTTON);
+        assert!(!button.accesskit_node().is_disabled());
+        button.focus();
+        h.run_steps(3);
+        press(&mut h, egui::Key::Enter);
+        assert!(h.get_by_label(DEVICE).is_focused(), "{full}: the first part");
+        press(&mut h, egui::Key::ArrowDown);
+        assert!(on_track(&h), "{full}: down");
+        press(&mut h, egui::Key::ArrowDown);
+        assert!(h.get_by_label(DEVICE).is_focused(), "{full}: round, not to a control behind the list");
+        press(&mut h, egui::Key::ArrowUp);
+        assert!(on_track(&h), "{full}: up, round");
+        press(&mut h, egui::Key::Home);
+        assert!(h.get_by_label(DEVICE).is_focused(), "{full}: home");
+        press(&mut h, egui::Key::End);
+        assert!(on_track(&h), "{full}: end");
+
+        press(&mut h, egui::Key::Escape);
+        assert!(h.query_by_label(DEVICE).is_none(), "{full}: closed");
+        assert!(h.get_by_label(BUTTON).is_focused(), "{full}: back on the button");
+        assert!(h.state().engineer.workspace.focus.is_none() && h.state().engineer.full() == full);
+
+        h.state_mut().engineer.workspace.consent = true;
+        press(&mut h, egui::Key::Enter);
+        assert!(h.get_by_label(DEVICE).is_focused(), "{full}: opens again on the first part");
+        press(&mut h, egui::Key::Enter);
+        let w = &h.state().engineer.workspace;
+        assert!(matches!(w.focus, Some(Focus::Device { index, .. }) if index == eq), "{full}");
+        assert!(!w.consent, "{full}: a new focus needs a new approval");
+        h.get_by_label("Can change: its parameters, on or off");
+        assert!(h.get_by_label("Live edit request").is_focused(), "{full}: ready to type");
+    }
+}
+
+#[test]
+fn a_mouse_pick_from_the_selection_list_still_works() {
     let mut app = demo();
-    let (track, eq, _) = bass(&mut app);
+    let (track, ..) = bass(&mut app);
     app.arrangement.selected_tracks = vec![TrackId(track)];
-    app.selected_device = crate::detail::detail_view::DeviceAt::parse(&json!(eq)).map(|at| (TrackId(track), at));
-    app.engineer.workspace.beside = true;
+    app.engineer.workspace.view = View::Agents;
     let mut h = window(app, (1280., 800.));
-    toggle(&h.ctx);
     h.run_steps(6);
-    let button = h.get_by_label("Focus on selection");
-    assert!(!button.accesskit_node().is_disabled());
-    button.focus();
-    h.run_steps(3);
-    h.key_press(egui::Key::Enter);
+    let names = h.query_all_by_label("Bass").count();
+    h.get_by_label("Focus on selection").click();
     h.run_steps(4);
-    h.get_by_label("Bass › EQ").click();
+    let items: Vec<_> = h.query_all_by_label("Bass").collect();
+    assert_eq!(items.len(), names + 1);
+    assert!(items.iter().all(|n| !n.is_focused()), "the pointer does not move the keys");
+    let button = h.get_by_label("Focus on selection").rect();
+    let near = |n: &egui_kittest::Node<'_>| n.rect().center().distance(button.center());
+    items.iter().min_by(|a, b| near(a).total_cmp(&near(b))).unwrap().click();
     h.run_steps(5);
-    assert!(matches!(h.state().engineer.workspace.focus, Some(Focus::Device { index, .. }) if index == eq));
-    h.get_by_label("Can change: its parameters, on or off");
+    assert_eq!(h.state().engineer.workspace.focus, Some(Focus::Track(track)));
 }
 
 #[test]
