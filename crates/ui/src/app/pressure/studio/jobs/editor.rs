@@ -6,6 +6,10 @@ use super::*;
 mod influence;
 mod media;
 mod settings;
+mod song;
+
+/// Operations on one song that is already in the account.
+const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -32,8 +36,8 @@ impl Editor {
         let mut saved = std::mem::take(&mut self.saved);
         let mut next = saved.remove(operation).unwrap_or_else(|| {
             let mut form = Editor { operation: operation.into(), custom: !operation.is_empty(), ..Editor::default() };
-            if matches!(operation, "cover" | "extend" | "split" | "mashup") {
-                if matches!(self.operation.as_str(), "cover" | "extend" | "split" | "mashup") {
+            if SOURCED.contains(&operation) {
+                if SOURCED.contains(&self.operation.as_str()) {
                     form.source.clone_from(&self.source);
                     form.source_name.clone_from(&self.source_name);
                 } else if self.operation.is_empty() && !self.custom {
@@ -156,10 +160,8 @@ impl Studio {
                     json!({"description":p["prompt"].as_str().ok_or("Expected Suno settings")?})
                 };
                 let operation = p["operation"].as_str().filter(|op| *op != "create").unwrap_or_default();
-                if !matches!(
-                    operation,
-                    "" | "cover" | "extend" | "split" | "mashup" | "upload" | "speech" | "video" | "sounds"
-                ) {
+                if !matches!(operation, "" | "upload" | "speech" | "video" | "sounds") && !SOURCED.contains(&operation)
+                {
                     return Err("Unknown Suno operation".into());
                 }
                 if operation.is_empty() && p["audio_id"].is_string() {

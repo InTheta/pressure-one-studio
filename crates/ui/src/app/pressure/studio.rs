@@ -7,13 +7,15 @@ use crate::kit::{
     element::{BUTTON, Checked, LABEL},
     table::middle_cut,
     theme, widgets,
-    widgets::text_input,
+    widgets::{text_area, text_input},
 };
 use std::{collections::BTreeMap, path::PathBuf, time::SystemTime};
 
+mod context;
 mod jobs;
 mod takes;
 mod waves;
+pub(in crate::app) use context::Context;
 use takes::{Take, TakeFile};
 
 type TakeImport = (Vec<BrowserItem>, Vec<(u64, SystemTime)>);
@@ -292,6 +294,8 @@ pub(in crate::app) struct Studio {
     takes: BTreeMap<Take, Vec<TakeFile>>,
     active: Take,
     jobs: jobs::Jobs,
+    /// What the open project says about its music, read again each frame.
+    pub(super) context: Option<Context>,
     prompt: String,
     confirmed: bool,
     pending: Option<Receiver<Result<Value, String>>>,

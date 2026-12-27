@@ -1,8 +1,10 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Non-song requests and the local upload source selector.
+use super::super::cards::{chip, picker, switch};
 use super::super::panel::action;
 use super::settings::{field, flag, number};
+use super::song::Form;
 use super::*;
 
 pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choices: &[&str]) {
@@ -11,7 +13,7 @@ pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choice
         ui.horizontal_wrapped(|ui| {
             for &item in std::iter::once(&"Auto").chain(choices) {
                 let selected = v[key].as_str().unwrap_or("Auto") == item;
-                let button = choice_word(ui, item, &format!("{label} · {item}"), selected);
+                let button = chip(ui, item, &format!("{label} · {item}"), selected);
                 show_focus(ui, &button);
                 if button.clicked() {
                     if item == "Auto" {
@@ -31,12 +33,8 @@ pub(super) fn optional_flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) 
     ui.push_id(key, |ui| {
         ui.small(label);
         let current = v[key].as_bool();
-        if let Some(selected) = crate::kit::controls::options(
-            ui,
-            label,
-            &[("Auto", None), ("On", Some(true)), ("Off", Some(false))],
-            current,
-        ) {
+        if let Some(selected) = switch(ui, label, &[("Auto", None), ("On", Some(true)), ("Off", Some(false))], current)
+        {
             if let Some(value) = selected {
                 v[key] = json!(value);
             } else if let Some(obj) = v.as_object_mut() {
@@ -92,11 +90,11 @@ impl Editor {
         ui.small("Submit only audio you have permission to share with Suno.");
     }
 
-    pub(super) fn speech(&mut self, ui: &mut Ui) {
+    pub(super) fn speech(&mut self, ui: &mut Ui, f: &mut Form) {
         let v = &mut self.settings;
         ui.horizontal_wrapped(|ui| {
             for (label, generated) in [("Script", false), ("Prompt", true)] {
-                let tab = choice_word(ui, label, label, self.spoken_prompt == generated);
+                let tab = chip(ui, label, label, self.spoken_prompt == generated);
                 show_focus(ui, &tab);
                 if tab.clicked() && self.spoken_prompt != generated {
                     self.spoken_prompt = generated;
@@ -113,24 +111,52 @@ impl Editor {
         }
         field(ui, v, "title", "Title", 1);
         flag(ui, v, "backing_music", "Backing music");
+        ui.horizontal_wrapped(|ui| {
+            for (words, collection) in [("My voices", "own"), ("Loved voices", "loved")] {
+                if action(ui, words, f.unlisted("voices-list")) {
+                    f.library(json!({"action":"voices","collection":collection}));
+                }
+            }
+        });
+        f.close_picker |= self.chooser(ui, f, &["voices"]);
+        self.workspace(ui, f);
+        self.details(ui, None);
     }
 
-    pub(super) fn sounds(&mut self, ui: &mut Ui) {
+    pub(super) fn sounds(&mut self, ui: &mut Ui, project: Option<&Context>) {
         let v = &mut self.settings;
+        ui.small("Makes one short sound or loop from text. Needs Suno Pro or Premier.");
+        ui.small("It does not hear your project and is not a stem of it. Set the tempo and key to match.");
         field(ui, v, "description", "Sound effect or loop", 3);
         field(ui, v, "title", "Title", 1);
         flag(ui, v, "loop", "Seamless loop");
+        if let Some(project) = project {
+            let (tempo, key) = (project.tempo(), project.key());
+            let words: Vec<_> = tempo.map(|bpm| format!("{bpm} BPM")).into_iter().chain(key.clone()).collect();
+            let same = tempo.is_none_or(|bpm| v["tempo"] == bpm) && key.as_ref().is_none_or(|key| v["key"] == **key);
+            if !same && action(ui, &format!("Match project · {}", words.join(" · ")), None) {
+                if let Some(bpm) = tempo {
+                    v["tempo"] = json!(bpm);
+                }
+                if let Some(key) = key {
+                    v["key"] = json!(key);
+                }
+            }
+        }
         number(ui, v, "tempo", "Tempo (BPM)", 1., 300., 1.);
-        options(
-            ui,
-            v,
-            "key",
-            "Key",
-            &[
-                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "Cm", "C#m", "Dm", "D#m", "Em", "Fm",
-                "F#m", "Gm", "G#m", "Am", "A#m", "Bm",
-            ],
-        );
+        let roots = suhina_engine::model::ROOT_NAMES;
+        let keys: Vec<_> = roots.iter().flat_map(|root| [(*root).to_owned(), format!("{root}m")]).collect();
+        let items: Vec<_> = std::iter::once("Any key").chain(keys.iter().map(String::as_str)).collect();
+        let face = v["key"].as_str().unwrap_or("Any key").to_owned();
+        let at = items.iter().position(|key| *key == face);
+        let width = ui.available_width().min(140.);
+        if let Some(index) = picker(ui, ("Key", &face, &face), width, "m marks a minor key", &items, at) {
+            if let Some(key) = index.checked_sub(1).and_then(|i| keys.get(i)) {
+                v["key"] = json!(key);
+            } else if let Some(o) = v.as_object_mut() {
+                o.remove("key");
+            }
+        }
     }
 
     pub(super) fn video(&mut self, ui: &mut Ui, models: &Value) -> bool {
@@ -150,7 +176,7 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             for model in rows {
                 if let (Some(label), Some(id)) = (model["label"].as_str(), model["id"].as_str())
-                    && choice_word(ui, label, label, v["model"] == id).clicked()
+                    && chip(ui, label, label, v["model"] == id).clicked()
                     && let Some(o) = v.as_object_mut()
                 {
                     o.remove("resolution");

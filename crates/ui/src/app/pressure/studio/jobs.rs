@@ -3,8 +3,10 @@
 
 //! Generation is staged in the active editor. Only submission reaches a paid endpoint.
 use super::*;
+mod cards;
 mod connections;
 mod editor;
+mod insight;
 mod panel;
 #[cfg(test)]
 mod suno_qa;
@@ -18,6 +20,8 @@ pub(super) struct Jobs {
     suno: bool,
     editor: editor::Editor,
     writing: writing::Writing,
+    insight: insight::Insight,
+    layout: cards::Layout,
     validating: Option<Value>,
     quoting: Option<Value>,
     library_request: Option<Value>,
@@ -108,10 +112,13 @@ impl Studio {
         let audio = p["audio_id"].as_str();
         let structured = p["suno"].is_object();
         let upload = p["operation"] == "upload";
+        // Joining an extension with its original makes no new audio, and Suno lists it as free.
+        let join = p["operation"] == "full_song";
         let (model, cost) = match (provider, prompt, audio) {
             ("suno", None, _) if upload => {
                 ("Audio upload", "Send this file to Suno only if you have permission to upload it. No song generation.")
             }
+            ("suno", None, _) if join => ("Full song", "Suno lists this join as free. No new song is generated."),
             ("suno", None, _) if p["operation"] == "video" => (
                 p["suno"]["model"].as_str().unwrap_or("Suno Video"),
                 "Request a quote to send the prompt to Suno without starting a render.",
@@ -141,7 +148,7 @@ impl Studio {
 
         self.jobs.current = Some(json!({"id":id,"review":review,"provider":provider,"model":model,
             "names":if structured {self.review_names()} else {json!({})},
-            "destination":self.destination_name,"target":self.destination,"state":"draft","paid":!upload && (prompt.is_some() || structured),"upload_path":p["upload_path"],
+            "destination":self.destination_name,"target":self.destination,"state":"draft","paid":!upload && !join && (prompt.is_some() || structured),"upload_path":p["upload_path"],
             "format":p["format"],"operation":p["operation"],"suno":p["suno"],"mode":p["mode"],
             "credit_impact":cost,"prompt":prompt,"audio_id":audio,"message":"Review the request before confirming."}));
         self.jobs.error = None;
@@ -350,6 +357,9 @@ impl Studio {
                     Some("search" | "workspaces" | "voices" | "models") => "suno_library",
                     Some("stems") => "suno_stems",
                     Some("analysis") => "suno_analysis",
+                    Some("alignment") => "suno_alignment",
+                    Some("listen") => "suno_listen",
+                    Some("listen_wait") => "suno_listen_wait",
                     Some("draft") => "studio_draft",
                     _ => return Err("Unknown library action".into()),
                 };
@@ -370,6 +380,7 @@ impl Studio {
                     self.jobs.result = Value::Null;
                 } else {
                     self.jobs.send(request)?;
+                    self.jobs.insight.begin(p["action"].as_str().unwrap_or_default(), p);
                 }
             }
             _ => return Err("Unknown generation action".into()),
@@ -438,6 +449,10 @@ impl Studio {
             let mut raw = if v.is_object() { v.clone() } else { json!({"ok":false,"message":"Library disconnected"}) };
             raw["request"] = json!(listing);
             self.jobs.library_update = Some(raw);
+        }
+        // A question Suno cannot answer is settled too: there is nothing left to wait for.
+        if v["ok"] == true || v["status"] == "error" {
+            self.jobs.insight.finish(op, &v);
         }
         if v["ok"] != true {
             if op == "generation_validate" {
