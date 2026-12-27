@@ -8,6 +8,7 @@ mod insight;
 mod inventory;
 mod jobs;
 mod manage;
+mod visuals;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{BufRead, BufReader};
@@ -255,21 +256,7 @@ pub fn dispatch(v: &V) -> R<V> {
     let root = home()?;
     match v["op"].as_str().unwrap_or_default() {
         "studio_files" | "studio_takes" => files(),
-        "suno_video_models" => {
-            let data = fetch("visuals-models", json!({}))?;
-            let models: Vec<_> = data["models"]
-                .as_array()
-                .ok_or("Missing models")?
-                .iter()
-                .filter(|m| {
-                    m["media_type"] == "video"
-                        && m["tasks"].as_array().is_some_and(|tasks| tasks.iter().any(|t| t == "text_to_video"))
-                })
-                .take(64)
-                .map(|m| json!({"id":m["id"],"label":m["label"],"resolutions":m["resolutions"]}))
-                .collect();
-            Ok(json!({"ok":true,"message":format!("{} video models available",models.len()),"models":models}))
-        }
+        "suno_video_models" => visuals::models(v, &fetch("visuals-models", json!({}))?),
         "generation_quote" => jobs::quote(v, fetch),
         "generation_validate" => Ok(create::validate(v)),
         "studio_save_draft" | "studio_load_draft" | "studio_save_preset" | "studio_load_preset" => {

@@ -88,7 +88,10 @@ fn video_quotes_before_creation_and_refreshes_without_resubmission() {
     let mut calls = 0;
     let job = j
         .submit(&v, || {
-            video(&v, args.clone(), |tool, a| {
+            visual(&v, args.clone(), |tool, a| {
+                if tool == "visuals-models" {
+                    return Ok(video_catalog());
+                }
                 calls += 1;
                 assert_eq!(tool, "video-create");
                 assert_eq!(a["prompt"], "Rain");
@@ -119,9 +122,12 @@ fn video_quotes_before_creation_and_refreshes_without_resubmission() {
     assert_eq!(refresh::poll(&j, |_, _| panic!("already ready")).unwrap(), ready);
     let changed = journal(root.path())
         .submit(&v, || {
-            video(&v, args, |_, a| {
+            visual(&v, args, |tool, a| {
+                if tool == "visuals-models" {
+                    return Ok(video_catalog());
+                }
                 assert_eq!(a["dry_run"], true);
-                Ok(json!({"dry_run":true,"credits":21}))
+                Ok(json!({"dry_run":true,"credits":21,"items":[{"duration_s":5}]}))
             })
         })
         .unwrap();
@@ -177,4 +183,147 @@ fn new_operations_are_strictly_allowlisted() {
         panic!("Missing clip IDs")
     };
     assert_eq!(ids, vec![id, other]);
+}
+
+fn video_catalog() -> V {
+    json!({"defaults":{"text_to_video":"fixture"},"models":[{"media_type":"video","audio":"optional",
+        "tasks":["text_to_video","image_to_video","reference_to_video","extend"],"id":"fixture","label":"Example",
+        "durations":[5,10],"resolutions":["a","b"],"max_duration_by_resolution":{"b":5},
+        "aspects":["9:16"],"max_reference_images":2,"standard_discount_percent":20}]})
+}
+
+#[test]
+fn image_review_access_receipts_and_multiple_ready_takes() {
+    let root = tempfile::tempdir().unwrap();
+    let j = journal(root.path());
+    let mut v = json!({"provider":"suno","operation":"image","confirmed":true,
+        "suno":{"prompt":"private brief","model":"still","aspect":"1:1"}});
+    let catalog = json!({"defaults":{"text_to_image":"still"},"models":[
+        {"id":"still","label":"Example","media_type":"image","tasks":["text_to_image"],"aspects":["1:1"],"url":"secret"},
+        {"id":"other","media_type":"video","tasks":["text_to_video"]}]});
+    let models = visuals::models(&json!({"media_type":"image"}), &catalog).unwrap();
+    assert_eq!(models["models"].as_array().unwrap().len(), 1);
+    assert!(!models.to_string().contains("secret"));
+    assert!(request(&v).is_err());
+    let (tool, args) = create::payload(&v, &j.id).unwrap();
+    assert_eq!(tool, "image-create");
+    assert!(access::check(tool, &args, &v, |_, _| Ok(json!({"tools":["video-create"]}))).is_some());
+    assert!(access::check(tool, &args, &v, |_, _| Ok(json!({"tools":["image-create"]}))).is_none());
+    let mut prices = 0;
+    let mut fake = |name: &str, a: V| -> R<V> {
+        if name == "visuals-models" {
+            return Ok(catalog.clone());
+        }
+        assert_eq!(name, tool);
+        if a["dry_run"] == true {
+            prices += 1;
+            assert_ne!(a["idempotency_key"], j.id);
+            assert_eq!(a["aspect"], "1:1");
+            return Ok(json!({"dry_run":true,"credits":8,"items":[{"model_label":"Example","takes":2}]}));
+        }
+        assert_eq!(a, args);
+        Ok(json!({"id":"gen_image","url":"secret"}))
+    };
+    let review = quote(&v, &mut fake).unwrap();
+    assert_eq!(review["takes"], 2);
+    v["video_credits"] = review["credits"].clone();
+    let job = j.submit(&v, || visual(&v, args.clone(), &mut fake)).unwrap();
+    assert_eq!(prices, 2);
+    assert_eq!(job["state"], "submitted");
+    assert_eq!(j.submit(&v, || panic!("duplicate image")).unwrap(), job);
+    let ready=refresh::poll(&j,|name,a|{
+        assert_eq!(name,"visuals-wait");
+        assert_eq!(a["ids"],"gen_image");
+        Ok(json!({"jobs":[{"id":"gen_image","status":"ready","assets":[
+            {"status":"ready","media_type":"video","asset_id":"wrong"},
+            {"status":"ready","media_type":"image","asset_id":"first","suno_url":"https://suno.com/image/first","url":"secret"},
+            {"status":"ready","asset_id":"second","suno_url":"https://suno.com/image/second?secret"}]}]}))
+    }).unwrap();
+    assert_eq!(ready["asset_id"], "first");
+    assert_eq!(ready["assets"][1]["asset_id"], "second");
+    for denied in ["private brief", "secret", "wrong"] {
+        assert!(!ready.to_string().contains(denied));
+    }
+}
+
+#[test]
+fn visual_choices_are_checked_before_pricing_and_preserved() {
+    let mut v = json!({"provider":"suno","operation":"video"});
+    for fields in [
+        json!({"first_frame_asset_id":"start","last_frame_asset_id":"end","song_id":Uuid::new_v4().to_string(),
+            "song_start_s":1.5,"lip_sync":false,"duration_s":5.0,"resolution":"b","speed":"standard","aspect":"9:16"}),
+        json!({"reference_asset_ids":["a","b"]}),
+        json!({"continues_asset_id":"clip"}),
+    ] {
+        v["suno"] = fields;
+        v["suno"]["model"] = json!("fixture");
+        v["suno"]["prompt"] = json!("Test");
+        quote(&v, |tool, mut args| {
+            if tool == "visuals-models" {
+                return Ok(video_catalog());
+            }
+            assert_eq!(tool, "video-create");
+            assert_eq!(args["dry_run"].take(), true);
+            args.as_object_mut().unwrap().remove("dry_run");
+            args.as_object_mut().unwrap().remove("idempotency_key");
+            assert_eq!(args, v["suno"]);
+            Ok(json!({"dry_run":true,"credits":10,"items":[{"takes":1}]}))
+        })
+        .unwrap();
+    }
+    for mut options in [
+        json!({"last_frame_asset_id":"end"}),
+        json!({"reference_asset_ids":["a","b","c"]}),
+        json!({"first_frame_asset_id":"../file"}),
+        json!({"first_frame_asset_id":"start","continues_asset_id":"clip"}),
+        json!({"duration_s":10,"resolution":"b"}),
+        json!({"duration_s":7}),
+        json!({"aspect":"1:1"}),
+        json!({"resolution":"unknown"}),
+        json!({"model":"unknown"}),
+        json!({"lip_sync":true}),
+        json!({"speed":"standard"}),
+        json!({"song_id":Uuid::new_v4().to_string()}),
+    ] {
+        options["prompt"] = json!("Test");
+        v["suno"] = options;
+        let mut catalog = video_catalog();
+        catalog["models"][0]["standard_discount_percent"] = V::Null;
+        catalog["models"][0]["audio"] = json!("not_supported");
+        assert!(
+            quote(&v, |tool, _| {
+                assert_eq!(tool, "visuals-models");
+                Ok(catalog.clone())
+            })
+            .is_err()
+        );
+    }
+    v["operation"] = json!("image");
+    for mut options in [
+        json!({"takes":2}),
+        json!({"aspect":"4:3"}),
+        json!({"speed":"turbo"}),
+        json!({"dry_run":false}),
+        json!({"resolution":"a"}),
+        json!({"idempotency_key":"reuse"}),
+    ] {
+        options["prompt"] = json!("Test");
+        v["suno"] = options;
+        assert!(create::payload(&v, "key").is_err());
+    }
+}
+
+#[test]
+fn a_known_visual_shortfall_stops_after_dry_run() {
+    let v = json!({"provider":"suno","operation":"video","confirmed":true,"video_credits":5,"suno":{"prompt":"Fog"}});
+    let (_, args) = create::payload(&v, "job").unwrap();
+    let result = visual(&v, args, |tool, args| {
+        if tool == "visuals-models" {
+            return Ok(video_catalog());
+        }
+        assert_eq!(args["dry_run"], true);
+        Ok(json!({"dry_run":true,"credits":5,"visuals_credits_remaining":4,"items":[{"takes":1}]}))
+    })
+    .unwrap();
+    assert!(matches!(result, ResultData::Failed("Insufficient Visuals credits. Nothing started.")));
 }

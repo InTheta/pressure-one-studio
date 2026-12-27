@@ -135,7 +135,7 @@ fn source_tools() -> V {
                 props["prompt"] = json!({"type":"string"});
                 props["suno"] = json!({"type":"object","description":"Suno generation arguments excluding id and idempotency_key. Use description for Simple or lyrics and style for Custom."});
                 props["mode"] = json!({"type":"string","enum":["simple","custom"]});
-                props["operation"] = json!({"type":"string","enum":["create","full_song","cover","extend","split","speech","video","mashup","sounds"]});
+                props["operation"] = json!({"type":"string","enum":["create","full_song","cover","extend","split","speech","image","video","mashup","sounds"]});
                 props["audio_id"] = json!({"type":"string"});
             }
             _ => {}

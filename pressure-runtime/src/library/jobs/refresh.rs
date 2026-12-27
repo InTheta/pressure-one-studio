@@ -3,32 +3,47 @@
 //! Explicit reads only. A refresh cannot start or repeat a generation.
 use super::*;
 
-fn video(job: &mut V, result: &V) -> R<()> {
+fn visual(job: &mut V, result: &V) -> R<()> {
     let item = result["jobs"]
         .as_array()
         .and_then(|jobs| jobs.iter().find(|j| j["id"] == job["video_id"]))
-        .ok_or("Missing video generation")?;
+        .ok_or("Missing visual generation")?;
     match item["status"].as_str() {
         Some("ready") => {
-            let asset = item["assets"]
-                .as_array()
-                .and_then(|a| a.iter().find(|x| x["status"] == "ready"))
-                .ok_or("Missing video asset")?;
-            job["asset_id"] = json!(create::provider_id(&asset["asset_id"]).ok_or("Missing asset ID")?);
-            if let Some(url) = asset["suno_url"].as_str().filter(|s| {
-                s.len() <= 1024
-                    && s.strip_prefix("https://suno.com/").is_some_and(|path| {
-                        !path.is_empty()
-                            && path.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'/'))
-                    })
-            }) {
-                job["suno_url"] = json!(url);
+            let mut assets = vec![];
+            for asset in item["assets"].as_array().ok_or("Missing visual assets")? {
+                if asset["status"] != "ready" || asset.get("media_type").is_some_and(|kind| *kind != job["operation"]) {
+                    continue;
+                }
+                let Some(id) = create::provider_id(&asset["asset_id"]) else { continue };
+                let mut take = json!({"asset_id":id});
+                if let Some(url) = asset["suno_url"].as_str().filter(|s| {
+                    s.len() <= 1024
+                        && s.strip_prefix("https://suno.com/").is_some_and(|path| {
+                            !path.is_empty()
+                                && path.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'/'))
+                        })
+                }) {
+                    take["suno_url"] = json!(url);
+                }
+                assets.push(take);
             }
-            set(job, "ready", "Video ready in your Suno library.");
+            let first = assets.first().ok_or("Missing visual asset")?;
+            job["asset_id"] = first["asset_id"].clone();
+            if let Some(url) = first.get("suno_url") {
+                job["suno_url"] = url.clone();
+            }
+            job["assets"] = V::Array(assets);
+            let image = job["operation"] == "image";
+            set(
+                job,
+                "ready",
+                if image { "Image ready in your Suno library." } else { "Video ready in your Suno library." },
+            );
         }
-        Some("failed") => set(job, "failed", "Suno video failed. Check your library before creating another."),
-        Some("processing" | "unread") => set(job, "submitted", "Still waiting for the Suno video."),
-        _ => return Err("Unknown video status".into()),
+        Some("failed") => set(job, "failed", "Suno visual failed. Check your library before creating another."),
+        Some("processing" | "unread") => set(job, "submitted", "Still waiting for the Suno visual."),
+        _ => return Err("Unknown visual status".into()),
     }
     for key in ["credits_charged", "credits_reserved", "credits_refunded"] {
         if item[key].is_number() {
@@ -43,10 +58,10 @@ pub(super) fn poll(journal: &Journal, mut read: impl FnMut(&str, V) -> R<V>) -> 
     if job["state"] != "submitted" || job["provider"] != "suno" {
         return Ok(job);
     }
-    if job["operation"] == "video" {
-        let id = create::provider_id(&job["video_id"]).ok_or("Invalid video ID")?;
+    if matches!(job["operation"].as_str(), Some("image" | "video")) {
+        let id = create::provider_id(&job["video_id"]).ok_or("Invalid visual ID")?;
         let data = read("visuals-wait", json!({"ids":id,"view":"full"}))?;
-        video(&mut job, &data)?;
+        visual(&mut job, &data)?;
     } else if let Some(ids) = job["audio_ids"].as_array().filter(|a| (1..=24).contains(&a.len())) {
         let mut ready = vec![];
         let mut failed = 0;

@@ -14,9 +14,35 @@ Simple uses `description`. For a sung change or arrangement edit, describe the d
 
 Custom uses lyrics and optionally genre and production style. Instrumental creation can omit lyrics. Use `negative_style` to exclude styles. The worker accepts `controls.weirdness`, `controls.style_influence` and `controls.audio_influence` from 0 to 1, plus integer `controls.variety` from 0 to 4. Song duration is 15–360 seconds. Timing flags require a duration. Use one of `model` or `custom_model_id`. Suno custom models are separate from writing models. Existing voice, workspace and MIDI IDs are inputs only where supported. The worker supplies idempotency keys for generation and joins.
 
+## Image and video requests
+
+Use `suno_video_models` with `media_type` set to `image` or `video` (default).
+Display the returned label and send the model ID. Use the task defaults and model-specific
+choices from the catalog. Rates are informational. The worker never computes a price from them.
+
+Both operations accept `suno.prompt`, optional `model` and `aspect`. Video can add
+`duration_s`, `resolution`, `speed` (Turbo or, where offered, slower Standard),
+and one of the following input modes.
+
+- Supply `first_frame_asset_id` and optionally `last_frame_asset_id`.
+- Supply an ordered array of `reference_asset_ids` within the model limit.
+- Supply a ready clip's `continues_asset_id`.
+- Omit all three for text to video.
+
+Where the model accepts a song, `song_id` enables `song_start_s` and `lip_sync`.
+Lip sync is a request, not a guarantee. Only existing provider IDs are accepted.
+Neither create schema accepts a take count, local file or image output size.
+
+Review `generation_quote` for the exact request. Pass its total as `video_credits`
+for either operation. Submit checks account access, current model constraints and a
+new dry run. A changed price or known shortfall blocks creation. The dry run cannot
+guarantee that Suno accepts the inputs. The journal uses the existing `video_id` field
+for either generation. Explicit refresh returns ready `assets` with IDs and safe Suno
+page links, plus the first result at top level. It never downloads media.
+
 ## Plan and spend
 
-The worker reads connected tools and account usage before generation, joins and upload. It checks mapped feature flags, advanced controls and requested song models. A missing or nonpositive song balance blocks paid audio. This is not a guarantee of sufficient funds. Song creation can produce two charged results. Current rates are only exposed for specific operations. Video uses a separate quote and price recheck. Download credits, song credits and writing-provider usage are separate. Provider permissions, quotas, model eligibility and source rights still apply. A listed tool alone does not establish entitlement.
+The worker reads connected tools and account usage before generation, joins and upload. It checks mapped feature flags, advanced controls and requested song models. A missing or nonpositive song balance blocks paid audio. This is not a guarantee of sufficient funds. Song creation can produce two charged results. Current rates are only exposed for specific operations. Images and videos use separate Visuals credits and a price recheck. Download credits, song credits and writing-provider usage are separate. Provider permissions, quotas, model eligibility and source rights still apply. A listed tool alone does not establish entitlement.
 
 ## Manage a library
 
@@ -59,7 +85,7 @@ The sources MCP exposes `suno_catalog` for metadata reads. Review and apply are 
 | `characters_list` | Discover saved images, preset characters and backgrounds by ID. |
 | `characters_save` | Unavailable here. Save an image as a character. |
 | `custom_models_list` | Browse own or shared models, including search. |
-| `image_create` | Unavailable here. Create an image. |
+| `image_create` | Text to image with a reviewed Visuals quote. No Sequence edits. |
 | `library_liked` | Browse liked songs. |
 | `library_list` | Browse songs with filters and optional workspace. |
 | `library_search` | Search own songs with filters and optional workspace. |
@@ -79,14 +105,14 @@ The sources MCP exposes `suno_catalog` for metadata reads. Review and apply are 
 | `sounds_create` | Two paid one-shots or loops with optional key and tempo. Signed-in Pro or higher per declaration. |
 | `speech_create` | Script or prompt, optional backing music, timing and voice. |
 | `video_assemble` | Unavailable here. Assemble a music video. |
-| `video_create` | Partial. Text or song-based video with dry-run price and recheck. No sequences or visual reference assets. |
+| `video_create` | Text, keyframes, references or continuation with optional song input where supported. No Sequence edits. |
 | `visuals_download` | Unavailable here. Download an image or video. |
 | `visuals_library` | Browse generated asset IDs and select ready images for a separate cover review. No media download. |
-| `visuals_models` | List model labels and IDs. Generation picker filters for text-to-video. |
+| `visuals_models` | Discover image and video models, tasks, rates, supported inputs and per-resolution limits. |
 | `visuals_show` | Unavailable here. Show images. |
 | `visuals_upload_complete` | Unavailable here. Finish uploading an image or video. |
 | `visuals_upload_create` | Unavailable here. Start uploading an image or video. |
-| `visuals_wait` | Explicit video job refresh. |
+| `visuals_wait` | Explicit image or video job refresh. |
 | `voices_list` | Browse own or loved voices, including search. |
 | `voices_start` | Unavailable here. Select an existing eligible voice. |
 | `workspaces_create` | Create one named workspace. |

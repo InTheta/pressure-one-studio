@@ -50,8 +50,20 @@ fn valid(op: &str, key: &str, value: &V) -> bool {
                 _ => false,
             };
         }
+        "image" => {
+            return match key {
+                "prompt" => text(),
+                "model" => text() && value.as_str().is_some_and(|s| s.len() <= 128),
+                "aspect" => matches!(value.as_str(), Some("1:1" | "9:16" | "16:9")),
+                _ => false,
+            };
+        }
         "video" => {
             return match key {
+                "first_frame_asset_id" | "last_frame_asset_id" | "continues_asset_id" => provider_id(value).is_some(),
+                "reference_asset_ids" => value
+                    .as_array()
+                    .is_some_and(|ids| !ids.is_empty() && ids.iter().all(|id| provider_id(id).is_some())),
                 "prompt" => text(),
                 "model" | "resolution" => text() && value.as_str().is_some_and(|s| s.len() <= 128),
                 "song_id" => uid(value).is_ok(),
@@ -109,6 +121,7 @@ fn operation(v: &V) -> R<&str> {
                         | "mashup"
                         | "upload"
                         | "speech"
+                        | "image"
                         | "video"
                 )
             })
@@ -181,7 +194,17 @@ fn settings(v: &V, ready: bool) -> R<V> {
                     return Err("Enter a duration for speech timing controls.".into());
                 }
             }
+            "image" if !options.contains_key("prompt") => return Err("Enter an image prompt.".into()),
             "video" => {
+                let first = options.contains_key("first_frame_asset_id");
+                let refs = options.contains_key("reference_asset_ids");
+                let continuation = options.contains_key("continues_asset_id");
+                if options.contains_key("last_frame_asset_id") && !first {
+                    return Err("Choose a start frame before an end frame.".into());
+                }
+                if [first, refs, continuation].into_iter().filter(|v| *v).count() > 1 {
+                    return Err("Choose frames, reference images or a continuation.".into());
+                }
                 if !options.contains_key("prompt") {
                     return Err("Enter a video prompt.".into());
                 }
@@ -231,6 +254,7 @@ pub(super) fn payload(v: &V, id: &str) -> R<(&'static str, V)> {
         "sounds" => "sounds-create",
         "mashup" => "audio-mashups-create",
         "upload" => "audio-upload-create",
+        "image" => "image-create",
         "video" => "video-create",
         "speech" => "speech-create",
         "split" => "audio-stems-create",

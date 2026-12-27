@@ -16,7 +16,7 @@ pub(super) enum ResultData {
     Audio(PathBuf, Vec<u8>),
     Submitted(Vec<String>),
     Split(String),
-    Video(String),
+    Visual(String),
     Failed(&'static str),
     Blocked(&'static str, &'static str),
 }
@@ -60,8 +60,10 @@ pub(super) fn request(v: &V) -> R<bool> {
             return Err("Review the selected file first.".into());
         }
     }
-    if v["operation"] == "video" && !v["video_credits"].as_f64().is_some_and(|n| n >= 0.0) {
-        return Err("Review video pricing first.".into());
+    if matches!(v["operation"].as_str(), Some("video" | "image"))
+        && !v["video_credits"].as_f64().is_some_and(|n| n >= 0.0)
+    {
+        return Err("Review Visuals pricing first.".into());
     }
     let paid = !matches!(v["operation"].as_str(), Some("upload" | "full_song"));
     if v.get("accept_cost").is_some_and(|accepted| accepted != paid) {
@@ -70,30 +72,42 @@ pub(super) fn request(v: &V) -> R<bool> {
     Ok(paid)
 }
 
-pub(super) fn quote(v: &V, call: impl FnOnce(&str, V) -> R<V>) -> R<V> {
-    if v["operation"] != "video" {
-        return Err("Video quote required".into());
+pub(super) fn quote(v: &V, mut call: impl FnMut(&str, V) -> R<V>) -> R<V> {
+    if !matches!(v["operation"].as_str(), Some("video" | "image")) {
+        return Err("Visuals quote required".into());
     }
     let (tool, mut args) = create::payload(v, &Uuid::new_v4().to_string())?;
+    visuals::check(v, &call("visuals-models", json!({}))?)?;
     args["dry_run"] = json!(true);
     let data = call(tool, args)?;
     if data["dry_run"] != true || !data["credits"].as_f64().is_some_and(|n| n >= 0.0) {
-        return Err("Missing video price".into());
+        return Err("Missing Visuals price".into());
     }
     let item = &data["items"][0];
-    Ok(json!({"ok":true,"credits":data["credits"],"model_label":item["model_label"].as_str().map(clean),
+    if data["items"].as_array().map(Vec::len) != Some(1) || !item.is_object() {
+        return Err("Expected one Visuals quote.".into());
+    }
+    Ok(json!({"ok":true,"credits":data["credits"],"resolution":item["resolution"].as_str().map(clean),
+        "takes":item["takes"].as_u64(),"speed":item["speed"].as_str().filter(|s| *s=="standard"),
+        "visuals_credits_remaining":data["visuals_credits_remaining"].as_f64(),"model_label":item["model_label"].as_str().map(clean),
         "duration_s":item["duration_s"].as_f64()}))
 }
 
-fn video(v: &V, args: V, mut call: impl FnMut(&str, V) -> R<V>) -> R<ResultData> {
+fn visual(v: &V, args: V, mut call: impl FnMut(&str, V) -> R<V>) -> R<ResultData> {
     let Ok(price) = quote(v, &mut call) else {
-        return Ok(ResultData::Failed("Could not verify the video price. No video started."));
+        return Ok(ResultData::Failed("Could not verify the Visuals price. Nothing started."));
     };
     if price["credits"].as_f64() != v["video_credits"].as_f64() {
-        return Ok(ResultData::Failed("Video price changed. Review the new quote before creating."));
+        return Ok(ResultData::Failed("Visuals price changed. Review the new quote before creating."));
     }
-    let data = call("video-create", args)?;
-    Ok(ResultData::Video(create::provider_id(&data["id"]).ok_or("Missing video ID")?.into()))
+    if let (Some(balance), Some(cost)) = (price["visuals_credits_remaining"].as_f64(), price["credits"].as_f64())
+        && balance < cost
+    {
+        return Ok(ResultData::Failed("Insufficient Visuals credits. Nothing started."));
+    }
+    let tool = if v["operation"] == "image" { "image-create" } else { "video-create" };
+    let data = call(tool, args)?;
+    Ok(ResultData::Visual(create::provider_id(&data["id"]).ok_or("Missing visual ID")?.into()))
 }
 
 fn created(data: &V) -> R<ResultData> {
@@ -125,8 +139,8 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
         if tool == "audio-upload-create" {
             return upload::send(v, args, fetch, upload::put);
         }
-        if tool == "video-create" {
-            return video(v, args, fetch);
+        if matches!(tool, "image-create" | "video-create") {
+            return visual(v, args, fetch);
         }
         let data = fetch(tool, args)?;
         if tool == "audio-stems-create" {
@@ -248,8 +262,16 @@ impl Journal {
                 job["audio_ids"] = json!(ids);
                 None
             }
-            Ok(ResultData::Video(id)) => {
-                set(&mut job, "submitted", "Video submitted. Check its progress before opening.");
+            Ok(ResultData::Visual(id)) => {
+                set(
+                    &mut job,
+                    "submitted",
+                    if v["operation"] == "image" {
+                        "Image submitted. Check its progress before opening."
+                    } else {
+                        "Video submitted. Check its progress before opening."
+                    },
+                );
                 job["video_id"] = json!(id);
                 None
             }

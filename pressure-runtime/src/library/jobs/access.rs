@@ -35,8 +35,8 @@ pub(super) fn check(tool: &str, args: &V, v: &V, read: impl FnOnce(&str, V) -> R
     if !feature.is_empty() && !has("features", feature) {
         return denied();
     }
-    // Video uses a separate visual credit quote.
-    if tool == "video-create" {
+    // Visual generation uses a separate visual credit quote.
+    if matches!(tool, "image-create" | "video-create") {
         return None;
     }
     if let Some(model) = args["model"].as_str()
