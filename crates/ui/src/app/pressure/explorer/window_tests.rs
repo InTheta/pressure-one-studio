@@ -140,6 +140,157 @@ fn stems_are_not_asked_for_while_a_page_is_pending() {
     assert_eq!(app.engineer.explorer.remote.songs.len(), 4, "the list stays as it was");
 }
 
+/// Frames until `done`, with the worker's and the reader's threads given their turn.
+fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(h.state()) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(30), "{what}");
+        h.step();
+        std::thread::yield_now();
+    }
+}
+
+/// A fixture whose project has a player, and the renderer that stands for the sound card.
+fn heard(name: &str) -> (Fixture, suhina_engine::Renderer) {
+    let mut f = fixture(name, BrowserView::Wave, 420);
+    let app = f.h.state_mut();
+    let project = blank_project();
+    let pool = suhina_engine::AudioPool::new();
+    let mut renderer = suhina_engine::Renderer::stopped(&project, &pool, 48_000, suhina_session::devices()).unwrap();
+    let session = app.projects.session_mut(None).unwrap();
+    session.attach_player(suhina_session::Player::new(renderer.controller(), None));
+    f.h.run();
+    (f, renderer)
+}
+
+fn sounds(app: &App, renderer: &mut suhina_engine::Renderer) -> bool {
+    let mut block = [0.; 8192];
+    renderer.process(&mut block);
+    let player = app.session().unwrap().player().unwrap();
+    player.preview_monitor().playing() && !player.monitor().running() && block.iter().any(|s| s.abs() > 0.001)
+}
+
+fn status_of(app: &App, id: &str) -> String {
+    let view = &app.browser.studio;
+    let row = view.entries.iter().find(|r| view.songs.get(&r.item.key).is_some_and(|song| song == id)).unwrap();
+    row.context.clone().unwrap()
+}
+
+#[test]
+fn play_gets_a_remote_song_once_and_sounds_through_the_preview_voice() {
+    let (mut f, mut renderer) = heard("listen");
+    let wav = f.dir.join("fetched.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(move |request| {
+        assert_eq!(request, json!({"op":"suno_play","audio_id":FIRST}), "no price, no consent, no format");
+        gate.lock().unwrap().recv().unwrap();
+        Ok(json!({"ok":true,"id":FIRST,"path":wav,"message":"Ready to play."}))
+    });
+    assert!(!h.state().settings.preview_autoplay, "an explicit Play does not need Auto");
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    assert!(h.state().engineer.studio.play_wanted().is_none(), "selecting alone asks for nothing");
+    h.get_by_label("Play song").click();
+    h.step();
+    h.step();
+    assert_eq!(status_of(h.state(), FIRST), "Loading");
+    h.get_by_label("Stop loading");
+    release.send(()).unwrap();
+    until(h, "the fetched song previews", |app| app.browser.previewing.is_some());
+    assert!(sounds(h.state(), &mut renderer));
+    assert_eq!(status_of(h.state(), FIRST), "Ready");
+    assert_eq!(chosen(h).as_deref(), Some(FIRST), "the same song stays selected as its row becomes a file");
+    assert_eq!(h.state().browser.studio.title(&h.state().browser.selected[0]), "Night Bus · aaaaaaaa");
+    assert!(!h.state().session().unwrap().has_unsaved_changes());
+}
+
+#[test]
+fn a_song_already_on_disk_still_plays_from_the_suno_list() {
+    let (mut f, mut renderer) = heard("cached");
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(|_| panic!("a local song asks the provider for nothing"));
+    h.get_by_label("Browser On Disk").click();
+    h.run();
+    h.get_by_label("Preview").click();
+    h.step();
+    until(h, "the local song previews", |app| app.browser.previewing.is_some());
+    assert!(sounds(h.state(), &mut renderer));
+}
+
+#[test]
+fn a_locked_song_says_so_and_offers_its_own_page() {
+    let (mut f, _renderer) = heard("locked");
+    let h = &mut f.h;
+    let link = format!("https://suno.com/song/{FIRST}");
+    let app = h.state_mut();
+    app.engineer.explorer.remote.songs[0]["song_url"] = json!(link);
+    app.engineer
+        .studio
+        .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Locked on Suno. No credit used."})));
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Play song").click();
+    h.step();
+    until(h, "the refusal shows", |app| status_of(app, FIRST) == "Locked");
+    h.run();
+    let app = h.state();
+    let key = format!("{REMOTE_SONG}{FIRST}");
+    assert_eq!(app.browser.studio.notes[&key].why, "Locked on Suno. No credit used.");
+    assert!(app.browser.previewing.is_none() && !app.browser.preview_pending());
+    assert_eq!(status_of(app, SECOND), "Remote", "one refusal says nothing of the other songs");
+    h.get_by_label("Play on Suno").click();
+    h.step();
+    let opened = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|command| matches!(command, egui::OutputCommand::OpenUrl(open) if open.url == link));
+    assert!(opened, "the song's own page opens in the person's browser");
+}
+
+#[test]
+fn choosing_something_else_or_stopping_keeps_a_late_song_silent() {
+    let (mut f, _renderer) = heard("late");
+    let wav = f.dir.join("late.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(move |request| {
+        gate.lock().unwrap().recv().unwrap();
+        if request["audio_id"] == FIRST {
+            return Ok(json!({"ok":true,"path":wav}));
+        }
+        Err("stopped".into())
+    });
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Play song").click();
+    h.step();
+    h.get_by_label("Browser Night Bus · bbbbbbbb").click();
+    h.step();
+    h.step();
+    assert!(h.state().engineer.studio.play_wanted().is_none());
+    // The second waits for the running one: never two workers.
+    h.get_by_label("Play song").click();
+    h.step();
+    assert_eq!(h.state().engineer.studio.play_wanted(), Some(SECOND));
+    release.send(()).unwrap();
+    until(h, "the late song is listed as local", |app| status_of(app, FIRST) == "Ready");
+    assert_eq!(chosen(h).as_deref(), Some(SECOND));
+    assert!(h.state().browser.previewing.is_none() && !h.state().browser.preview_pending());
+    release.send(()).unwrap();
+    until(h, "a lost worker is reported", |app| app.engineer.studio.play_wanted().is_none());
+    h.step();
+    let key = format!("{REMOTE_SONG}{SECOND}");
+    assert!(h.state().browser.studio.notes[&key].why.contains("Try again"));
+    assert_eq!(status_of(h.state(), SECOND), "Remote", "it can be asked for again");
+}
+
 /// Pictures for a person to look at: `SUNO_ROWS_SHOTS=<folder> cargo test … -- --ignored`.
 #[test]
 #[ignore = "writes pictures for a visual check"]

@@ -10,6 +10,7 @@ mod editor;
 mod form;
 mod insight;
 mod panel;
+mod play;
 #[cfg(test)]
 mod suno_qa;
 mod writing;
@@ -40,6 +41,7 @@ pub(super) struct Jobs {
     picker: Value,
     request: Option<Worker>,
     browse: Option<Worker>,
+    play: play::Play,
     result: Value,
     library_update: Option<Value>,
     reveal: Option<&'static str>,

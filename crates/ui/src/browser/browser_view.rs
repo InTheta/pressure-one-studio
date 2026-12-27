@@ -1332,8 +1332,10 @@ fn results_view(
         }
         let item_tags = projects.file_library_mut().item_tags(&row.item.key);
         let dots = item_tags.len() as f32 * DOT_HIT;
-        let previewable = matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
-        let playing = state.preview_active_for(&row.item.key);
+        let remote = state.studio.notes.get(&row.item.key).is_some_and(|note| note.playable);
+        let previewable = remote || matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
+        let playing =
+            state.preview_active_for(&row.item.key) || state.studio.loading.as_deref() == Some(row.item.key.as_str());
         // The button that previews a row, over its lead or its picture; `true` when it was clicked.
         let preview = |button: Rect| {
             let id = row_id(row.node(), index).with("play");
@@ -1492,7 +1494,8 @@ fn results_view(
         if state.studio_source() == Some("suno") && state.studio.songs.contains_key(&item.key) {
             response.context_menu(|ui| {
                 let details = std::iter::once(("details", "Song details"));
-                for (action, label) in details.chain(state.studio.song_actions(&item.key)) {
+                let listen = state.studio.listen_actions(&item.key).into_iter();
+                for (action, label) in listen.chain(details).chain(state.studio.song_actions(&item.key)) {
                     if crate::kit::menu::entry(ui, label, None, true).clicked() {
                         state.studio.action = Some((action, item.key.clone()));
                         ui.close();
@@ -1597,7 +1600,9 @@ fn results_view(
     if let Some(index) = play
         && let Some(row) = rows.get(index)
     {
-        if state.preview_active_for(&row.item.key) {
+        if no_local_audio(&row.item) {
+            state.studio.action = Some(("play", row.item.key.clone()));
+        } else if state.preview_active_for(&row.item.key) {
             stop_preview(state, projects);
         } else {
             start_preview(state, projects, settings, selected_track, &row.item, 0.0, out);
@@ -1740,7 +1745,7 @@ fn silent_card(painter: &egui::Painter, card: &result_card::Parts, row: &Row, st
 }
 
 /// The strip under the list for a selected song with no local file: what it is, why it cannot be
-/// heard here, and the button for its details.
+/// heard here, and the buttons to hear it and for its details, those there is room for.
 fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserState, tier: Inks) {
     let painter = ui.painter_at(area);
     let line = |top: f32, height: f32| {
@@ -1751,11 +1756,33 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
     let small = theme::ui_font(theme::TEXT_SMALL);
     widgets::text_in(&painter, line(3.0, 15.0), Align2::LEFT_CENTER, &title, small, tier.primary);
     widgets::text_in(&painter, line(18.0, 14.0), Align2::LEFT_CENTER, why, theme::ui_font(theme::TEXT_TINY), tier.hint);
-    let mut button = line(33.0, 18.0);
-    button.set_width(button.width().min(84.0));
-    let id = Id::unique("browser-song-details");
-    if widgets::button_with_id(ui, &painter, button, id, "Song details", "Show song details", false).clicked() {
-        state.studio.action = Some(("details", item.key.clone()));
+    let row = line(33.0, 18.0);
+    let mut x = row.left();
+    let locked = state.studio.entries.iter().any(|r| r.item.key == item.key && r.context.as_deref() == Some("Locked"));
+    let mut listen = state.studio.listen_actions(&item.key);
+    if locked {
+        // Its own page is what plays a locked song.
+        listen.reverse();
+    }
+    let details = ("details", "Song details");
+    let at = listen.len().min(1);
+    listen.insert(at, details);
+    for (action, label) in listen {
+        let (width, name) = match action {
+            "play" if label == "Play" => (44.0, "Play song"),
+            "details" => (84.0, "Show song details"),
+            _ => (88.0, label),
+        };
+        let room = row.right() - x;
+        if x > row.left() && room < width {
+            continue;
+        }
+        let button = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::new(width.min(room), row.height()));
+        let id = Id::unique(("browser-song", action));
+        if widgets::button_with_id(ui, &painter, button, id, label, name, false).clicked() {
+            state.studio.action = Some((action, item.key.clone()));
+        }
+        x = button.right() + 4.0;
     }
 }
 

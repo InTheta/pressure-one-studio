@@ -64,7 +64,7 @@ The sources MCP exposes `suno_catalog` for metadata reads. Review and apply are 
 | `audio_costs` | `suno_costs` returns current split, MIDI and Sounds rates. No universal song quote. |
 | `audio_covers_create` | Cover one existing song. No instrumental flag. |
 | `audio_create` | Simple, Custom, instrumental, reference-based edits, controls and model settings. |
-| `audio_download` | Unlocked MP3 or WAV only. Never sends `confirm:true`. WAV depends on plan. |
+| `audio_download` | Unlocked MP3 or WAV only, for a reviewed save or to play a song in the browser (`suno_play`, MP3). Never sends `confirm:true`. WAV depends on plan. No streaming: the connector returns no stream address, and the worker does not read the OAuth token. |
 | `audio_edit` | One reviewed title, caption, displayed lyrics or cover replacement. This can change public details. It never changes the sung audio or visibility. |
 | `audio_extensions_create` | Continue at 0.4 seconds or later. Select an extension separately to join. |
 | `audio_full_song` | `full_song` joins a complete extension chain once confirmed. Free, requires `generate.extend`, up to 20 segments under provider rules. |

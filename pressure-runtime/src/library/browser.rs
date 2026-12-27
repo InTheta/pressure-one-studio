@@ -79,6 +79,17 @@ fn day(row: &V) -> V {
     json!(date)
 }
 
+// Only a plain suno.com page. The editor opens it in the person's own browser.
+fn page_link(row: &V) -> V {
+    let link = row["song_url"].as_str().filter(|s| {
+        s.len() <= 256
+            && s.strip_prefix("https://suno.com/").is_some_and(|path| {
+                !path.is_empty() && path.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'/'))
+            })
+    });
+    json!(link)
+}
+
 fn seconds(row: &V) -> V {
     let found = [
         &row["duration_seconds"],
@@ -156,6 +167,7 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
             song["created_at"] = day(row);
+            song["song_url"] = page_link(row);
             song["duration_seconds"] = seconds(row);
             song["display_name"] = json!(take_label(&clean(title), &id, &song["duration_seconds"], false));
         }
@@ -244,6 +256,17 @@ mod tests {
         .unwrap();
         assert_eq!(page["songs"][0]["created_at"], "2026-12-12");
         assert_eq!(page["songs"][0]["duration_seconds"], 61.5);
+        for (i, link) in [
+            json!("https://suno.com/song/a-1"),
+            json!("https://suno.com.example/song/a"),
+            json!("https://suno.com/song/a?token=x"),
+            V::Null,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(page_link(&json!({"song_url":link})), if i == 0 { link } else { V::Null });
+        }
         for i in [1, 2] {
             assert!(page["songs"][i]["created_at"].is_null() && page["songs"][i]["duration_seconds"].is_null());
         }

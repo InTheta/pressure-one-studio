@@ -5,7 +5,9 @@
 //! row rendering, selection, preview decoding, scrubbing and project drag.
 use super::{Context, Duration, Instant, Value, json, song_file, studio::Studio};
 use crate::App;
-use crate::browser::{BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongNote, StudioRows};
+use crate::browser::{
+    BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongNote, StudioRows, browser_view,
+};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use std::collections::{HashMap, HashSet};
 mod details;
@@ -40,6 +42,10 @@ struct Remote {
     audio: String,
     group: String,
     failed: bool,
+    /// Why a song did not play here, as (code, message), until it is asked for again.
+    refused: HashMap<String, (String, String)>,
+    /// The song whose audio is on its way.
+    loading: Option<String>,
 }
 
 impl Remote {
@@ -133,18 +139,24 @@ impl Remote {
                 continue;
             }
             let ready = song["path"].as_str().and_then(song_file);
+            let refused = self.refused.get(id);
+            let loading = self.loading.as_deref() == Some(id);
             let status = match song["status"].as_str() {
                 _ if folder => "Open",
                 _ if ready.is_some() => "Ready",
+                _ if loading => "Loading",
+                _ if refused.is_some_and(|(code, _)| code == "audio_locked") => "Locked",
                 _ if song["can_use"] == false => "Unavailable",
                 Some("failed" | "error" | "unavailable") => "Unavailable",
                 Some("processing" | "queued" | "pending" | "generating") => "Preparing",
                 _ => "Remote",
             };
-            let why = match status {
-                "Ready" => "",
-                "Preparing" => "Suno is still preparing this audio",
-                "Unavailable" => "Unavailable on Suno · no local audio",
+            let why = match (status, refused) {
+                ("Ready", _) => "",
+                ("Loading", _) => "Getting audio from Suno…",
+                ("Locked" | "Remote", Some((_, why))) => why.as_str(),
+                ("Preparing", _) => "Suno is still preparing this audio",
+                ("Unavailable", _) => "Unavailable on Suno · no local audio",
                 _ => "On Suno · no local audio",
             };
             let prefix = if folder { "studio:folder:" } else { REMOTE_SONG };
@@ -163,6 +175,8 @@ impl Remote {
                     mark: if twin { id.chars().take(8).collect() } else { String::new() },
                     facts: facts(song),
                     why: why.into(),
+                    playable: matches!(status, "Remote" | "Locked" | "Loading"),
+                    link: song["song_url"].as_str().map(str::to_owned),
                     groups: song["group_ids"]
                         .as_array()
                         .into_iter()
@@ -170,6 +184,9 @@ impl Remote {
                         .filter_map(|group| group.as_str().map(str::to_owned))
                         .collect(),
                 };
+                if loading {
+                    view.loading = Some(item.key.clone());
+                }
                 view.notes.insert(item.key.clone(), note);
                 if let Some(group) = song["group_ids"].get(0).and_then(Value::as_str) {
                     view.groups.insert(item.key.clone(), group.into());
@@ -211,17 +228,35 @@ fn row(item: BrowserItem, depth: usize, opens: bool, status: &str) -> Row {
 }
 
 impl Explorer {
+    /// Takes in what came of asking for a song's audio. Returns the file to play, if it is
+    /// still wanted.
+    fn played(&mut self, (id, reply, wanted): (String, Value, bool)) -> Option<String> {
+        let path = reply["path"].as_str().filter(|path| reply["ok"] == true && song_file(path).is_some());
+        let Some(path) = path else {
+            let code = reply["code"].as_str().unwrap_or("play_failed");
+            let message = reply["message"].as_str().unwrap_or("Could not get this audio from Suno. Try again.");
+            self.remote.refused.insert(id, (code.into(), message.chars().take(180).collect()));
+            return None;
+        };
+        self.remote.refused.remove(&id);
+        let song = self.remote.songs.iter_mut().find(|song| song["id"] == id.as_str())?;
+        song["path"] = json!(path);
+        wanted.then(|| path.to_owned())
+    }
+
     fn rebuild(&mut self, state: &mut BrowserState, studio: &Studio) {
         let view = &mut state.studio;
         view.entries.clear();
         view.songs.clear();
         view.groups.clear();
         view.notes.clear();
+        view.loading = None;
         view.folders.clear();
         view.stems.clear();
         view.more = false;
         self.files.clear();
         if self.shown == Some("suno") {
+            self.remote.loading = studio.play_wanted().map(str::to_owned);
             self.remote.render(view);
             if self.awaiting.is_some() || self.search_at.is_some() {
                 view.message = "Searching Suno…".into();
@@ -433,6 +468,19 @@ impl App {
             e.search_at = None;
         }
         let mut dirty = changed;
+        // Audio on its way plays only while its row is still the one selected.
+        if let Some(id) = studio.play_wanted()
+            && (shown != Some("suno")
+                || !matches!(state.selected.as_slice(), [one] if one.key == format!("{REMOTE_SONG}{id}")))
+        {
+            studio.cancel_play();
+            dirty = true;
+        }
+        let mut play = None;
+        if let Some(done) = studio.poll_play(ctx) {
+            play = e.played(done);
+            dirty = true;
+        }
         if let Some(reply) = studio.take_library_update() {
             let wanted = e.awaiting.take();
             let request = &reply["request"];
@@ -519,6 +567,41 @@ impl App {
             e.rebuild(state, studio);
             ctx.request_repaint();
         }
+        if let Some(path) = play {
+            self.play_fetched(&path);
+        }
+    }
+
+    /// Selects the local file a remote song's row became and plays it.
+    fn play_fetched(&mut self, path: &str) {
+        let row = self.browser.studio.entries.iter().find(|r| r.item.path().as_deref() == Some(path.as_ref()));
+        let Some(item) = row.map(|r| r.item.clone()) else { return };
+        self.browser.select(vec![item]);
+        // The selection itself starts nothing: Auto may be off, and this plays either way.
+        self.browser.selection_changed = false;
+        match browser_view::can_preview(&self.projects) {
+            Ok(()) => browser_view::preview_sample(&mut self.browser, &mut self.projects, path.into(), 0.),
+            Err(why) => self.browser.studio.message = why,
+        }
+    }
+
+    /// Plays the remote song at `key`, or stops waiting for it.
+    fn listen_remote(&mut self, key: &str, song: &str) -> Result<(), String> {
+        let studio = &mut self.engineer.studio;
+        if studio.play_wanted() == Some(song) {
+            studio.cancel_play();
+        } else {
+            let row = self.browser.studio.entries.iter().find(|r| r.item.key == key);
+            let item = row.map(|r| r.item.clone()).ok_or("Choose a listed song")?;
+            browser_view::can_preview(&self.projects)?;
+            studio.request_play(song)?;
+            self.engineer.explorer.remote.refused.remove(song);
+            self.browser.select(vec![item]);
+            self.browser.selection_changed = false;
+            browser_view::stop_preview(&mut self.browser, &mut self.projects);
+        }
+        self.engineer.explorer.rebuild(&mut self.browser, &self.engineer.studio);
+        Ok(())
     }
 
     pub(in crate::app) fn finish_explorer(&mut self, ctx: &Context) {
@@ -546,6 +629,14 @@ impl App {
             let title =
                 view.entries.iter().find(|r| r.item.key == key).map(|r| r.item.name.clone()).unwrap_or_default();
             let result = match action {
+                "play" => self.listen_remote(&key, &song),
+                "suno" => match view.notes.get(&key).and_then(|note| note.link.as_ref()) {
+                    Some(link) => {
+                        ctx.open_url(egui::OpenUrl::new_tab(link));
+                        Ok(())
+                    }
+                    None => Err("Suno gave no page for this song".into()),
+                },
                 "refresh" | "next" => self
                     .explorer_command("studio.browser.open", &json!({"source":source,"next":action=="next"}))
                     .map(|_| ()),

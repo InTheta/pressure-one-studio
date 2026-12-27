@@ -31,7 +31,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, inside: &mut Rect, state: &mut Brows
             }
             note(ui, &format!("ID {id}"));
             ui.horizontal_wrapped(|ui| {
-                for (name, label) in view.song_actions(&item.key) {
+                for (name, label) in view.listen_actions(&item.key).into_iter().chain(view.song_actions(&item.key)) {
                     if button(ui, label).clicked() {
                         action = Some(name);
                     }

@@ -75,6 +75,14 @@ pub(super) fn request(v: &V) -> R<bool> {
     Ok(paid)
 }
 
+/// Decodes the whole download before its final name appears. Returns its length in seconds.
+pub(super) fn publish_audio(path: PathBuf, bytes: Vec<u8>) -> R<f64> {
+    let file = Staged::new(path, Some(bytes))?;
+    let seconds = file.seconds;
+    file.publish()?;
+    Ok(seconds)
+}
+
 fn created(data: &V) -> R<ResultData> {
     let mut ids = vec![];
     for key in ["audio_ids", "clip_ids", "clips", "songs", "items"] {

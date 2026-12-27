@@ -373,7 +373,7 @@ See [Splice setup](../../pressure-runtime/splice.md).
 Takes, Collections, Suno and Lyria are places in the normal browser. Suno
 uses a separate search scope. Search text in a local folder stays local.
 Browse songs, liked items, workspaces, playlists and albums. Only ready local
-files can be dragged or previewed. Use the song menu to prepare an unlocked
+files can be dragged. Use the song menu to prepare an unlocked
 WAV or MP3, inspect known stem splits, or set up a new Create request.
 
 A song is a card in the Detail, Wave and Image views, with or without local audio.
@@ -382,6 +382,15 @@ shows a note for its picture and says why there is no waveform: it is on Suno on
 being prepared, or unavailable. No waveform or artwork is made up or fetched for it.
 Songs with the same title show the start of their IDs. The date, length and style show
 when the library reports them.
+
+**Play** on a remote song, on its row, under the list, in its menu or in its details, asks
+the worker (`suno_play`) for its audio. A local copy plays at once. Otherwise the worker
+fetches an MP3 the account has already unlocked, decodes all of it, keeps it in the local
+Suno cache and the browser's preview voice plays it. The row then is that local file. It
+never confirms a download credit. A song that needs one shows **Locked** and why, and
+**Play on Suno** opens its own page. Selecting a song fetches nothing, with Auto on or off.
+Selecting another song, or **Stop loading**, keeps audio that arrives late silent. One
+request runs at a time, and only the last song asked for follows it.
 
 A click selects a song. A double-click on a remote song, Enter in the list, or
 **Song details** under the list or in the menu opens its details over the list: status,

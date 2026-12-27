@@ -391,6 +391,10 @@ pub(crate) struct SongNote {
     pub why: String,
     /// The stem splits known on this computer.
     pub groups: Vec<String>,
+    /// It has no local file, but its audio can be asked for.
+    pub playable: bool,
+    /// Its page on suno.com, as the library gave it.
+    pub link: Option<String>,
 }
 
 /// The key of a listed song with no local file.
@@ -420,6 +424,8 @@ pub(crate) struct StudioRows {
     pub location: String,
     pub groups: HashMap<String, String>,
     pub notes: HashMap<String, SongNote>,
+    /// The remote song whose audio is on its way.
+    pub loading: Option<String>,
     /// The selected song's details show over the list.
     pub details: bool,
     /// The folder the Splice place opens, once the Browser lists it.
@@ -435,6 +441,15 @@ impl StudioRows {
             Some(note) => format!("{} · {}", item.name, note.mark).into(),
             None => item.name.as_str().into(),
         }
+    }
+
+    /// The ways to hear a song with no local file: here, when Suno gives its audio without a
+    /// credit, or on its own page.
+    pub(crate) fn listen_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
+        let Some(note) = self.notes.get(key).filter(|note| note.playable) else { return Vec::new() };
+        let here = if self.loading.as_deref() == Some(key) { "Stop loading" } else { "Play" };
+        let page = note.link.as_ref().map(|_| ("suno", "Play on Suno"));
+        std::iter::once(("play", here)).chain(page).collect()
     }
 
     /// What can be done with the song at `key`, for its menu and its details. Each opens a
