@@ -51,6 +51,7 @@ fn harness(size: Vec2, animations: bool) -> Harness<'static, State> {
         .with_step_dt(STEP as f32)
         .with_max_steps(240)
         .build_ui_state(frame, State::default());
+    theme::install(&harness.ctx);
     motion::set_enabled(&harness.ctx, animations);
     *harness.state_mut() = State { splash: Some(Splash::new("1.2.3")), ..State::default() };
     harness
@@ -78,11 +79,10 @@ const WINDOW: Vec2 = Vec2::new(800.0, 500.0);
 fn it_shows_the_logo_and_version_from_its_first_frame() {
     let mut harness = harness(WINDOW, true);
     harness.step();
-    // The name is the logo, at the logo's own proportions, with the version under it.
-    let logo = harness.get_by_label("Suhina").rect();
-    assert!((logo.width() / logo.height() - crate::kit::logo::aspect()).abs() < 0.05, "{logo:?}");
-    assert_eq!(logo.width(), LOGO_WIDTH);
-    assert!(harness.get_by_label("Version 1.2.3").rect().top() >= logo.bottom());
+    let title = harness.get_by_label("Pressure One").rect();
+    let slogan = harness.get_by_label(SLOGAN).rect();
+    assert!(slogan.top() >= title.bottom());
+    assert!(harness.get_by_label("Version 1.2.3").rect().top() >= slogan.bottom());
     assert!(harness.state().starts.is_empty(), "nothing starts before the splash is on screen");
     assert_eq!(harness.state().window_frames, 0, "the window waits under the splash");
 }
@@ -94,7 +94,7 @@ fn the_start_up_work_runs_once_after_the_splash_was_drawn_for_a_while() {
         harness.step();
     }
     assert!(harness.state().starts.is_empty(), "two frames are not enough on their own");
-    harness.get_by_label("Suhina");
+    harness.get_by_label("Pressure One");
     until_started(&mut harness);
     let (frame, time) = harness.state().starts[0];
     let first = harness.state().first.map_or(0, |(first, _)| first);
@@ -115,10 +115,10 @@ fn it_stays_long_enough_to_be_seen_then_fades_out() {
         harness.step();
     }
     assert!(harness.state().splash.is_some());
-    harness.get_by_label("Suhina");
+    harness.get_by_label("Pressure One");
     harness.run();
     assert!(harness.state().splash.is_none(), "gone after the fade");
-    assert!(harness.query_by_label("Suhina").is_none());
+    assert!(harness.query_by_label("Pressure One").is_none());
     let gone = since_first(&harness, harness.state().gone.unwrap_or(f64::NAN));
     // It fades only once it has been on screen for `SHOWN_AT_LEAST`.
     assert!(gone >= SHOWN_AT_LEAST + 2.0 * STEP, "{gone}");
@@ -152,8 +152,44 @@ fn it_fits_a_window_smaller_than_itself() {
     let mut harness = harness(size, true);
     harness.step();
     let window = Rect::from_min_size(egui::Pos2::ZERO, size);
-    for label in ["Suhina", "Version 1.2.3"] {
+    for label in ["Pressure One", SLOGAN, "Version 1.2.3"] {
         let rect = harness.get_by_label(label).rect();
         assert!(window.contains_rect(rect), "{label}: {rect:?}");
+    }
+}
+
+#[test]
+fn spectrum_moves_and_keeps_clear_of_the_brand() {
+    assert_ne!(ribbon(0.4, 0.2, 0., 0.), ribbon(0.4, 0.2, 1., 0.));
+    for i in 0..=180 {
+        for j in 0..32 {
+            assert!(ribbon(i as f32 / 180., j as f32 / 32., 0.7, 1.) > 0.55);
+        }
+    }
+}
+
+#[test]
+#[ignore = "Render branded startup frames for desktop review with a GPU"]
+fn render_splash_for_review() {
+    let folder = std::env::temp_dir().join("pressure-splash-review");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (dpi, dark) in [(100, false), (125, true), (150, false)] {
+        let mut harness = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(WINDOW)
+            .with_pixels_per_point(dpi as f32 / 100.)
+            .wgpu()
+            .build_ui_state(frame, State::default());
+        theme::install(&harness.ctx);
+        harness.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+        motion::set_enabled(&harness.ctx, true);
+        *harness.state_mut() = State { splash: Some(Splash::new("0.0.1")), ..State::default() };
+        harness.step();
+        let first = harness.render().unwrap();
+        first.save(folder.join(format!("splash-{dpi}.png"))).unwrap();
+        for _ in 0..6 {
+            harness.step();
+        }
+        assert_ne!(first.as_raw(), harness.render().unwrap().as_raw());
     }
 }

@@ -1052,6 +1052,12 @@ fn fonts() -> egui::FontDefinitions {
                 coords: egui::epaint::text::VariationCoords::new([(b"wght", 500.0)]),
                 ..Default::default()
             });
+            let display = egui::FontData::from_static(UI_FONT).tweak(egui::FontTweak {
+                coords: egui::epaint::text::VariationCoords::new([(b"wght", 800.0)]),
+                ..Default::default()
+            });
+            fonts.font_data.insert("pressure-display".into(), std::sync::Arc::new(display));
+            fonts.families.insert(FontFamily::Name("pressure-display".into()), vec!["pressure-display".into()]);
             fonts.font_data.insert("manrope".into(), std::sync::Arc::new(manrope));
             fonts
                 .font_data

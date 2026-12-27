@@ -646,7 +646,7 @@ until none is loading or it is sent to the background; a project opened next sho
 
 ## Splash
 
-Shown while Suhina starts (`crates/ui/src/app/splash.rs`), drawn inside the main window over its
+Shown while Pressure One starts (`crates/ui/src/app/splash.rs`), drawn inside the main window over its
 first frames rather than in a window of its own: a second window would need its own GL or wgpu
 context, the slowest part of starting, and one window that shrinks and grows would fight the
 main window's remembered size and position (and Wayland lets a program neither place nor
@@ -658,11 +658,10 @@ splash that went after them was never seen.
 
 | Part | Spec |
 |---|---|
-| Behind | The whole window `window.background`; clicks there do nothing until it has gone |
-| Panel | 300 × 200 px (smaller in a smaller window), centred, `panel.background`, 1 px `border.strong` border |
-| Logo | The Suhina logo (`assets/brand/suhina-logo.svg`) 200 px wide (24 px clear of the panel's sides in a narrower one), its centre 12 px above the middle; the name in `text.primary`, the wave in its own `#FFD97D`. The app fills the file's paths itself (`crates/ui/src/kit/logo.rs`, tiny-skia) at the screen's pixel density; if that fails, "Suhina" in 13 px `text.primary` instead |
-| Version | "Version x.y.z" (the app's `CARGO_PKG_VERSION`), 10 px mono `text.secondary`, under the logo |
-| Status | "Starting", 10 px `text.hint`, centred at the bottom |
+| Background | Paper or dark teal to follow the active theme. The overlay consumes clicks. |
+| Mark | Five peach bars on a teal square from the Pressure One website, scaled with the window |
+| Type | Pressure One and “Make music with your agent.” in Manrope 800, followed by the package version |
+| EQ | The website’s idle curves respond to pointer movement below the wordmark. With motion off they stay still. No audio device is opened by the splash. |
 | Going | Fades out in 120 ms once the start-up work has run, it has been shown for 1 s, and 0.3 s have passed since the first frame after that work (where the window comes on screen only once the work is done, it is still seen there); at once with animations off |
 
 ## Clip properties
