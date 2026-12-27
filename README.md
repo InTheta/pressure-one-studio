@@ -78,7 +78,9 @@ The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) 
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **Appearance.** Choose Pressure Night for a darker workspace. The editor keeps the existing theme by default.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
-- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source registry now contains 27 devices. Add Stereo Imager, True Peak Maximizer, Vintage Filter, Stereo Gate, De-Esser, Bass Control or Transient Shaper from the Main panel. See the [processing guide](devices/master-tools/README.md).
+- **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for reverse swells, throws and flutter. Leave headroom for its wet signal.
+- **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
+- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source registry now contains 29 devices. Add Stereo Imager, True Peak Maximizer, Vintage Filter, Stereo Gate, De-Esser, Bass Control or Transient Shaper from the Main panel. See the [processing guide](devices/master-tools/README.md).
 - **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
 - **Local stem separation.** Install a local [model manifest](docs/spec/stem-separation.md) under **Options → Separation models…**. Stop playback, right-click one arrangement audio clip, choose **Separate stems…** and select a model. Undo reverses the split in one step. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
@@ -98,6 +100,8 @@ You can open, edit and export local projects without a Pressure One account. Exp
 3. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
 
 ## Writing and Suno capabilities
+
+In **Create**, switch between Simple and Advanced to edit lyrics, styles and influence. **Visuals** uses the provider catalog for image and video settings. Review the draft and approve the price separately. Live generation still needs verification.
 
 Use the [Pressure writing skill](skills/pressure-writing/SKILL.md) for original lyric and style drafts. The worker supports Codex, Claude Code and OpenRouter, including custom OpenRouter model IDs. Review the brief before sending it. Text generation uses the selected writing provider and does not create a Suno song.
 
