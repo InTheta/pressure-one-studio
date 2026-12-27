@@ -5,10 +5,10 @@
 
 use super::{
     App, Status,
-    project_dialog::{CloseChoice, panel},
+    project_dialog::{CloseChoice, panel, scrolled},
 };
 use crate::kit::{dialog, theme, widgets};
-use egui::{Align2, Id, Key, Rect, Ui, Vec2};
+use egui::{Id, Key, Rect, Ui, Vec2};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -18,7 +18,7 @@ use std::sync::{
 use suhina_session::{SeparationResult, Session};
 
 enum Reply {
-    List(Vec<Value>),
+    List(Vec<Value>, Option<String>),
     Stems(Box<SeparationResult>),
 }
 
@@ -30,6 +30,7 @@ pub(super) struct Manager {
     target: Option<(u64, u64)>,
     models: Vec<Value>,
     index: usize,
+    preferred: Option<String>,
     path: String,
     message: String,
     confirm: bool,
@@ -53,7 +54,72 @@ impl CloseChoice for Choice {
     }
 }
 
+const BANDS: &str = "band-splitter";
+const CARD: &str = "https://huggingface.co/StemSplitio/htdemucs-onnx";
+const PATH_LABEL: &str = "Local file path • htdemucs_fp16weights.onnx or manifest.json";
+
+fn unavailable(model: &Value) -> Option<&str> {
+    model["reason"].as_str().filter(|s| !s.trim().is_empty()).or_else(|| {
+        if model["installed"] != true {
+            Some("Model missing. Install its local file, then refresh.")
+        } else if model["usable"] != true {
+            Some("Model unavailable. Check its files and refresh.")
+        } else {
+            None
+        }
+    })
+}
+
+fn line(ui: &mut Ui, label: &str) {
+    let width = ui.available_width().max(1.);
+    let galley =
+        ui.painter().layout(label.into(), theme::ui_font(theme::TEXT_SMALL), crate::kit::element::name_ink(), width);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, galley.size().y + 6.), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+    widgets::paint_text(ui.painter(), rect.min + Vec2::new(0., 3.), galley, crate::kit::element::name_ink());
+}
+
+fn button(ui: &mut Ui, label: &str, primary: bool) -> bool {
+    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 26.));
+    widgets::button_with_id(ui, ui.painter(), rect.shrink(2.), Id::unique(("separation", label)), label, label, primary)
+        .clicked()
+}
+
+fn pair(ui: &mut Ui, left: &str, right: &str) -> (bool, bool) {
+    if ui.available_width() < 235. {
+        return (button(ui, left, false), button(ui, right, false));
+    }
+    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 26.));
+    let half = Rect::from_min_size(rect.min, Vec2::new(rect.width() / 2., rect.height()));
+    (
+        widgets::button(ui, ui.painter(), half.shrink(2.), left, left),
+        widgets::button(ui, ui.painter(), half.translate(Vec2::new(half.width(), 0.)).shrink(2.), right, right),
+    )
+}
+
 impl Manager {
+    fn set_models(&mut self, models: Vec<Value>, added: Option<String>) {
+        if added.is_some() {
+            self.preferred = added;
+        }
+        self.index = self
+            .preferred
+            .as_deref()
+            .and_then(|id| models.iter().position(|m| m["id"] == id))
+            .or_else(|| {
+                models.iter().position(|m| {
+                    m["id"] != BANDS
+                        && unavailable(m).is_none()
+                        && m["stems"].as_array().is_some_and(|stems| stems.len() == 4)
+                })
+            })
+            .or_else(|| models.iter().position(|m| m["id"] == BANDS))
+            .unwrap_or_default();
+        self.models = models;
+        self.message.clear();
+        self.confirm = false;
+    }
+
     fn start(&mut self, work: impl FnOnce() -> Outcome + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         match std::thread::Builder::new().name("stem-separation".into()).spawn(move || {
@@ -72,12 +138,16 @@ impl Manager {
         self.confirm = false;
         self.start(move || {
             let mut local = Session::new(Default::default());
+            let mut added = None;
             if let Some((id, params)) = command {
-                local.execute(id, &params).map_err(String::from)?;
+                let reply = local.execute(id, &params).map_err(String::from)?;
+                if id == "separation.addModel" {
+                    added = reply["model"].as_str().map(str::to_owned);
+                }
             }
             let mut list = local.execute("separation.models", &json!({})).map_err(String::from)?;
             let models = list["models"].as_array_mut().ok_or("Missing model list")?;
-            Ok(Reply::List(std::mem::take(models)))
+            Ok(Reply::List(std::mem::take(models), added))
         });
     }
 
@@ -88,111 +158,111 @@ impl Manager {
         ui.set_min_size(area.size());
         let mut closed: Option<Choice> = None;
         let title = if self.target.is_some() { "Separate stems" } else { "Local separation models" };
-        let body = panel(ui, &style, area, Vec2::new(460.0, 292.0), title, &mut closed);
-        let painter = ui.painter_at(body);
-        let row =
-            |i: usize| Rect::from_min_size(body.min + Vec2::new(0., i as f32 * 24.), Vec2::new(body.width(), 20.));
-        let half = |r: Rect, right: bool| {
-            let w = r.width() / 2.;
-            Rect::from_min_size(r.min + Vec2::new(if right { w } else { 0. }, 0.), Vec2::new(w, r.height())).shrink(1.)
-        };
-        let text = |i, line: &str| {
-            widgets::text_in(
-                &painter,
-                row(i),
-                Align2::LEFT_CENTER,
-                line,
-                theme::ui_font(theme::TEXT_SMALL),
-                crate::kit::element::name_ink(),
-            )
-        };
-        let button = |ui: &Ui, rect, label: &str| widgets::button(ui, &painter, rect, label, label);
+        let body = panel(ui, &style, area, Vec2::new(460.0, 378.0), title, &mut closed);
         if ui.input(|i| i.key_pressed(Key::Escape)) || closed.is_some() {
             return Some(Choice::Close);
         }
+        let mut choice = None;
+        scrolled(ui, body, "separation-controls", |ui| {
+            choice = self.controls(ui);
+        });
+        choice
+    }
+
+    fn controls(&mut self, ui: &mut Ui) -> Option<Choice> {
         if self.worker.is_some() {
-            text(0, &self.message);
+            line(ui, &self.message);
             if self.cancel.is_some() {
-                text(1, &format!("Inference: {}%", self.progress.load(Ordering::Relaxed)));
-            }
-            if self.cancel.is_some() && button(ui, row(2), "Cancel separation") {
-                return Some(Choice::Close);
+                line(ui, &format!("Inference: {}%", self.progress.load(Ordering::Relaxed)));
+                if button(ui, "Cancel separation", false) {
+                    return Some(Choice::Close);
+                }
             }
             return None;
         }
-        if !self.models.is_empty() {
-            let halves = row(0);
-            if button(ui, half(halves, false), "Previous model") {
-                self.index = self.index.checked_sub(1).unwrap_or(self.models.len() - 1);
-                self.confirm = false;
-            }
-            if button(ui, half(halves, true), "Next model") {
-                self.index = (self.index + 1) % self.models.len();
+        if self.models.len() > 1 {
+            let (prev, next) = pair(ui, "Previous model", "Next model");
+            if prev || next {
+                self.index = if prev {
+                    self.index.checked_sub(1).unwrap_or(self.models.len() - 1)
+                } else {
+                    (self.index + 1) % self.models.len()
+                };
+                self.message.clear();
+                self.preferred = self.models.get(self.index).and_then(|m| m["id"].as_str()).map(str::to_owned);
                 self.confirm = false;
             }
         }
-        let mut reason = None;
-        if let Some(model) = self.models.get(self.index) {
-            let name = model["name"].as_str().unwrap_or_default();
+        let model = self.models.get(self.index);
+        let reason = model.and_then(unavailable);
+        if let Some(model) = model {
             let id = model["id"].as_str().unwrap_or_default();
-            text(1, &format!("{} / {}   {name}   ({id})", self.index + 1, self.models.len()));
-            let stems =
-                model["stems"].as_array().into_iter().flatten().filter_map(|s| s["name"].as_str()).collect::<Vec<_>>();
-            text(2, &stems.join(" · "));
-            text(3, model["license"]["spdx"].as_str().unwrap_or("No license"));
-            if id != "band-splitter"
-                && button(ui, row(4), if self.confirm { "Confirm removal of installed files" } else { "Remove model" })
-            {
-                if self.confirm {
-                    return Some(Choice::Remove);
-                }
-                self.confirm = true;
+            let name = model["name"].as_str().unwrap_or(id);
+            let license = model["license"]["spdx"].as_str().unwrap_or("No license");
+            line(ui, &format!("Model {} of {}   {name}   ·   {license}", self.index + 1, self.models.len()));
+            if id == BANDS {
+                line(ui, "Built-in frequency split • Low, Mid and High bands only");
+                line(ui, "For instrument stems, choose or install a separation model.");
+            } else {
+                let stems = model["stems"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s["name"].as_str())
+                    .collect::<Vec<_>>();
+                let kind = if id == "htdemucs-4" { "instrument stems" } else { "stems" };
+                line(ui, &format!("{id}   ·   {} {kind}", stems.len()));
+                line(ui, &stems.join(" · "));
             }
-            reason = model["reason"].as_str().filter(|s| !s.trim().is_empty()).or_else(|| {
-                if model["installed"] != true {
-                    Some("Model missing. Install its local manifest, then refresh.")
-                } else if model["usable"] != true {
-                    Some("Model unavailable. Check its files and refresh.")
-                } else {
-                    None
-                }
-            });
+        }
+        let mut details = Vec::new();
+        for error in [self.message.as_str(), reason.unwrap_or_default()] {
+            if !error.is_empty() {
+                line(ui, error);
+                details.push(error);
+            }
+        }
+        if !details.is_empty() && button(ui, "Copy error details", false) {
+            ui.ctx().copy_text(details.join("\n"));
+        }
+        if let Some(model) = model {
+            let bands = model["id"] == BANDS;
             if reason.is_none() && self.target.is_some() && !self.confirm {
-                if button(
-                    ui,
-                    row(9),
-                    if self.keep { "Source after split: keep playing" } else { "Source after split: mute" },
-                ) {
+                if button(ui, if self.keep { "Source after split: play" } else { "Source after split: mute" }, false) {
                     self.keep = !self.keep;
                 }
-                if button(ui, row(11), "Separate stems") {
+                if button(ui, if bands { "Split frequency bands" } else { "Separate stems" }, true) {
                     return Some(Choice::Split);
                 }
             }
+            if !bands {
+                if self.confirm {
+                    let (remove, cancel) = pair(ui, "Confirm removal", "Cancel");
+                    if remove {
+                        return Some(Choice::Remove);
+                    }
+                    if cancel {
+                        self.confirm = false;
+                    }
+                } else if button(ui, "Remove model", false) {
+                    self.confirm = true;
+                }
+            }
         }
-        text(5, "Local manifest path (manifest.json)");
-        let response = widgets::text_input_at(ui, row(6), egui::TextEdit::singleline(&mut self.path));
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Local model manifest path"));
-        if button(ui, half(row(7), false), "Install model") {
+        line(ui, PATH_LABEL);
+        let width = ui.available_width();
+        let response =
+            widgets::text_input(ui, egui::TextEdit::singleline(&mut self.path).desired_width((width - 12.).max(1.)));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Local model file path"));
+        let (add, refresh) = pair(ui, "Install model", "Refresh");
+        if add {
             return Some(Choice::Add);
         }
-        if button(ui, half(row(7), true), "Refresh") {
+        if refresh {
             return Some(Choice::Refresh);
         }
-        // The fitted row can hide the file name or the reason at the end of an error.
-        let mut details = Vec::new();
-        for (i, line) in [(8, self.message.as_str()), (9, reason.unwrap_or_default())] {
-            if line.is_empty() {
-                continue;
-            }
-            text(i, line);
-            let response = ui.interact(row(i), Id::unique(("separation-error", i)), egui::Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, line));
-            response.on_hover_text(line);
-            details.push(line);
-        }
-        if !details.is_empty() && button(ui, row(10), "Copy error details") {
-            ui.ctx().copy_text(details.join("\n"));
+        if button(ui, "HTDemucs model card (Hugging Face)", false) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(CARD));
         }
         None
     }
@@ -205,7 +275,8 @@ impl App {
             return;
         }
         let target = clip.and_then(|id| self.session().map(|s| (s.studio_identity(), id)));
-        self.separation = Manager { open: true, target, ..Default::default() };
+        self.separation =
+            Manager { open: true, target, preferred: self.separation.preferred.take(), ..Default::default() };
         self.separation.refresh(None);
     }
 
@@ -225,11 +296,7 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(Reply::List(models)) => {
-                        state.models = models;
-                        state.index = state.index.min(state.models.len().saturating_sub(1));
-                        state.message.clear();
-                    }
+                    Ok(Reply::List(models, added)) => state.set_models(models, added),
                     Ok(Reply::Stems(result)) => {
                         match self.projects.session_mut(None).and_then(|s| s.finish_separation(*result)) {
                             Ok(_) => {
@@ -301,6 +368,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn separation_model_card_only_requests_a_browser_on_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut state = Manager { target: Some((1, 7)), ..Default::default() };
+        state.set_models(
+            vec![
+                json!({"id":BANDS,"installed":true,"usable":true}),
+                json!({"id":"htdemucs-4","name":"HTDemucs 4","installed":true,"usable":true,
+                "stems":[{"name":"Drums"},{"name":"Bass"},{"name":"Other"},{"name":"Vocals"}]}),
+            ],
+            None,
+        );
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 480.)).build_ui_state(
+            |ui, state: &mut Manager| {
+                crate::kit::theme::install(ui.ctx());
+                let _ = state.draw(ui, ui.max_rect());
+            },
+            state,
+        );
+        h.run();
+        h.get_by_label("Drums · Bass · Other · Vocals");
+        h.get_by_label("Separate stems");
+        assert!(h.query_by_label("Split frequency bands").is_none());
+        assert!(!h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))));
+        h.get_by_label("HTDemucs model card (Hugging Face)").click();
+        let mut urls = Vec::new();
+        for _ in 0..4 {
+            h.step();
+            for cmd in &h.output().platform_output.commands {
+                if let egui::OutputCommand::OpenUrl(url) = cmd {
+                    urls.push(url.url.clone());
+                }
+            }
+        }
+        assert_eq!(urls, [CARD]);
+    }
+
+    #[test]
+    fn separation_prefers_usable_four_stems_then_tracks_choices_by_id() {
+        let bands = json!({"id":BANDS,"installed":true,"usable":true});
+        let bad = json!({"id":"bad","installed":true,"usable":false,"stems":[1,2,3,4]});
+        let four = json!({"id":"htdemucs","installed":true,"usable":true,"stems":[1,2,3,4]});
+        let new = json!({"id":"duo","installed":true,"usable":true,"stems":[1,2]});
+        let mut state = Manager { target: Some((1, 7)), ..Default::default() };
+        state.set_models(vec![bad.clone(), bands.clone()], None);
+        assert_eq!(state.models[state.index], bands);
+        state.set_models(vec![bands.clone(), bad, four.clone()], None);
+        assert_eq!(state.models[state.index], four);
+        state.set_models(vec![bands.clone(), new.clone(), four.clone()], Some("duo".into()));
+        assert_eq!(state.models[state.index], new);
+        state.set_models(vec![bands.clone(), four.clone(), new.clone()], None);
+        assert_eq!(state.models[state.index], new);
+        state.set_models(vec![bands.clone(), four.clone()], None);
+        assert_eq!(state.models[state.index], four);
+        state.preferred = Some(BANDS.into());
+        state.set_models(vec![four, bands.clone()], None);
+        assert_eq!(state.models[state.index], bands);
+    }
+
+    #[test]
     fn separation_errors_are_readable_and_unavailable_models_cannot_split() {
         use egui_kittest::{Harness, kittest::Queryable};
         let missing = "The model file weights/voice-model-large.onnx is missing. Check the local model folder.";
@@ -329,11 +455,15 @@ mod tests {
         assert!(harness.query_by_label("Separate stems").is_none());
         harness.get_by_label("Next model").click();
         harness.run();
-        harness.get_by_label("Model missing. Install its local manifest, then refresh.");
+        harness.get_by_label("Model missing. Install its local file, then refresh.");
         assert!(harness.query_by_label("Separate stems").is_none());
         harness.get_by_label("Next model").click();
         harness.run();
-        harness.get_by_label("Separate stems");
+        harness.get_by_label("Split frequency bands");
+        assert_eq!(harness.state().preferred.as_deref(), Some(BANDS));
+        assert!(harness.query_by_label("Separate stems").is_none());
+        harness.get_by_label(PATH_LABEL);
+        harness.get_by_label("HTDemucs model card (Hugging Face)");
     }
 
     #[test]
@@ -362,7 +492,7 @@ mod tests {
         app.separation.worker = Some(rx);
         assert!(app.dialog_holds_actions());
         app.separation.open = false;
-        tx.send(Ok(Reply::List(vec![json!({"id":"stale"})]))).unwrap();
+        tx.send(Ok(Reply::List(vec![json!({"id":"stale"})], None))).unwrap();
         let ctx = egui::Context::default();
         let mut output = ctx.run_ui(Default::default(), |ui| {
             app.separation_dialog(ui, ui.max_rect());
