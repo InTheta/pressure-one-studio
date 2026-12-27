@@ -78,6 +78,7 @@ fn source_tools() -> V {
     for (name, desc, keys) in [
         ("studio_takes", "List local Pressure One takes and audio paths.", ""),
         ("studio_lyria_draft", "Stage text in Generation for review. No external call or payment.", "prompt"),
+        ("suno_catalog", "Read public profile or visual catalog metadata. No downloads.", "source"),
         ("suno_status", "Check plan and usage.", ""),
         (
             "suno_library",
@@ -110,6 +111,11 @@ fn source_tools() -> V {
             }
         }
         match name {
+            "suno_catalog" => {
+                props["source"] =
+                    json!({"type":"string","enum":["profile","visuals","characters","sequences","visual_models"]});
+                props["cursor"] = json!({"type":"string"});
+            }
             "suno_library" => {
                 props["source"] = json!({"type":"string","enum":["songs","workspaces","workspace","playlists","playlist","albums","album","liked","models","voices"]});
                 props["cursor"] = json!({"type":"string"});

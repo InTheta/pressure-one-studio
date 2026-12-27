@@ -18,11 +18,19 @@ Custom uses lyrics and optionally genre and production style. Instrumental creat
 
 The worker reads connected tools and account usage before generation, joins and upload. It checks mapped feature flags, advanced controls and requested song models. A missing or nonpositive song balance blocks paid audio. This is not a guarantee of sufficient funds. Song creation can produce two charged results. Current rates are only exposed for specific operations. Video uses a separate quote and price recheck. Download credits, song credits and writing-provider usage are separate. Provider permissions, quotas, model eligibility and source rights still apply. A listed tool alone does not establish entitlement.
 
+## Manage a library
+
+In the side browser, choose Suno and open **Manage Suno library**. Select one browser song and choose **Use selected**, or load Songs or Liked and choose **Use this song**. Select a rating, open **Edit song details**, or load Playlists or Workspaces to choose a destination. For new folders use **New playlist or workspace**. Use the catalog buttons to find voices, models and visual asset IDs. Only names and IDs are needed for discovery. No previews or media transfers run in this panel.
+
+Each native change requires its own review. Check the exact song, folder and replacement text before choosing Confirm. An empty caption clears it. A workspace move replaces the previous filing. A public song keeps its existing audience. The worker records only a digest in the local review file. Approval expires after ten minutes and is consumed before the write. Cancelled or expired reviews can leave unused digest files. An interrupted request needs a library refresh before another review. Playlist membership requires an explicit private flag in the owner's list, checked over at most twenty pages just before sending. The provider offers no atomic visibility condition. If the flag is missing the worker refuses the change. No publication, remix settings, audio generation or credit acceptance are available through this workflow.
+
+The sources MCP exposes `suno_catalog` for metadata reads. Review and apply are restricted to the native worker and never advertised by the sources MCP.
+
 ## Tool matrix
 
 | Suno MCP tool | Worker coverage |
 | --- | --- |
-| `account_me` | Unavailable here. Get the signed-in user. |
+| `account_me` | Read public name and handle fields through Profile. No raw account response. |
 | `account_usage` | Plan, remaining song and download credits, features, models and connected tools via `suno_status`. |
 | `albums_list` | Browse and search albums. |
 | `albums_list_clips` | Browse an album. |
@@ -31,10 +39,10 @@ The worker reads connected tools and account usage before generation, joins and 
 | `audio_covers_create` | Cover one existing song. No instrumental flag. |
 | `audio_create` | Simple, Custom, instrumental, reference-based edits, controls and model settings. |
 | `audio_download` | Unlocked MP3 or WAV only. Never sends `confirm:true`. WAV depends on plan. |
-| `audio_edit` | Unavailable here. Changes library metadata, displayed lyrics or cover only. |
+| `audio_edit` | One reviewed title, caption, displayed lyrics or cover replacement. This can change public details. It never changes the sung audio or visibility. |
 | `audio_extensions_create` | Continue at 0.4 seconds or later. Select an extension separately to join. |
 | `audio_full_song` | `full_song` joins a complete extension chain once confirmed. Free, requires `generate.extend`, up to 20 segments under provider rules. |
-| `audio_like` | Unavailable here. Like or dislike a song. |
+| `audio_like` | Review one like or dislike. Either replaces the previous rating. |
 | `audio_listen` | `suno_listen` sends a reviewed question and finished Suno song ID. Free, up to five unanswered and 200 per UTC day. |
 | `audio_listen_wait` | `suno_listen_wait` reads by listen ID. Check the same ID again if processing. Answers expire after a day. |
 | `audio_lyrics_alignment` | `suno_alignment` reads status and words. Instrumentals may return no words. Timings are estimates. |
@@ -44,11 +52,11 @@ The worker reads connected tools and account usage before generation, joins and 
 | `audio_settings` | Unavailable here. Publishing and remix permissions remain untouched. |
 | `audio_stems_create` | Paid split of a finished song with `generate.stems`. Two or twelve parts, two takes. No re-splitting stems. |
 | `audio_stems_retrieve` | `suno_stems` reads an existing group using both song and group IDs. |
-| `audio_unlike` | Unavailable here. Unlike a song. |
+| `audio_unlike` | Review clearing one like or dislike. |
 | `audio_upload_complete` | Completes the approved upload only. No automatic generation. |
 | `audio_upload_create` | Native file picker only. One reviewed local audio file with digest verification. |
 | `audio_wait` | Unused. Explicit refresh uses `audio_retrieve`. |
-| `characters_list` | Unavailable here. List the user's characters. |
+| `characters_list` | Discover saved images, preset characters and backgrounds by ID. |
 | `characters_save` | Unavailable here. Save an image as a character. |
 | `custom_models_list` | Browse own or shared models, including search. |
 | `image_create` | Unavailable here. Create an image. |
@@ -57,33 +65,33 @@ The worker reads connected tools and account usage before generation, joins and 
 | `library_search` | Search own songs with filters and optional workspace. |
 | `midi_upload_complete` | Unavailable here. Finish uploading a MIDI file. |
 | `midi_upload_create` | Unavailable here. Create accepts an existing MIDI upload ID only. |
-| `playlists_add_clips` | Unavailable here. Add songs to a playlist. |
-| `playlists_create` | Unavailable here. Create a playlist. |
+| `playlists_add_clips` | Add one song after verifying the playlist is private. Check failed rows. |
+| `playlists_create` | Create one named playlist with explicit private visibility. |
 | `playlists_list` | Browse and search playlists. |
 | `playlists_list_clips` | Browse a playlist. |
-| `playlists_remove_clips` | Unavailable here. Remove songs from a playlist. |
+| `playlists_remove_clips` | Remove one song from a verified private playlist. The song remains in the library. |
 | `sequence_create` | Unavailable here. Start a music video Sequence. |
 | `sequence_export` | Unavailable here. Export a Sequence. |
 | `sequence_generate` | Unavailable here. Make keyframes or clips for several shots at once. |
 | `sequence_get` | Unavailable here. Read a Sequence. |
-| `sequence_list` | Unavailable here. List the user's Sequences. |
+| `sequence_list` | Browse sequence titles and IDs without retrieving projects. |
 | `sequence_update` | Unavailable here. Update a Sequence. |
 | `sounds_create` | Two paid one-shots or loops with optional key and tempo. Signed-in Pro or higher per declaration. |
 | `speech_create` | Script or prompt, optional backing music, timing and voice. |
 | `video_assemble` | Unavailable here. Assemble a music video. |
 | `video_create` | Partial. Text or song-based video with dry-run price and recheck. No sequences or visual reference assets. |
 | `visuals_download` | Unavailable here. Download an image or video. |
-| `visuals_library` | Unavailable here. List the user's images and videos. |
-| `visuals_models` | Text-to-video model choices only. |
+| `visuals_library` | Browse generated asset IDs and select ready images for a separate cover review. No media download. |
+| `visuals_models` | List model labels and IDs. Generation picker filters for text-to-video. |
 | `visuals_show` | Unavailable here. Show images. |
 | `visuals_upload_complete` | Unavailable here. Finish uploading an image or video. |
 | `visuals_upload_create` | Unavailable here. Start uploading an image or video. |
 | `visuals_wait` | Explicit video job refresh. |
 | `voices_list` | Browse own or loved voices, including search. |
 | `voices_start` | Unavailable here. Select an existing eligible voice. |
-| `workspaces_create` | Unavailable here. Create a workspace. |
+| `workspaces_create` | Create one named workspace. |
 | `workspaces_list` | Browse and search workspaces. |
-| `workspaces_update_clips` | Unavailable here. File songs in a workspace. |
+| `workspaces_update_clips` | Move one song into a workspace or remove it. Check skipped rows. |
 
 ## Offline checks
 

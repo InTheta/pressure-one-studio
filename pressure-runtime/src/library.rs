@@ -7,6 +7,7 @@ mod create;
 mod insight;
 mod inventory;
 mod jobs;
+mod manage;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{BufRead, BufReader};
@@ -332,6 +333,8 @@ pub fn dispatch(v: &V) -> R<V> {
         }
         "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok(),"writing":writing::capabilities()})),
         "suno_costs" => Ok(json!({"ok":true,"costs":fetch("audio-costs",json!({}))?})),
+        "suno_catalog" => manage::catalog(v, fetch),
+        "suno_review_change" | "suno_apply_change" => manage::change(&root, v, fetch),
         "suno_library" => browser::list(&root, v, fetch),
         "suno_import" => {
             let audio_id = uid(&v["audio_id"])?;
