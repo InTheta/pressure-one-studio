@@ -77,46 +77,70 @@
 <button class="side" aria-pressed="false">B &nbsp; Master</button>
 </div><div class="meter"><span></span></div><small id="notice" role="status">Matched playback · EQ bypassed</small></div>
 </div>
+<div class="gallery" aria-labelledby="gallery-title">
+<div class="gallery-head">
+<div><h3 id="gallery-title">More sessions &amp; workspace gallery</h3><p>Explore additional beta 1 demo recordings alongside Sunshine Motel and inspect the native studio workspaces.</p></div>
+<div class="demo-links" aria-label="Demo session videos">
+<a class="demo-pill" href="#deck"><svg aria-hidden="true"><use href="#play"/></svg>Sunshine Motel <span>1:34 · Hero</span></a>
+<a class="demo-pill" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4"><svg aria-hidden="true"><use href="#down"/></svg>Bring It <span>MP4</span></a>
+<a class="demo-pill" href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4"><svg aria-hidden="true"><use href="#down"/></svg>Orbit <span>MP4</span></a>
+</div>
+</div>
+<div class="shot-grid">
+<figure class="shot">
+<div class="shot-frame"><img src="suno.png" alt="Native Suno browser listing Sunshine Motel stems beside the Codex command feed" width="1440" height="810" loading="lazy"></div>
+<figcaption><strong>Generation &amp; stem browser</strong>Search Suno libraries or local folders and place each stem onto its own editable track.</figcaption>
+</figure>
+<figure class="shot">
+<div class="shot-frame"><img src="agents.png" alt="Native Agents panel showing Codex connected to Sunshine Motel with task scope and Allow this task control" width="1130" height="502" loading="lazy"></div>
+<figcaption><strong>Scoped Agents panel</strong>Approve Codex, Claude Code or OpenRouter per task with explicit file and audio boundaries.</figcaption>
+</figure>
+<figure class="shot">
+<div class="shot-frame"><img src="master.png" alt="Mastering workspace comparing rendered mix and master WAVs with level-matched A/B playback enabled" width="1440" height="810" loading="lazy"></div>
+<figcaption><strong>Level-matched mastering</strong>Audition A/B renders at matched LUFS with delay compensation while exports keep full level.</figcaption>
+</figure>
+</div>
+</div>
 </section>
 <section class="wrap" id="engine">
 <div class="sectionhead"><h2>Built for speed,<br>safety &amp; open workflows.</h2>
-<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in.</p></div>
+<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in. Cards note what ships in the beta 2 ZIP and what is newly built in source for the next beta.</p></div>
 <div class="cap-grid">
 <article class="cap">
-<span class="cap-kicker">01 · Engine</span>
-<h3>Pure Rust real-time engine</h3>
-<p>Zero-allocation audio callback with lock-free graph swaps and a single render path for real-time playback and offline export. Native Windows WASAPI and ASIO driver support.</p>
-<div class="cap-meta">WASAPI &amp; ASIO · Single render path</div>
+<span class="cap-kicker">01 · Engine &amp; Plug-ins</span>
+<h3>Pure Rust engine &amp; sandboxed host</h3>
+<p>Zero-allocation audio callback, lock-free graph swaps and a single render path for live playback and offline export (WASAPI &amp; ASIO). CLAP, VST3 and VST2 plug-ins run out of process over shared-memory IPC, so a crashing plug-in never kills your session.</p>
+<div class="cap-meta">Beta 2 · WASAPI &amp; ASIO · CLAP / VST3 / VST2 IPC</div>
 </article>
 <article class="cap">
-<span class="cap-kicker">02 · Plug-ins</span>
-<h3>Sandboxed out-of-process plug-ins</h3>
-<p>CLAP, VST3 and VST2 plug-ins run in an isolated host process over shared-memory IPC, so a crashing plug-in never kills your session. Works with open-source GPL suites like LSP or commercial chains you already own.</p>
-<div class="cap-meta">CLAP · VST3 · VST2 · Shared-memory IPC</div>
+<span class="cap-kicker">02 · AI Agents &amp; MCP</span>
+<h3>Model controls &amp; External MCP bridge</h3>
+<p>Choose model presets, custom IDs and reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>) for Codex, Claude Code and OpenRouter. Includes a dedicated External MCP view with one-click Copy MCP config (T3 Code, Codex, Claude), per-song Idea Threads and a voice dictation focus helper.</p>
+<div class="cap-meta">Beta 2 + Source · Model &amp; effort choosers · Idea Threads</div>
 </article>
 <article class="cap">
-<span class="cap-kicker">03 · DSP &amp; SDK</span>
-<h3>Native Rust DSP &amp; instruments</h3>
-<p>20 built-in instruments, effects and MIDI devices—including EQ, Multiband, Utility, Limiter, Compressor, FM Synth (with DX7 <code>.syx</code>), Subtractive, Sampler/Slicer/Granular, NAM Amp &amp; Cab—plus data-only <code>.sd</code> devices from the Rust Device SDK.</p>
-<div class="cap-meta">20 built-in devices · Rust Device SDK</div>
+<span class="cap-kicker">03 · Timing, Key &amp; Warp</span>
+<h3>Key, Camelot &amp; beat-grid attacks</h3>
+<p>Pure-Rust Key and 24-key Camelot detection (<code>clip.beatGrid</code>) with tempo octave disambiguation, beat-grid attack inspection before cutting, and real-time warp markers that follow tempo changes.</p>
+<div class="cap-meta">Beta 2 + Source · 24-key Camelot · Real-time warp</div>
 </article>
 <article class="cap">
-<span class="cap-kicker">04 · Timing</span>
-<h3>Warp, beat-grid &amp; attack inspection</h3>
-<p>Check drum and bass attacks before cutting, align stems cleanly to the bar, and stretch audio in real time along warp markers and tempo changes.</p>
-<div class="cap-meta">Beat-grid attacks · Real-time warp</div>
+<span class="cap-kicker">04 · Mastering &amp; Delivery</span>
+<h3>Master DSP, A/B &amp; Release Pack</h3>
+<p>Built-in EQ → Utility → Multiband → Limiter chain plus new zero-alloc Rust <code>MultibandImager</code> and 4× oversampled <code>TruePeakMaximizer</code> DSP blocks, LUFS-matched A/B review (489 frames / 10.2 ms at 48 kHz in <em>Sunshine Motel</em>), and Release Pack Delivery Preflight (Streaming −14 / Apple −16 / Club −9 LUFS + true-peak &amp; channel checks).</p>
+<div class="cap-meta">Beta 2 + Source · ITU-R BS.1770-4 · Delivery preflight</div>
 </article>
 <article class="cap">
-<span class="cap-kicker">05 · Mastering</span>
-<h3>Level-matched mastering A/B</h3>
-<p>Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched playback and sample-accurate delay compensation (489 frames / 10.2 ms at 48 kHz in <em>Sunshine Motel</em>), while exports keep full master level.</p>
-<div class="cap-meta">ITU-R BS.1770-4 · Full-level WAV export</div>
+<span class="cap-kicker">05 · Stems &amp; Sources</span>
+<h3>Open stems &amp; local ONNX registry</h3>
+<p>Local Splice folder quick-connect, Suno stems, <code>.stem.mp4</code>, and <code>.als</code>/<code>.flp</code>/<code>.dawproject</code> import—plus native 3-band split (<code>separation.splitBands</code>) and a pure-Rust <code>tract-onnx</code> local model registry (<code>separation.addModel</code>) for user-supplied GPL-compatible ONNX models with SHA-256 verification and zero bundled non-commercial weights.</p>
+<div class="cap-meta">Beta 2 + Source · Splice folder · SHA-256 ONNX registry</div>
 </article>
 <article class="cap">
-<span class="cap-kicker">06 · Portability</span>
-<h3>Open stems &amp; portable projects</h3>
-<p>Import Suno stems, <code>.stem.mp4</code> and local WAVs, and open <code>.als</code>, <code>.flp</code> and <code>.dawproject</code> files—plus an offline stem-separation pipeline (<code>crates/separation</code>) in active development.</p>
-<div class="cap-meta">.als · .flp · .dawproject · GPL-3.0-or-later</div>
+<span class="cap-kicker">06 · Theme &amp; SDK</span>
+<h3>Pressure Night theme &amp; Device SDK</h3>
+<p>Opt-in VS Code-inspired <code>Pressure Night</code> dark theme (<code>oklab</code> mixes, WCAG-tested contrast) alongside <code>Suhina Studio</code>, plus 20 built-in Rust instruments and effects (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">Beta 2 + Source · Pressure Night · 20 built-in devices</div>
 </article>
 </div>
 <div class="measured">
@@ -134,29 +158,38 @@
 <p>Splice Create is built around its own assistant, Rheo, and the Splice catalog. Suno Studio runs in the browser around Suno’s generation. Pressure One is local-first and provider-agnostic, so you choose each part.</p>
 <ul class="open">
 <li><strong>Your agent</strong>Codex, Claude Code, OpenRouter, T3 Code or another MCP client.</li>
-<li><strong>Your audio</strong>Local WAVs, Suno stems, Lyria drafts, and <code>.als</code>, <code>.flp</code> or <code>.dawproject</code> files.</li>
+<li><strong>Your audio</strong>Local WAVs, Splice folders, Suno stems, Lyria drafts, and <code>.als</code>, <code>.flp</code> or <code>.dawproject</code> files.</li>
 <li><strong>Your plug-ins</strong>Compatible CLAP, VST3 and VST2 plug-ins you already own.</li>
 <li><strong>Your code</strong>GPL-3.0-or-later. Read it, change it, share it.</li>
 </ul>
 <div class="table"><table>
 <thead><tr><th>Workflow</th><th>Pressure One</th><th>Splice Create</th><th>Suno Studio 2.0</th></tr></thead>
 <tbody>
-<tr><th>Starting point</th><td>Local recordings, clips, <code>.stem.mp4</code> and Suno stems; opens <code>.als</code>, <code>.flp</code> and <code>.dawproject</code></td><td>Splice sounds, instruments and sample discovery, plus your own sample folders</td><td>Generate, extend and edit songs in your browser</td></tr>
-<tr><th>Assistant</th><td>Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client to the open project with scoped approval</td><td>Built-in Rheo. Tell it what to change by voice or text, or ask for a guided walkthrough</td><td>Built-in chat. Prompt new parts and describe custom effects</td></tr>
-<tr><th>Audio engine &amp; plug-in safety</th><td>Native Rust real-time engine (WASAPI &amp; ASIO); CLAP, VST3 and VST2 plug-ins sandboxed out of process</td><td>Desktop app for macOS and Windows with Splice instruments and effects; loads plug-ins you own</td><td>Browser studio with built-in synths and effects; not compatible with VST or Audio Units plug-ins</td></tr>
-<tr><th>Warp, tempo &amp; mastering</th><td>Real-time warp markers, beat-grid attack inspection, 20 built-in devices and LUFS-matched A/B master review</td><td>Key and tempo matching for samples, audio to MIDI and assisted effect chains</td><td>Tempo and arrangement editing, MIDI synths, effects and automation</td></tr>
-<tr><th>Stems &amp; project portability</th><td>Multi-track WAV, Suno stems and <code>.stem.mp4</code> import; <code>.suhina</code> and <code>.dawproject</code> save; offline stem separation in development</td><td>Built-in stem separation; subscription unlocks project exports and sample licensing</td><td>Built-in stem separation and audio/MIDI export inside Premier and Platinum plans</td></tr>
-<tr><th>Platforms</th><td>Windows x64 beta today; native Rust engine builds from source on macOS and Linux (installers planned)</td><td>macOS and Windows desktop app</td><td>Desktop web browser (Windows, macOS and Linux)</td></tr>
+<tr><th>Starting point</th><td>Local recordings, clips, <code>.stem.mp4</code>, Suno stems and local Splice folder quick-connect <em>(in source)</em>; opens <code>.als</code>, <code>.flp</code> and <code>.dawproject</code></td><td>Splice sounds, instruments and sample discovery, plus your own sample folders</td><td>Generate, extend and edit songs in your browser</td></tr>
+<tr><th>Assistant</th><td>Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client with scoped approval; model presets, custom IDs, reasoning effort, External MCP one-click config, per-song Idea Threads &amp; dictation focus helper <em>(in source)</em></td><td>Built-in Rheo. Tell it what to change by voice or text, or ask for a guided walkthrough</td><td>Built-in chat. Prompt new parts and describe custom effects</td></tr>
+<tr><th>Audio engine &amp; plug-in safety</th><td>Native Rust real-time engine (WASAPI &amp; ASIO); CLAP, VST3 and VST2 plug-ins sandboxed out of process; <code>Suhina Studio</code> &amp; opt-in <code>Pressure Night</code> dark theme <em>(in source)</em></td><td>Desktop app for macOS and Windows with Splice instruments and effects; loads plug-ins you own</td><td>Browser studio with built-in synths and effects; not compatible with VST or Audio Units plug-ins</td></tr>
+<tr><th>Warp, tempo &amp; mastering</th><td>Real-time warp markers, beat-grid attack inspection, pure-Rust Key/24-key Camelot &amp; tempo octave disambiguation <em>(in source)</em>, 20 built-in devices, LUFS-matched A/B review, <code>MultibandImager</code> &amp; 4× <code>TruePeakMaximizer</code> DSP blocks + Release Pack Delivery Preflight <em>(in source)</em></td><td>Key and tempo matching for samples, audio to MIDI and assisted effect chains</td><td>Tempo and arrangement editing, MIDI synths, effects and automation</td></tr>
+<tr><th>Stems &amp; project portability</th><td>Multi-track WAV, Suno stems and <code>.stem.mp4</code> import; <code>.suhina</code> and <code>.dawproject</code> save; native 3-band split (<code>separation.splitBands</code>) &amp; pure-Rust <code>tract-onnx</code> local ONNX registry (<code>separation.addModel</code>, SHA-256 verified, user-supplied GPL-compatible weights) <em>(in source)</em></td><td>Built-in stem separation; subscription unlocks project exports and sample licensing</td><td>Built-in stem separation and audio/MIDI export inside Premier and Platinum plans</td></tr>
+<tr><th>Platforms</th><td>Windows x64 beta 2 today; native Rust engine builds from source on macOS and Linux (installers planned)</td><td>macOS and Windows desktop app</td><td>Desktop web browser (Windows, macOS and Linux)</td></tr>
 <tr><th>Ownership &amp; license</th><td>Open source (GPL-3.0-or-later), free Windows beta; local project files and offline rendering; optional online providers charge separately</td><td>Proprietary; free to try, paid subscription for project exports and sample licensing</td><td>Proprietary cloud platform; Studio 2.0 included with Premier and Platinum subscriptions</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against <a href="https://support.splice.com/en/articles/18233829-how-does-create-use-ai">Splice’s AI guide</a>, <a href="https://support.splice.com/en/articles/17787804-splice-create-faq">Create FAQ</a> and <a href="https://help.suno.com/en/articles/13670529">Suno Studio 2.0</a>.</div>
-<aside class="roadmap" aria-labelledby="roadmap-title">
-<div><h3 id="roadmap-title">On the roadmap</h3><p>Planned work. None of it ships in beta 2.</p></div>
+<aside class="roadmap shipped" aria-labelledby="next-beta-title">
+<div><h3 id="next-beta-title">Built in source · Next beta</h3><p>Merged on the <code>pressure</code> branch and verified in tests; not yet packaged in the beta 2 ZIP.</p></div>
 <ul>
-<li><strong>Splice folder</strong>Watch your local Splice folder in the side browser.</li>
-<li><strong>SoundCloud drafts</strong>Sign in with OAuth and export a draft.</li>
-<li><strong>Release Pack</strong>Check a 24-bit WAV’s LUFS and dBTP before you send it to a distributor.</li>
-<li><strong>Voice and threads</strong>Dictate to your agent in the app and keep a thread for each song.</li>
+<li><strong>Splice folder &amp; open stems</strong>Local Splice folder quick-connect, native 3-band split (<code>separation.splitBands</code>) and SHA-256 verified <code>tract-onnx</code> local model registry.</li>
+<li><strong>Release Pack &amp; master DSP</strong>Streaming (−14), Apple (−16) and Club (−9 LUFS) delivery preflight plus zero-alloc <code>MultibandImager</code> and 4× <code>TruePeakMaximizer</code> blocks.</li>
+<li><strong>Agents, MCP &amp; threads</strong>Model presets, reasoning effort, External MCP one-click config copy, per-song Idea Threads and voice dictation focus helper.</li>
+<li><strong>Key, Camelot &amp; Pressure Night</strong>Pure-Rust Key + 24-key Camelot detection with tempo octave disambiguation, plus the opt-in <code>Pressure Night</code> dark theme.</li>
+</ul>
+</aside>
+<aside class="roadmap" aria-labelledby="roadmap-title">
+<div><h3 id="roadmap-title">On the roadmap</h3><p>Planned work beyond the current source branch.</p></div>
+<ul>
+<li><strong>SoundCloud drafts</strong>Sign in with OAuth and export a draft directly from your session.</li>
+<li><strong>macOS &amp; Linux installers</strong>Signed native packages alongside the Windows x64 release.</li>
+<li><strong>Native neural stem UI</strong>In-app model manager and stem-split controls on top of the local <code>tract-onnx</code> registry.</li>
+<li><strong>Main RGB waveform polish</strong>Frequency-colored Main and arrangement waveform rendering.</li>
 </ul>
 </aside>
 </section>

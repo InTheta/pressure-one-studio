@@ -31,14 +31,24 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 
 - **Pure Rust real-time engine.** Zero-allocation audio callback, lock-free graph swaps, one render path for live playback and offline WAV export, and native Windows WASAPI and ASIO support.
 - **Sandboxed out-of-process plug-in host.** CLAP, VST3 and VST2 plug-ins run in an isolated host process over shared-memory IPC, so a crashing plug-in never takes down your session.
-- **Warp, beat-grid & attack inspection.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes.
-- **Level-matched mastering A/B.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched playback and sample-accurate delay compensation, while exported masters keep full level.
-- **Open & local-first (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK.
-- **Bring your own stack.** Use Codex, Claude Code, OpenRouter or another MCP client with local audio, Suno stems, Lyria drafts and compatible plug-ins you already own.
+- **AI Agents & External MCP Bridge.** Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client with scoped approval. Newly built in source for the next beta: model presets, custom model IDs and reasoning effort (`low`/`medium`/`high`), a dedicated External MCP view with one-click Copy MCP config, per-song Idea Threads and a voice dictation focus helper.
+- **Timing, Key & Warp.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes. Newly built in source: pure-Rust Key + 24-key Camelot detection (`clip.beatGrid`) with tempo octave disambiguation.
+- **Mastering & Release Pack Delivery Preflight.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched A/B playback and sample-accurate delay compensation, while exported masters keep full level. Newly built in source: zero-allocation Rust `MultibandImager` and 4× oversampled `TruePeakMaximizer` DSP blocks, plus Release Pack Delivery Preflight (Streaming −14 LUFS, Apple −16 LUFS and Club −9 LUFS checks with true-peak and channel validation).
+- **Open stems & local sources (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK. Newly built in source: local Splice folder quick-connect, native 3-band split (`separation.splitBands`) and a pure-Rust `tract-onnx` local model registry (`separation.addModel`) for user-supplied GPL-compatible ONNX models with SHA-256 verification and zero bundled non-commercial weights.
+- **Themes.** Ships with `Suhina Studio` and CSS `.theme.suhina` support, plus an opt-in VS Code-inspired `Pressure Night` dark theme (`oklab` mixes, WCAG-tested contrast) newly built in source.
 
 **Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). Pressure One includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
 
 *Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
+
+### On the roadmap
+
+Items noted as *built in source* above are merged on the `pressure` branch for the next Windows beta package. Planned work beyond the current source branch:
+
+- **SoundCloud drafts** — Sign in with OAuth and export a draft directly from a session.
+- **macOS & Linux installers** — Signed native packages alongside the Windows x64 release.
+- **Native neural stem UI** — In-app model manager and stem-split workflow on top of the local `tract-onnx` registry.
+- **Main RGB waveform polish** — Frequency-colored Main and arrangement waveform rendering.
 
 ## From Suno to an editable arrangement
 

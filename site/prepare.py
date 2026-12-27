@@ -39,7 +39,8 @@ def build(video, output, domain=None):
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
                  "Manrope-LICENSE.txt", "manrope.woff2"):
         shutil.copyfile(source / name, output / name)
-    shutil.copyfile(source.parent / "assets/pressure-one/codex.png", output / "codex.png")
+    for asset in ("codex.png", "suno.png", "agents.png", "master.png"):
+        shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     shutil.copyfile(video, output / "sunshine.mp4")
     # These four-bar passages already include the matched playback trim and delay correction.
     for name, beat in [("mix", 160), ("master", 176)]:
