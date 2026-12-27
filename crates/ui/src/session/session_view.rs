@@ -2029,9 +2029,6 @@ fn slot_cell(
         Some(fill) => motion::mix(motion::mix(base, Color32::WHITE, light), fill, hover),
         None => motion::mix(base, Color32::WHITE, light + 0.14 * hover),
     };
-    // The stop button's slot over the region it is in, as the stop button under the slots is.
-    let stop_surface =
-        crate::kit::style_class::surface_or(crate::kit::element::SLOT.attribute("kind", "stop").look().background());
     match slot.state {
         SlotState::Empty => {
             if !textured {
@@ -2039,6 +2036,15 @@ fn slot_cell(
             }
         }
         SlotState::EmptyStop => {
+            // Only an empty stop slot uses the stop surface. At rest the two
+            // branches below paint clear over artwork or the plain empty fill.
+            let stop_surface = if hover > 0.0 {
+                crate::kit::style_class::surface_or(
+                    crate::kit::element::SLOT.attribute("kind", "stop").look().background(),
+                )
+            } else {
+                Color32::TRANSPARENT
+            };
             if textured {
                 // Blend hover over artwork; a replacement-alpha background fill
                 // would erase the texture on native GPU surfaces.
