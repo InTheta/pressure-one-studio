@@ -172,7 +172,9 @@ impl AppHost {
         let (send, receive) = tokio::sync::oneshot::channel();
         let mut send = Some(send);
         let job: Job = Box::new(move |host| {
-            let cancelled = send.as_ref().is_none_or(|s| s.is_closed()) || *consent.borrow() != Consent::Allowed;
+            // borrow_and_update recorded the approval that admitted this job. A new
+            // approval after a project change must not revive work from the old one.
+            let cancelled = send.as_ref().is_none_or(|s| s.is_closed()) || consent.borrow().has_changed();
             if let Some(result) = f(host, cancelled) {
                 if let Some(send) = send.take() {
                     let _ = send.send(result);
@@ -268,6 +270,28 @@ mod studio_tests {
         app.answer(2, false);
         app.answer(2, true);
         assert!(app.connected().is_empty());
+    }
+
+    #[test]
+    fn reapproval_only_authorizes_fresh_jobs_on_the_same_connection() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (jobs, queue) = mpsc::channel();
+        let (answer, consent) = watch::channel(Consent::Allowed);
+        let host = AppHost { desktop: Default::default(), jobs, wake: Arc::new(|| {}), consent };
+        let mut projects = Projects::new();
+        for fresh in [false, true] {
+            let client = host.clone();
+            let work = runtime.spawn(async move { client.run(|_| Ok(42)).await });
+            let mut job = queue.recv().unwrap();
+            if !fresh {
+                // The last project was replaced and the same client approved again
+                // before the frame owner drained the old queue.
+                answer.send(Consent::Waiting).unwrap();
+                answer.send(Consent::Allowed).unwrap();
+            }
+            assert!(job(&mut projects));
+            assert_eq!(runtime.block_on(work).unwrap().ok(), fresh.then_some(42));
+        }
     }
 
     #[test]
