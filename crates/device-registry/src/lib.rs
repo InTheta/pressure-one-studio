@@ -73,7 +73,7 @@ enum LayoutSource {
 }
 
 /// The built-in effects, instruments and MIDI effects, in the order a device browser lists them.
-pub const ENTRIES: [Entry; 29] = [
+pub const ENTRIES: [Entry; 34] = [
     Entry {
         info: &suhina_device_instrument::INFO,
         make: |rate| boxed(suhina_device_instrument::Instrument::with_rate(rate)),
@@ -90,6 +90,30 @@ pub const ENTRIES: [Entry; 29] = [
         info: &suhina_device_subtractive::INFO,
         make: |rate| boxed(suhina_device_subtractive::Subtractive::with_rate(rate)),
         layout: LayoutSource::Rust(suhina_device_subtractive::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_violin::INFO,
+        make: |rate| boxed(suhina_device_violin::Violin::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_violin::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_viola::INFO,
+        make: |rate| boxed(suhina_device_viola::Viola::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_viola::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_cello::INFO,
+        make: |rate| boxed(suhina_device_cello::Cello::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_cello::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_double_bass::INFO,
+        make: |rate| boxed(suhina_device_double_bass::DoubleBass::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_double_bass::layout),
         file: None,
     },
     Entry {
@@ -114,6 +138,12 @@ pub const ENTRIES: [Entry; 29] = [
         info: &suhina_device_auto_pan::INFO,
         make: |rate| boxed(suhina_device_auto_pan::AutoPan::with_rate(rate)),
         layout: LayoutSource::Json(include_str!("../../../devices/auto-pan/panel.json")),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_lfo::INFO,
+        make: |rate| boxed(suhina_device_lfo::LfoDevice::with_rate(rate)),
+        layout: LayoutSource::Json(include_str!("../../../devices/lfo/panel.json")),
         file: None,
     },
     Entry {
@@ -721,6 +751,14 @@ pub fn new_device_params(id: &str) -> &'static [(&'static str, f64)] {
         &suhina_device_eq::NEW_DEVICE
     } else if id == suhina_device_instrument::INFO.id {
         &[("model_revision", suhina_device_instrument::MODEL_REVISION as f64)]
+    } else if id == suhina_device_violin::INFO.id {
+        &suhina_device_violin::params::NEW_DEVICE
+    } else if id == suhina_device_cello::INFO.id {
+        &suhina_device_cello::params::NEW_DEVICE
+    } else if id == suhina_device_viola::INFO.id {
+        &suhina_device_viola::params::NEW_DEVICE
+    } else if id == suhina_device_double_bass::INFO.id {
+        &suhina_device_double_bass::params::NEW_DEVICE
     } else {
         &[]
     }

@@ -148,8 +148,9 @@ mod tests {
 
     #[test]
     fn a_click_loop_gives_its_tempo() {
-        assert_eq!(detect(&clicks(128., 4)), Some(128.));
-        assert_eq!(detect(&clicks(140., 4)), Some(140.));
+        // Four bars at these tempos also fit two bars at 64 or 70 BPM.
+        assert_eq!(detect(&clicks(128.0, 4)), Some(128.0));
+        assert_eq!(detect(&clicks(140.0, 4)), Some(140.0));
         assert_eq!(detect(&clicks(120.0, 2)), Some(120.0));
         assert_eq!(detect(&clicks(125.0, 4)), Some(125.0));
         assert_eq!(detect(&clicks(87.0, 2)), Some(87.0));

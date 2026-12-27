@@ -26,6 +26,7 @@ mod device;
 mod effect_returns;
 mod history;
 mod launcher;
+mod lfo;
 mod macros;
 mod mapping;
 mod marker;
@@ -739,6 +740,7 @@ static NAMESPACES: &[&[CommandSpec]] = &[
     surface::COMMANDS,
     view::COMMANDS,
     device::COMMANDS,
+    lfo::COMMANDS,
     preview::COMMANDS,
     branch::COMMANDS,
     macros::COMMANDS,
