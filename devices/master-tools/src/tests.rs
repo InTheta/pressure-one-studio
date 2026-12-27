@@ -103,3 +103,14 @@ fn automation_is_invariant_to_buffer_partition() {
         }
     }
 }
+
+#[test]
+fn default_gate_preserves_the_leading_edge_at_high_sample_rates() {
+    for rate in [44100.0, 48000.0, 96000.0, 192000.0] {
+        let mut gate = Processor::new(Mode::Gate, rate).unwrap();
+        let mut frame = [1.0, 0.0];
+        gate.process(&ProcessContext::default(), &mut frame);
+        assert!(frame[0] > 0.01, "first sample at {rate} Hz was {}", frame[0]);
+        assert_eq!(frame[1], 0.0);
+    }
+}

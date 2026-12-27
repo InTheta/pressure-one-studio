@@ -28,7 +28,7 @@ static GATE_PARAMS: [ParamInfo; 6] = [
     db("threshold", "Threshold", (-90.0, 0.0), -48.0),
     db("range", "Range", (0.0, 90.0), 50.0),
     db("hysteresis", "Hysteresis", (0.0, 18.0), 4.0),
-    seconds("attack", "Attack", 0.002),
+    seconds("attack", "Attack", 0.0005),
     seconds("release", "Release", 0.10),
     MIX,
 ];

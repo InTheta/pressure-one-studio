@@ -65,7 +65,7 @@ One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading pe
 
 **Compare what changed.** Switch between loudness-matched renders in Mastering. The preview level adjustment leaves the exported master at its original level.
 
-**Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). Pressure One includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
+**Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). The measured beta 2 build includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
 
 *Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
 
@@ -78,7 +78,7 @@ The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) 
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **Appearance.** Choose Pressure Night for a darker workspace. The editor keeps the existing theme by default.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
-- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The imager and maximizer are DSP components pending insert controls.
+- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source registry now contains 27 devices. Add Stereo Imager, True Peak Maximizer, Vintage Filter, Stereo Gate, De-Esser, Bass Control or Transient Shaper from the Main panel. See the [processing guide](devices/master-tools/README.md).
 - **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
 - **Local stem separation.** Install a local [model manifest](docs/spec/stem-separation.md) under **Options → Separation models…**. Stop playback, right-click one arrangement audio clip, choose **Separate stems…** and select a model. Undo reverses the split in one step. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
@@ -93,9 +93,15 @@ You can open, edit and export local projects without a Pressure One account. Exp
 
 ### Next on the roadmap
 
-1. **Mastering devices.** Expose the imager and maximizer DSP blocks as insertable devices, then check delay compensation and true peaks on exported audio.
+1. **Mastering devices.** Qualify the new inserts against independent meters, check delay compensation on real sessions and measure CPU use across buffer sizes.
 2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
 3. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
+
+## Writing and Suno capabilities
+
+Use the [Pressure writing skill](skills/pressure-writing/SKILL.md) for original lyric and style drafts. The worker supports Codex, Claude Code and OpenRouter, including custom OpenRouter model IDs. Review the brief before sending it. Text generation uses the selected writing provider and does not create a Suno song.
+
+The [Suno capability matrix](pressure-runtime/suno-capabilities.md) distinguishes supported worker operations from controls available in the editor. An existing song can supply analysis and answers to specific questions. Sounds can generate short loops with tempo and key guidance on eligible plans. This does not reproduce Studio’s timeline-aware single-stem generation.
 
 ## From Suno to an editable arrangement
 
