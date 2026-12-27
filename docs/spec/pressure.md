@@ -356,6 +356,14 @@ Search for a collection or filename. Expand a take and select up to 16 stems
 or a single track. Loading files into the library leaves the project alone.
 Press Shift+Left or Shift+Right to seek in a sample preview.
 
+## Splice in the browser
+
+Choose **Browser → Collections → Splice…** to add a local samples folder. Search, preview,
+waveforms and drag use the ordinary Browser. Choose a folder manually if detection fails.
+On Windows the panel can open detected Splice apps, browse existing Create exports and
+offer a scan for INSTRUMENT. Adding a scanned plug-in creates a new track. Splice handles
+catalogue search, licensing and downloads. See [Splice setup](../../pressure-runtime/splice.md).
+
 ## Suno in the browser
 
 Takes, Collections, Suno and Lyria are places in the normal browser. Suno
