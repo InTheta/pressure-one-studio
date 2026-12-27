@@ -1803,11 +1803,39 @@ pub(super) fn paint_clip(
             })
             .collect();
         let shape = waveform::geometry(peaks, marks, &columns, waveform::scale(painter.ctx()));
-        waveform::paint(
-            &painter.with_clip_rect(marks.intersect(painter.clip_rect())),
-            &shape,
-            waveform::Colors::from(dim(color)),
-        );
+        let inside = painter.with_clip_rect(marks.intersect(painter.clip_rect()));
+        let bands = look.waveform_bands.as_ref().and_then(|cache| cache.of(peaks));
+        match bands.filter(|_| !columns.is_empty()) {
+            // RGB waveforms: each column in the color of what sounds there, made to read on the
+            // body it is over (the selection's, where that is). A muted clip's steps back to the
+            // body, and one under ARA notes dims, as the plain ink does.
+            Some(bands) => {
+                use waveform::bands;
+                let inks_on = |under: Color32| {
+                    let quiet = if off { 0.6 } else { 1.0 } * if ara_notes.is_some() { 0.75 } else { 1.0 };
+                    bands::colors_on(under).map(|band| motion::mix(under, band, quiet))
+                };
+                let on_body = inks_on(body);
+                let on_lit = time_lit.map(|(lit, fill)| (lit.x_range(), inks_on(fill)));
+                let rate = f64::from(peaks.sample_rate);
+                let inks: Vec<waveform::Colors> = columns
+                    .iter()
+                    .map(|column| {
+                        let band_inks = match &on_lit {
+                            Some((lit, inks)) if lit.contains(column.x) => *inks,
+                            _ => on_body,
+                        };
+                        let squares = bands.between(column.from * rate, column.to * rate);
+                        waveform::Colors::from(bands::mix(squares, band_inks).unwrap_or(wave_ink))
+                    })
+                    .collect();
+                waveform::paint_colored(&inside, &shape, |x| {
+                    let at = ((x - from).max(0.0) as usize).min(inks.len() - 1);
+                    inks.get(at).copied().unwrap_or(waveform::Colors::from(wave_ink))
+                });
+            }
+            None => waveform::paint(&inside, &shape, waveform::Colors::from(dim(color))),
+        }
     } else if clip.audio {
         painter.hline(marks.x_range(), marks.center().y.round() + 0.5, theme::hairline(dim(color)));
     } else if !clip.notes.is_empty() && marks.height() >= 4.0 {

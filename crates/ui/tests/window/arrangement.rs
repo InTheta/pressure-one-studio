@@ -375,6 +375,80 @@ fn the_main_waveform_lane_is_switched_on_and_follows_a_solo() {
     assert_eq!(harness.get_by_label("Select Main").rect().top(), main.top());
 }
 
+/// The colors of the waveform drawn on the clip `label`: its meshes' opaque vertices.
+fn waveform_inks(h: &Harness<'static, App>, label: &str) -> std::collections::HashSet<egui::Color32> {
+    fn collect(shape: &egui::Shape, area: egui::Rect, inks: &mut std::collections::HashSet<egui::Color32>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, area, inks)),
+            egui::Shape::Mesh(mesh) => {
+                inks.extend(
+                    mesh.vertices.iter().filter(|v| area.contains(v.pos) && v.color.a() == 255).map(|v| v.color),
+                );
+            }
+            _ => {}
+        }
+    }
+    // Under the name bar.
+    let mut area = h.get_by_label(label).rect();
+    area.min.y += 22.0;
+    let mut inks = std::collections::HashSet::new();
+    for shape in &h.output().shapes {
+        collect(&shape.shape, area, &mut inks);
+    }
+    inks
+}
+
+/// RGB clip waveforms: the switch colors an audio clip's waveform by what sounds along it, on the
+/// clip's own body and on the selection's, saves the choice, and off again gives back the ink the
+/// waveform color setting chose. Neither the project nor its undo steps change.
+#[test]
+fn clip_waveforms_are_switched_to_frequency_colors_and_back() {
+    let (mut project, _) = project_with_audio();
+    project.arrangement.lanes.retain(|lane| lane.name == "Loop");
+    // The clip plays two seconds of it: one of bass, one of treble.
+    let samples: Vec<f32> =
+        (0..32_000).map(|i| if i < 8_000 { (i as f32 * 0.03).sin() } else { (i as f32 * 2.5).sin() } * 0.5).collect();
+    let mut pool = suhina_engine::AudioPool::new();
+    pool.files.insert(
+        "loop.wav".into(),
+        std::sync::Arc::new(suhina_engine::AudioData { sample_rate: 8000, channels: 1, samples }),
+    );
+    let mut app = App::new();
+    app.set_waveforms(suhina_ui::kit::waveform::from_pool(&pool));
+    let mut session = Session::new(project);
+    session.set_audio(pool);
+    app.set_session(session, &[]);
+    let mut harness = window(app);
+    harness.get_by_label("Arrangement view").click();
+    harness.run();
+    let label = "Clip Loop on Loop at bar 1";
+    let plain = waveform_inks(&harness, label);
+    assert_eq!(plain.len(), 1, "one ink: {plain:?}");
+
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().finish_clip_bands(&ctx);
+    harness.run();
+    assert!(harness.state().settings().view.rgb_waveforms, "kept as a setting");
+    let red = |c: &egui::Color32| c.to_array()[0] > c.to_array()[1].max(c.to_array()[2]);
+    let blue = |c: &egui::Color32| c.to_array()[2] > c.to_array()[0].max(c.to_array()[1]);
+    let colored = waveform_inks(&harness, label);
+    assert!(colored.iter().any(red) && colored.iter().any(blue), "{colored:?}");
+
+    // Selected, the body takes the selection's color and the bands still show on it.
+    click_name_bar(&mut harness, label);
+    assert_eq!(harness.state().arrangement().selected_clips().len(), 1);
+    let selected = waveform_inks(&harness, label);
+    assert!(selected.iter().any(red) && selected.iter().any(blue), "{selected:?}");
+
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    assert_eq!(waveform_inks(&harness, label).len(), 1);
+    assert!(!harness.state().settings().view.rgb_waveforms);
+    assert!(!harness.state().session().unwrap().can_undo());
+}
+
 /// The demo project in the Arrangement with a loop from beat 4 to beat 12, and a click on its
 /// brace at beat 8 (8 points a beat by default).
 fn arrangement_with_a_clicked_loop_brace() -> Harness<'static, App> {

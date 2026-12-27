@@ -1436,6 +1436,8 @@ The choice and custom RGB color persist in application settings and update exist
 immediately, including while Settings is open. Clip names retain their own
 automatic contrast. Waveforms under ARA note overlays are
 dimmed from the chosen waveform color as before. No audio or project data changes.
+**RGB waveforms**, beside it, colors audio clips' waveforms by frequency instead and leaves MIDI
+previews and ARA notes the chosen ink ([waveforms](waveforms.md#frequency-colors)).
 
 Audio clip color strength and Track header color strength are independent 0–100 percent
 sliders in Arrangement settings. Both start at 82 percent, matching the existing MIDI clip
