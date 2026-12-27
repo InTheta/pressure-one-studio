@@ -55,7 +55,10 @@ impl Draft {
                 "Send the prepared arrangement snapshot to {account} as “Pressure One draft”? This creates a private track."
             ));
             if button_if(ui, "Upload private track", !locked).clicked() {
-                let _ = tx.send(());
+                if tx.send(()).is_err() {
+                    *self = Self { message: "Confirmation expired. Sign in again.", ..Self::default() };
+                    return;
+                }
                 self.account = None;
                 self.message = "Uploading. Check SoundCloud before repeating this action.";
             } else if button(ui, "Cancel upload").clicked() {

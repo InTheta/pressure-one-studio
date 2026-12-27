@@ -117,6 +117,7 @@ fn analyze(paths: Vec<PathBuf>, retain: bool) -> Result<Analysis, String> {
 #[derive(Default)]
 pub(in crate::app) struct Master {
     draft: draft::Draft,
+    prepared: Option<(u64, u64)>,
     pending: Option<Receiver<Result<Analysis, String>>>,
     analysis: Option<Analysis>,
     player: Option<Player>,
