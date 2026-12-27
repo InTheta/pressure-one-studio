@@ -348,6 +348,21 @@ impl App {
             self.map_window.drag = None;
             return;
         }
+        // A floating plug-in can cover a folder, tag, or lane. Never dispatch behind it.
+        if suhina_plugins::over_break_lab() {
+            let files = drag_out_files(&items);
+            self.browser.drop_folder = None;
+            self.browser.drag = None;
+            self.map_window.drag = None;
+            self.view.drop = None;
+            self.arrangement.drop = None;
+            if !released && files.len() == items.len() && !files.is_empty() {
+                self.drag_out = Some(files);
+            } else {
+                self.status = Status::Hint("Drag an audio file into the plug-in while holding the mouse button".into());
+            }
+            return;
+        }
         if released {
             let kinds: Vec<String> = items.iter().map(|i| format!("{:?}", i.kind)).collect();
             suhina_plugins::trace!(

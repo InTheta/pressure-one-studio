@@ -4831,7 +4831,9 @@ impl App {
             {
                 self.arrangement.cancel_clip_drag();
                 ui.ctx().stop_dragging();
-                if let Some(session) = self.session() {
+                if !ui.input(|i| i.pointer.primary_down()) {
+                    self.status = Status::Hint("Hold the mouse button until the plug-in accepts the drag".into());
+                } else if let Some(session) = self.session() {
                     match session.clip_drag_file(track, clip) {
                         Ok(file) => self.drag_out = Some(vec![file]),
                         Err(e) => self.status = Status::Error(e.message().to_owned()),
