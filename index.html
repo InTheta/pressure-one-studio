@@ -175,9 +175,11 @@
 </tbody></table></div>
 <div class="caption">Checked December 2026 against <a href="https://support.splice.com/en/articles/18233829-how-does-create-use-ai">Splice’s AI guide</a>, <a href="https://support.splice.com/en/articles/17787804-splice-create-faq">Create FAQ</a> and <a href="https://help.suno.com/en/articles/13670529">Suno Studio 2.0</a>.</div>
 <aside class="roadmap shipped" aria-labelledby="next-beta-title">
-<div><h3 id="next-beta-title">Built in source · Next beta</h3><p>Merged on the <code>pressure</code> branch and verified in tests; not yet packaged in the beta 2 ZIP.</p></div>
+<div><h3 id="next-beta-title">Built in source · Next beta</h3><p>These changes are in the source tree. The beta 2 ZIP predates them.</p></div>
 <ul>
-<li><strong>Splice folder &amp; open stems</strong>Local Splice folder quick-connect, native 3-band split (<code>separation.splitBands</code>) and SHA-256 verified <code>tract-onnx</code> local model registry.</li>
+<li><strong>RGB waveforms &amp; markers</strong>See the Main mix change with solo and mute, color individual clips by frequency and name sections on the timeline.</li>
+<li><strong>Local stems &amp; Splice</strong>Review synced Splice samples, split by frequency or install a compatible ONNX model and separate an audio clip. Model weights are supplied by you.</li>
+<li><strong>SoundCloud preview</strong>Prepare a local arrangement render and confirm a private track upload. The account flow still needs live testing.</li>
 <li><strong>Release Pack &amp; master DSP</strong>Streaming (−14), Apple (−16) and Club (−9 LUFS) delivery preflight plus zero-alloc <code>MultibandImager</code> and 4× <code>TruePeakMaximizer</code> blocks.</li>
 <li><strong>Agents, MCP &amp; threads</strong>Model presets, reasoning effort, External MCP one-click config copy, per-song Idea Threads and voice dictation focus helper.</li>
 <li><strong>Key, Camelot &amp; Pressure Night</strong>Pure-Rust Key + 24-key Camelot detection with tempo octave disambiguation, plus the opt-in <code>Pressure Night</code> dark theme.</li>
@@ -186,10 +188,9 @@
 <aside class="roadmap" aria-labelledby="roadmap-title">
 <div><h3 id="roadmap-title">On the roadmap</h3><p>Planned work beyond the current source branch.</p></div>
 <ul>
-<li><strong>SoundCloud drafts</strong>Sign in with OAuth and export a draft directly from your session.</li>
-<li><strong>macOS &amp; Linux installers</strong>Signed native packages alongside the Windows x64 release.</li>
-<li><strong>Native neural stem UI</strong>In-app model manager and stem-split controls on top of the local <code>tract-onnx</code> registry.</li>
-<li><strong>Main RGB waveform polish</strong>Frequency-colored Main and arrangement waveform rendering.</li>
+<li><strong>Mastering devices</strong>Make the imager and maximizer available as inserts and measure exported results.</li>
+<li><strong>Signed Linux and macOS installers</strong>Test the new packaging scripts on native hosts, verify signatures and notarize the Mac package.</li>
+<li><strong>Release checks</strong>Test a licensed four-source model, inspect clip colors at different scales and verify a private SoundCloud upload with approved audio.</li>
 </ul>
 </aside>
 </section>
