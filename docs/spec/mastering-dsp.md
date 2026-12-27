@@ -1,0 +1,129 @@
+---
+description: Clean-room specification for shared mastering DSP blocks in suhina-dsp: 3-band M/S stereo imager and 4x oversampled lookahead true-peak maximizer
+read_when: mastering dsp, stereo imager, multiband imager, bass mono, stereo correlation, true-peak maximizer, inter-sample peak, lookahead limiter
+type: spec
+status: draft
+last_verified: 2026-12-27
+covers:
+  - crates/dsp/src/imager.rs
+  - crates/dsp/src/maximizer.rs
+---
+
+# Mastering DSP blocks
+
+Two shared, real-time-safe stereo mastering blocks in `crates/dsp`, independent of the engine,
+model and device layer:
+
+- **3-Band M/S Stereo Imager** (`suhina_dsp::imager::MultibandImager`): phase-coherent
+  Linkwitz-Riley 3-band split with per-band Mid/Side width control, optional low-frequency mono
+  folding (Bass Mono), and a real-time stereo correlation estimator.
+- **Lookahead True-Peak Maximizer** (`suhina_dsp::maximizer::TruePeakMaximizer`): 4x oversampled
+  inter-sample peak detector, bounded lookahead ring buffer, ceiling-bounded limiting with release
+  and soft-clip character, exact integer frame latency for engine delay compensation, and a
+  gain-reduction readout.
+
+Both blocks pre-allocate all buffers in `new`, perform zero heap allocations, locks or I/O in
+`process_frame` and `reset`, and sanitize non-finite inputs and parameters without panicking.
+
+## 3-Band M/S Stereo Imager (`imager`)
+
+### Parameters (`ImagerParams`)
+
+| Field | Range | Default | Meaning |
+|---|---|---|---|
+| `low_hz` | 20 – 2 000 Hz | 120 Hz | Low/Mid crossover frequency, clamped below `high_hz` |
+| `high_hz` | 200 – 18 000 Hz | 2 500 Hz | Mid/High crossover frequency, clamped above `low_hz` and below Nyquist |
+| `low_width` | 0.0 – 2.0 | 1.0 | Low-band side gain (`0.0` mono, `1.0` unity, `2.0` wide) |
+| `mid_width` | 0.0 – 2.0 | 1.0 | Mid-band side gain (`0.0` mono, `1.0` unity, `2.0` wide) |
+| `high_width` | 0.0 – 2.0 | 1.0 | High-band side gain (`0.0` mono, `1.0` unity, `2.0` wide) |
+| `bass_mono` | off / on | off | Enables dedicated low-frequency mono folding after band summing |
+| `bass_mono_hz` | 20 – 500 Hz | 120 Hz | Cutoff frequency for Bass Mono |
+
+Non-finite parameter values fall back to their defaults. Crossover frequencies are constrained to
+usable filter frequencies for the active sample rate (`low_hz < high_hz`).
+
+### Behaviour
+
+1. **Band splitting.** Each channel is split into Low and Mid+High by a 24 dB/octave
+   Linkwitz-Riley crossover (`LinkwitzRiley`, `Slope::Db24`) at `low_hz`. Mid+High is split into
+   Mid and High by a second 24 dB/octave Linkwitz-Riley crossover at `high_hz`. The Low band
+   passes through a matching Linkwitz-Riley all-pass at `high_hz` so all three bands align in
+   phase and sum to a flat magnitude response when all widths are `1.0`.
+2. **Per-band Mid/Side width.** Each stereo band `(l, r)` is encoded as `m = 0.5 * (l + r)` and
+   `s = 0.5 * (l - r)`, scaled by its smoothed width `w`, and decoded back to
+   `(m + w * s, m - w * s)`. Width changes ramp linearly over 5 ms while playing; changes applied
+   before the first processed frame or followed by `reset` take effect immediately.
+3. **Bass Mono.** When `bass_mono` is enabled, the summed stereo signal passes through a
+   24 dB/octave Linkwitz-Riley split at `bass_mono_hz`. The low band is folded to mono
+   `0.5 * (low_l + low_r)` on both channels and recombined with the stereo high band.
+4. **Stereo correlation estimator.** Three one-pole exponential averages (100 ms time constant)
+   track `out_l * out_r`, `out_l^2` and `out_r^2` on the block's output. `correlation()` returns
+   `avg_lr / sqrt(avg_ll * avg_rr)` clamped to `-1.0..=+1.0`, or `0.0` during silence: `+1.0`
+   for identical mono channels, `-1.0` for phase-inverted stereo, and near `0.0` for uncorrelated
+   signals.
+5. **Latency.** Zero frames (minimum-phase IIR crossover).
+
+## Lookahead True-Peak Maximizer (`maximizer`)
+
+### Parameters
+
+`set_params(threshold_db, ceiling_dbtp, release_ms, character)`:
+
+| Parameter | Range | Default | Meaning |
+|---|---|---|---|
+| `threshold_db` | −30.0 – 0.0 dB | 0.0 dB | Limiting threshold; automatic input drive is `max(0.0, ceiling_dbtp - threshold_db)` dB |
+| `ceiling_dbtp` | −6.0 – 0.0 dBTP | −1.0 dBTP | Maximum output true-peak level |
+| `release_ms` | 1.0 – 2 000.0 ms | 50.0 ms | Gain-recovery time constant |
+| `character` | 0.0 – 1.0 | 0.0 | Soft-clip transient character (`0.0` transparent, `1.0` soft-knee saturation into the detector) |
+
+Non-finite parameter values fall back to their defaults.
+
+### Behaviour
+
+1. **Drive and soft-clip character.** Input frames are scaled by the linear drive
+   `db_to_gain(max(0.0, ceiling_dbtp - threshold_db))`. When `threshold_db >= ceiling_dbtp`, drive
+   is unity (`1.0`), so signals below the ceiling pass at unity gain. When `character > 0.0`, an
+   odd, C1-continuous knee saturator with knee `ceiling * (1.0 - 0.35 * character)` rounds peaks
+   approaching the ceiling while leaving signals below the knee untouched. Because saturation runs
+   before the true-peak detector, any inter-sample peaks it introduces are also limited.
+2. **4x oversampled true-peak detection.** Each channel feeds a 4x linear-phase polyphase FIR
+   interpolator (12 taps per phase, Kaiser-windowed sinc, normalized to unity DC gain per phase,
+   exact integer group delay of 6 base-rate frames). Phase 0 is the exact delayed input sample;
+   phases 1, 2 and 3 reconstruct the +0.25, +0.50 and +0.75 inter-sample instants. The stereo
+   linked true peak is the maximum absolute value across all 4 phases and both channels.
+3. **Lookahead gain computer.** The audio path is delayed by `latency_frames() = 6 + lookahead`,
+   where `lookahead` is 1.5 ms rounded up to whole frames (at least 1, capped at 65 536). For each
+   detected true peak, the required gain `min(1.0, ceiling / true_peak)` enters a fixed-capacity
+   sliding-minimum queue of length `lookahead + 1`, followed by an instant-attack / `release_ms`
+   follower and a moving average of length `lookahead + 1`. Every gain averaged at the frame a
+   peak leaves the delay line is at or below the gain that peak needs, so the gain ramps down
+   smoothly ahead of the peak and holds output true peaks at or below `ceiling_dbtp`.
+4. **Latency and readout.** `latency_frames()` returns the exact integer frame delay (`6 + lookahead`)
+   for automatic engine delay compensation. `gain_reduction_db()` returns the gain reduction
+   applied to the most recent output frame in decibels, zero or positive (`0.0` when idle).
+5. **Determinism.** Processing is strictly deterministic; repeated runs from `new` or `reset`
+   produce bit-identical output.
+
+## Tests
+
+- `crates/dsp/src/imager.rs`: unity width preserves stereo energy; low-band width `0.0` collapses
+  sub-100 Hz stereo difference to mono while preserving 4 kHz stereo width; Bass Mono folds
+  low-frequency stereo to mono; correlation reads `+1.0` for mono, `-1.0` for phase-inverted
+  stereo and near `0.0` for uncorrelated signals; NaN and Inf inputs never panic or poison state.
+- `crates/dsp/src/maximizer.rs`: `fs/4` phase-shifted sine (sample peak `0.707`, true peak `1.0`)
+  is detected and held at or below a `-1.0 dBTP` ceiling (verified with both 4x FIR and `ebur128`
+  true-peak measurement); quiet signals below threshold pass cleanly with `0.0 dB` gain reduction;
+  `latency_frames() > 0` matches the measured impulse delay; soft-clip character keeps true peak
+  within ceiling; NaN and Inf inputs stay finite; repeated runs are bit-identical.
+
+## Sources
+
+- S. H. Linkwitz, "Active Crossover Networks for Noncoincident Drivers", *Journal of the Audio
+  Engineering Society*, vol. 24, no. 1, pp. 2–8, 1976 (4th-order Linkwitz-Riley phase-coherent
+  crossover topology).
+- ITU-R BS.1770-4, *Algorithms to measure audio programme loudness and true-peak audio level*,
+  Annex 2 (4x oversampled true-peak estimation via polyphase FIR interpolation).
+- Standard sliding-minimum and moving-average lookahead peak limiting, as already used in
+  `devices/limiter/src/lib.rs`.
+- Standard Mid/Side stereo sum-and-difference matrix and exponentially weighted Pearson
+  correlation.
