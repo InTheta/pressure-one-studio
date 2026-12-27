@@ -181,6 +181,15 @@ operation. Native connection decisions still apply. Track names, mixer data and 
 positions may be shared, never source paths or audio. Each task allows up to twelve
 bounded edits. The receipt records successful commands. Partial edits remain undoable.
 
+The composer is one card: the request, the provider, model and effort pickers,
+**Allow this task** and the send button, which is named "Run with" and the provider.
+Ctrl+Enter in the request does what the send button does and needs the same approval.
+When it cannot send, the reason appears under the approval. The line under the card
+always names who receives the data and that it uses a plan or credits. **Task scope and
+data** shows the rest. Icon buttons keep a name for screen readers and a tooltip.
+Connection details and verified receipts stay folded. Connection problems, provider
+problems and every other task outcome are always spelled out.
+
 The live task composer offers presets and custom IDs with low, medium or high
 reasoning effort. Workers advertise cli_task_options version 1 for Codex and
 Claude Code and router_task_options version 1 for OpenRouter. Without the

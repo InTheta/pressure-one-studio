@@ -4841,7 +4841,7 @@ fn studio_workspace_headers_clear_transport_at_multiple_widths() {
         crate::kit::theme::install(&h.ctx);
         h.run();
         for (page, header) in
-            [("Agents", "Agent connection"), ("Generation", "Return to clip / devices"), ("Mastering", "Signal chain")]
+            [("Agents", "Agent"), ("Generation", "Return to clip / devices"), ("Mastering", "Signal chain")]
         {
             h.get_by_label(page).click();
             h.run();

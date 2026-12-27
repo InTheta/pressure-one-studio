@@ -4,7 +4,7 @@
 use super::{BrowserItem, Duration, Receiver, Session, Ui, Value, channel, json, review, song_file};
 use crate::kit::{
     controls::{HEIGHT, button, button_if, check_box, choice, choice_word},
-    element::BUTTON,
+    element::{BUTTON, Checked, LABEL},
     table::middle_cut,
     theme, widgets,
     widgets::text_input,
@@ -42,13 +42,21 @@ pub(super) enum Action {
     Search,
     Link,
     Dictate,
+    Send,
+    Cancel,
+    NewIdea,
+    Rename,
+    CheckMcp,
+    Connection,
+    Scope,
+    Measure,
 }
 
 impl Action {
     pub(super) const WIDTH: f32 = 30.;
 
-    pub(super) fn draw(self, ui: &mut Ui, enabled: bool) -> egui::Response {
-        let (label, hint) = match self {
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
             Self::Add => ("Add to arrangement", "Add to arrangement, one new track per file, warp off"),
             Self::Refresh => ("Refresh", "Refresh local takes"),
             Self::RefreshProvider => ("Refresh provider status", "Refresh provider status"),
@@ -56,14 +64,57 @@ impl Action {
             Self::Search => ("Search", "Search Suno songs"),
             Self::Link => ("Link file", "Show or hide the local audio file path"),
             Self::Dictate => ("Dictate prompt", "Focus prompt for Windows voice typing (Win+H) or dictation"),
-        };
-        let id = ui.scope_id().with(("source-action", label));
+            Self::Send => ("Send request", "Send request"),
+            Self::Cancel => ("Cancel task", "Stop future edits. Completed edits stay."),
+            Self::NewIdea => {
+                ("New idea", "Start another prompt thread for this project. Threads last until the project closes.")
+            }
+            Self::Rename => ("Rename thread", "Rename the open thread"),
+            Self::CheckMcp => (
+                "Check local MCP",
+                "Check local MCP. Reads this tab and local takes once, with no provider call or edits.",
+            ),
+            Self::Connection => ("Connection details", "Show or hide the editor's connection details"),
+            Self::Scope => ("Task scope and data", "Show or hide what is shared and what a task may change"),
+            Self::Measure => ("Measure again", "Discard these readings and measure again"),
+        }
+    }
+
+    pub(super) fn draw(self, ui: &mut Ui, enabled: bool) -> egui::Response {
+        let (label, hint) = self.words();
+        self.paint(ui, enabled, false, (label, hint))
+    }
+
+    /// [`Self::draw`] with a name that says who it is for ("Run with Codex").
+    pub(super) fn draw_named(self, ui: &mut Ui, enabled: bool, label: &str, hint: &str) -> egui::Response {
+        self.paint(ui, enabled, false, (label, hint))
+    }
+
+    /// A button that shows and hides details, selected for a reader while they are `open`.
+    pub(super) fn draw_toggle(self, ui: &mut Ui, open: bool) -> egui::Response {
+        let (label, hint) = self.words();
+        let response = self.paint(ui, true, open, (label, hint));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, label));
+        response
+    }
+
+    fn paint(self, ui: &mut Ui, enabled: bool, open: bool, (label, hint): (&str, &str)) -> egui::Response {
+        // Its own words, not `label`: the button keeps the keys when the provider in its name changes.
+        let id = ui.scope_id().with(("source-action", self.words().0));
         let (_, rect) = ui.allocate_space(egui::vec2(Self::WIDTH, 26.));
         let cell = widgets::cell(ui, rect, enabled);
         let response = widgets::button_area(&cell, rect, id, label);
-        let el = BUTTON.attribute("kind", "push").response(&response).enter();
         let painter = cell.painter();
-        let ink = widgets::hover_face(&cell, painter, rect, &el, &response, false, 4.);
+        // Only a request that can go out stands forward.
+        let primary = matches!(self, Self::Send) && cell.is_enabled();
+        let mut el = None;
+        let ink = if primary {
+            widgets::push_face(&cell, painter, rect, &response, ("", widgets::Push::Primary), None);
+            LABEL.attribute("kind", "inverse").look().color()
+        } else {
+            let el = el.insert(BUTTON.attribute("kind", "push").response(&response).attr(Checked, open).enter());
+            widgets::hover_face(&cell, painter, rect, el, &response, open, 4.)
+        };
         let stroke = egui::Stroke::new(1.6, ink);
         let point = |x, y| rect.center() + egui::vec2(x, y);
         let line = |x, y, u, v| {
@@ -81,7 +132,7 @@ impl Action {
                 line(-5., -5., 5., 5.);
                 line(-5., 5., 5., -5.);
             }
-            Self::Refresh | Self::RefreshProvider => {
+            Self::Refresh | Self::RefreshProvider | Self::Measure => {
                 let arc = (0..=24)
                     .map(|i| {
                         let angle = i as f32 * 0.22;
@@ -115,6 +166,33 @@ impl Action {
                 painter.add(egui::Shape::line(cradle, stroke));
                 line(0., 4., 0., 7.);
                 line(-3., 7., 3., 7.);
+            }
+            Self::Send => {
+                line(0., 6., 0., -5.);
+                painter.add(egui::Shape::line(vec![point(-4.5, -1.), point(0., -5.5), point(4.5, -1.)], stroke));
+            }
+            Self::Cancel => {
+                // Ringed, so it is not read as the transport's stop.
+                painter.circle_stroke(rect.center(), 7., stroke);
+                painter.rect_filled(egui::Rect::from_center_size(rect.center(), egui::vec2(5., 5.)), 0.5, ink);
+            }
+            Self::NewIdea => {
+                line(-5., 0., 5., 0.);
+                line(0., -5., 0., 5.);
+            }
+            Self::Rename => {
+                let outline = [(-5.5, 5.5), (-4.5, 1.5), (3., -6.), (6., -3.), (-1.5, 4.5)];
+                painter.add(egui::Shape::closed_line(outline.map(|(x, y)| point(x, y)).to_vec(), stroke));
+            }
+            Self::CheckMcp => {
+                let pulse = [(-7.5, 0.), (-3.5, 0.), (-1., -5.5), (2., 5.5), (4., 0.), (7.5, 0.)];
+                painter.add(egui::Shape::line(pulse.map(|(x, y)| point(x, y)).to_vec(), stroke));
+            }
+            Self::Connection => widgets::chevron(painter, rect.center(), open, ink),
+            Self::Scope => {
+                painter.circle_stroke(rect.center(), 6.5, stroke);
+                painter.circle_filled(point(0., -3.), 1., ink);
+                line(0., -0.5, 0., 3.5);
             }
         }
         drop(el);

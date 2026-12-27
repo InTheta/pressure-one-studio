@@ -11,12 +11,14 @@ use suhina_engine::model::TrackId;
 mod beats;
 mod bridge;
 mod calibration;
+pub(super) mod composer;
 mod latency;
 mod live_rows;
 mod preview;
 mod remote;
 mod tasks;
 mod threads;
+use super::studio::Action;
 use tasks::{Receipt, Task};
 use threads::Threads;
 type Target = (u32, u64);
@@ -81,6 +83,7 @@ impl TaskOptions {
 }
 
 const EFFORTS: [&str; 3] = ["low", "medium", "high"];
+const EFFORT_FACES: [&str; 3] = ["Low effort", "Medium effort", "High effort"];
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
@@ -95,6 +98,9 @@ pub(in crate::app) struct Workspace {
     goal: String,
     threads: Threads,
     external: bool,
+    details: bool,
+    pub(super) scope: bool,
+    nudge: bool,
     copied: Option<(f64, bool)>,
     dictating: bool,
     cli_options: Option<TaskOptions>,
@@ -144,32 +150,41 @@ impl Workspace {
     }
     fn connection_panel(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>) {
         let title = s.source().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("Unsaved project");
-        ui.label(format!("Tab {} · {title}", id.unwrap_or_default()));
-        if self.preview_peak.is_some() {
-            ui.small("Demo session · No live agent access");
+        let (ready, state) = if self.preview_peak.is_some() {
+            (true, "Demo session · No live agent access".to_owned())
         } else if !self.access {
-            ui.small("Editor access off · Enable AI agents in Settings");
+            (false, "Editor access off · Enable AI agents in Settings".to_owned())
         } else if self.pending_connections > 0 {
-            ui.small("Waiting for connection approval in the editor");
+            (false, "Waiting for connection approval in the editor".to_owned())
         } else {
             let plural = if self.clients == 1 { "" } else { "s" };
-            ui.small(format!("Editor ready · {} MCP client{plural}", self.clients));
+            (true, format!("Editor ready · {} MCP client{plural}", self.clients))
+        };
+        let can_check = self.access && self.probe.is_none() && self.task.is_none() && id.is_some();
+        let probe = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                composer::state_dot(ui, ready, &state);
+                let width = ui.available_width() - 2. * (Action::WIDTH + 4.);
+                composer::cut_line(ui, &format!("Tab {} · {title}", id.unwrap_or_default()), width);
+                let probe = Action::CheckMcp.draw(ui, can_check).on_disabled_hover_text(if !self.access {
+                    "Enable AI agents in Settings to check this project"
+                } else {
+                    "Wait for the current check or task to finish"
+                });
+                if Action::Connection.draw_toggle(ui, self.details).clicked() {
+                    self.details ^= true;
+                }
+                probe
+            })
+            .inner;
+        // Anything that needs the user is spelled out. A working connection stays behind the button.
+        if self.details || !ready || self.external {
+            ui.small(&state);
         }
         if self.external {
             self.copy_config(ui);
         }
-        let probe = button_if(
-            ui,
-            "Check local MCP",
-            self.access && self.probe.is_none() && self.task.is_none() && id.is_some(),
-        )
-        .on_hover_text("Read this tab and local takes once. No provider call or edits.")
-        .on_disabled_hover_text(if !self.access {
-            "Enable AI agents in Settings to check this project"
-        } else {
-            "Wait for the current check or task to finish"
-        });
-        show_focus(ui, &probe);
         if probe.clicked()
             && let Ok(info) = s.execute("project.info", &json!({}))
         {
@@ -218,202 +233,6 @@ impl Workspace {
         self.consent = false;
     }
 
-    fn task_options(&mut self, ui: &mut Ui, name: &str, supported: bool) {
-        if !supported {
-            if self.cli_options.is_some() {
-                self.reset_cli_options();
-            }
-            if name == "OpenRouter" {
-                ui.small("Live edits · openai/gpt-5-mini · default reasoning");
-            }
-            return;
-        }
-        let models = presets(name);
-        let options = self.cli_options.get_or_insert_with(|| {
-            self.consent = false;
-            TaskOptions { preset: models.first().copied(), ..Default::default() }
-        });
-        let stacked = ui.available_width() < 260.;
-        if stacked {
-            note(ui, "Live model");
-        }
-        ui.horizontal(|ui| {
-            if !stacked {
-                note(ui, "Live model");
-            }
-            let shown = model_label(options.preset);
-            let combo = combo_box(
-                ui,
-                egui::ComboBox::from_id_salt(("live-model", name))
-                    .width(ui.available_width())
-                    .selected_text(shown)
-                    .truncate(),
-                |ui| {
-                    for preset in models.iter().copied().map(Some).chain([None]) {
-                        let item = crate::kit::menu::item(ui, model_label(preset), options.preset == preset);
-                        show_focus(ui, &item);
-                        if item.clicked() {
-                            ui.close();
-                            if options.preset != preset {
-                                options.preset = preset;
-                                self.consent = false;
-                            }
-                        }
-                    }
-                },
-            )
-            .response;
-            combo.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), format!("Live model {shown}"))
-            });
-            show_focus(ui, &combo);
-            combo.on_hover_text(format!("{shown} · Availability and cost depend on your account."));
-        });
-        if options.preset.is_none() {
-            let field = text_input(
-                ui,
-                egui::TextEdit::singleline(&mut options.custom)
-                    .desired_width(ui.available_width())
-                    .hint_text("Custom model ID"),
-            );
-            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Custom model ID"));
-            show_focus(ui, &field);
-            if field.changed() {
-                self.consent = false;
-            }
-        }
-        if let Err(error) = options.model(name) {
-            ui.label(error);
-        }
-        ui.horizontal_wrapped(|ui| {
-            note(ui, "Live reasoning");
-            for (i, label) in EFFORTS.iter().enumerate() {
-                let choice = choice_word(ui, label, &format!("Live reasoning {label}"), options.effort == i);
-                show_focus(ui, &choice);
-                if choice.clicked() && options.effort != i {
-                    options.effort = i;
-                    self.consent = false;
-                }
-            }
-        });
-    }
-
-    fn draft_level(&mut self, track: u32, name: String, db: f64) {
-        self.level_draft = Some((track, name, db));
-        self.goal = format!(
-            "Lower track ID {track} by 1 dB relative to its current level. Verify the new level. Leave everything else unchanged."
-        );
-        self.consent = false;
-    }
-
-    fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, name: &str, ready: bool) {
-        section_heading(ui, "Edit with an agent");
-        let mut dictate = false;
-        ui.horizontal_wrapped(|ui| {
-            note(ui, &format!("{} / 1500", self.goal.chars().count()));
-            dictate = studio::Action::Dictate.draw(ui, true).clicked();
-            if !self.goal.is_empty() && self.task.is_none() {
-                let clear = studio::Action::ClearDraft.draw(ui, true);
-                if clear.clicked() {
-                    self.level_draft = None;
-                    self.goal.clear();
-                    self.consent = false;
-                }
-            }
-        });
-        if self.goal.trim().is_empty() && self.task.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                let mut choices: Vec<_> = live_rows::tracks(s.project()).filter(|t| !t.mute && t.db > -149.).collect();
-                if let Some(index) = choices.iter().position(|t| Some(t.id) == s.selected_track()) {
-                    choices[..=index].rotate_right(1);
-                }
-                for track in choices.into_iter().take(4) {
-                    let title: String = track.name.chars().take(21).collect();
-                    ui.push_id(track.id.0, |ui| {
-                        let b = button(ui, &format!("−1 dB · {title}"))
-                            .on_hover_text("Draft a level change for this track");
-                        show_focus(ui, &b);
-                        if b.clicked() {
-                            self.draft_level(track.id.0, track.name, track.db);
-                        }
-                    });
-                }
-            });
-        }
-        let request = text_area(
-            ui,
-            egui::TextEdit::multiline(&mut self.goal)
-                .desired_width(ui.available_width())
-                .desired_rows(3)
-                .char_limit(1500)
-                .hint_text("Lower Bass by 1 dB. Verify the fader and leave other tracks unchanged."),
-        );
-        request.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live edit request"));
-        if dictate {
-            request.request_focus();
-            self.dictating = true;
-        }
-        show_focus(ui, &request);
-        if request.changed() {
-            self.consent = false;
-            self.level_draft = None;
-            self.dictating = false;
-        }
-        if self.dictating {
-            ui.small("Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak");
-        }
-        let stale = !self.draft_current(s);
-        if let Some((id, track, db)) = &self.level_draft {
-            ui.label(format!("Proposed change: {track} (ID {id})   {db:.2} dB to {:.2} dB", db - 1.));
-            if stale {
-                self.consent = false;
-                ui.label("The track changed. Clear this draft and pick the track again.");
-            }
-        }
-        note(ui, "12 edits max · scoped")
-            .on_hover_text("Only this project. Cancel stops future edits and keeps completed ones.");
-        ui.small(format!(
-            "{name} receives your request, track and device names, levels and clip timing. Uses plan or credits."
-        ));
-        let consent = check_box(ui, "Allow this task", self.consent);
-        show_focus(ui, &consent);
-        if consent.clicked() {
-            self.consent = !self.consent;
-        }
-        let reason = if self.task.is_some() || self.probe.is_some() {
-            Some("Wait for the current check or task to finish")
-        } else if !self.access {
-            Some("Enable AI agents in Settings")
-        } else if !ready {
-            Some("Connect the selected provider first")
-        } else if id.is_none() || s.comparing_mix() {
-            Some("Return to the current project before editing")
-        } else if let Some(error) = self.cli_options.as_ref().and_then(|o| o.model(name).err()) {
-            Some(error)
-        } else if stale {
-            Some("Review the changed track first")
-        } else if self.goal.trim().is_empty() {
-            Some("Describe an edit to this project")
-        } else if !self.consent {
-            Some("Select Allow this task to authorize this request")
-        } else {
-            None
-        };
-        let run = button_if(ui, &format!("Run with {name}"), reason.is_none())
-            .on_disabled_hover_text(reason.unwrap_or_default());
-        show_focus(ui, &run);
-        if run.clicked() {
-            self.consent = false;
-            if let Some(tab) = id {
-                match self.start_task(s, tab, name) {
-                    Ok(()) => ui.ctx().request_repaint(),
-                    Err(error) => self.notice = error,
-                }
-            }
-        }
-        ui.separator();
-        self.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
-    }
     fn chain(&mut self, ui: &mut Ui, s: &mut Session, studio: &mut studio::Studio) {
         section_heading(ui, "Signal chain");
         let Some(main) = s.project().main_channel() else { return };
@@ -450,11 +269,12 @@ impl Workspace {
     }
 }
 fn section_heading(ui: &mut Ui, title: &str) {
-    ui.horizontal_wrapped(|ui| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(3., 15.), egui::Sense::hover());
-        ui.painter().rect_filled(r, 1., crate::kit::element::accent_ink());
-        ui.strong(title);
-    });
+    ui.horizontal_wrapped(|ui| section_mark(ui, title));
+}
+fn section_mark(ui: &mut Ui, title: &str) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(3., 15.), egui::Sense::hover());
+    ui.painter().rect_filled(r, 1., crate::kit::element::accent_ink());
+    ui.strong(title);
 }
 fn meter(ui: &mut Ui, fraction: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(8.), 6.), egui::Sense::hover());
@@ -682,10 +502,6 @@ impl Engineer {
                     egui::vec2(ui.available_width(), 26.),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        if ui.available_width() >= 560. {
-                            ui.strong("Pressure One");
-                            ui.separator();
-                        }
                         let mut focus = None;
                         if !ui.ctx().text_edit_focused() {
                             let current = ui
@@ -828,7 +644,6 @@ impl Engineer {
                 ui.small("Original music · CC0 · synthesized locally");
             }
             (View::Agents, 0) => {
-                section_heading(ui, "Agent connection");
                 self.workspace.mode_bar(ui);
                 self.workspace.connection_panel(ui, s, id);
                 if self.workspace.external {
@@ -837,30 +652,39 @@ impl Engineer {
                     return;
                 }
                 self.thread_bar(ui);
-                ui.add_enabled_ui(self.workspace.task.is_none(), |ui| self.providers(ui));
-                let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
-                let ready =
-                    self.status.as_ref().is_some_and(|v| v[name].as_str().is_some_and(|t| t.starts_with("Connected")));
-                let capability = if name == "OpenRouter" { "router_task_options" } else { "cli_task_options" };
-                let supported = self.status.as_ref().is_some_and(|v| v[capability] == 1);
-                let w = &mut self.workspace;
-                ui.add_enabled_ui(w.task.is_none(), |ui| w.task_options(ui, name, supported));
-                w.control(ui, s, id, name, ready);
+                self.poll_status(ui);
+                let provider = self.provider;
+                let mut agent = composer::Agent {
+                    provider: &mut self.provider,
+                    locked: self.waiting.is_some(),
+                    status: self.status.as_ref(),
+                };
+                self.workspace.control(ui, s, id, &mut agent);
+                let name = agent.name();
+                if self.provider != provider {
+                    self.consent = false;
+                }
+                self.status_row(ui, true);
+                self.workspace.scope_note(ui, name);
+                self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
             }
             (View::Agents, 1) => {
                 section_heading(ui, "Project tracks");
                 egui::ScrollArea::vertical().id_salt("studio-tracks").show(ui, |ui| {
                     for track in live_rows::tracks(s.project()) {
-                        ui.strong(&track.name);
+                        ui.horizontal(|ui| {
+                            composer::cut_line(ui, &track.name, ui.available_width() - 72.);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                note(ui, &format!("{:.1} dB", track.db));
+                            });
+                        })
+                        .response
+                        .on_hover_text(format!("Track {} · Fader level", track.id.0));
                         meter(ui, ((track.db + 60.) / 66.) as f32);
-                        ui.small(format!("Track {} · Fader level", track.id.0));
-                        ui.small(format!(
-                            "{:.1} dB   /   {} clips   {} {}",
-                            track.db,
-                            track.clips,
-                            if track.mute { "Muted" } else { "" },
-                            if track.solo { "Solo" } else { "" }
-                        ));
+                        let plural = if track.clips == 1 { "" } else { "s" };
+                        let mute = if track.mute { " · Muted" } else { "" };
+                        let solo = if track.solo { " · Solo" } else { "" };
+                        ui.small(format!("{} clip{plural}{mute}{solo}", track.clips));
                         ui.separator();
                     }
                 });

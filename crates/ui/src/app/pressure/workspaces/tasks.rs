@@ -24,8 +24,11 @@ pub(super) struct Task {
 pub(super) struct Receipt {
     target: Target,
     thread: usize,
+    request: String,
     title: String,
     detail: String,
+    /// Folded until asked for. Any other outcome opens on its own.
+    verified: bool,
 }
 
 impl Workspace {
@@ -47,7 +50,9 @@ impl Workspace {
             self.receipts.push_back(Receipt {
                 target,
                 thread: 0,
-                title: "Claude Code · Failed · Demo mix".into(),
+                request: "demo-mix".into(),
+                title: "Claude Code · Failed".into(),
+                verified: false,
                 detail: "Connection interrupted before verification. Check Bass in the mixer before trying again."
                     .into(),
             });
@@ -87,8 +92,16 @@ impl Task {
         Receipt {
             target: self.target,
             thread: self.thread,
-            title: format!("{} · {} · Tab {} · {}", self.provider, status, self.target.0, self.request),
-            detail: format!("Requested: {}\n{detail}", self.settings),
+            request: self.request.clone(),
+            title: format!("{} · {status}", self.provider),
+            detail: format!(
+                "Requested: {}\n{}\nTab {} · Task {}",
+                self.settings,
+                detail.trim_end(),
+                self.target.0,
+                self.request
+            ),
+            verified: status == "Verified",
         }
     }
 }
@@ -259,9 +272,7 @@ impl Workspace {
     pub(super) fn task_button(&mut self, ui: &mut Ui) {
         if let Some(task) = &self.task {
             ui.label(format!("{} · Tab {}", task.phase, task.target.0));
-            let cancel = button_if(ui, "Cancel task", task.cancel.is_some());
-            show_focus(ui, &cancel);
-            if cancel.clicked() {
+            if Action::Cancel.draw(ui, task.cancel.is_some()).clicked() {
                 self.cancel_task();
             }
         }
@@ -271,20 +282,34 @@ impl Workspace {
         if let Some(task) = &self.task
             && Some(task.target) == target
         {
-            ui.strong(format!("{} · {}", task.provider, task.request));
-            ui.horizontal_wrapped(|ui| self.task_button(ui));
+            let (provider, tip) = (task.provider.clone(), format!("{} · Task {}", task.settings, task.request));
+            ui.spacing_mut().interact_size.y = composer::ICON_ROW;
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(provider).on_hover_text(tip);
+                self.task_button(ui);
+            });
         }
         // An external client works on the whole project, so its view shows every thread.
         let thread = if self.external { None } else { Some(self.threads.active(target)) };
         let shown = |r: &&Receipt| Some(r.target) == target && thread.is_none_or(|t| t == r.thread);
         if self.receipts.iter().any(|r| shown(&r)) {
+            ui.add_space(6.);
             ui.strong("Task history");
-            ui.small("Undo in the transport reverses the latest edit, including any manual changes.");
+            ui.small("Undo reverses the latest edit, including manual changes.");
             egui::ScrollArea::vertical().id_salt(("live-log", target, thread)).show(ui, |ui| {
                 for receipt in self.receipts.iter().filter(shown) {
-                    ui.strong(&receipt.title);
-                    ui.label(&receipt.detail);
-                    ui.separator();
+                    ui.push_id(&receipt.request, |ui| {
+                        let key = ui.scope_id().with("open");
+                        let open = ui.data(|d| d.get_temp(key)).unwrap_or(!receipt.verified);
+                        let row = crate::kit::controls::disclosure(ui, &receipt.title, open);
+                        show_focus(ui, &row);
+                        if row.clicked() {
+                            ui.data_mut(|d| d.insert_temp(key, !open));
+                        }
+                        if open {
+                            ui.label(&receipt.detail);
+                        }
+                    });
                 }
             });
         }
@@ -393,7 +418,8 @@ mod tests {
         assert!(h.state().engineer.workspace.grant.is_none());
         h.state().result.send(Ok(verified())).unwrap();
         h.run();
-        h.get_by_label("Codex · Partial · check changes · Tab 7 · public-id");
+        h.get_by_label("Codex · Partial · check changes");
+        h.get_by_label("Requested: CLI default · low\nOne edit\nBass -3 dB to -4 dB\nTab 7 · Task public-id");
         h.state_mut().engineer.check_task_target(Some((7, 101)), true);
         h.run();
         assert!(h.query_by_label("Task history").is_none());
@@ -418,6 +444,34 @@ mod tests {
             let receipt = task.receipt(Ok(wrong));
             assert!(!receipt.detail.contains("Bass"));
             assert!(receipt.title.contains("Unverified"));
+        }
+    }
+
+    #[test]
+    fn verified_receipts_fold_and_other_outcomes_open_on_their_own() {
+        const DETAIL: &str = "Requested: CLI default · low\nOne edit\nBass -3 dB to -4 dB\nTab 7 · Task public-id";
+        for (outcome, title, open) in
+            [("verified", "Codex · Verified", false), ("uncertain", "Codex · Partial · check changes", true)]
+        {
+            let f = fixture();
+            let mut value = verified();
+            value["receipts"][0]["outcome"] = json!(outcome);
+            f.result.send(Ok(value)).unwrap();
+            let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 260.)).build_ui_state(
+                |ui, f: &mut Fixture| {
+                    f.engineer.receive_task(ui);
+                    let w = &mut f.engineer.workspace;
+                    w.task_panel(ui, w.current);
+                },
+                f,
+            );
+            h.run();
+            assert_eq!(h.query_by_label(DETAIL).is_some(), open, "{title}");
+            h.get_by_label(title).focus();
+            h.run();
+            h.key_press(egui::Key::Enter);
+            h.run();
+            assert_eq!(h.query_by_label(DETAIL).is_some(), !open, "{title}");
         }
     }
 

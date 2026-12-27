@@ -28,7 +28,8 @@ impl crate::App {
         }
         let e = &mut self.engineer;
         e.studio_enabled = true;
-        e.status = Some(json!({"Codex":"Connected · Preview","Claude Code":"Offline · Check provider sign-in"}));
+        e.status = Some(json!({"Codex":"Connected · Preview","Claude Code":"Offline · Check provider sign-in",
+            "cli_task_options":1,"router_task_options":1}));
         let w = &mut e.workspace;
         w.view = view;
         w.owner = Some(target.0);
