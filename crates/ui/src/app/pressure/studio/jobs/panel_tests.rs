@@ -474,3 +474,43 @@ fn narrow_model_pickers_keep_long_labels_accessible_and_send_the_original_choice
         assert!(!h.state().jobs.busy());
     }
 }
+
+#[test]
+fn mode_switches_keep_words_and_toggles_but_only_review_active_inputs() {
+    let mut h = panel(Value::Null);
+    let simple = json!({"provider":"suno","mode":"simple","suno":{
+        "description":"Quiet intro", "reference_audio_ids":["first"], "duration":60,
+        "duration_guidance":false,"duration_strict":true,"max_mode":true,
+        "controls":{"audio_influence":0.0,"variety":0}
+    }});
+    h.state_mut().edit_draft(&simple, false).unwrap();
+    h.run();
+    for label in ["Mode: Advanced", "Add Verse section", "Style: ambient"] {
+        h.get_by_label(label).click();
+        h.run();
+    }
+    let advanced = h.state().editor_request();
+    let v = &advanced["suno"];
+    assert!(v["lyrics"].as_str().unwrap().contains("[Verse]"));
+    assert_eq!(v["style"], "ambient");
+    assert!(v.get("description").is_none() && v.get("reference_audio_ids").is_none());
+    assert_eq!(v["controls"], json!({"variety":0}));
+    for key in ["duration", "duration_guidance", "duration_strict", "max_mode"] {
+        assert_eq!(v[key], simple["suno"][key]);
+    }
+    h.get_by_label("Instrumental").click();
+    h.run();
+    let instrumental = h.state().editor_request();
+    assert_eq!(instrumental["suno"]["instrumental"], true);
+    assert!(instrumental["suno"].get("lyrics").is_none());
+    h.state_mut().edit_draft(&instrumental, false).unwrap();
+    h.get_by_label("Instrumental").click();
+    h.run();
+    assert_eq!(h.state().editor_request(), advanced);
+    for (label, expected) in [("Mode: Simple", &simple), ("Mode: Advanced", &advanced)] {
+        h.get_by_label(label).click();
+        h.run();
+        assert_eq!(&h.state().editor_request(), expected);
+    }
+    assert!(!h.state().jobs.busy());
+}
