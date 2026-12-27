@@ -32,40 +32,55 @@ pub(super) fn show(
         egui::pos2(controls.left(), whole.bottom()),
     );
     let body = Rect::from_min_max(whole.min, egui::pos2(desk.left(), whole.bottom()));
-    let settings_rect = Rect::from_min_size(desk.min, egui::vec2(30., desk.height())).shrink(2.);
-    let prefs = widgets::button_area(ui, settings_rect, ui.scope_id().with("pressure-settings"), "Open Settings")
-        .on_hover_text("Open Settings");
-    let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&prefs).enter();
-    let ink = widgets::hover_face(ui, ui.painter(), settings_rect, &face, &prefs, false, 6.);
-    drop(face);
-    let pen = egui::Stroke::new(1.45, ink);
-    let center = settings_rect.center();
-    for (y, x) in [(-5., -3.), (0., 3.), (5., -1.)] {
-        let row = center + egui::vec2(0., y);
-        ui.painter().line_segment([row - egui::vec2(7., 0.), row + egui::vec2(7., 0.)], pen);
-        ui.painter().circle_filled(row + egui::vec2(x, 0.), 2., ink);
-    }
-    let desk = Rect::from_min_max(desk.min + egui::vec2(30., 0.), desk.max);
-    let button = desk.shrink2(egui::vec2(6.0, 3.0)).intersect(style_class.input_clip(whole));
-    let response = widgets::button_area(ui, button, ui.scope_id().with("pressure-desk"), "Toggle Pressure AI")
-        .on_hover_text("Show or hide the mix engineer (F10)");
-    let on = super::pressure::visible(ui.ctx());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle Pressure AI"));
-    let face = crate::kit::element::BUTTON
-        .attribute("kind", "assistant")
-        .attr(crate::kit::element::Checked, on)
-        .response(&response)
-        .enter();
-    let ink = widgets::hover_face(ui, ui.painter(), button, &face, &response, on, 8.0);
-    drop(face);
-    let at = button.center() - egui::vec2(18., 0.);
-    let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
-    ui.painter()
-        .add(egui::Shape::closed_line(spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(), egui::Stroke::new(1.3, ink)));
-    let shortcut = Rect::from_min_max(button.min + egui::vec2(19., 0.), button.max);
-    widgets::text_in(ui.painter(), shortcut, Align2::CENTER_CENTER, "F10", theme::mono_font(theme::TEXT), ink);
-    if response.clicked() {
-        super::pressure::toggle(ui.ctx());
+    let clip = style_class.input_clip(whole).intersect(ui.clip_rect());
+    let row = desk.shrink2(egui::vec2(0., 3.));
+    let settings_rect =
+        Rect::from_min_max(row.min + egui::vec2(2., 0.), egui::pos2((row.left() + 28.).min(row.right()), row.bottom()))
+            .intersect(clip);
+    let prefs_clicked = if settings_rect.is_positive() {
+        let painter = ui.painter_at(settings_rect);
+        let prefs = widgets::button_area(ui, settings_rect, ui.scope_id().with("pressure-settings"), "Open Settings")
+            .on_hover_text("Open Settings");
+        let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&prefs).enter();
+        let ink = widgets::hover_face(ui, &painter, settings_rect, &face, &prefs, false, 6.);
+        drop(face);
+        let pen = egui::Stroke::new(1.45, ink);
+        let center = settings_rect.center();
+        for (y, x) in [(-5., -3.), (0., 3.), (5., -1.)] {
+            let row = center + egui::vec2(0., y);
+            painter.line_segment([row - egui::vec2(7., 0.), row + egui::vec2(7., 0.)], pen);
+            painter.circle_filled(row + egui::vec2(x, 0.), 2., ink);
+        }
+        prefs.clicked()
+    } else {
+        false
+    };
+    let button = Rect::from_min_max(row.min + egui::vec2(36., 0.), row.max - egui::vec2(6., 0.)).intersect(clip);
+    if button.is_positive() {
+        let painter = ui.painter_at(button);
+        let response = widgets::button_area(ui, button, ui.scope_id().with("pressure-desk"), "Toggle Pressure AI")
+            .on_hover_text("Show or hide the mix engineer (F10)");
+        let on = super::pressure::visible(ui.ctx());
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle Pressure AI"));
+        let face = crate::kit::element::BUTTON
+            .attribute("kind", "assistant")
+            .attr(crate::kit::element::Checked, on)
+            .response(&response)
+            .enter();
+        let ink = widgets::hover_face(ui, &painter, button, &face, &response, on, 8.0);
+        drop(face);
+        let at = button.center() - egui::vec2(18., 0.);
+        let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
+        painter.add(egui::Shape::closed_line(
+            spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(),
+            egui::Stroke::new(1.3, ink),
+        ));
+        let shortcut = Rect::from_min_max(button.min + egui::vec2(19., 0.), button.max);
+        widgets::text_in(&painter, shortcut, Align2::CENTER_CENTER, "F10", theme::mono_font(theme::TEXT), ink);
+        if response.clicked() {
+            super::pressure::toggle(ui.ctx());
+        }
     }
     let drag = ui.interact(body, ui.scope_id().with("application-bar-drag"), Sense::click_and_drag());
     drag.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Pressure application bar"));
@@ -139,7 +154,7 @@ pub(super) fn show(
         }
     }
     if !custom_controls {
-        return prefs.clicked();
+        return prefs_clicked;
     }
     for (index, (label, command)) in [
         ("Minimize", egui::ViewportCommand::Minimized(true)),
@@ -175,7 +190,7 @@ pub(super) fn show(
             ui.ctx().send_viewport_cmd(command);
         }
     }
-    prefs.clicked()
+    prefs_clicked
 }
 
 /// How wide each of the window's buttons is, in points: the system's own width on Windows.
@@ -232,6 +247,37 @@ pub(super) fn resize_edges(ui: &Ui) {
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn title_actions_share_vertical_bounds_and_respect_the_clip() {
+        for scale in [1., 1.25, 1.5] {
+            for clipped in [false, true] {
+                let mut h = Harness::builder()
+                    .allow_missing_glyphs()
+                    .with_pixels_per_point(scale)
+                    .with_size((360., 48.))
+                    .build_ui(move |ui| {
+                        if clipped {
+                            let mut rect = ui.max_rect();
+                            rect.max.x = rect.left() + 24.;
+                            ui.set_clip_rect(rect);
+                        }
+                        let bar = crate::kit::element::APPLICATION_BAR.enter();
+                        show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", None);
+                    });
+                h.run();
+                if clipped {
+                    assert!(h.query_by_label("Open Settings").is_none());
+                    assert!(h.query_by_label("Toggle Pressure AI").is_none());
+                } else {
+                    let prefs = h.get_by_label("Open Settings").rect();
+                    let ai = h.get_by_label("Toggle Pressure AI").rect();
+                    assert_eq!(prefs.y_range(), ai.y_range());
+                    assert!(prefs.right() < ai.left());
+                }
+            }
+        }
+    }
 
     /// The window's buttons are in the bar only where Suhina draws the title bar (Windows); where
     /// the system draws one, they are the system's.

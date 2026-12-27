@@ -3287,6 +3287,22 @@ fn device_note(host: Option<&suhina_session::audio::HostInfo>, hosts: &[suhina_s
     }
 }
 
+/// Keep the normal four segments when they fit. A narrow page uses only the
+/// remaining control column, so the field never reaches back over the note.
+fn cue_volume(ui: &Ui, painter: &egui::Painter, row: Rect, db: i32) -> Option<i32> {
+    let options = [("-12 dB", -12), ("-6 dB", -6), ("0 dB", 0), ("+6 dB", 6)];
+    let rect = control_rect(row, options.len());
+    if buttons_fit(options.len(), rect, row) {
+        return segmented(ui, painter, rect, "Cue volume", &options, db);
+    }
+    let options = options.map(|(label, value)| (label.to_owned(), value));
+    let field = Rect::from_min_max(
+        Pos2::new(rect.left().min(row.right() - 1.), rect.top()),
+        Pos2::new(row.right(), rect.bottom() + 2.),
+    );
+    choice_field(ui, painter, field, "Cue volume", &options, &db)
+}
+
 /// The rows of Audio › Cue; returns a new choice.
 fn cue_rows(
     ui: &Ui,
@@ -3327,9 +3343,7 @@ fn cue_rows(
     // The cue volume.
     let r = row(y);
     label(painter, r, "Cue volume", "How loud the cue plays; the main output does not change");
-    let options = [("-12 dB", -12), ("-6 dB", -6), ("0 dB", 0), ("+6 dB", 6)];
-    let db = settings.audio_cue_volume;
-    if let Some(db) = segmented(ui, painter, control_rect(r, 4), "Cue volume", &options, db) {
+    if let Some(db) = cue_volume(ui, painter, r, settings.audio_cue_volume) {
         picked = choice.with_cue_volume(&serde_json::json!({ "db": db })).ok();
     }
 
@@ -3625,7 +3639,7 @@ const SWITCH_WIDTH: f32 = 34.0;
 fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> Option<bool> {
     let track = Rect::from_min_size(Pos2::new(control_x(row), row.top() + 1.0), Vec2::new(SWITCH_WIDTH, SEGMENT));
     let response = ui.interact(track, Id::unique(("setting-switch", name)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, response.enabled(), on, name));
     // A `button[kind="switch"]`, `[checked]` while on: its track's fill.
     let lit = widgets::lit_toggle_kind(
         ui,
@@ -3638,6 +3652,7 @@ fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> 
     let (fill, _) = lit.colors();
     lit.el.paint_over(painter, track, crate::kit::element::Native { radius: 0.0, fill }, lit.toggle.image(lit.lit));
     let widgets::Lit { el, lit, .. } = lit;
+    let focus = response.has_focus().then(|| (el.radius_or(0.), if on { el.color() } else { el.accent() }));
     drop(el);
     let knob_width = SEGMENT - 4.0;
     let x = track.left() + 2.0 + lit * (track.width() - 4.0 - knob_width);
@@ -3646,6 +3661,9 @@ fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> 
     let ground = crate::kit::style_class::opaque_surface_or(crate::kit::element::app_fill("window"));
     let ground = if ground.a() == u8::MAX { ground } else { crate::kit::element::app_fill("knob") };
     painter.rect_filled(knob, 0.0, motion::mix(ink().caption, ground, lit));
+    if let Some((radius, color)) = focus {
+        painter.rect_stroke(track, radius, theme::hairline(color), egui::StrokeKind::Inside);
+    }
     response.clicked().then_some(!on)
 }
 
@@ -3765,3 +3783,70 @@ fn color_picker(
 #[cfg(test)]
 #[path = "settings_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod compact_control_tests {
+    use super::*;
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
+
+    #[test]
+    fn cue_volume_fits_the_minimum_page_and_keeps_the_wide_buttons() {
+        for width in [400., PAGE_WIDTH] {
+            let mut h = Harness::builder().allow_missing_glyphs().with_size((width + 16., 240.)).build_ui_state(
+                move |ui, db: &mut i32| {
+                    let row = Rect::from_min_size(ui.max_rect().min, Vec2::new(width, SETTING_ROW));
+                    if let Some(value) = cue_volume(ui, ui.painter(), row, *db) {
+                        *db = value;
+                    }
+                },
+                0,
+            );
+            h.run();
+            if width == PAGE_WIDTH {
+                h.get_by_label("Cue volume: +6 dB").click();
+            } else {
+                let field = h.get_by_label("Cue volume: 0 dB");
+                assert!(field.rect().right() <= width + 8.);
+                field.click();
+                h.run();
+                h.get_by_label("+6 dB").click();
+            }
+            h.run();
+            assert_eq!(*h.state(), 6);
+        }
+    }
+
+    #[test]
+    fn switch_reports_disabled_and_keeps_its_bounds_on_keyboard_toggle() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size((420., 96.)).build_ui_state(
+            |ui, (enabled, on): &mut (bool, bool)| {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    if let Some(value) = switch(ui, ui.painter(), ui.max_rect(), "Test switch", *on) {
+                        *on = value;
+                    }
+                });
+            },
+            (false, false),
+        );
+        h.run();
+        assert!(h.get_by_label("Test switch").accesskit_node().is_disabled());
+        h.state_mut().0 = true;
+        h.run();
+        let bounds = h.get_by_label("Test switch").rect();
+        h.get_by_label("Test switch").focus();
+        h.run();
+        assert!(
+            h.output().shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Rect(r) if r.rect == bounds && r.stroke.width > 0. && r.fill == egui::Color32::TRANSPARENT
+            )),
+            "the focused switch has an outline"
+        );
+        h.key_press(egui::Key::Space);
+        h.run();
+        assert!(h.state().1);
+        assert_eq!(bounds, h.get_by_label("Test switch").rect());
+    }
+}
