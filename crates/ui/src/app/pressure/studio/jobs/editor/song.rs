@@ -3,7 +3,7 @@
 //! The song page: its sources, then lyrics, styles, options and where it is saved, one card each.
 //! With room for columns the cards stand side by side.
 use super::super::cards::{
-    Glyph, Hit, Layout, chip, flip_term, has_term, picker, section, share, source, source_row, switch,
+    Glyph, Hit, Layout, chip, flip_term, has_term, model_picker, section, share, source, source_row, switch,
 };
 use super::super::panel::action;
 use super::super::{insight, writing};
@@ -173,7 +173,7 @@ impl Editor {
         if matches!(self.operation.as_str(), "split" | "full_song") {
             return;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if self.operation.is_empty() {
                 if let Some(custom) = switch(ui, "Mode", &[("Simple", false), ("Advanced", true)], self.custom) {
                     self.custom = custom;
@@ -182,7 +182,12 @@ impl Editor {
             } else {
                 ui.strong(title(&self.operation));
             }
-            let width = (ui.available_width() - 4.).clamp(60., 170.);
+            let narrow = ui.available_size_before_wrap().x < 144.;
+            if narrow {
+                ui.end_row();
+            }
+            let room = ui.available_size_before_wrap().x;
+            let width = if narrow { room } else { room.min(240.) };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.model(ui, f, width));
         });
     }
@@ -212,7 +217,7 @@ impl Editor {
         } else {
             "Check Suno to list the models of your account"
         };
-        let Some(index) = picker(ui, ("Model", &face, &face), width, tip, &items, current) else { return };
+        let Some(index) = model_picker(ui, "Model", &face, width, tip, &items, current) else { return };
         if index > models.len() {
             let request = match index - models.len() {
                 1 if !known => json!({"action":"status"}),

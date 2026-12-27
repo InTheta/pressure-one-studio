@@ -70,7 +70,7 @@ impl Studio {
         let state = self.jobs.current.as_ref().and_then(|j| j["state"].as_str());
         let reviewing = matches!(state, Some("draft" | "confirmed" | "running" | "unknown"));
         let mut review = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(!locked, |ui| {
                 let providers = [("Suno", true), ("Lyria 4", false)];
                 if let Some(suno) = cards::switch(ui, "Provider", &providers, self.jobs.suno) {
@@ -78,7 +78,10 @@ impl Studio {
                     self.jobs.suno = suno;
                 }
             });
-            let room = ui.available_width();
+            if !reviewing && ui.available_size_before_wrap().x < 96. {
+                ui.end_row();
+            }
+            let room = ui.available_size_before_wrap().x;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if !reviewing {
                     let reason = locked

@@ -433,3 +433,44 @@ fn visual_forms_use_only_catalog_choices_and_keep_prompts_separate() {
     assert_eq!(h.state().editor_request(), video);
     assert!(!h.state().jobs.busy());
 }
+
+#[test]
+fn narrow_model_pickers_keep_long_labels_accessible_and_send_the_original_choice() {
+    let long = "Coastal light with a very long model name and a distinctive suffix ".repeat(3);
+    for scale in [1., 1.25, 1.5] {
+        let mut s = Studio::default();
+        s.set_destination(Some((1, 1)), "Project");
+        s.create_from_browser("song-1", "Same title", "create").unwrap();
+        s.jobs.account = account();
+        s.jobs.account["allowed_models"] = json!([long]);
+        s.jobs.video_models = json!({"models":[{"id":"v1","label":long,"media_type":"video",
+            "tasks":["text_to_video"], "audio":"not_supported"}]});
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(222., 1600.))
+            .with_pixels_per_point(scale)
+            .build_ui_state(|ui, studio: &mut Studio| studio.job_panel(ui), s);
+        h.run();
+        let mode = h.get_by_label("Mode: Advanced").rect();
+        let model = h.get_by_label("Model Suno default").rect();
+        assert!(model.top() >= mode.bottom() && model.right() <= 222., "{model:?} {mode:?}");
+        for (button, name, expected) in
+            [("Model Suno default", "Model", long.as_str()), ("Visual model Choose model", "Visual model", "v1")]
+        {
+            h.get_by_label(button).click();
+            h.run();
+            let entry = h.get_by_label(&long);
+            let rect = entry.rect();
+            assert!(rect.left() >= 0. && rect.right() <= 222., "{rect:?}");
+            entry.click();
+            h.run();
+            assert_eq!(h.state().editor_request()["suno"]["model"], expected);
+            assert!(h.get_by_label(&format!("{name} {long}")).rect().right() <= 222.);
+            if name == "Model" {
+                h.get_by_label("Visuals").click();
+                h.run();
+            }
+        }
+        assert!(!h.state().jobs.busy());
+    }
+}

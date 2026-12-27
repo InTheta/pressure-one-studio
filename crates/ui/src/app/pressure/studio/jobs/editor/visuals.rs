@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Visual drafts use existing Suno assets. The worker checks its catalog again before quoting.
-use super::super::cards::{chip, picker, switch};
+use super::super::cards::{chip, model_picker, switch};
 use super::super::panel::action;
 use super::media::{optional_flag, options};
 use super::settings::{field, has, number};
@@ -151,14 +151,8 @@ impl Editor {
         let labels: Vec<_> = rows.iter().filter_map(|m| m["label"].as_str()).collect();
         let face = current.and_then(|i| labels.get(i).copied()).unwrap_or("Choose model");
         if !rows.is_empty()
-            && let Some(index) = picker(
-                ui,
-                ("Visual model", face, face),
-                ui.available_width(),
-                "Models listed by Suno",
-                &labels,
-                current,
-            )
+            && let Some(index) =
+                model_picker(ui, "Visual model", face, ui.available_width(), "Models listed by Suno", &labels, current)
             && let Some(m) = rows.get(index)
             && v["model"] != m["id"]
         {
