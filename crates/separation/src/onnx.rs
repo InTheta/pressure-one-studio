@@ -54,11 +54,17 @@ impl OnnxBackend {
         let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
         let shape = manifest.shape();
         let model = guarded("load the model", || build(&path, folder, &listed, &shape))?;
-        let preset =
-            ModelManifest::parse(include_bytes!("htdemucs-4.json")).map_err(|e| BackendError(e.to_string()))?;
-        let htdemucs = preset.files.first().is_some_and(|known| known.sha256 == file.sha256);
+        let htdemucs = needs_demucs_guard(&file.sha256)?;
         Ok(OnnxBackend { shape, model, htdemucs })
     }
+}
+
+// Match the checked graph itself, even when imported under a custom manifest ID.
+// The smank/htdemucs-onnx six-source export can also amplify sparse windows.
+fn needs_demucs_guard(sha256: &str) -> Result<bool, BackendError> {
+    const SIX_SOURCE: &str = "82cd0479a55b6b4018b948c0bb620975f8cdc75f682f40ad1357d5eb834b438e";
+    let preset = ModelManifest::parse(include_bytes!("htdemucs-4.json")).map_err(|e| BackendError(e.to_string()))?;
+    Ok(sha256 == SIX_SOURCE || preset.files.first().is_some_and(|known| known.sha256 == sha256))
 }
 
 impl Backend for OnnxBackend {
@@ -71,7 +77,7 @@ impl Backend for OnnxBackend {
         if input.len() != shape.input_len() || output.len() != shape.output_len() {
             return Err(BackendError("the window does not have the model's size".into()));
         }
-        // The pinned export can amplify near-empty windows. Silence needs no inference.
+        // The pinned exports can amplify near-empty windows. Silence needs no inference.
         if self.htdemucs && input.iter().all(|&v| v == 0.) {
             output.fill(0.);
             return Ok(());
@@ -242,4 +248,16 @@ fn check_tensor(tensor: &pb::TensorProto, prefix: &Path, listed: &HashSet<&str>)
         }
     }
     Ok(())
+}
+
+#[test]
+fn guards_both_demucs_graphs_by_exact_digest() {
+    for digest in [
+        "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a",
+        "82cd0479a55b6b4018b948c0bb620975f8cdc75f682f40ad1357d5eb834b438e",
+    ] {
+        assert!(needs_demucs_guard(digest).unwrap());
+        let near_match = format!("{}0", &digest[..63]);
+        assert!(!needs_demucs_guard(&near_match).unwrap());
+    }
 }
