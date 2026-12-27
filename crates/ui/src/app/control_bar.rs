@@ -7,6 +7,15 @@ use super::*;
 use crate::kit::element::{Look, caption_ink, error_ink, hint_ink, value_ink};
 use suhina_engine::model::{Scale, ScaleMode, TimeSignature};
 
+#[path = "transport_key.rs"]
+mod transport_key;
+
+const STRIP_MIN_WIDTH: f32 = 760.;
+const STRIP: [&str; 5] = ["transport", "position", "tempo", "signature", "scale"];
+
+fn grouped(skin: &crate::kit::skin::Skin) -> bool {
+    skin.toolbar.is_none() && skin.variables.get("--pressure-transport").is_some_and(|v| v == "grouped")
+}
 /// Seconds between the tempo sent while the tempo field is dragged.
 const TEMPO_SEND: f64 = 0.1;
 
@@ -105,6 +114,36 @@ impl App {
         let Some((chosen, row)) = row else { return };
         let Some(items) = candidates.get(chosen) else { return };
         let painter = ui.painter_at(rect);
+        // Use one responsive anchor and one saved offset for the entire transport. A resize
+        // can reduce its travel without changing the position saved for a wider window.
+        let mut strip = None;
+        if grouped(&theme_skin) && rect.width() >= STRIP_MIN_WIDTH {
+            let mut left = inside.left();
+            let mut right = inside.right();
+            let mut bounds = Rect::NOTHING;
+            for (i, item) in items.iter().enumerate() {
+                let Some(at) = row.at(i, rect.min) else { continue };
+                if item.name != "toolbar-module" {
+                    continue;
+                }
+                if item.parent.is_none() {
+                    bounds = bounds.union(at);
+                } else if item.parent == Some(0) {
+                    left = left.max(at.right() + 4.);
+                } else {
+                    right = right.min(at.left() - 4.);
+                }
+            }
+            if bounds.is_positive() {
+                let low = (left - bounds.left()).min(0.);
+                let high = (right - bounds.right()).max(0.);
+                let placed = themed_toolbar::place_between(ui, "transport", bounds, low, high);
+                let delta = placed.min - bounds.min;
+                let at = bounds.translate(delta).expand2(Vec2::new(3., 3.));
+                painter.rect_filled(at, 9., crate::kit::element::app_fill("control"));
+                strip = Some(delta);
+            }
+        }
         let mut hovered_switch = None;
         let mut underline = None;
         // A group's modules are drawn in its scope, so a rule through the group reaches them and a
@@ -138,7 +177,7 @@ impl App {
                             continue;
                         }
                         tempo_drawn |= module_id == "tempo";
-                        let place = (module_id, laid, clip);
+                        let place = (module_id, themed_toolbar::place(ui, module_id, laid), clip);
                         let state = (&mut hovered_switch, &mut underline);
                         self.toolbar_member(ui, &painter, place, shown, actions, state);
                     }
@@ -146,6 +185,13 @@ impl App {
                 "toolbar-module" => {
                     tempo_drawn |= id == "tempo";
                     let state = (&mut hovered_switch, &mut underline);
+                    let at = if let Some(delta) = strip {
+                        at.translate(delta)
+                    } else if grouped(&theme_skin) && id == "transport" {
+                        themed_toolbar::place_between(ui, id, at, 0., 0.)
+                    } else {
+                        themed_toolbar::place(ui, id, at)
+                    };
                     self.toolbar_member(ui, &painter, (id, at, rect), shown, actions, state);
                 }
                 _ => {}
@@ -254,11 +300,14 @@ impl App {
         let mut candidates: Vec<Vec<Item>> = Vec::new();
         for Step { captions, count_in, agent, map, performance } in steps {
             let mut items = vec![Item::named("group", "toolbar-start")];
+            let together = grouped(theme_skin) && ui.max_rect().width() >= STRIP_MIN_WIDTH;
             let start = ["browser", "tempo", "signature", "scale", "keys", "grid"]
                 .into_iter()
+                .filter(|id| !together || !STRIP.contains(id))
                 .chain(count_in.then_some(["count-in", "metronome"]).into_iter().flatten());
             items.extend(start.filter_map(|id| item(id, captions, performance)).map(|i| i.in_group(0)));
-            items.extend(["transport", "position"].into_iter().filter_map(|id| item(id, captions, performance)));
+            let middle = if together { &STRIP[..] } else { &STRIP[..2] };
+            items.extend(middle.iter().filter_map(|id| item(id, captions, performance)));
             let end = items.len();
             items.push(Item::named("group", "toolbar-end"));
             let shown = [("agents", agent), ("mapping", map), ("performance", true), ("views", true)];
@@ -287,7 +336,7 @@ impl App {
         actions: &mut Vec<Action>,
         (hovered_switch, underline): (&mut Option<View>, &mut Option<(Underline, Rect)>),
     ) {
-        let at = themed_toolbar::place(ui, module, laid);
+        let at = laid;
         let scope = crate::kit::element::TOOLBAR_MODULE.id(module).attribute("kind", module).enter();
         let mut module_ui = ui.new_child(egui::UiBuilder::new().id_salt(("toolbar", module)).max_rect(at));
         // A module that hides its overflow takes no input past its padding box either.
@@ -522,7 +571,17 @@ impl App {
                         *hovered_switch = Some(view);
                         painter.rect_stroke(at.expand(3.0), 0.0, theme::hairline(target), egui::StrokeKind::Inside);
                     }
-                    let color = motion::mix(color, shown_ink, widgets::hover(ui, &response));
+                    let on = self.shown == view;
+                    let face = crate::kit::element::BUTTON
+                        .attribute("kind", "view")
+                        .attr(crate::kit::element::Checked, on)
+                        .response(&response)
+                        .enter();
+                    let bounds = if label.is_some() { at.expand2(Vec2::new(4.0, 0.0)) } else { at };
+                    let bounds =
+                        Rect::from_center_size(bounds.center(), Vec2::new(bounds.width(), bounds.height().min(28.)));
+                    let color = widgets::hover_face(ui, painter, bounds, &face, &response, on, 4.0);
+                    let shown_ink = color;
                     let line = if let Some(galley) = label {
                         let size = galley.size();
                         let pos = Pos2::new(at.left(), at.center().y - size.y / 2.0);
@@ -595,7 +654,8 @@ impl App {
         let ink = scope.color();
         let text =
             Rect::from_min_max(rect.min + Vec2::new(PAD, 0.0), rect.max - Vec2::new(PAD + SIGNATURE_CHEVRON, 0.0));
-        widgets::text_in(painter, text, Align2::LEFT_CENTER, &shown, theme::ui_font(theme::TEXT), ink);
+        let caption = if current.is_none() && grouped(&crate::kit::skin::current()) { "Detect key" } else { &shown };
+        widgets::text_in(painter, text, Align2::LEFT_CENTER, caption, theme::ui_font(theme::TEXT), ink);
         widgets::chevron(painter, Pos2::new(rect.right() - PAD - 6.0, rect.center().y), false, ink);
         let (root, mode) = current.map_or((0, ScaleMode::Major), |scale| (scale.root(), scale.mode));
         let root_name = crate::interaction::key_name::pitch_class_name(root);
@@ -606,6 +666,11 @@ impl App {
             .width(SCALE_MENU)
             .show(|ui| {
                 crate::kit::menu::heading(ui, "Project scale");
+                if let Some(scale) = transport_key::suggestion(ui, self) {
+                    chosen = Some(Some(scale));
+                    ui.close();
+                }
+                crate::kit::menu::separator(ui);
                 crate::kit::menu::submenu(ui, &format!("Root: {root_name}"), current.is_some(), |ui| {
                     for class in 0..12u8 {
                         let name = crate::interaction::key_name::pitch_class_name(class);
@@ -631,7 +696,8 @@ impl App {
                     ui.close();
                 }
             });
-        response.on_hover_text("Project scale: the key and mode new MIDI clips take, and control surfaces sync to");
+        response
+            .on_hover_text("Project scale for new MIDI clips. Select an audio clip and open to detect its source key.");
         if let Some(scale) = chosen {
             let params = match scale {
                 Some(scale) => json!({ "root": scale.root_name(), "mode": scale.mode.name() }),

@@ -338,6 +338,10 @@ pub fn button_surface(
     radius: f32,
 ) {
     surface(painter, rect, el, response, on, fill, radius, None);
+    if response.has_focus() {
+        let edge = if on { el.color() } else { el.accent() };
+        painter.rect_stroke(rect.shrink(1.0), el.radius_or(radius), theme::hairline(edge), egui::StrokeKind::Inside);
+    }
 }
 
 /// The face of the button `el`, entered with `response`, in `rect`: its fill fading to the one it
@@ -934,7 +938,7 @@ pub fn centered_row(rect: Rect) -> egui::UiBuilder {
     egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center))
 }
 
-/// Closed choice fields show their surrounding surface; their menus retain normal styling: the
+/// Closed choice fields use the dropdown fill and radius; their menus retain normal styling: the
 /// rows take the `button` rules that reach them in the drop-down (`dropdown button`), not the
 /// field's own radius, border or fill (#1487). The chosen value stays on one line, as it did when egui laid the field out in a row of its
 /// own (before 0.37): a field given its width wraps "1 bar" otherwise. A field's own
@@ -961,7 +965,21 @@ pub fn combo_box<R>(
     };
     let response = ui
         .scope(|ui| {
-            transparent_control(ui);
+            let rest = el.background();
+            let hover = el.look_hovered(true).background();
+            let visuals = &mut ui.style_mut().visuals;
+            for (widget, hot) in [
+                (&mut visuals.widgets.inactive, false),
+                (&mut visuals.widgets.hovered, true),
+                (&mut visuals.widgets.active, true),
+                (&mut visuals.widgets.open, true),
+            ] {
+                widget.bg_stroke = Stroke::NONE;
+                widget.weak_bg_fill = if hot { hover } else { rest };
+                widget.bg_fill = widget.weak_bg_fill;
+                widget.corner_radius = el.radius_or(4.0).into();
+                widget.expansion = 0.0;
+            }
             arrow_color(ui);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let response = combo.show_ui(ui, |ui| {
@@ -2365,9 +2383,16 @@ pub fn check_box_named(
     let mark = Rect::from_center_size(Pos2::new(rect.left() + 6.0, rect.center().y), Vec2::splat(11.0));
     let el = BUTTON.attribute("kind", "check").response(&response).attr(Checked, on).enter();
     let edge = if response.has_focus() { el.accent() } else { el.border() };
-    painter.rect_stroke(mark, 0.0, theme::hairline(edge), egui::StrokeKind::Inside);
+    let radius = el.radius_or(3.0);
+    painter.rect_filled(mark, radius, el.background());
     if on {
-        painter.rect_filled(mark.shrink(2.5), 0.0, el.background());
+        let point = |x, y| mark.center() + Vec2::new(x, y);
+        let ink = Stroke::new(1.5, el.color());
+        painter.line_segment([point(-3., 0.), point(-1., 2.)], ink);
+        painter.line_segment([point(-1., 2.), point(3., -2.)], ink);
+    }
+    if !on || response.has_focus() {
+        painter.rect_stroke(mark, radius, theme::hairline(edge), egui::StrokeKind::Inside);
     }
     drop(el);
     let ink = super::element::LABEL

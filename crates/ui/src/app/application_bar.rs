@@ -35,16 +35,16 @@ pub(super) fn show(
     let button = desk.shrink2(egui::vec2(6.0, 3.0)).intersect(style_class.input_clip(whole));
     let response = widgets::button_area(ui, button, ui.scope_id().with("pressure-desk"), "Toggle Pressure AI")
         .on_hover_text("Show or hide the mix engineer (F10)");
-    let fill = if response.hovered() { [193, 250, 204] } else { [160, 228, 177] };
-    ui.painter().rect_filled(button, 4.0, egui::Color32::from_rgb(fill[0], fill[1], fill[2]));
-    widgets::text_in(
-        ui.painter(),
-        button,
-        Align2::CENTER_CENTER,
-        "AI   F10",
-        theme::ui_font(theme::TEXT),
-        egui::Color32::from_rgb(18, 36, 27),
-    );
+    let on = super::pressure::visible(ui.ctx());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle Pressure AI"));
+    let face = crate::kit::element::BUTTON
+        .attribute("kind", "assistant")
+        .attr(crate::kit::element::Checked, on)
+        .response(&response)
+        .enter();
+    let ink = widgets::hover_face(ui, ui.painter(), button, &face, &response, on, 4.0);
+    drop(face);
+    widgets::text_in(ui.painter(), button, Align2::CENTER_CENTER, "AI   F10", theme::ui_font(theme::TEXT), ink);
     if response.clicked() {
         super::pressure::toggle(ui.ctx());
     }

@@ -605,3 +605,41 @@ fn the_view_underline_is_cut_with_its_group() {
     assert!(plain.is_some_and(|width| width > 200.0), "{plain:?}");
     assert!(cut.is_some_and(|width| width < 60.0), "{cut:?}");
 }
+
+#[test]
+fn pressure_transport_moves_as_one_and_keeps_the_scale_available() {
+    let mut h = native_bar();
+    h.state_mut().app.set_session(Session::new(crate::demo::demo_project()), &[]);
+    h.state_mut().app.settings.theme = "pressure-night".into();
+    h.run();
+    let play = h.get_by_label("Play").rect();
+    let tempo = h.get_by_label("Tempo").rect();
+    start_edit(&mut h);
+    let strip = h.get_by_label("Move toolbar transport").rect();
+    assert!(strip.contains(play.center()) && strip.contains(tempo.center()));
+    assert!(h.query_by_label("Move toolbar scale").is_none());
+    let from = strip.center();
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    let to = from + Vec2::new(56., 0.);
+    h.hover_at(to);
+    h.step();
+    h.drop_at(to);
+    h.run();
+    h.get_by_label("Done").click();
+    h.run();
+    let delta = h.get_by_label("Play").rect().left() - play.left();
+    assert!(delta > 40.);
+    assert_eq!(delta, h.get_by_label("Tempo").rect().left() - tempo.left());
+    assert!(h.state().actions.is_empty());
+    for width in [1440., 777., 480.] {
+        h.set_size(Vec2::new(width, 240.));
+        h.run();
+        let play = h.get_by_label("Play").rect();
+        assert!(play.left() >= 0. && play.right() <= width);
+        assert!(!play.intersects(h.get_by_label("Tempo").rect()));
+    }
+    skin::configure(&skin::Skin::default());
+}

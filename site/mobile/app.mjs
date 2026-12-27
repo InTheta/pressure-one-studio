@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const say = message => $("message").textContent = message;
 const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
+let previousLevels;
 let rows = [], tracks = [], slot, revision, audio, playing, offset = 0, start;
 const duration = () => Math.max(0, ...tracks.map(t => t.buffer.duration));
 const position = () => playing ? audio.currentTime - start : offset;
@@ -25,6 +26,9 @@ function lock(message = "") {
   audio?.close();
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
+  previousLevels = undefined;
+  edit(false);
+  $("now").textContent = $("summary").textContent = "";
   dirty = busy = false;
   $("tracks").replaceChildren();
   $("projects").replaceChildren();
@@ -193,10 +197,19 @@ function changed() {
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
+function edit(open) {
+  $("desk").classList.toggle("editing", open);
+  $("edit").setAttribute("aria-expanded", String(open));
+  $("edit").textContent = open ? "Hide mixer" : "Edit mix";
+}
+$("edit").onclick = () => edit(!$("desk").classList.contains("editing"));
+
 function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   const next = mix.tracks.map(decode);
   pause(true);
   tracks = next;
+  previousLevels = undefined;
+  edit(false);
   slot = mix.slot;
   revision = mix.revision || "";
   $("title").value = mix.name;
@@ -204,6 +217,12 @@ function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   draw();
 }
 function draw() {
+  $("now").textContent = $("title").value || "Untitled mix";
+  $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
+    rows.length ? "Open a cloud mix or start a new one." : "Choose New to add your first stems.";
+  $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
+  $("balance").disabled = tracks.length < 2;
+  $("undo").disabled = !previousLevels;
   $("seek").max = duration();
   $("save").disabled = !tracks.length || !$("title").value.trim();
   $("remove").disabled = slot === undefined;
@@ -215,7 +234,7 @@ function draw() {
     card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button>Mute</button><button>Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
     card.querySelector("strong").textContent = track.name;
     const [remove, mute, solo] = card.querySelectorAll("button");
-    remove.onclick = () => run(() => { pause(true); tracks.splice(i, 1); changed(); draw(); });
+    remove.onclick = () => run(() => { pause(true); previousLevels = undefined; tracks.splice(i, 1); changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
       button.onclick = () => run(() => {
@@ -245,8 +264,13 @@ function draw() {
     return card;
   }));
 }
-$("title").oninput = () => { check(generation); changed(); };
-$("fresh").onclick = () => { if (discard()) run(() => setMix()); };
+$("title").oninput = () => {
+  check(generation);
+  $("now").textContent = $("title").value || "Untitled mix";
+  $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
+  changed();
+};
+$("fresh").onclick = () => { if (discard()) run(() => { setMix(); edit(true); }); };
 $("open").onclick = () => {
   if (discard()) run(async epoch => {
     const mix = await api("load", { slot: Number($("projects").value) });
@@ -254,19 +278,55 @@ $("open").onclick = () => {
     setMix(mix);
   });
 };
-$("save").onclick = () => run(async epoch => {
-  const target = slot ?? Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
-  if (target === undefined) throw Error("Eight mixes saved. Delete one to free up space.");
-  const result = await api("save", { slot: target, revision, name: $("title").value.trim(),
-    tracks: tracks.map(({ buffer, size, ...track }) => track) });
-  check(epoch);
-  revision = result.revision;
-  slot = target;
-  dirty = false;
-  await list(epoch);
-  say("Saved to your cloud.");
+$("balance").onclick = () => run(() => {
+  // Match RMS without raising the sum of absolute sample peaks above 0.95.
+  const stats = tracks.map(({ buffer }) => {
+    let energy = 0, peak = 0;
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const channel = buffer.getChannelData(c);
+      for (const sample of channel) {
+        energy += sample * sample;
+        peak = Math.max(peak, Math.abs(sample));
+      }
+    }
+    const rms = Math.sqrt(energy / (buffer.length * buffer.numberOfChannels));
+    return { peak, gain: rms ? Math.min(1.5, 0.125 / rms) : 0 };
+  });
+  const trim = 0.95 / Math.max(0.95, stats.reduce((sum, s) => sum + s.gain * s.peak, 0));
+  previousLevels = tracks.map(t => t.gain);
+  tracks.forEach((t, i) => { t.gain = Math.floor(stats[i].gain * trim * 100) / 100; });
+  changed();
+  draw();
+  say("Balance ready. Listen before saving.");
+});
+$("undo").onclick = () => run(() => {
+  if (!previousLevels) return;
+  tracks.forEach((t, i) => { t.gain = previousLevels[i]; });
+  previousLevels = undefined;
+  changed();
   draw();
 });
+
+$("save").onclick = () => save(false);
+$("copy").onclick = () => save(true);
+function save(copy) {
+  return run(async epoch => {
+    const target = (copy ? undefined : slot) ?? Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
+    if (target === undefined) throw Error("Eight mixes saved. Delete one to free up space.");
+    const title = $("title").value.trim();
+    const name = copy ? title.slice(0, 73) + " (copy)" : title;
+    const result = await api("save", { slot: target, revision: copy ? "" : revision, name,
+      tracks: tracks.map(({ buffer, size, ...track }) => track) });
+    check(epoch);
+    $("title").value = name;
+    revision = result.revision;
+    slot = target;
+    dirty = false;
+    await list(epoch);
+    say("Saved to your cloud.");
+    draw();
+  });
+}
 $("remove").onclick = () => {
   if (confirm("Permanently delete this cloud mix and discard its edits?")) run(async epoch => {
     await api("delete", { slot, revision });
@@ -294,6 +354,7 @@ $("files").onchange = () => {
       additions.push(decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }));
     }
     pause(true);
+    previousLevels = undefined;
     tracks.push(...additions);
     changed();
     draw();

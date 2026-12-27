@@ -196,6 +196,7 @@ fn main() -> ExitCode {
     ];
     let copied: Vec<String> =
         old_folders.into_iter().filter_map(|(old, new)| suhina_plugins::library::adopt_old_folder(old, new)).collect();
+    let first_start = settings_path().is_some_and(|path| matches!(path.try_exists(), Ok(false)));
     let (mut settings, mut settings_warnings) = load_settings();
     // The settings folder is named outside the settings (`data_folder`).
     settings.data_folder =
@@ -355,6 +356,15 @@ fn main() -> ExitCode {
         Box::new(move |cc| {
             // Agents' work and later starts' projects ask the window for a frame through it.
             let _ = repaint.set(cc.egui_ctx.clone());
+            // Choose only for a new profile. An existing settings file owns its theme, including
+            // an explicit choice of Suhina Studio.
+            if first_start {
+                settings.theme = match cc.egui_ctx.system_theme() {
+                    Some(eframe::egui::Theme::Light) => "pressure-night@light",
+                    _ => "pressure-night",
+                }
+                .into();
+            }
             suhina_ui::kit::theme::install(&cc.egui_ctx);
             // The graphics card's adapter, a lost device and its errors, and each frame's size, in
             // the trace; a lost device leaves the window blank instead of closing it.

@@ -189,9 +189,14 @@ fn invalid_model_blocks_run_inline_and_keeps_consent_at_narrow_widths() {
                     "{scale} {width} {rects:?}"
                 );
             }
+            let run = h.get_by_label("Run with OpenRouter").rect();
             h.state_mut().0.cli_options.as_mut().unwrap().custom = "vendor/model:free".into();
             h.run();
             assert!(!h.get_by_label("Run with OpenRouter").accesskit_node().is_disabled());
+            assert_eq!(run.size(), h.get_by_label("Run with OpenRouter").rect().size());
+            for rect in [rects[0], rects[1], rects[2], rects[5]] {
+                assert!((rect.height() - run.height()).abs() <= 1., "{scale} {width} {rect:?} {run:?}");
+            }
         }
     }
 }

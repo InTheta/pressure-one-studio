@@ -1,0 +1,16 @@
+{
+  "name": "Light",
+  "color-scheme": "light",
+  "values": {
+    "--ground": "#FFFFFF",
+    "--surface": "#F3F6F4",
+    "--ink": "#17201C",
+    "--tint": "#00603F",
+    "--highlight": "#983E12",
+    "--mint": "#00603F",
+    "--recording": "#C62A3B",
+    "--meter-hot": "#834900",
+    "--browser-icon-sample": "#0B6E9E",
+    "--browser-icon-instrument": "#6F45C4"
+  }
+}
