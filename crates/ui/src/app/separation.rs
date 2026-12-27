@@ -131,6 +131,7 @@ impl Manager {
                 self.confirm = false;
             }
         }
+        let mut reason = None;
         if let Some(model) = self.models.get(self.index) {
             let name = model["name"].as_str().unwrap_or_default();
             let id = model["id"].as_str().unwrap_or_default();
@@ -147,9 +148,16 @@ impl Manager {
                 }
                 self.confirm = true;
             }
-            if let Some(reason) = model["reason"].as_str() {
-                text(9, reason);
-            } else if self.target.is_some() && !self.confirm {
+            reason = model["reason"].as_str().filter(|s| !s.trim().is_empty()).or_else(|| {
+                if model["installed"] != true {
+                    Some("Model missing. Install its local manifest, then refresh.")
+                } else if model["usable"] != true {
+                    Some("Model unavailable. Check its files and refresh.")
+                } else {
+                    None
+                }
+            });
+            if reason.is_none() && self.target.is_some() && !self.confirm {
                 if button(
                     ui,
                     row(9),
@@ -171,7 +179,21 @@ impl Manager {
         if button(ui, half(row(7), true), "Refresh") {
             return Some(Choice::Refresh);
         }
-        text(8, &self.message);
+        // The fitted row can hide the file name or the reason at the end of an error.
+        let mut details = Vec::new();
+        for (i, line) in [(8, self.message.as_str()), (9, reason.unwrap_or_default())] {
+            if line.is_empty() {
+                continue;
+            }
+            text(i, line);
+            let response = ui.interact(row(i), Id::unique(("separation-error", i)), egui::Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, line));
+            response.on_hover_text(line);
+            details.push(line);
+        }
+        if !details.is_empty() && button(ui, row(10), "Copy error details") {
+            ui.ctx().copy_text(details.join("\n"));
+        }
         None
     }
 }
@@ -277,6 +299,42 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separation_errors_are_readable_and_unavailable_models_cannot_split() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let missing = "The model file weights/voice-model-large.onnx is missing. Check the local model folder.";
+        let incompatible = "The model cannot run in this version: models that work on a spectrogram (onnx_stft_mask) are not supported yet";
+        let state = Manager {
+            target: Some((1, 7)),
+            message: missing.into(),
+            models: vec![
+                json!({"id":"mask", "installed":true, "usable":false, "reason":incompatible}),
+                json!({"id":"gone", "installed":false, "usable":false, "reason":null}),
+                json!({"id":"band-splitter", "installed":true, "usable":true, "reason":null}),
+            ],
+            ..Default::default()
+        };
+        let mut harness = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(400., 420.)).build_ui_state(
+            |ui, state: &mut Manager| {
+                crate::kit::theme::install(ui.ctx());
+                let _ = state.draw(ui, ui.max_rect());
+            },
+            state,
+        );
+        harness.run();
+        harness.get_by_label(missing);
+        harness.get_by_label(incompatible);
+        harness.get_by_label("Copy error details");
+        assert!(harness.query_by_label("Separate stems").is_none());
+        harness.get_by_label("Next model").click();
+        harness.run();
+        harness.get_by_label("Model missing. Install its local manifest, then refresh.");
+        assert!(harness.query_by_label("Separate stems").is_none());
+        harness.get_by_label("Next model").click();
+        harness.run();
+        harness.get_by_label("Separate stems");
+    }
 
     #[test]
     fn separation_menu_targets_only_one_audio_clip() {
