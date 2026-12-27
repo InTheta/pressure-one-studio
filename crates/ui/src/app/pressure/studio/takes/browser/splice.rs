@@ -5,14 +5,65 @@
 use super::*;
 use std::{path::Path, sync::mpsc};
 
+fn samples(root: &Path) -> Option<PathBuf> {
+    ["Samples", "sounds"].into_iter().map(|name| root.join(name)).find(|p| p.is_absolute() && p.is_dir())
+}
+
+// The desktop client keeps one local settings file per profile. Never guess which
+// account is active, or inspect account state, logs or the sample database.
+fn configured_root(profiles: &Path) -> Option<PathBuf> {
+    use std::io::Read;
+    let mut settings = None;
+    for (i, entry) in std::fs::read_dir(profiles).ok()?.take(33).enumerate() {
+        if i == 32 {
+            return None;
+        }
+        let entry = entry.ok()?;
+        if entry.file_name().to_str()?.starts_with("user-") && entry.file_type().ok()?.is_dir() {
+            if settings.is_some() {
+                return None;
+            }
+            settings = Some(entry.path().join("settings.json"));
+        }
+    }
+    let path = settings?;
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(65537).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > 65536 {
+        return None;
+    }
+    let data: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let dir = data.get("splice_folder")?.as_str()?;
+    let root = PathBuf::from(dir);
+    (root.is_absolute() && !(cfg!(windows) && dir.starts_with(['\\', '/']))).then_some(root)
+}
+
 fn splice_dir(home: &Path) -> Option<PathBuf> {
-    let path = home.join("Splice").join("sounds");
-    (home.is_absolute() && path.is_dir()).then_some(path)
+    samples(&home.join("Documents/Splice")).or_else(|| samples(&home.join("Splice")))
 }
 
 pub(super) fn default_splice_dir() -> Option<PathBuf> {
+    if cfg!(windows)
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+        && let Some(root) = configured_root(&PathBuf::from(local).join("SpliceSettings/users/default"))
+        && let Some(dir) = samples(&root)
+    {
+        return Some(dir);
+    }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     splice_dir(Path::new(&std::env::var_os(home)?))
+}
+
+fn instrument_present(common: &Path) -> bool {
+    common.join("VST3/Splice/Splice INSTRUMENT.vst3/Contents/x86_64-win/Splice INSTRUMENT.vst3").is_file()
+}
+
+fn selection(path: PathBuf) -> Selection {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy().chars().take(80).collect();
+    Selection { stems: false, paths: vec![path], name }
 }
 
 struct Entry {
@@ -47,18 +98,23 @@ fn list(path: &Path) -> std::io::Result<Listing> {
 pub(super) struct Folder {
     root: PathBuf,
     current: PathBuf,
+    selected: Option<PathBuf>,
+    instrument: bool,
     pending: Option<mpsc::Receiver<std::io::Result<Listing>>>,
     listing: Option<Listing>,
 }
 
 impl Folder {
     pub(super) fn open(root: PathBuf, ctx: &egui::Context) -> Self {
-        let mut folder = Self { current: root.clone(), root, pending: None, listing: None };
+        let instrument =
+            cfg!(windows) && std::env::var_os("CommonProgramFiles").is_some_and(|p| instrument_present(Path::new(&p)));
+        let mut folder = Self { instrument, selected: None, current: root.clone(), root, pending: None, listing: None };
         folder.read(ctx);
         folder
     }
 
     fn read(&mut self, ctx: &egui::Context) {
+        self.selected = None;
         self.listing = None;
         let (tx, rx) = mpsc::channel();
         let path = self.current.clone();
@@ -161,13 +217,30 @@ impl Studio {
             return;
         }
         let relative = folder.current.strip_prefix(&folder.root).unwrap_or(Path::new(""));
-        ui.small(format!("Splice / sounds / {}", relative.display()));
+        let root = folder.root.file_name().unwrap_or_default().to_string_lossy();
+        ui.small(format!("Splice / {root} / {}", relative.display()));
+        if folder.instrument {
+            ui.small("INSTRUMENT VST3 found on disk").on_hover_text("Use the plug-in browser to scan and load it.");
+        }
         if !self.notice.is_empty() {
             ui.label(&self.notice);
         }
         if let Some(path) = folder.rows(ui, self.cueing.as_ref()) {
+            folder.selected = Some(path.clone());
             self.seek_from = 0.;
             self.cue = Some((self.cueing.as_ref() != Some(&path)).then_some(path));
+        }
+        if let Some(path) = &folder.selected {
+            ui.add(egui::Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate());
+            let ready = self.pending.is_none() && self.take_import.is_none() && self.library.staged.is_none();
+            let add = button_if(ui, "Review for library", ready)
+                .on_hover_text("Review a local copy before saving it as a take");
+            show_focus(ui, &add);
+            if add.clicked() {
+                self.library.staged = Some(selection(path.clone()));
+                self.library.splice = None;
+                self.stop_cue();
+            }
         }
     }
 }
@@ -199,6 +272,29 @@ mod tests {
         assert_eq!(listing.entries[0].path, sounds.join("Pack"));
         assert_eq!(listing.entries[1].path, sounds.join("A.WAV"));
         assert_eq!(fs::read(sounds.join("A.WAV")).unwrap(), b"original");
+        let modern = home.join("Documents/Splice/Samples");
+        fs::create_dir_all(&modern).unwrap();
+        assert_eq!(splice_dir(&home), Some(modern));
+        let profile = home.join("user-1");
+        fs::create_dir(&profile).unwrap();
+        let settings = profile.join("settings.json");
+        for invalid in ["{", "{}", r#"{"splice_folder":"relative"}"#] {
+            fs::write(&settings, invalid).unwrap();
+            assert_eq!(configured_root(&home), None);
+        }
+        fs::write(&settings, json!({"splice_folder":home}).to_string()).unwrap();
+        assert_eq!(configured_root(&home), Some(home.clone()));
+        fs::create_dir(home.join("user-2")).unwrap();
+        assert_eq!(configured_root(&home), None);
+        let staged = selection(sounds.join("A.WAV"));
+        assert_eq!(staged.name, "A");
+        assert!(!staged.stems);
+        assert_eq!(staged.paths, [sounds.join("A.WAV")]);
+        let bundle = home.join("VST3/Splice/Splice INSTRUMENT.vst3/Contents/x86_64-win");
+        fs::create_dir_all(&bundle).unwrap();
+        assert!(!instrument_present(&home));
+        fs::write(bundle.join("Splice INSTRUMENT.vst3"), []).unwrap();
+        assert!(instrument_present(&home));
         fs::remove_dir_all(home).unwrap();
     }
 }
