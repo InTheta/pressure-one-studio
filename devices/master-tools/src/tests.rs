@@ -197,3 +197,72 @@ fn rate_changes_clear_signal_history_and_snap_unfinished_automation_to_its_targe
         }
     }
 }
+
+#[test]
+fn sample_timed_automation_matches_single_frame_render_with_irregular_host_blocks() {
+    const FRAMES: usize = 8197;
+    let mut source = suhina_device_api::conformance::test_signal(FRAMES);
+    // Cross the gate hold time and exercise release, then restart on a transient.
+    source[2 * 600..2 * 3700].fill(0.00001);
+    source[2 * 3700] = 0.95;
+
+    for mode in MODES {
+        for rate in [44100.0, 96000.0] {
+            let render = |blocks: &[usize], automate: bool| {
+                let mut device = Processor::new(mode, rate).unwrap();
+                let mut audio = source.clone();
+                let mut pos = 0;
+                // Adjacent events retarget a ramp in flight. Split callbacks at
+                // each event without moving subsequent host block boundaries.
+                let mut events = [
+                    (31, 5, 0.2),
+                    (32, 5, 0.8),
+                    (127, 0, 0.2),
+                    (128, 1, 0.8),
+                    (511, 2, 0.2),
+                    (601, 4, 0.2),
+                    (3699, 3, 0.2),
+                    (3700, 2, 0.8),
+                    (3701, 0, 0.8),
+                    (4097, 5, 0.2),
+                    (6143, 1, 0.2),
+                ]
+                .into_iter()
+                .peekable();
+                for &size in blocks.iter().cycle() {
+                    let end = (pos + size).min(FRAMES);
+                    while pos < end {
+                        if let Some((_, index, fraction)) = events.next_if(|&(at, ..)| at == pos)
+                            && automate
+                        {
+                            let param = &device.info().params[index];
+                            device.set_param(index, param.min + fraction * (param.max - param.min));
+                        }
+                        let stop = events.peek().map_or(end, |&(at, ..)| at.min(end));
+                        let ctx = ProcessContext { playing: true, beat: pos as f64 * 2.0 / rate, ..Default::default() };
+                        device.process(&ctx, &mut audio[2 * pos..2 * stop]);
+                        pos = stop;
+                    }
+                    if pos == FRAMES {
+                        break;
+                    }
+                }
+                assert!(events.next().is_none());
+                audio
+            };
+            let reference = render(&[1], true);
+            assert!(reference.iter().all(|s| s.is_finite()));
+            assert!(reference != render(&[1], false), "automation did not change any sample");
+            for blocks in [&[128][..], &[1, 31, 257, 3, 1024, 19, 63, 511][..]] {
+                let output = render(blocks, true);
+                let mismatch = reference.iter().zip(output).position(|(a, b)| a.to_bits() != b.to_bits());
+                assert_eq!(
+                    mismatch,
+                    None,
+                    "{} at {rate} Hz with {blocks:?}",
+                    Processor::new(mode, rate).unwrap().info().id
+                );
+            }
+        }
+    }
+}
