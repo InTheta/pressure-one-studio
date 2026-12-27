@@ -210,6 +210,11 @@ automation lane (its painted range when the click falls in one) and an empty spo
 selected. Either opens the prompt in the F10 panel, whose **Prompt** and **Review** tabs keep
 the mix review one click away, or stays in Agents when that is open.
 
+Press Enter on **Focus on selection** to move to the first item. Up and Down wrap
+around the list. Home and End jump to the first and last items. Escape returns
+to the button without changing the selection. Press Enter on an item to set the
+focus and move to the request field.
+
 The prompt shows the focus with what a task can change there and a **Remove focus** button.
 Setting or removing a focus clears the approval. Each thread keeps its own.
 
