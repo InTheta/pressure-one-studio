@@ -2,11 +2,14 @@
 description: Clean-room specification for shared mastering DSP blocks in suhina-dsp: 3-band M/S stereo imager and 4x oversampled lookahead true-peak maximizer
 read_when: mastering dsp, stereo imager, multiband imager, bass mono, stereo correlation, true-peak maximizer, inter-sample peak, lookahead limiter
 type: spec
-status: draft
+status: accepted
 last_verified: 2026-12-27
 covers:
   - crates/dsp/src/imager.rs
   - crates/dsp/src/maximizer.rs
+  - devices/imager/**
+  - devices/maximizer/**
+  - crates/device-registry/tests/mastering.rs
 ---
 
 # Mastering DSP blocks
@@ -24,6 +27,28 @@ model and device layer:
 
 Both blocks pre-allocate all buffers in `new`, perform zero heap allocations, locks or I/O in
 `process_frame` and `reset`, and sanitize non-finite inputs and parameters without panicking.
+
+## Native inserts
+
+Choose **Stereo Imager** (`imager`) or **True Peak Maximizer** (`maximizer`) in the
+audio effects browser. Both work on tracks and Main. The generated parameter panels,
+`device.setParam` and `automation.addPoint` use the same parameter bank. For example,
+`device.add` with `{"track":"main","id":"maximizer"}` appends the maximizer to Main.
+For a final ceiling, place it after any effects that change level or stereo width.
+
+- The imager exposes `lowCrossover`, `highCrossover` and `bassMonoFrequency` in Hz,
+  `lowWidth`, `midWidth` and `highWidth` as ratios (1 means 100%), and the `bassMono`
+  toggle. Unity width preserves magnitude but the crossover changes phase.
+- The maximizer exposes `threshold` in dB, `ceiling` in dBTP, `release` in **seconds**
+  (0.001 to 2, default 0.05) and `character` as a ratio. The device converts release to
+  milliseconds for the block. The engine compensates 73 frames at 44.1 kHz or 78 at
+  48 kHz. The imager adds no frames.
+- The correlation and gain reduction readings are available on the native processors.
+  The generated controls do not display live meters.
+
+Project files store the device IDs, settings and automation lanes. Playback and export
+use the same registry factories. Preparing at a new sample rate preserves knob values
+and clears the filter and delay state.
 
 ## 3-Band M/S Stereo Imager (`imager`)
 
