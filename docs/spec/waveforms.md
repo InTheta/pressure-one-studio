@@ -1,12 +1,14 @@
 ---
 description: How waveforms are computed and drawn in clips, the browser's preview and the sample map's tooltips: peak levels with RMS, lanes per channel, the shape, samples close up, the dB scale, the frame budget
-read_when: waveform, peaks, RMS, waveform drawing, zoom, samples, stereo lanes, dB scale, clip waveform, preview waveform, sample map tooltip, frame budget
+read_when: waveform, peaks, RMS, waveform drawing, zoom, samples, stereo lanes, dB scale, clip waveform, preview waveform, sample map tooltip, frame budget, RGB waveform, frequency colors
 type: spec
 status: current
 last_verified: 2026-12-02
 covers:
   - crates/ui/src/kit/waveform.rs
   - crates/ui/src/kit/waveform/tests.rs
+  - crates/ui/src/kit/waveform/bands.rs
+  - crates/ui/src/app/clip_bands.rs
   - crates/ui/tests/waveforms.rs
 ---
 
@@ -76,6 +78,31 @@ The RMS of several buckets is the root of their mean square, weighted by frames.
 - **Colors.** A clip uses its track's color (paler while muted or disabled); the browser's
   preview uses `text.secondary` for the part played and `text.hint` for the rest; the map's
   tooltip `text.secondary`.
+
+## Frequency colors
+
+With **Settings › Arrangement › View › RGB waveforms** on (off by default), or the **Toggle RGB clip
+waveforms** button over the track headers, the Arrangement's audio clips draw each column in the color
+of what sounds there: red below 250 Hz, green up to 2.5 kHz, blue above, the bands and colors of
+[Main's waveform](arrangement-editing.md#mains-waveform). The shape, gain and fades are as above; only
+the color changes, and only on Arrangement clips.
+
+- **Bands.** Each file is split once by two Linkwitz-Riley crossovers into the mean square of each
+  band, left and right together, over the same stretches as its peaks (`LEVELS`). A column reads the
+  coarsest stretch that fits it, or the finest around it close up. The colors are mixed by those
+  squares, the middle counted 1.4 times and the treble 2.2 times as loud, as music falls toward the
+  treble.
+- **On the clip.** The body, name bar and selection color are left as they are. Each band's color
+  moves toward the ink that reads on the body under it, the selection's fill included, until it stands
+  out from it. A muted clip's colors step back into its body, and those under ARA notes dim. Silence
+  takes the plain ink.
+- **When.** The bands are worked out on a thread of their own, one file after another, while the
+  Arrangement shows them; until a file's are ready its clips keep the ink of **Waveform and note
+  color**. They are kept by the decoded audio itself for as long as it is loaded, so a trim, a gain
+  change or another tab costs nothing. Turned off, the thread stops.
+
+A file's bands describe the file, before the clip's gain, transpose and the track's devices. A 10-minute
+file at 44.1 kHz needs about 1.4 MB for them.
 
 ## Where
 

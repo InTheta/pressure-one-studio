@@ -1025,6 +1025,29 @@
       "docs/spec/arrangement-editing.md"
     ]
   },
+  "Arrangement/View/rgb_waveforms": {
+    "sourceFingerprint": "e2e98aba389489c1e115d2be11eed1b4257bad1d13d54717601cb385eac6433f",
+    "summary": "Color audio clips' waveforms by their low, middle and high frequencies.",
+    "description": "Draws each part of an Arrangement audio clip's waveform in the color of what sounds there: red below 250 Hz, green up to 2.5 kHz and blue above, mixed by how loud each is. The colors adjust so they read on the clip or selection color under them, which stay as they are. They describe the audio file, before the clip's transpose and the track's devices. Until a file has been analyzed in the background its clips keep the Waveform and note color. MIDI previews, ARA notes and the audio editor are unchanged, and so are the sound and the project. The three-bar button over the track headers is the same setting.",
+    "options": [
+      {
+        "name": "On",
+        "description": "Color audio clips' waveforms by frequency."
+      },
+      {
+        "name": "Off",
+        "description": "Draw waveforms in Waveform and note color. This is the default."
+      }
+    ],
+    "whenToChange": "Turn it on to find kicks, vocals or cymbals by eye, for example when lining up clips or choosing where to cut.",
+    "references": [
+      "crates/ui/src/settings/settings_rows.rs",
+      "crates/ui/src/settings/view_settings.rs",
+      "crates/ui/src/app/clip_bands.rs",
+      "crates/ui/src/kit/waveform/bands.rs",
+      "docs/spec/waveforms.md"
+    ]
+  },
   "Arrangement/View/waveform_color": {
     "sourceFingerprint": "6b6466ead857157205115c65ad9a48ddee3e8a9a54dbbc541ececdb2c21b5338",
     "summary": "Choose the color of Arrangement waveforms and note previews.",

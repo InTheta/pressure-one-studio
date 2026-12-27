@@ -105,6 +105,7 @@ impl App {
         self.arrangement.returns_hidden = returns_hidden;
         self.arrangement.waveform_zoom = waveform_zoom;
         self.arrangement.waveform_appearance = self.settings.view.waveform;
+        self.arrangement.rgb_waveforms = self.settings.view.rgb_waveforms;
         self.arrangement.audio_color_strength = self.settings.view.audio_color_strength;
         self.arrangement.header_color_strength = self.settings.view.header_color_strength;
         self.arrangement.header_width = header_width;

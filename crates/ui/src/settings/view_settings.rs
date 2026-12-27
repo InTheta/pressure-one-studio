@@ -230,6 +230,9 @@ pub struct ViewSettings {
     /// Which buttons the Arrangement's track headers show.
     pub track_buttons: TrackButtons,
     pub waveform: WaveformAppearance,
+    /// The Arrangement's audio clips draw their waveforms colored by frequency, over the color
+    /// `waveform` gives (its Toggle RGB clip waveforms button).
+    pub rgb_waveforms: bool,
     /// The audio editor's waveform in the theme's `clip-waveform` color; off, in the clip's
     /// color (its own, else its track's), as the Arrangement colors the clip.
     pub audio_editor_theme_waveform: bool,
@@ -394,6 +397,7 @@ impl Default for ViewSettings {
             track_sizes: super::track_sizes::TrackSizes::default(),
             track_buttons: TrackButtons::default(),
             waveform: WaveformAppearance::default(),
+            rgb_waveforms: false,
             audio_editor_theme_waveform: false,
             audio_editor_line_drag: false,
             automation: AutomationAppearance::default(),
@@ -534,6 +538,7 @@ selection_custom_color = {}
                 "liquid_panel_strength = {}\nliquid_track_strength = {}\nliquid_clip_strength = {}\n",
                 self.liquid.panels, self.liquid.tracks, self.liquid.clips,
             )
+            + &format!("rgb_waveforms = {}\n", if self.rgb_waveforms { "on" } else { "off" })
             + &format!("replace_clip = {}\n", if self.replace_clip { "on" } else { "off" })
             + &format!("stack_in_piano_roll = {}\n", if self.stack_in_piano_roll { "on" } else { "off" })
             + &format!(
@@ -590,6 +595,7 @@ selection_custom_color = {}
                     _ => self.bar_project_centered = on,
                 }
             }
+            ("rgb_waveforms", "on" | "off") => self.rgb_waveforms = value == "on",
             ("replace_clip", "on" | "off") => self.replace_clip = value == "on",
             ("take_crossfade", "custom") => self.take_crossfade = 0,
             ("take_crossfade", "10" | "20" | "40") => self.take_crossfade = value.parse().unwrap_or(10),

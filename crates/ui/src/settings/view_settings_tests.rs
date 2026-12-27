@@ -18,6 +18,7 @@ fn view_settings_survive_a_round_trip_through_the_settings_file() {
         track_sizes: super::super::track_sizes::TrackSizes::default(),
         track_buttons: TrackButtons { solo: false, cue: true, arm: false, monitor: false },
         waveform: WaveformAppearance { mode: WaveformColor::Custom, custom: egui::Color32::from_rgb(120, 210, 80) },
+        rgb_waveforms: true,
         automation: AutomationAppearance {
             mode: AutomationColor::Fixed,
             line: Some(egui::Color32::from_rgb(250, 200, 40)),

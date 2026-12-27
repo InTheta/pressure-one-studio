@@ -12,6 +12,7 @@ mod ara_cache;
 mod audio_settings;
 mod background;
 mod browser_panel;
+mod clip_bands;
 pub mod closing_dialog;
 mod color_window;
 mod control_bar;
@@ -628,6 +629,7 @@ pub struct App {
     rendering_ara: Option<RenderingAra>,
     ara_cache: ara_cache::Cache,
     main_waveform: main_waveform::Worker,
+    clip_bands: clip_bands::Worker,
     /// Which keys run which action, and whether that changed and should be saved.
     keymap: Keymap,
     keymap_changed: bool,
@@ -1037,6 +1039,7 @@ impl App {
             rendering_ara: None,
             ara_cache: ara_cache::Cache::default(),
             main_waveform: main_waveform::Worker::default(),
+            clip_bands: clip_bands::Worker::default(),
             keymap: Keymap::default(),
             keymap_changed: false,
             detail_showing: detail_view::Showing::Devices,
@@ -2015,6 +2018,7 @@ impl App {
         self.arrangement.returns_hidden = settings.view.returns_hidden;
         self.arrangement.waveform_zoom = settings.view.waveform_zoom as f32 / 100.0;
         self.arrangement.waveform_appearance = settings.view.waveform;
+        self.arrangement.rgb_waveforms = settings.view.rgb_waveforms;
         self.arrangement.audio_color_strength = settings.view.audio_color_strength;
         self.arrangement.header_color_strength = settings.view.header_color_strength;
         self.arrangement.header_buttons = settings.view.track_buttons;
@@ -4276,6 +4280,7 @@ impl App {
         self.poll_ara_render(ui.ctx());
         self.poll_ara_cache(ui.ctx());
         self.poll_main_waveform(ui.ctx());
+        self.poll_clip_bands(ui.ctx());
         self.frame_trace.mark("plug-in scan");
         self.poll_export(ui.ctx());
         self.frame_trace.mark("export");
@@ -5190,6 +5195,10 @@ impl App {
                             }
                             if self.arrangement.returns_hidden != self.settings.view.returns_hidden {
                                 self.settings.view.returns_hidden = self.arrangement.returns_hidden;
+                                self.settings_changed = true;
+                            }
+                            if self.arrangement.rgb_waveforms != self.settings.view.rgb_waveforms {
+                                self.settings.view.rgb_waveforms = self.arrangement.rgb_waveforms;
                                 self.settings_changed = true;
                             }
                             let zoom = (self.arrangement.waveform_zoom * 100.0).round() as u32;

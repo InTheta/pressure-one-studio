@@ -1289,9 +1289,13 @@ fn show_lanes(
             state.headers_left = !state.headers_left;
             ui.close();
         }
-        // The two switches' buttons again, for a header column too narrow for them.
+        // The switches' buttons again, for a header column too narrow for them.
         if menu::toggle(ui, "Timeline markers", !state.markers_hidden).clicked() {
             state.markers_hidden = !state.markers_hidden;
+            ui.close();
+        }
+        if menu::toggle(ui, "RGB clip waveforms", state.rgb_waveforms).clicked() {
+            state.rgb_waveforms = !state.rgb_waveforms;
             ui.close();
         }
         if menu::toggle(ui, "Main RGB waveform", state.main_waveform.open).clicked() {
@@ -1326,6 +1330,15 @@ fn show_lanes(
         let button = Rect::from_min_size(Pos2::new(x, resize.top()), Vec2::splat(side));
         if corner.contains_rect(button) && main_waveform::markers_button(ui, &painter, button, !state.markers_hidden) {
             state.markers_hidden = !state.markers_hidden;
+        }
+        // RGB clip waveforms' beside it, where the returns' button leaves room.
+        let away = if x < resize.left() { -(side + 2.0) } else { side + 2.0 };
+        let button = button.translate(Vec2::new(away, 0.0));
+        if corner.contains_rect(button)
+            && (!has_returns || corner.width() >= 260.0)
+            && main_waveform::clips_button(ui, &painter, button, state.rgb_waveforms)
+        {
+            state.rgb_waveforms = !state.rgb_waveforms;
         }
     }
     // The waveform zoom, on the corner's lower line: a waveform mark, a slider and its value.
