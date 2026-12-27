@@ -189,7 +189,7 @@ fn protected(s: &mut Session, id: u64) -> bool {
         })
     })
 }
-fn review(payload: Value) -> Result<Value, String> {
+pub(super) fn review(payload: Value) -> Result<Value, String> {
     use std::{
         io::Write,
         process::{Command, Stdio},

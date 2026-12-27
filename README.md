@@ -63,7 +63,7 @@ The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) 
 
 ### Connecting other music tools
 
-You can open, edit and export local projects without a Pressure One account. Sign in to individual services only when using their online features.
+You can open, edit and export local projects without a Pressure One account. Export remains free offline. The [optional email account](accounts/README.md) is in source and awaits service activation. Connected services still use their own sign-in.
 
 - [Splice](pressure-runtime/splice.md) — Browse synced WAVs, review a sample before saving it to the library, or import a WAV export from Create. Scan the INSTRUMENT VST3 in the plug-in browser. Splice manages installation and licensing.
 - [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.

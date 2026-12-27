@@ -21,6 +21,7 @@ mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
+mod account;
 pub mod export_dialog;
 mod exports;
 pub mod folder_drop_dialog;
@@ -516,6 +517,7 @@ struct SaveWorker {
 }
 
 pub struct App {
+    account: account::Account,
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
@@ -1023,6 +1025,7 @@ impl App {
             tempo_grab: None,
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
+            account: account::Account::default(),
             engineer: pressure::Engineer::for_desktop(),
             pressure_was_visible: false,
             revision: 0,
@@ -4626,6 +4629,7 @@ impl App {
             });
         }
         self.frame_trace.mark("menu bar");
+        self.account.draw(ui.ctx());
         if let Some(rect) = region(Region::Tabs) {
             let bar = crate::kit::element::PROJECT_TABS.enter();
             in_region(ui, rect, |ui| self.tab_row(ui, &bar, &mut actions));

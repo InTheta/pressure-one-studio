@@ -119,18 +119,17 @@ impl App {
         }
         help.push(Item::new("menu.checkUpdates", "Check for updates…").into());
         help.push(item("help.about", "About Suhina").into());
+        let mut options =
+            vec![item("settings.open", "Settings").into(), item("menu.separationModels", "Separation models…").into()];
+        if option_env!("PRESSURE_ACCOUNTS") == Some("1") {
+            options.push(Item::new("menu.account", "Pressure One account…").into());
+        }
         vec![
             Menu { title: "File", entries: file },
             Menu { title: "Edit", entries: edit },
             Menu { title: "View", entries: view },
             Menu { title: "Projects", entries: projects },
-            Menu {
-                title: "Options",
-                entries: vec![
-                    item("settings.open", "Settings").into(),
-                    item("menu.separationModels", "Separation models…").into(),
-                ],
-            },
+            Menu { title: "Options", entries: options },
             Menu { title: "Help", entries: help },
         ]
     }
@@ -148,6 +147,7 @@ impl App {
             "menu.collectAndSave" if has_project => self.collect_and_save(),
             "menu.addFaust" if has_project => self.ask_faust_device(None),
             "file.saveTemplate" if has_project => self.save_template(),
+            "menu.account" => self.account.show(),
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             "edit.undo" => actions.push(Action::new("edit.undo", json!({}))),

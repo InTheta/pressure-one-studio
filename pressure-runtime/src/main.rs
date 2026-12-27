@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pressure desktop worker and stdio source server. Never runs on the audio thread.
 #![forbid(unsafe_code)]
+mod account;
 mod agents;
 mod benchmark;
 mod library;
@@ -159,6 +160,7 @@ fn dispatch(v: &V) -> R<V> {
         "status" => Ok(
             json!({"cli_task_options":1,"router_task_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
+        "account" => Ok(account::dispatch(v)),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),
         "master_advice" => agents::master::ask(v),
