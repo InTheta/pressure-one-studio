@@ -3,7 +3,6 @@
 
 //! Local, per-playback review. Only read published monitors on the UI thread.
 use super::*;
-use suhina_engine::model::ChannelRole;
 
 #[derive(Default)]
 pub(super) struct Review {
@@ -11,6 +10,7 @@ pub(super) struct Review {
     previous: Option<(Instant, u64)>,
     hot_since: Option<Instant>,
     sustained: bool,
+    dismissed: bool,
     missed: u64,
     peak: f32,
 }
@@ -31,6 +31,7 @@ impl Review {
             }
             self.missed = self.missed.saturating_add(count.saturating_sub(old));
         } else {
+            self.dismissed = false;
             self.sustained = false;
             self.missed = 0;
             self.peak = 0.;
@@ -57,17 +58,20 @@ impl Review {
     fn finding(&self) -> String {
         let mut text = String::new();
         if self.sustained {
-            text.push_str("Renderer at or above 85% for at least 3 seconds. ");
+            text.push_str("Renderer load stayed at 85% or higher for 3+ seconds. ");
         }
-        if self.missed > 0 {
-            text.push_str(&format!("{} new missed plug-in deadlines. ", self.missed));
+        if self.missed == 1 {
+            text.push_str("One missed plug-in deadline. ");
+        } else if self.missed > 1 {
+            text.push_str(&format!("{} missed plug-in deadlines. ", self.missed));
         }
         if self.peak >= 1. {
             text.push_str(&format!(
-                "Main reached {:.2} dBFS. Lower the mix gain and check true peak on the export.",
+                "Main peaked at {:.2} dBFS. Trim the mix and recheck export true peak.",
                 20. * self.peak.log10()
             ));
         }
+        text.truncate(text.trim_end().len());
         text
     }
 }
@@ -93,37 +97,32 @@ impl Workspace {
         }
         let ready = self.task.is_none() && self.goal.trim().is_empty();
         let review = &self.review;
-        if review.owner == self.current && review.previous.is_none() {
+        if review.owner == self.current && review.previous.is_none() && !review.dismissed {
             let finding = review.finding();
             if !finding.is_empty() {
                 ui.strong("Last playback");
                 ui.label(&finding);
                 if review.sustained || review.missed > 0 {
-                    ui.label("Try a larger audio buffer and replay the same passage.");
-                    let p = s.project();
-                    if let Some(t) = p.tracks.iter().find(|t| {
-                        !t.folder
-                            && !t.frozen
-                            && !s.is_armed(t.id)
-                            && !p.tracks.iter().any(|other| other.parent == Some(t.id))
-                            && p.channel_of_track(t.id)
-                                .is_some_and(|c| c.role == ChannelRole::Regular && !c.devices.is_empty())
-                            && p.arrangement.lanes.iter().any(|l| l.track == Some(t.id) && !l.clips.is_empty())
-                    }) {
-                        ui.small(format!("One option to test is {}. Check cache space, then right-click the track and choose Freeze. Compare playback and choose Unfreeze to restore devices. Load is session-wide.",t.name));
-                    }
+                    ui.small("Session-wide readings. Increase the audio buffer and replay the same section.");
+                    ui.small(
+                        "To test a track, check cache space, disarm it and choose Freeze. Compare, then Unfreeze.",
+                    );
                 }
-                if review_button(ui, "Draft an explanation request", ready && s.project().main_channel().is_some())
+                if review_button(ui, "Dismiss playback summary", true)
+                    .on_hover_text("Hide this summary until the next playback.")
                     .clicked()
+                {
+                    self.review.dismissed = true;
+                } else if ready
+                    && s.project().main_channel().is_some()
+                    && review_button(ui, "Draft an explanation request", true).clicked()
                 {
                     self.prepare(
                         Focus::Track(TrackId::MAIN.0),
-                        format!("Explain these playback readings and suggest checks only. Do not edit. {finding}"),
+                        format!("Explain these session readings. Suggest checks only. Do not attribute load to a track or plug-in or edit the project. {finding}"),
                     );
                 }
-                if review_button(ui, "Dismiss playback summary", true).clicked() {
-                    self.review = Review::default();
-                }
+                ui.separator();
             }
         }
         self.recorded_set(ui, s, ready && self.goal.trim().is_empty())
@@ -181,5 +180,15 @@ mod tests {
         assert!(h.query_all_by_label("Last playback").next().is_none());
         assert!(h.state().0.task.is_none() && h.state().0.goal.is_empty());
         assert!(!h.state().1.can_undo());
+        let review = &mut h.state_mut().0.review;
+        review.update(owner, now + Duration::from_secs(2), None);
+        assert!(review.dismissed);
+        assert_eq!(review.finding(), "One missed plug-in deadline.");
+        review.update(owner, now + Duration::from_secs(3), Some((30., 46, 1.1)));
+        review.update(owner, now + Duration::from_secs(4), None);
+        h.run_steps(3);
+        h.get_by_label("Last playback");
+        assert_eq!(h.state().0.review.missed, 0);
+        assert!(h.state().0.review.finding().contains("dBFS"));
     }
 }

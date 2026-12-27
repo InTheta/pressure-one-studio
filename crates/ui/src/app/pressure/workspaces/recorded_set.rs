@@ -81,7 +81,11 @@ impl Workspace {
         let mut pick = None;
         let mut cue = None;
         let panel = ui.collapsing("Recorded set · marker edit", |ui| {
-            ui.small("Import a recording and add a marker. Check the beat grid first. Preview up to eight bars within the clip.");
+            if s.project().arrangement.markers.is_empty() {
+                ui.small("Import a recording, then add a marker on the timeline.");
+                return;
+            }
+            ui.small("Choose a marker to review up to eight bars. Check the beat grid first.");
             if !ready {
                 ui.small("Finish the active task or clear the draft first.");
             }
@@ -91,14 +95,23 @@ impl Workspace {
                     let row = ui.collapsing(label, |ui| {
                         let options = phrases(s.project(), m.beat);
                         if options.is_empty() {
-                            ui.small("No active audio clip here on an unfrozen track.");
+                            ui.small("Place the marker inside an enabled audio clip on an unfrozen track.");
                         }
                         for phrase in options {
                             let Some(track) = s.project().track(phrase.track) else { continue };
                             ui.push_id(phrase.clip, |ui| {
                                 ui.label(format!("{} · beats {:.2}–{:.2}", track.name, phrase.start, phrase.end));
-                                ui.small("Set the arrangement loop and play start, then press Play. Undo restores the loop.");
+
                                 let can_cue = s.player().is_some() && phrase.end <= 120000. && self.task.is_none();
+                                if can_cue {
+                                    ui.small("Moves play start and replaces the loop. Press Play to listen. Undo restores the loop.");
+                                } else if s.player().is_none() {
+                                    ui.small("Connect audio output to preview.");
+                                } else if phrase.end > 120000. {
+                                    ui.small("Preview ends beyond the transport limit.");
+                                } else {
+                                    ui.small("Wait for the active task to finish before previewing.");
+                                }
                                 if review_button(ui, "Set preview loop", can_cue).clicked() {
                                     cue = Some((phrase.start, phrase.end));
                                 }
@@ -106,10 +119,11 @@ impl Workspace {
                                 let label = if cuts == 0 {
                                     "Draft dropout"
                                 } else {
-                                    ui.small(format!("{cuts} cuts in one undo step. The source file stays intact."));
+                                    let noun = if cuts == 1 { "cut" } else { "cuts" };
+                                    ui.small(format!("Makes {cuts} {noun} now. Undo once to restore the clip. Source audio stays intact."));
                                     "Split and draft dropout"
                                 };
-                                ui.small("The draft asks to mute this passage. Audio stays enabled until you approve an edit.");
+                                ui.small("Review the mute request before sending. Drafting leaves audio enabled.");
                                 if s.is_armed(phrase.track) {
                                     ui.small("Disarm the track before editing.");
                                 } else if review_button(ui, label, ready).clicked() {
@@ -212,6 +226,8 @@ mod tests {
         h.get_by_label("Drop · beat 48.00").click();
         h.run_steps(20);
         assert_eq!(h.state().1.project().arrangement.lanes[0].clips.len(), 1);
+        h.get_by_label("Connect audio output to preview.");
+        h.get_by_label("Makes 2 cuts now. Undo once to restore the clip. Source audio stays intact.");
         let split = h.get_by_label("Split and draft dropout");
         assert!(split.rect().right() <= 310.);
         split.click();
