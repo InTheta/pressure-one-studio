@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+mod delivery;
 
 fn reading(v: &Value, key: &str) -> String {
     v[key].as_f64().map_or_else(|| "—".into(), |n| format!("{n:.2}"))
@@ -74,6 +75,11 @@ impl Master {
                         });
                     }
                 }
+            }
+            if !self.blind
+                && let Some(source) = data.sources.last()
+            {
+                delivery::show(ui, source, data.rate, data.delivery_channels, pair);
             }
             if pair {
                 let playing = self.playing();
