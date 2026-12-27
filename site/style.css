@@ -41,7 +41,7 @@ p{color:#45534f;font-size:clamp(17px,1.34vw,21px);letter-spacing:-.023em;max-wid
 .tabs button{color:#bdd3c9;border-radius:7px;font-size:13px;font-weight:750;padding:6px 14px}
 .tabs button[aria-pressed=true]{color:var(--ink);background:var(--mint)}
 .screen{position:relative;aspect-ratio:16/9;background:#081e20;overflow:hidden;border-radius:13px}
-canvas,video,#toggle{position:absolute;inset:0;height:100%;width:100%;display:block}
+canvas,#deck video,#toggle{position:absolute;inset:0;height:100%;width:100%;display:block}
 #toggle{display:flex;align-items:flex-end;justify-content:center;padding-bottom:5%}
 #start{background:var(--paper);color:var(--ink);padding:10px 18px;font-size:14px;font-weight:800;border-radius:30px;gap:8px;box-shadow:0 4px 22px #0003}
 #toggle:hover #start{background:var(--melon)}
@@ -110,7 +110,15 @@ h2{font-size:clamp(41px,4.2vw,66px)}
 .gallery{margin-top:52px;padding-top:44px;border-top:1px solid var(--line)}
 .gallery-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .gallery-head p{font-size:16px;max-width:54ch}
-.demo-links{display:flex;gap:10px;flex-wrap:wrap}
+#sessions,.reel{scroll-margin-top:32px}
+.session-reels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(18px,3vw,42px);margin-top:28px}
+.reel video{display:block;position:static;width:100%;height:auto;aspect-ratio:16/9;background:var(--deck);border-radius:16px}
+.reel>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 6px}
+.reel h4{font-size:24px;font-weight:800;letter-spacing:-.04em;margin:0}
+.reel small{font-size:14px;font-weight:650;letter-spacing:0;color:#45534f;margin-left:6px}
+.reel a{font-size:14px;font-weight:800;color:var(--green);padding:8px 0}
+.reel p{font-size:16px;max-width:55ch}
+@media(max-width:760px){.session-reels{grid-template-columns:1fr;gap:32px}}
 .demo-pill{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;min-height:42px;border-radius:11px;border:1px solid #98aaa0;background:#fbfaf5;color:var(--ink);font-size:14px;font-weight:750;text-decoration:none}
 .demo-pill:hover{background:#e2ece2;border-color:var(--green);color:var(--green)}
 .demo-pill svg{width:16px;height:16px;color:var(--green)}

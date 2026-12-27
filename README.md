@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
-  <a href="https://intheta.github.io/suhina-daw/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
+  <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
 [![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
@@ -19,34 +19,45 @@
 
 The video records the first Windows beta, then named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
 
+### Watch the other sessions
+
+[Play all three demos](https://www.pressureone.app/#sessions) in your browser. The two shorter films replay edits with rendered audio and a command timeline.
+
+| Session | Length | Listen for |
+| --- | --- | --- |
+| [Bring It](https://www.pressureone.app/#bring-it) | 1:04 | The bass pickup before the downbeat, then a vocal break and the return of the drums. |
+| [Orbit](https://www.pressureone.app/#orbit) | 0:49 | The drum fill just before the cut, and how the groove returns without losing the pickup. |
+
 ## Try it in two minutes
 
 1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
-2. Choose **2 min demo** to open *Night Signal* offline. No provider account, plug-in purchase or audio upload is needed.
+2. In the beta 2 ZIP, choose **2 min demo**. In the current source build, use **Help → Open Night Signal demo**. This opens six offline stems in a new tab. No account or upload is needed.
 3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
 ## Why Pressure One
 
-- **Pure Rust real-time engine.** Zero-allocation audio callback, lock-free graph swaps, one render path for live playback and offline WAV export, and native Windows WASAPI and ASIO support.
-- **Sandboxed out-of-process plug-in host.** CLAP, VST3 and VST2 plug-ins run in an isolated host process over shared-memory IPC, so a crashing plug-in never takes down your session.
-- **AI Agents & External MCP Bridge.** Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client with scoped approval. Newly built in source for the next beta: model presets, custom model IDs and reasoning effort (`low`/`medium`/`high`), a dedicated External MCP view with one-click Copy MCP config, per-song Idea Threads and a voice dictation focus helper.
-- **Timing, Key & Warp.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes. Newly built in source: pure-Rust Key + 24-key Camelot detection (`clip.beatGrid`) with tempo octave disambiguation.
-- **Mastering & Release Pack Delivery Preflight.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched A/B playback and sample-accurate delay compensation, while exported masters keep full level. Newly built in source: zero-allocation Rust `MultibandImager` and 4× oversampled `TruePeakMaximizer` DSP blocks, plus Release Pack Delivery Preflight (Streaming −14 LUFS, Apple −16 LUFS and Club −9 LUFS checks with true-peak and channel validation).
-- **Open stems & local sources (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK. Newly built in source: local Splice folder quick-connect, native 3-band split (`separation.splitBands`) and a pure-Rust `tract-onnx` local model registry (`separation.addModel`) for user-supplied GPL-compatible ONNX models with SHA-256 verification and zero bundled non-commercial weights.
-- **Themes.** Ships with `Suhina Studio` and CSS `.theme.suhina` support, plus an opt-in VS Code-inspired `Pressure Night` dark theme (`oklab` mixes, WCAG-tested contrast) newly built in source.
+**Keep the session editable.** Ask an agent to cut a vocal or automate a filter. Inspect the resulting clips and envelopes, adjust them by hand or undo the change. You control the scope of each task.
+
+**Work locally.** Record audio, load stems or import a project. The Rust engine handles playback and offline export. CLAP, VST3 and VST2 plug-ins run in a separate host process. You can save and export without a Pressure One login.
+
+**Compare what changed.** Switch between loudness-matched renders in Mastering. The preview level adjustment leaves the exported master at its original level.
 
 **Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). Pressure One includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
 
 *Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
 
-### In the source branch
+### What you can try in the source build
 
-The Windows beta 2 ZIP predates these controls. Build the editor and its matching worker from the same revision to try them.
+The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
+- **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
+- **Appearance.** Choose Pressure Night for a darker workspace. The editor keeps the existing theme by default.
+- **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
+- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The imager and maximizer are DSP components pending insert controls.
 - **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
-- **Local stem separation.** Stop playback, right-click one arrangement audio clip and choose **Separate stems…**. Install a local [model manifest](docs/spec/stem-separation.md), select the model and split. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
+- **Local stem separation.** Install a local [model manifest](docs/spec/stem-separation.md) under **Options → Separation models…**. Stop playback, right-click one arrangement audio clip, choose **Separate stems…** and select a model. Undo reverses the split in one step. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
 - **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
 
@@ -57,7 +68,7 @@ You can open, edit and export local projects without a Pressure One account. Sig
 - [Splice](pressure-runtime/splice.md) — Browse synced WAVs, review a sample before saving it to the library, or import a WAV export from Create. Scan the INSTRUMENT VST3 in the plug-in browser. Splice manages installation and licensing.
 - [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.
 
-### On the roadmap
+### Next on the roadmap
 
 1. **Mastering devices.** Expose the imager and maximizer DSP blocks as insertable devices, then check delay compensation and true peaks on exported audio.
 2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.

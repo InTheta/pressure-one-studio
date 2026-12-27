@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict'
 const $ = s => document.querySelector(s)
-const deck = $('#deck'), video = $('video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
+const deck = $('#deck'), video = $('#deck video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
 const seek = $('#seek'), pp = $('#pp'), mute = $('#mute')
 const knobs = [...document.querySelectorAll('.eq input')]
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -261,7 +261,7 @@ function stopPair() {
   $('#notice').textContent = 'Matched playback · EQ bypassed'
 }
 async function compare() {
-  video.pause()
+  for (const film of films) film.pause()
   const run = ++ticket
   playing = true
   $('#notice').textContent = 'Loading both versions…'
@@ -306,5 +306,23 @@ async function compare() {
 }
 sides.forEach((el,i) => el.onclick = () => { choose(i); if (!playing) compare() })
 audition.onclick = () => playing ? stopPair() : compare()
-video.addEventListener('play',stopPair)
+const films = [...document.querySelectorAll('video')]
+for (const film of films) {
+  if (film !== video) {
+    const unavailable = () => {
+      const link = film.closest('.reel').querySelector('a')
+      link.textContent = 'Download MP4 ↓'
+      const notice = film.closest('.reel').querySelector('p')
+      notice.setAttribute('role', 'status')
+      notice.textContent = 'Inline playback is unavailable. Use the MP4 link to watch this session.'
+    }
+    film.addEventListener('error', unavailable)
+    film.querySelector('source').addEventListener('error', unavailable)
+  }
+  film.addEventListener('play', () => {
+    if (film.paused) return
+    stopPair()
+    for (const other of films) if (other !== film) other.pause()
+  })
+}
 window.addEventListener('pagehide',stopPair)

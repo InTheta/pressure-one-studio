@@ -37,7 +37,7 @@ def build(video, output, domain=None):
         raise ValueError("Expected Pressure-One-Sunshine-Motel.mp4 from the beta 1 release")
     output.mkdir(parents=True, exist_ok=True)
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
-                 "Manrope-LICENSE.txt", "manrope.woff2"):
+                 "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
     for asset in ("codex.png", "suno.png", "agents.png", "master.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
