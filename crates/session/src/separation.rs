@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 use suhina_engine::AudioData;
 use suhina_model::{AudioRegion, Clip, ClipContent, ContentId, ContentLane, LaneData};
-use suhina_separation::{Audio, Backend, BandSplitter, ModelManifest, ModelRegistry, Weighting, separate};
+use suhina_separation::{Audio, Backend, BandSplitter, ModelRegistry, Weighting, separate};
 
 use crate::commands::{Args, named_arrangement_clip};
 use crate::editing::{free_path, sanitized};
@@ -65,9 +65,6 @@ pub(crate) fn models(session: &mut Session, _: &Value) -> Result<Value, CommandE
 
 pub(crate) fn add_model(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
     let path = Path::new(Args::new(params).text("path")?);
-    if ModelManifest::read(path).map_err(|e| e.to_string())?.id == BUILTIN {
-        return Err("band-splitter is reserved for the built-in model".into());
-    }
     let installed = session.models_registry()?.add_model(path).map_err(|e| e.to_string())?;
     Ok(json!({"model": installed.manifest.id}))
 }

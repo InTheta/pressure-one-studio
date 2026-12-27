@@ -592,3 +592,28 @@ mod onnx {
         assert!(OnnxBackend::load(&manifest, &folder.0).unwrap_err().0.contains("model.onnx"));
     }
 }
+
+#[test]
+fn htdemucs_preset_checks_the_published_graph_before_installing() {
+    let m = ModelManifest::parse(include_bytes!("htdemucs-4.json")).unwrap();
+    m.check_values().unwrap();
+    assert_eq!(m.architecture, Architecture::OnnxTimeDomain);
+    assert_eq!((m.sample_rate, m.channels, m.window, m.hop), (44_100, 2, 343_980, 257_985));
+    assert_eq!(m.stems.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["drums", "bass", "other", "vocals"]);
+    let source = Folder::new("htdemucs-preset");
+    let registry = ModelRegistry::new(source.0.join("models"));
+    let graph = source.0.join("htdemucs_fp16weights.onnx");
+    std::fs::write(&graph, b"not a model").unwrap();
+    assert!(matches!(registry.add_model(&graph), Err(RegistryError::Model(ManifestError::File { .. }))));
+    assert!(registry.add_model(&source.0.join("unrecognized.onnx")).is_err());
+    assert!(!registry.root().exists());
+}
+
+#[cfg(feature = "onnx")]
+#[test]
+fn htdemucs_rejects_runaway_peaks_without_clipping_legitimate_stems() {
+    let input = [0., 0.5, -0.3, 0.2];
+    assert!(onnx::check_demucs_levels(&input, &[0., -0.9, 1.1, 0.]).is_ok());
+    assert!(onnx::check_demucs_levels(&input, &[0., -5.46, 0.]).is_err());
+    assert!(onnx::check_demucs_levels(&input, &[3.75]).is_err());
+}

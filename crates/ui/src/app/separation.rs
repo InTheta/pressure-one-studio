@@ -43,6 +43,7 @@ pub(super) struct Manager {
 enum Choice {
     Close,
     Split,
+    Browse,
     Add,
     Remove,
     Refresh,
@@ -98,6 +99,14 @@ fn pair(ui: &mut Ui, left: &str, right: &str) -> (bool, bool) {
 }
 
 impl Manager {
+    pub(super) fn select_path(&mut self, path: String) {
+        if self.open && self.worker.is_none() {
+            self.path = path;
+            self.message.clear();
+            self.confirm = false;
+        }
+    }
+
     fn set_models(&mut self, models: Vec<Value>, added: Option<String>) {
         if added.is_some() {
             self.preferred = added;
@@ -254,11 +263,14 @@ impl Manager {
         let response =
             widgets::text_input(ui, egui::TextEdit::singleline(&mut self.path).desired_width((width - 12.).max(1.)));
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Local model file path"));
-        let (add, refresh) = pair(ui, "Install model", "Refresh");
+        let (browse, add) = pair(ui, "Browse…", "Install model");
+        if browse {
+            return Some(Choice::Browse);
+        }
         if add {
             return Some(Choice::Add);
         }
-        if refresh {
+        if button(ui, "Refresh", false) {
             return Some(Choice::Refresh);
         }
         if button(ui, "HTDemucs model card (Hugging Face)", false) {
@@ -327,6 +339,7 @@ impl App {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
+            Some(Choice::Browse) => self.ask_pick(super::PickField::SeparationModel),
             Some(Choice::Add) => state.refresh(Some(("separation.addModel", json!({"path":state.path.trim()})))),
             Some(Choice::Remove) => state.refresh(Some(("separation.removeModel", json!({"model":model})))),
             Some(Choice::Refresh) => state.refresh(None),
@@ -366,6 +379,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picking_a_model_only_fills_an_open_manager() {
+        let mut app = App::new();
+        let field = super::super::PickField::SeparationModel;
+        assert!(!field.folder());
+        assert_eq!(field.extensions(), ["onnx", "json"]);
+        app.separation.open = true;
+        app.set_picked(field, "htdemucs_fp16weights.onnx".into());
+        assert_eq!(app.separation.path, "htdemucs_fp16weights.onnx");
+        assert!(app.separation.worker.is_none());
+        app.separation.open = false;
+        app.set_picked(field, "manifest.json".into());
+        assert_eq!(app.separation.path, "htdemucs_fp16weights.onnx");
+    }
 
     #[test]
     fn separation_model_card_only_requests_a_browser_on_click() {

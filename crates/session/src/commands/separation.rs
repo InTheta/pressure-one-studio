@@ -21,8 +21,8 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "separation.addModel",
-        label: "Install a local separation model from its manifest",
-        params: &[param("path", ParamType::Path(PathKind::File), "Local model manifest")],
+        label: "Install a local separation model from a manifest or the supported HTDemucs ONNX file",
+        params: &[param("path", ParamType::Path(PathKind::File), "Local manifest.json or htdemucs_fp16weights.onnx")],
         kind: CommandKind::on(Target::Project, Effect::Change),
         run: crate::separation::add_model,
         policy: INSTALL,

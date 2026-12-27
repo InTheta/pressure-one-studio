@@ -2488,6 +2488,7 @@ impl App {
             }),
             PickField::IrFolder => Some(self.ir_folder()),
             PickField::FaustFile => Some(self.projects_folder()),
+            PickField::SeparationModel => None,
             PickField::TemplatesFolder | PickField::StartTemplate => Some(self.templates_folder()),
             PickField::SaveFolder => self.save_prompt.as_ref().and_then(|p| folder_of(&p.folder)),
             // The export dialog's file, opening in the folder its text names.
@@ -2575,6 +2576,10 @@ impl App {
                 if let Some(dialog) = self.export_dialog.as_mut() {
                     dialog.accept_pick(&path);
                 }
+                return;
+            }
+            PickField::SeparationModel => {
+                self.separation.select_path(text);
                 return;
             }
             PickField::FaustFile => {

@@ -27,6 +27,7 @@ use crate::shape::ModelShape;
 pub struct OnnxBackend {
     shape: ModelShape,
     model: Arc<TypedRunnableModel>,
+    htdemucs: bool,
 }
 
 impl std::fmt::Debug for OnnxBackend {
@@ -53,7 +54,10 @@ impl OnnxBackend {
         let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
         let shape = manifest.shape();
         let model = guarded("load the model", || build(&path, folder, &listed, &shape))?;
-        Ok(OnnxBackend { shape, model })
+        let preset =
+            ModelManifest::parse(include_bytes!("htdemucs-4.json")).map_err(|e| BackendError(e.to_string()))?;
+        let htdemucs = preset.files.first().is_some_and(|known| known.sha256 == file.sha256);
+        Ok(OnnxBackend { shape, model, htdemucs })
     }
 }
 
@@ -66,6 +70,11 @@ impl Backend for OnnxBackend {
         let shape = &self.shape;
         if input.len() != shape.input_len() || output.len() != shape.output_len() {
             return Err(BackendError("the window does not have the model's size".into()));
+        }
+        // The pinned export can amplify near-empty windows. Silence needs no inference.
+        if self.htdemucs && input.iter().all(|&v| v == 0.) {
+            output.fill(0.);
+            return Ok(());
         }
         guarded("run the model", || {
             let input = Tensor::from_shape(&[1, shape.channels, shape.window], input)?;
@@ -81,8 +90,26 @@ impl Backend for OnnxBackend {
                 *o = s;
             }
             Ok(())
-        })
+        })?;
+        if self.htdemucs {
+            check_demucs_levels(input, output)?;
+        }
+        Ok(())
     }
+}
+
+/// Reject runaway windows before overlap-add or writing any stem. This is a gross
+/// level sanity check, not a quality metric. Other models may intentionally apply gain.
+pub(crate) fn check_demucs_levels(input: &[f32], output: &[f32]) -> Result<(), BackendError> {
+    let peak = input.iter().fold(0_f32, |p, v| p.max(v.abs()));
+    let limit = (4. * peak).max(1.);
+    if output.iter().any(|v| v.abs() > limit) {
+        return Err(BackendError(
+            "HTDemucs produced an unusually loud stem. No stems were written. Try a longer passage or another model."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Runs `work`, with an error or a panic in the runtime as a [`BackendError`]. What a panic left
