@@ -10,6 +10,7 @@ mod platform;
 mod recover;
 mod rpc;
 mod soundcloud;
+mod t3;
 mod writing;
 use platform::{binary, sibling_cli};
 use serde_json::{Value as V, json};
@@ -161,6 +162,7 @@ fn dispatch(v: &V) -> R<V> {
             json!({"writing":writing::capabilities(),"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
         "account" => Ok(account::dispatch(v)),
+        "t3_send" => Ok(t3::submit(v)),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),
         "master_advice" => agents::master::ask(v),

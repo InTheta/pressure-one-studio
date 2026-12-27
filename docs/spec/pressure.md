@@ -25,6 +25,12 @@ channels are protected. One deliberate apply runs one undoable mixer command. Ex
 requires explicit consent and sends the typed request, protection flags, role labels, levels and numeric track identifiers.
 No browser, network or model is required to edit or review locally.
 
+## Handoff to T3 Code
+
+With agent access enabled, choose **Agents → MCP**. Enter the ID of an idle local T3 Code thread and a text prompt. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
+
+The worker uses the installed T3 command and passes the text on standard input. No project data, media or credentials are attached automatically. A successful handoff means the command accepted the message. Read the response in T3 Code and check the thread before repeating an uncertain send. The thread retains its own tools, permissions, model and billing. Editor focus does not restrict those tools. Avoid threads waiting for user input because a message can answer a pending question.
+
 ## Suno MCP
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
@@ -100,7 +106,7 @@ against replacement of the CLI or manipulation of local processes.
 Session or persistent consent covers other waiting connections with the same
 verified identity. Clear **Always allow Codex** in the Agents settings to
 prompt again for future connections. Disconnect a current connection in
-the control bar. Turning off agent access ends current connections and clears
+the **MCP** count menu on the control bar or **Options → MCP connections**. Each row shows a connection ID so clients with the same name can be disconnected separately. Turning off agent access ends current connections and clears
 session approval. File write permissions still apply independently.
 
 ## Arrangement versions in Pressure

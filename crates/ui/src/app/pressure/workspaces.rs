@@ -17,6 +17,7 @@ mod latency;
 mod live_rows;
 mod preview;
 mod remote;
+mod t3;
 mod tasks;
 mod threads;
 use super::studio::Action;
@@ -100,6 +101,7 @@ pub(in crate::app) struct Workspace {
     goal: String,
     threads: Threads,
     external: bool,
+    handoff: t3::Handoff,
     details: bool,
     pub(super) scope: bool,
     nudge: bool,
@@ -197,6 +199,11 @@ impl Workspace {
         }
         if self.external {
             self.copy_config(ui);
+            if self.access && self.preview_peak.is_none() {
+                self.handoff.draw(ui);
+            } else {
+                self.handoff.clear_approval();
+            }
         }
         if probe.clicked()
             && let Ok(info) = s.execute("project.info", &json!({}))

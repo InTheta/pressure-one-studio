@@ -72,7 +72,9 @@ fn an_agent_let_in_shows_in_the_control_bar_and_a_click_disconnects_it() {
     let mut app = demo_app();
     app.set_agents(vec![(5, "Claude Code".into())]);
     let mut harness = window(app);
-    harness.get_by_label("Disconnect Claude Code").click();
+    harness.get_by_label("MCP 1").click();
+    harness.run();
+    harness.get_by_label("Disconnect #5 · Claude Code").click();
     harness.run();
     assert_eq!(harness.state_mut().take_agent_disconnects(), vec![5]);
 }
@@ -151,7 +153,9 @@ fn remembering_allow_answers_later_agents_until_a_disconnect_or_the_last_project
     // Disconnecting forgets the remembered answer.
     harness.state_mut().set_agents(vec![(8, "Other agent".into())]);
     harness.run();
-    harness.get_by_label("Disconnect Other agent").click();
+    harness.get_by_label("MCP 1").click();
+    harness.run();
+    harness.get_by_label("Disconnect #8 · Other agent").click();
     harness.run();
     assert_eq!(harness.state_mut().take_agent_disconnects(), vec![8]);
     harness.state_mut().ask_agent(9, "Third agent".into());
@@ -297,4 +301,29 @@ fn turning_agents_off_forgets_a_remembered_decision() {
     harness.run();
     assert!(harness.query_by_label("Allow Later").is_some(), "the question is back");
     assert!(harness.state_mut().take_agent_answers().is_empty());
+}
+
+#[test]
+fn namesakes_share_a_compact_button_and_disconnect_by_id() {
+    let mut app = demo_app();
+    app.set_agents((1..=12).map(|id| (id, "Local MCP via codex.exe".to_owned())).collect());
+    let mut harness = window(app);
+    assert!(harness.query_by_label("Disconnect #2 · Local MCP via codex.exe").is_none());
+    harness.get_by_label("MCP 12").click();
+    harness.run();
+    let _ = harness.get_by_label("Disconnect #1 · Local MCP via codex.exe");
+    harness.get_by_label("Disconnect #2 · Local MCP via codex.exe").click();
+    harness.run();
+    assert_eq!(harness.state_mut().take_agent_disconnects(), vec![2]);
+}
+
+#[test]
+fn connections_menu_rechecks_ids_before_disconnect() {
+    let mut app = demo_app();
+    app.set_agents(vec![(12, "Local MCP".into())]);
+    let ctx = egui::Context::default();
+    app.run_menu_item("menu.disconnect.11", &ctx, &mut vec![]);
+    assert!(app.take_agent_disconnects().is_empty());
+    app.run_menu_item("menu.disconnect.12", &ctx, &mut vec![]);
+    assert_eq!(app.take_agent_disconnects(), vec![12]);
 }

@@ -180,12 +180,8 @@ impl App {
         };
         let mapping = widgets::text_width(ui, "Map", font.clone());
         let scale = scale_width(ui);
-        let agents: Vec<f32> = self
-            .agents
-            .iter()
-            .map(|(_, client)| widgets::text_width(ui, &format!("Disconnect {client}"), font.clone()))
-            .collect();
-        let agents_width = agents.iter().sum::<f32>() + PAD * agents.len().saturating_sub(1) as f32;
+        // One bounded control even when many clients share the same display name.
+        let agents_width = widgets::text_width(ui, "MCP 999+", font.clone()) + 18.0;
         let module = |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(control);
         let full =
             |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(height.max(1.0));
@@ -212,7 +208,7 @@ impl App {
                     (false, false) => return None,
                 },
                 "views" => views,
-                "agents" if !agents.is_empty() => agents_width,
+                "agents" if !self.agents.is_empty() => agents_width,
                 _ => return None,
             })
         };
@@ -531,26 +527,29 @@ impl App {
             }
             "agents" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
-                // Each agent the person let in (ADR 0028), lit; a click disconnects it.
-                let mut left = rect.left();
-                // Each a `button[kind="agent"]`: its ink, and under the pointer.
-                let lit = crate::kit::element::BUTTON.attribute("kind", "agent").look().color();
-                for (connection, client) in self.agents.clone() {
-                    let text = format!("Disconnect {client}");
-                    let galley = widgets::fitted(painter, &text, theme::ui_font(theme::TEXT), lit, 200.0);
-                    let size = galley.size();
-                    let at = Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(left + size.x, rect.bottom()));
-                    left = at.right() + PAD;
-                    let response = widgets::button_area(ui, at, Id::unique(("agent", connection)), text.clone());
-                    if response.clicked() {
-                        self.agent_disconnects.push(connection);
-                        self.status = Status::Done(format!("Disconnected {client}"));
-                    }
-                    let el = crate::kit::element::BUTTON.attribute("kind", "agent").response(&response).enter();
-                    let color = el.hover_fade(widgets::hover(ui, &response), Look::color);
-                    drop(el);
-                    widgets::paint_text(painter, Pos2::new(at.left(), at.center().y - size.y / 2.0), galley, color);
-                }
+                let count = self.agents.len();
+                let label = if count > 999 { "MCP 999+".to_owned() } else { format!("MCP {count}") };
+                let response =
+                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), &label, &label, false);
+                egui::Popup::menu(&response).id(response.id.with("connections")).width(310.0).show(|ui| {
+                    crate::kit::menu::heading(ui, "Connected agents");
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for (id, client) in &self.agents {
+                            let title = format!("Disconnect #{id} · {client}");
+                            let clicked = ui
+                                .push_id(*id, |ui| {
+                                    crate::kit::menu::entry(ui, &title, None, true).on_hover_text(&title).clicked()
+                                })
+                                .inner;
+                            if clicked {
+                                self.agent_disconnects.push(*id);
+                                self.status = Status::Done(format!("Disconnected {client}"));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                response.on_hover_text(format!("Manage {count} connected MCP clients"));
             }
             _ => {}
         }

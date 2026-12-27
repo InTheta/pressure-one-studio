@@ -28,6 +28,7 @@ impl Workspace {
                 let choice = choice_word(ui, face, label, self.external == external).on_hover_text(label);
                 show_focus(ui, &choice);
                 if choice.clicked() && self.external != external {
+                    self.handoff.clear_approval();
                     self.external = external;
                     self.consent = false;
                 }
