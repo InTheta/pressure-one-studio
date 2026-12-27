@@ -4,7 +4,7 @@
 //! The one part of a project a live task may change, picked from a right-click menu or from what
 //! is selected. The worker holds the task to it (`pressure-runtime/src/agents/focus.rs`).
 use super::super::studio::Action;
-use super::composer::cut_line;
+use super::composer::{ListKeys, cut_line, list_entry};
 use super::*;
 use suhina_engine::model::{Channel, Device, DeviceKind, Project};
 
@@ -33,19 +33,6 @@ pub(in crate::app) enum Focus {
         param: String,
         range: Option<(f64, f64)>,
     },
-}
-
-/// The widest name in the selection list. A longer one is cut in its middle.
-const LIST_NAME: f32 = 280.;
-
-fn list_key() -> egui::Id {
-    egui::Id::unique("focus-list-item")
-}
-
-/// Whether `id` is the item of the selection list that has the keys. The list can reach past the
-/// panel it was opened from, so where an item is does not say whose keys they are.
-pub(in crate::app::pressure) fn list_holds(ctx: &Context, id: egui::Id) -> bool {
-    ctx.data(|d| d.get_temp::<egui::Id>(list_key())) == Some(id)
 }
 
 const GONE: &str = "That part of the project is no longer there";
@@ -261,69 +248,21 @@ impl Workspace {
         let button = Action::Focus
             .draw(ui, ready)
             .on_disabled_hover_text("Select a track, a clip, a device or a time range first");
-        let opened = button.id.with("opened-by-keys");
-        let within = button.id.with("keys-in-list");
+        let keys = ListKeys::new(button.id);
         let shown = egui::Popup::menu(&button).show(|ui| {
-            let mut to = ui.data_mut(|d| d.remove_temp::<bool>(opened)).map(|_| 0);
-            let last = self.selected_parts.len().saturating_sub(1);
-            let mut items = Vec::new();
-            let font = crate::kit::theme::ui_font(crate::kit::theme::TEXT);
-            let room = LIST_NAME.min(ui.ctx().content_rect().width() - 80.).max(1.);
-            for (index, (label, params)) in self.selected_parts.iter().enumerate() {
-                let (face, cut) = crate::kit::table::middle_cut(ui.painter(), label, &font, room);
-                let mut item = crate::kit::menu::Entry::new(&face).chosen(false).named(label).show(ui);
-                if cut {
-                    item = item.on_hover_text(label);
-                }
-                show_focus(ui, &item);
-                if item.has_focus() {
-                    let keys = egui::EventFilter { vertical_arrows: true, ..Default::default() };
-                    ui.memory_mut(|m| m.set_focus_lock_filter(item.id, keys));
-                    let pressed = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-                    if pressed(egui::Key::ArrowDown) {
-                        to = Some(if index == last { 0 } else { index + 1 });
-                    } else if pressed(egui::Key::ArrowUp) {
-                        to = Some(index.checked_sub(1).unwrap_or(last));
-                    } else if pressed(egui::Key::Home) {
-                        to = Some(0);
-                    } else if pressed(egui::Key::End) {
-                        to = Some(last);
-                    }
-                }
-                if item.clicked() {
+            let mut entries = Vec::new();
+            for (label, params) in &self.selected_parts {
+                let entry = list_entry(ui, label, false);
+                if entry.clicked() {
                     self.focus_pick = Some(params.clone());
                     ui.close();
                 }
-                items.push(item);
+                entries.push(entry);
             }
-            if let Some(item) = to.and_then(|index| items.get(index)) {
-                item.request_focus();
-            }
-            // Escape takes the keys from the item before the list closes, and leaves them nowhere.
-            // Only another control that has them means they left the list.
-            if let Some(focused) = ui.memory(|m| m.focused()) {
-                let inside = items.iter().any(|item| item.id == focused);
-                ui.data_mut(|d| {
-                    d.insert_temp(within, inside);
-                    if inside {
-                        d.insert_temp(list_key(), focused);
-                    }
-                });
-            }
+            keys.inside(ui, &entries, 0);
         });
-        let open = shown.is_some();
-        if button.clicked()
-            && button.has_focus()
-            && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&button))
-        {
-            // The list takes the keys once it is laid out, in the next frame.
-            ui.data_mut(|d| d.insert_temp(opened, true));
-            ui.ctx().request_repaint();
-        }
-        // A pick does so at once, so the request can take them from the button in the next frame.
-        if (!open || self.focus_pick.is_some()) && ui.data_mut(|d| d.remove_temp::<bool>(within)) == Some(true) {
-            button.request_focus();
-        }
+        let popup = egui::Popup::default_response_id(&button);
+        keys.after(ui, &button, popup, shown.is_some(), self.focus_pick.is_some());
     }
 }
 
