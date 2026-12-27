@@ -93,6 +93,19 @@ impl Insight {
     }
 
     /// One line of the analysis: only what Suno reported.
+    pub(super) fn brief_notes(&self, current: &Value) -> Option<String> {
+        let source = current["audio_id"]
+            .as_str()
+            .or_else(|| current["suno"]["song_id"].as_str())
+            .or_else(|| current["suno"]["reference_audio_ids"][0].as_str());
+        if self.song.is_empty() || source != Some(self.song.as_str()) {
+            return None;
+        }
+        let mut facts = self.facts();
+        facts.extend(self.terms());
+        (!facts.is_empty()).then(|| format!("Suno source analysis: {}", facts.join(", ")))
+    }
+
     fn facts(&self) -> Vec<String> {
         let a = &self.analysis;
         let mut facts = Vec::new();

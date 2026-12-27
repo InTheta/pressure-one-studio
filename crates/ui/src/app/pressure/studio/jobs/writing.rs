@@ -35,7 +35,7 @@ pub(super) struct Writing {
 }
 
 /// A model ID as OpenRouter writes them ("vendor/model"), a fine-tuned one included.
-fn model_error(model: &str) -> Option<&'static str> {
+pub(super) fn model_error(model: &str) -> Option<&'static str> {
     if model.is_empty() {
         return None;
     }

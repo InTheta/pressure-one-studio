@@ -278,7 +278,7 @@ pub(super) fn payload(v: &V, id: &str) -> R<(&'static str, V)> {
     Ok((tool, args))
 }
 
-pub(super) fn validate(v: &V) -> V {
+pub(crate) fn validate(v: &V) -> V {
     match settings(v, true) {
         Ok(_) if v["operation"] == "upload" => jobs::review_upload(v),
         Ok(_) => json!({"ok":true,"message":"Ready for review."}),

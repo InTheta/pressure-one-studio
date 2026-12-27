@@ -144,6 +144,7 @@ impl Studio {
             }
             if !preparing {
                 ui.add_enabled_ui(!locked, |ui| {
+                    self.form_panel(ui);
                     let before = self.reviewed_request();
                     if self.jobs.suno {
                         self.suno_settings(ui);

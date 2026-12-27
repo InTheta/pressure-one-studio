@@ -166,6 +166,8 @@ fn dispatch(v: &V) -> R<V> {
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),
         "master_advice" => agents::master::ask(v),
+        "studio_form_check" => writing::form::check(v),
+        "studio_form" => writing::form::draft(v),
         "studio_writing" => writing::draft(v),
         "" | "review" => agents::ask(v, false),
         _ => library::dispatch(v),
@@ -215,7 +217,8 @@ fn main() -> R<()> {
                     return json!({"ok":false,"status":"failed","actions":"","receipts":[],"message":"Control interrupted. Inspect the project before repeating any edits.","request_id":v["request_id"],"project":v["project"],"provider":v["provider"]});
                 }
                 let msg = match v["op"].as_str() {
-                    Some("studio_writing") => "No complete writing draft. Check the selected provider and usage before making another request.",
+                    Some("studio_form_check") => "Invalid draft. Choose editable Suno, Lyria, video or sound JSON without actions, references or Max.",
+                    Some("studio_form" | "studio_writing") => "No complete writing draft. Check the selected provider and usage before making another request.",
                     Some("master_advice") => "No verified mastering proposal. Check the measured context, agent login and native parameter ranges.",
                     Some("studio_lyria") if key().is_err() => "Set your OpenRouter key before generating.",
                     Some("studio_lyria") => "No verified audio. Check OpenRouter usage before retrying.",

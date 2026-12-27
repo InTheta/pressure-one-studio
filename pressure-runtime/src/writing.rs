@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! One explicitly approved writing request. No project context or access to tools.
 use super::*;
+pub(super) mod form;
 
 pub(super) fn capabilities() -> V {
-    json!({"providers":["Codex","Claude Code","OpenRouter"],"models":true})
+    json!({"providers":["Codex","Claude Code","OpenRouter"],"models":true,"forms":true})
 }
 
 pub(super) fn draft(v: &V) -> R<V> {
@@ -50,7 +51,12 @@ fn request(v: &V, send: impl FnOnce(&str, V) -> R<V>) -> R<V> {
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= 2000)
         .ok_or("Enter a brief of up to 2000 characters")?;
+    let form_instruction;
     let (instruction, limit) = match v["field"].as_str() {
+        Some("form") => {
+            form_instruction = form::instruction(v)?;
+            (form_instruction.as_str(), 32000)
+        }
         Some("lyrics") => {
             ("Write original song lyrics for the brief, with plain section labels. Return only the lyrics.", 16_000)
         }
@@ -88,7 +94,14 @@ fn request(v: &V, send: impl FnOnce(&str, V) -> R<V>) -> R<V> {
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= limit && !s.contains('\0'))
         .ok_or("Invalid writing draft")?;
-    Ok(json!({"ok":true,"text":text,"model":model,"provider":provider}))
+    let mut result = json!({"ok":true,"text":text,"model":model,"provider":provider});
+    if v["field"] == "form" {
+        result["cost_usd"] = json!(response["usage"]["cost"].as_f64().filter(|cost| *cost >= 0.));
+        if provider == "OpenRouter" && response["model"].is_string() {
+            result["model"] = response["model"].clone();
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

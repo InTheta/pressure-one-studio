@@ -7,6 +7,7 @@ mod account;
 mod cards;
 mod connections;
 mod editor;
+mod form;
 mod insight;
 mod panel;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub(super) struct Jobs {
     suno: bool,
     editor: editor::Editor,
     writing: writing::Writing,
+    form: form::Form,
     insight: insight::Insight,
     layout: cards::Layout,
     validating: Option<Value>,
@@ -498,6 +500,7 @@ impl Studio {
                     }
                 }
             }
+            "studio_form" | "studio_form_check" => self.receive_form(v.clone())?,
             "studio_writing" => self.finish_writing(&v)?,
             "generation_quote" => {
                 let id = self.jobs.quoting.take().ok_or("No pending quote")?;

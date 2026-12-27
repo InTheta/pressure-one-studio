@@ -3,7 +3,7 @@
 mod audio;
 mod browser;
 mod collect;
-mod create;
+pub(super) mod create;
 mod insight;
 mod inventory;
 mod jobs;

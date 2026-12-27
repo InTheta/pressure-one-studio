@@ -702,6 +702,17 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if self.app.take_create_json_picker() {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Load Create draft JSON")
+                .set_parent(frame)
+                .add_filter("Create draft", &["json"])
+                .pick_file()
+            {
+                self.app.stage_create_json(&path);
+            }
+            ui.ctx().request_repaint();
+        }
         if let Some(stems) = self.app.take_studio_audio_picker() {
             let title = if stems { "Load a stem set" } else { "Load full tracks" };
             if let Some(paths) = rfd::FileDialog::new()
