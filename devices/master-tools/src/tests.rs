@@ -160,3 +160,40 @@ fn stereo_link_preserves_balance_and_polarity_across_render_block_sizes() {
         }
     }
 }
+
+#[test]
+fn rate_changes_clear_signal_history_and_snap_unfinished_automation_to_its_target() {
+    let ctx = ProcessContext { playing: true, ..ProcessContext::default() };
+    for mode in MODES {
+        let mut reused = Processor::new(mode, 44100.0).unwrap();
+        for rate in [96000.0, 48000.0, 192000.0, 44100.0] {
+            // Excite the filters, envelopes and gate hold, then switch rates
+            // only 17 frames into the 10 ms mix ramp.
+            reused.process(&ctx, &mut [0.8; 1024]);
+            reused.set_param(3, 0.003);
+            reused.set_param(5, 0.625);
+            reused.process(&ctx, &mut [0.7, -0.1].repeat(17));
+            reused.prepare(rate).unwrap();
+
+            let mut fresh = Processor::new(mode, rate).unwrap();
+            fresh.set_param(3, 0.003);
+            fresh.set_param(5, 0.625);
+            fresh.reset();
+            assert_eq!(reused.param(3), fresh.param(3));
+            assert_eq!(reused.param(5), fresh.param(5));
+
+            // Quiet first frames reveal stale gate hold. The following onset
+            // checks rate-dependent filters, attack coefficients and mix ramps.
+            for mix in [0.625, 1.0] {
+                let mut actual = [0.7, -0.1, -0.3, 0.5].repeat(1024);
+                actual[..64].fill(0.0001);
+                let mut expected = actual.clone();
+                fresh.set_param(5, mix);
+                reused.set_param(5, mix);
+                fresh.process(&ctx, &mut expected);
+                reused.process(&ctx, &mut actual);
+                assert!(actual == expected, "{} diverged after preparing at {rate} Hz, mix {mix}", fresh.info().id);
+            }
+        }
+    }
+}
