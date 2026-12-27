@@ -422,6 +422,28 @@ fn clip_waveforms_are_switched_to_frequency_colors_and_back() {
     harness.get_by_label("Arrangement view").click();
     harness.run();
     let label = "Clip Loop on Loop at bar 1";
+    // The boxes painted in the clip that are as wide as it, from the top down: its surfaces.
+    let surfaces = |h: &Harness<'static, App>| {
+        fn collect(shape: &egui::Shape, clip: egui::Rect, fills: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, clip, fills)),
+                egui::Shape::Rect(r)
+                    if clip.expand(0.5).contains_rect(r.rect)
+                        && r.rect.width() > clip.width() * 0.9
+                        && r.rect.height() > 4.0
+                        && r.fill.a() == 255 =>
+                {
+                    fills.push(r.fill);
+                }
+                _ => {}
+            }
+        }
+        let clip = h.get_by_label(label).rect();
+        let mut fills = Vec::new();
+        h.output().shapes.iter().for_each(|s| collect(&s.shape, clip, &mut fills));
+        fills
+    };
+    let body = surfaces(&harness)[0];
     let plain = waveform_inks(&harness, label);
     assert_eq!(plain.len(), 1, "one ink: {plain:?}");
 
@@ -435,6 +457,38 @@ fn clip_waveforms_are_switched_to_frequency_colors_and_back() {
     let blue = |c: &egui::Color32| c.to_array()[2] > c.to_array()[0].max(c.to_array()[1]);
     let colored = waveform_inks(&harness, label);
     assert!(colored.iter().any(red) && colored.iter().any(blue), "{colored:?}");
+    // Auto, on a compact track: one surface under the name and the waveform, the color the clip had.
+    use suhina_ui::settings::view_settings::RgbBacking;
+    let one_surface = |h: &Harness<'static, App>| surfaces(h).iter().all(|fill| *fill == body);
+    let set = |h: &mut Harness<'static, App>, backing: RgbBacking| {
+        let mut settings = h.state().settings().clone();
+        settings.view.waveform.backing = backing;
+        h.state_mut().set_settings(&ctx, settings);
+        h.run();
+    };
+    let resize = |h: &mut Harness<'static, App>, size: &str| {
+        h.get_by_label("Resize all tracks").click();
+        h.run();
+        h.get_by_label(size).click();
+        h.run();
+    };
+    assert!(one_surface(&harness), "{:?} on {body:?}", surfaces(&harness));
+    set(&mut harness, RgbBacking::Dark);
+    assert!(!one_surface(&harness), "Dark backing on a compact track too");
+    // Expanded, Auto has the dark plate, and Clip color still has none. The whole row in view.
+    harness.get_by_label("Hide returns").click();
+    harness.run();
+    resize(&mut harness, "Medium");
+    set(&mut harness, RgbBacking::Auto);
+    let height = harness.get_by_label(label).rect().height();
+    assert!(!one_surface(&harness), "Auto on an expanded track, {height} tall: {:?}", surfaces(&harness));
+    set(&mut harness, RgbBacking::Clip);
+    assert!(one_surface(&harness), "{:?} on {body:?}", surfaces(&harness));
+    let expanded = waveform_inks(&harness, label);
+    assert!(expanded.iter().any(red) && expanded.iter().any(blue), "{expanded:?}");
+    set(&mut harness, RgbBacking::Auto);
+    resize(&mut harness, "Small");
+    assert!(one_surface(&harness));
 
     // Selected, the body takes the selection's color and the bands still show on it.
     click_name_bar(&mut harness, label);
@@ -524,12 +578,53 @@ fn marker_lines_over_the_main_waveform_follow_a_dragged_flag() {
     assert_eq!(lines(&harness), [rest + 64.0], "let go");
 }
 
+/// Resize all is an icon while the view switch is, and words otherwise, with the same name and menu.
+#[test]
+fn resize_all_is_an_icon_or_words_as_the_view_switch_is() {
+    let mut harness = arrangement_app();
+    let words = |h: &Harness<'static, App>| {
+        fn says(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().any(says),
+                egui::Shape::Text(text) => text.galley.text() == "Resize all",
+                _ => false,
+            }
+        }
+        h.output().shapes.iter().any(|s| says(&s.shape))
+    };
+    for (icons, shown) in [(true, false), (false, true)] {
+        let mut settings = harness.state().settings().clone();
+        settings.view.view_icons = icons;
+        let ctx = harness.ctx.clone();
+        harness.state_mut().set_settings(&ctx, settings);
+        harness.run();
+        assert_eq!(words(&harness), shown, "icons: {icons}");
+        let button = harness.get_by_label("Resize all tracks").rect();
+        assert_eq!(button.width() < 40.0, icons);
+        // The tooltip says it in full either way.
+        harness.hover_at(button.center());
+        harness.run();
+        harness.run();
+        assert!(harness.query_all_by_label("Resize all tracks").count() >= 2, "icons: {icons}");
+        harness.get_all_by_label("Resize all tracks").next().unwrap().click();
+        harness.run();
+        harness.get_by_label(if icons { "Large" } else { "Small" }).click();
+        harness.run();
+        assert_eq!(harness.get_by_label("Track Drums").rect().height(), if icons { 104.0 } else { 40.0 });
+    }
+}
+
 /// The switches over the track headers stay in reach, clear of each other, at every width of the
 /// header column and on either side.
 #[test]
 fn the_corners_switches_show_at_every_header_width() {
-    for left in [false, true] {
+    for (left, icons) in [(false, true), (true, true), (false, false), (true, false)] {
         let mut harness = arrangement_app();
+        let mut settings = harness.state().settings().clone();
+        settings.view.view_icons = icons;
+        let ctx = harness.ctx.clone();
+        harness.state_mut().set_settings(&ctx, settings);
+        harness.run();
         if harness.state().arrangement().headers_left != left {
             harness.get_by_label("Ruler").click();
             let mut settings = harness.state().settings().clone();

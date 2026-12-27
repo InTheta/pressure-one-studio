@@ -911,7 +911,7 @@ Arrangement › Track sizes has Tiny, Compact, Small, Medium and Large defaults,
 tracks and returns. Each size has a tuning slider; Advanced offers directly editable pixel fields.
 Neighbouring sizes bound each slider, preserving strict order. The same presets are available
 through Resize all in the header corner beside the returns toggle and waveform zoom. Below
-210 px header width the returns toggle moves to the middle line to avoid overlap. Value-field
+260 px header width the returns toggle is a square "R" button on the same line. Value-field
 keyboard focus uses a neutral `text.secondary` outline. Ctrl/Cmd+wheel adjusts a value field;
 Alt+wheel remains available to zoom track heights.
 

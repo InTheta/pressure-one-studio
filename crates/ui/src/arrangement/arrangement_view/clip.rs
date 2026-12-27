@@ -1148,11 +1148,14 @@ pub(super) fn clip_box<'a>(
     };
     let mut envelope_place = None;
     // The envelope's ink: what reads on the clip's color, as its name does.
-    let envelope_ink = motion::mix(super::panel_surface(), rgb(clip.color), 0.82);
-    let envelope_ink = if FrequencySource::of(&state.clip_look(), clip, timeline).is_some() {
-        ink_on(waveform::bands::plate(envelope_ink, false))
-    } else {
-        ink_on(envelope_ink)
+    let envelope_ink = {
+        let body = motion::mix(super::panel_surface(), rgb(clip.color), 0.82);
+        let colored = FrequencySource::of(&state.clip_look(), clip, timeline).is_some();
+        let backing = state.waveform_appearance.backing;
+        move |rect: Rect| {
+            let plated = colored && backing.is_dark(rect.height());
+            ink_on(if plated { waveform::bands::plate(body, false) } else { body })
+        }
     };
     let result = match state.gesture.clip().copied() {
         Some(drag) if mine(&drag) && drag.target != lane.track => {
@@ -1205,7 +1208,7 @@ pub(super) fn clip_box<'a>(
                 rect: wave_area(rect),
                 origin: x_of(start),
                 beat_width: state.beat_width,
-                ink: envelope_ink,
+                ink: envelope_ink(rect),
                 site: "arrangement",
             });
             // An audio clip's edge dragged with Ctrl and Alt stretches its audio: drawn stretched
@@ -1231,7 +1234,7 @@ pub(super) fn clip_box<'a>(
                         rect: wave_area(rect),
                         origin: stretched(start),
                         beat_width: state.beat_width * factor as f32,
-                        ink: envelope_ink,
+                        ink: envelope_ink(rect),
                         site: "arrangement",
                     });
                     paint_clip(
@@ -1300,7 +1303,7 @@ pub(super) fn clip_box<'a>(
             rect: wave_area(rect),
             origin: rect.left(),
             beat_width: state.beat_width,
-            ink: envelope_ink,
+            ink: envelope_ink(rect),
             site: "arrangement",
         });
         // The envelope's own grid (1/16 until another is picked in the clip's menu), not the
@@ -1623,7 +1626,14 @@ pub(super) fn paint_clip(
     let selection_fill = if selected && !off { crate::kit::selection::fill(&own) } else { None };
     let fallback = selection_fill.unwrap_or_else(|| clip_body(surface, rgb(clip.color), strength, off, selected));
     let body = if off { own.computed_background_or(fallback) } else { own.background_or(fallback) };
+    let frequencies = FrequencySource::of(look, clip, timeline).filter(|_| wave_area(rect).height() >= 4.0);
+    // Drawn on a dark plate, or, on a compact lane, straight on the clip's color, as the setting says
+    // (RGB waveform background). Without a plate the clip is one surface, its name on the same color
+    // as its waveform; not on a muted track, whose clips keep their color in their names.
+    let plated = frequencies.is_some() && look.waveform_appearance.backing.is_dark(rect.height());
+    let one_surface = frequencies.is_some() && !plated && !(lane.mute && clip.enabled);
     let bar_fill = match selection_fill {
+        None if one_surface => body,
         Some(_) => {
             let own_body = clip_body(surface, rgb(clip.color), strength, false, false);
             name_bar_fill(own_body, surface, rgb(clip.color), strength, false, false)
@@ -1668,7 +1678,7 @@ pub(super) fn paint_clip(
     // A muted clip keeps its color down its leading edge, so it is still known by it.
     let line_ink = motion::mix(body, ink, 0.5);
     let edge_ink = if off || selection_fill.is_some() { rgb(clip.color) } else { line_ink };
-    if let Some(bar) = bar {
+    if let Some(bar) = bar.filter(|_| !one_surface || selection_fill.is_some()) {
         // A quiet divider ties the title to the stronger leading edge without framing the preview.
         painter.hline(
             (rect.left() + edge_width)..=rect.right(),
@@ -1691,10 +1701,9 @@ pub(super) fn paint_clip(
     // the clip's ink it was lost on a full clip, and placing an envelope point or an edit by eye
     // against the lanes' grid was guesswork.
     let lines = &look.grid;
-    // Frequency colors are drawn on a dark plate inside the body, whatever the clip's color: the
-    // name bar, the leading edge and a rim keep that color, or the selection's.
-    let frequencies = FrequencySource::of(look, clip, timeline).filter(|_| wave_area(rect).height() >= 4.0);
-    let plate = bar.filter(|_| frequencies.is_some()).map(|bar| {
+    // The plate is inside the body: the name bar, the leading edge and a rim keep the clip's color,
+    // or the selection's.
+    let plate = bar.filter(|_| plated).map(|bar| {
         let rim = if selection_fill.is_some() { 3.0 } else { 1.0 };
         let area = Rect::from_min_max(
             Pos2::new(rect.left() + edge_width, bar.bottom()),
@@ -1876,8 +1885,8 @@ pub(super) fn paint_clip(
                         (None, None) => [0.0; 3],
                     }
                 };
-                let inks = frequency_inks(ground, time_lit, off, ara_notes.is_some());
-                let colors = waveform::bands::column_colors(&columns, squares, |column| inks(column.x), wave_ink);
+                let inks = frequency_inks(ground, plated, time_lit, off, ara_notes.is_some());
+                let colors = waveform::bands::clip_colors(&columns, squares, inks, wave_ink);
                 waveform::paint_colored(&inside, &shape, colors);
             }
             None => waveform::paint(&inside, &shape, waveform::Colors::from(dim(color))),
@@ -1915,9 +1924,9 @@ pub(super) fn paint_clip(
             let columns = waveform::steady_columns(from, count, f64::from(from - anchor) * per_point, per_point, 1.0);
             let peak = |column: &waveform::Column| sound.between(column.from, column.to, clip.offset);
             let shape = sound_geometry(&columns, marks, waveform::scale(painter.ctx()), look.waveform_zoom, &peak);
-            let inks = frequency_inks(ground, time_lit, off, false);
+            let inks = frequency_inks(ground, plated, time_lit, off, false);
             let squares = |column: &waveform::Column| waveform::bands::squares(peak(column));
-            let colors = waveform::bands::column_colors(&columns, squares, |column| inks(column.x), wave_ink);
+            let colors = waveform::bands::clip_colors(&columns, squares, inks, wave_ink);
             let inside = painter.with_clip_rect(marks.intersect(painter.clip_rect()));
             waveform::paint_colored(&inside, &shape, colors);
         }
@@ -1935,9 +1944,10 @@ pub(super) fn paint_clip(
                 let row = keys.binary_search(&note.key).unwrap_or(0) as f32;
                 let y = marks.bottom() - (row + 0.5) / rows * marks.height();
                 let mark = Rect::from_min_size(Pos2::new(left, y - 1.0), Vec2::new(end - left, 2.0));
-                // Edged by the plate, so a note reads over the sound under it.
-                if let Some(plate) = plate {
-                    painter.rect_filled(mark.expand(1.0), 0.0, plate);
+                // Edged in what is under it, so a note reads over the sound under it.
+                if frequencies.is_some() {
+                    let lit = time_lit.filter(|(lit, _)| lit.x_range().contains(mark.center().x));
+                    painter.rect_filled(mark.expand(1.0), 0.0, lit.map_or(ground, |(_, fill)| fill));
                 }
                 painter.rect_filled(mark, 0.0, note_ink);
             }
@@ -2160,16 +2170,19 @@ fn plate_corners(radius: f32, edge: f32, rim: f32) -> egui::CornerRadius {
     egui::CornerRadius { nw: 0, ne: 0, sw: inside(edge.max(rim)), se: inside(rim) }
 }
 
-/// The bands' colors at each x of a clip drawn on `ground`: on the time selection's own fill where
-/// that is lit, a muted clip's stepped back into it, and dimmed under ARA notes.
+/// The bands' inks at each x of a clip on `ground`, a dark plate when `plated` and else its body: for
+/// the time selection's own fill where that is lit, a muted clip's stepped back into it, and dimmed
+/// under ARA notes.
 fn frequency_inks(
     ground: Color32,
+    plated: bool,
     time_lit: Option<(Rect, Color32)>,
     off: bool,
     under_notes: bool,
-) -> impl Fn(f32) -> [Color32; 3] {
+) -> impl Fn(f32) -> waveform::bands::ClipInks {
     let share = if off { 0.6 } else { 1.0 } * if under_notes { 0.75 } else { 1.0 };
-    let on = move |under: Color32| waveform::bands::colors_on(under).map(|band| motion::mix(under, band, share));
+    use waveform::bands::ClipInks;
+    let on = move |under: Color32| if plated { ClipInks::on_plate(under, share) } else { ClipInks::on(under, share) };
     let (plain, lit) = (on(ground), time_lit.map(|(lit, fill)| (lit.x_range(), on(fill))));
     move |x| match &lit {
         Some((range, inks)) if range.contains(x) => *inks,
@@ -3269,14 +3282,19 @@ pub(super) fn paint_live_take(
         let step = (take.peaks_end - take.start) / take.peaks.len() as f64;
         let ink =
             crate::kit::element::CLIP_WAVEFORM.look().own_color_or(crate::kit::element::name_ink()).gamma_multiply(0.8);
-        // By frequency as it comes in, on the plate a clip's is drawn on.
-        let plate = look.rgb.then(|| waveform::bands::plate(super::panel_surface(), false));
-        if let Some(plate) = plate {
-            let played =
-                Rect::from_x_y_ranges(egui::Rangef::new(rect.left() + 4.0, x_of(take.peaks_end)), body.y_range());
-            painter.rect_filled(played.intersect(rect.shrink(1.0)), 0.0, plate);
-        }
-        let inks = plate.map(waveform::bands::colors_on);
+        // By frequency as it comes in, on what the clip will have.
+        let inks = look.rgb.then(|| {
+            use waveform::bands::{ClipInks, plate};
+            let under = clip_body(super::panel_surface(), rgb(lane.color), look.audio_color_strength, false, false);
+            if !look.waveform_appearance.backing.is_dark(rect.height()) {
+                return ClipInks::on(under, 1.0);
+            }
+            let plate = plate(under, false);
+            let played = egui::Rangef::new(rect.left() + 4.0, x_of(take.peaks_end));
+            let area = Rect::from_x_y_ranges(played, body.y_range()).intersect(rect.shrink(1.0));
+            painter.rect_filled(area, 0.0, plate);
+            ClipInks::on_plate(plate, 1.0)
+        });
         let mut last = f32::NEG_INFINITY;
         for (i, peak) in take.peaks.iter().enumerate() {
             let x = x_of(take.start + i as f64 * step).round() + 0.5;
@@ -3288,8 +3306,8 @@ pub(super) fn paint_live_take(
             let half = body.height() / 2.0 * peak.clamp(0.0, 1.0);
             let ink = inks
                 .zip(take.bands.get(i))
-                .and_then(|(inks, squares)| waveform::bands::mix(*squares, inks))
-                .unwrap_or(ink);
+                .and_then(|(inks, squares)| inks.colors(*squares))
+                .map_or(ink, |colors| colors.peak);
             painter.vline(
                 x,
                 egui::Rangef::new(body.center().y - half, body.center().y + half.max(0.5)),

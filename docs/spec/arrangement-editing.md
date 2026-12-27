@@ -937,8 +937,8 @@ The waveform button in Main's row (Toggle Main RGB waveform, also in the menu of
 track headers) shows a lane under it with what Main plays along the whole arrangement. It is off in
 a project just opened. Each column is as tall as the largest level of either side there (0 dBFS fills
 the lane) and colored by what the sound is made of: red below 250 Hz, green from there to 2.5 kHz,
-blue above, mixed by the bands' levels. The colors are the same in every theme, on the dark plate
-clips' [frequency colors](waveforms.md#frequency-colors) are drawn on, tinted by the theme's panel. The
+blue above, mixed by the bands' levels. The colors are the same in every theme, on a dark plate
+tinted by the theme's panel. The
 markers show over it as faint lines and bands while their row does, a dragged one where it is held.
 
 It is an offline render of the project as it is heard, the one an export makes: Main's devices, the
@@ -1368,7 +1368,8 @@ preset heights, preserving other manual sizes.
 
 Resize all, beside Hide returns and waveform zoom above the track headers, sets every track
 and return to one of the five named heights (including hidden returns and folded children).
-It changes view state, not the project or its undo history. A track added later (the new tracks
+It is an icon, three tracks beside an arrow up and down, or the words, as Settings › Appearance ›
+View switch says. It changes view state, not the project or its undo history. A track added later (the new tracks
 a drop makes, say) comes in at that height too and zooms with the rest from there, as the lanes'
 zoom is set to it. Quick-expand restores the last expanded height or the customized Small
 height; collapse uses the customized Compact height. No Minimal size is offered.

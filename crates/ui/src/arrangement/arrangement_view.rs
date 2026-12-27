@@ -1311,11 +1311,18 @@ fn show_lanes(
     // A named, shared resize control beside returns and waveform zoom.
     // Narrow, the returns' button is a square like the switches, and all four share the line.
     let compact = corner.width() < 260.0;
-    let resize_width = (corner.width() - 72.0).clamp(24.0, 96.0);
+    let resize_width = if state.icons { 36.0 } else { (corner.width() - 72.0).clamp(24.0, 96.0) };
     let resize_x = if state.headers_left { corner.right() - 6.0 - resize_width } else { corner.left() + 6.0 };
     let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(resize_width, 18.0)).intersect(corner);
     let response = widgets::button_area(ui, resize, Id::unique("arrangement-resize-all"), "Resize all tracks");
-    widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
+    if state.icons {
+        widgets::subtle_dropdown(ui, &painter, resize, &response, "", panel_surface());
+        let glyph = Pos2::new(resize.left() + 10.0, resize.center().y - 0.5);
+        main_waveform::resize_all_glyph(&painter, glyph, theme::text_on(panel_surface()));
+    } else {
+        widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
+    }
+    let response = response.on_hover_text("Resize all tracks");
     egui::Popup::menu(&response).show(|ui| {
         for size in TrackSize::ALL {
             let height = f32::from(state.sizes.height(size));

@@ -37,11 +37,52 @@ impl WaveformColor {
 pub struct WaveformAppearance {
     pub mode: WaveformColor,
     pub custom: egui::Color32,
+    /// What clips colored by frequency are drawn on.
+    pub backing: RgbBacking,
+}
+
+/// What an Arrangement clip's frequency colors are drawn on (Settings › Arrangement › View › RGB
+/// waveform background).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RgbBacking {
+    /// The clip's own color on a compact lane, the dark plate on an expanded one.
+    #[default]
+    Auto,
+    /// The clip's own color.
+    Clip,
+    /// The dark plate.
+    Dark,
+}
+
+impl RgbBacking {
+    /// The height from which a clip counts as expanded: between the Small and the Medium track.
+    pub const EXPANDED: f32 = 52.0;
+
+    /// Whether a clip `height` points tall has the dark plate.
+    pub fn is_dark(self, height: f32) -> bool {
+        match self {
+            Self::Auto => height >= Self::EXPANDED,
+            Self::Clip => false,
+            Self::Dark => true,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Clip => "clip",
+            Self::Dark => "dark",
+        }
+    }
 }
 
 impl Default for WaveformAppearance {
     fn default() -> Self {
-        Self { mode: WaveformColor::Theme, custom: egui::Color32::from_rgb(232, 228, 221) }
+        Self {
+            mode: WaveformColor::Theme,
+            custom: egui::Color32::from_rgb(232, 228, 221),
+            backing: RgbBacking::default(),
+        }
     }
 }
 
@@ -594,6 +635,7 @@ selection_custom_color = {}
                 self.liquid.panels, self.liquid.tracks, self.liquid.clips,
             )
             + &format!("rgb_waveforms = {}\n", if self.rgb_waveforms { "on" } else { "off" })
+            + &format!("rgb_waveform_background = {}\n", self.waveform.backing.name())
             + &format!("replace_clip = {}\n", if self.replace_clip { "on" } else { "off" })
             + &format!("stack_in_piano_roll = {}\n", if self.stack_in_piano_roll { "on" } else { "off" })
             + &format!(
@@ -651,6 +693,9 @@ selection_custom_color = {}
                 }
             }
             ("rgb_waveforms", "on" | "off") => self.rgb_waveforms = value == "on",
+            ("rgb_waveform_background", "auto") => self.waveform.backing = RgbBacking::Auto,
+            ("rgb_waveform_background", "clip") => self.waveform.backing = RgbBacking::Clip,
+            ("rgb_waveform_background", "dark") => self.waveform.backing = RgbBacking::Dark,
             ("replace_clip", "on" | "off") => self.replace_clip = value == "on",
             ("take_crossfade", "custom") => self.take_crossfade = 0,
             ("take_crossfade", "10" | "20" | "40") => self.take_crossfade = value.parse().unwrap_or(10),

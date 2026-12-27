@@ -360,6 +360,9 @@ pub struct ArrangementViewState {
     /// Clips show their sound colored by frequency (Toggle RGB clip waveforms): as their track plays
     /// it once [`Self::main_waveform`] has it, until then by what is in an audio clip's file.
     pub rgb_waveforms: bool,
+    /// The corner's Resize all is an icon rather than words (Settings › Appearance › View switch). The
+    /// window sets it.
+    pub icons: bool,
     /// This frame's grid lines, as clips draw them through their bodies: (x, is a bar line).
     pub(crate) clip_grid: std::sync::Arc<Vec<(f32, bool)>>,
     pub header_color_strength: u8,
@@ -490,6 +493,7 @@ impl Default for ArrangementViewState {
             waveform_appearance: crate::settings::view_settings::WaveformAppearance::default(),
             audio_color_strength: 82,
             rgb_waveforms: false,
+            icons: true,
             clip_grid: std::sync::Arc::default(),
             header_color_strength: 82,
             header_buttons: crate::settings::view_settings::TrackButtons::default(),

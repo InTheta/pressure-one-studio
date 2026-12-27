@@ -13,7 +13,9 @@ use crate::kit::selection::SelectionColor;
 use crate::settings::settings_view::{ADVANCED, Role};
 use crate::settings::settings_view::{Entry, Page, block, row};
 use crate::settings::track_sizes::TrackSize;
-use crate::settings::view_settings::{AutomationColor, BrowserView, DetailLayout, FolderDrop, WaveformColor};
+use crate::settings::view_settings::{
+    AutomationColor, BrowserView, DetailLayout, FolderDrop, RgbBacking, WaveformColor,
+};
 use crate::settings::{
     AtStart, DeviceLayout, EditorPlacement, FreezeSpace, Graphics, MixerControls, NoteSpelling, OnOpen, PianoKeyNames,
     PianoKeyStyle, PianoRollTop, PlayFrom, Side, StopReturn, ToolbarSize, WarpMode,
@@ -524,6 +526,20 @@ pub(crate) static ROWS: &[Entry] = &[
         "Clips and waveforms are colored by their low, middle and high frequencies",
         &["rgb_waveforms"],
         |cx, r| cx.on_off(r, |s| &mut s.view.rgb_waveforms),
+    ),
+    row(
+        Page::Arrangement,
+        "View",
+        "RGB waveform background",
+        "What RGB waveforms are drawn on inside clips, by the track's height with Auto",
+        &["rgb_waveform_background"],
+        |cx, r| {
+            cx.choose(
+                r,
+                &[("Auto", RgbBacking::Auto), ("Clip color", RgbBacking::Clip), ("Dark backing", RgbBacking::Dark)],
+                |s| &mut s.view.waveform.backing,
+            )
+        },
     ),
     row(
         Page::Arrangement,

@@ -99,10 +99,20 @@ the treble.
   colors of its file: each is split once by two Linkwitz-Riley crossovers into the mean square of each
   band, over the same stretches as its peaks (`LEVELS`), on a worker, and kept with them. A 10-minute
   file at 44.1 kHz needs about 1.4 MB.
-- **On the clip** they are drawn on a dark plate tinted by the clip's color, so they show at their full
-  strength on a clip of any color. The name bar, the leading edge and a rim keep the clip's color, or
-  the selection's. Notes, fades and the gain envelope take an ink that reads on the plate. A muted
-  clip's colors step back, and those under ARA notes dim.
+- **On the clip**, Settings › Arrangement › View › **RGB waveform background**
+  (`rgb_waveform_background` in `settings.txt`) says what they are drawn on:
+  - **Auto** (`auto`, the default): the clip's color on a clip less than 52 points tall, as on Tiny,
+    Compact and Small tracks, and the dark backing on a taller one.
+  - **Clip color** (`clip`): the clip's color, or the selection's, runs on under the waveform as it
+    does under the name, one surface with no divider. Each band's color moves toward the ink that
+    reads on it until its contrast is 3:1, deep red, green and blue on a bright clip and light ones
+    on a dark clip; a mix of them reads as well. The peaks are solid and the RMS band a step nearer
+    the ink.
+  - **Dark backing** (`dark`): a dark plate tinted by the clip's color, where they show at their full
+    strength. The name bar, the leading edge and a rim keep the clip's color, or the selection's.
+
+  Notes over them are edged in what is under them, and notes, fades and the gain envelope take an ink
+  that reads on it. A muted clip's colors step back, and those under ARA notes dim.
 - **A take being recorded** is colored as it comes in, by the recording thread.
 - **The audio editor, the browser's preview and the sample map's tooltip** take the colors of the
   file, moved toward the ink that reads on their background until they stand out; in the browser the

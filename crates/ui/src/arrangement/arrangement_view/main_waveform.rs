@@ -63,7 +63,7 @@ fn band_color(peak: BandPeak) -> Color32 {
     Color32::from_rgb(part(r), part(g), part(b))
 }
 
-/// What the lane is drawn on: the dark plate of the clips' waveforms, tinted by the theme's `panel`.
+/// What the lane is drawn on: a dark plate tinted by the theme's `panel`.
 /// The bands' bright colors were lost on a light theme's panel.
 fn lane_ground(panel: Color32) -> Color32 {
     bands::plate(panel.to_opaque(), false)
@@ -187,6 +187,20 @@ pub(super) fn waveform_button(ui: &Ui, painter: &egui::Painter, rect: Rect, on: 
         painter.vline(c.x + dx, c.y - half..=c.y + half, Stroke::new(1.3, ink));
     }
     clicked
+}
+
+/// The glyph of the corner's Resize all: three tracks, and an arrow up and down beside them.
+pub(super) fn resize_all_glyph(painter: &egui::Painter, center: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.3, ink);
+    for dy in [-5.0, 0.0, 5.0] {
+        painter.hline(center.x - 7.0..=center.x - 0.5, center.y + dy, stroke);
+    }
+    let x = center.x + 4.5;
+    painter.vline(x, center.y - 5.5..=center.y + 5.5, stroke);
+    for (tip, back) in [(-6.0, 2.8), (6.0, -2.8)] {
+        let tip = Pos2::new(x, center.y + tip);
+        painter.add(egui::Shape::line(vec![tip + Vec2::new(-2.8, back), tip, tip + Vec2::new(2.8, back)], stroke));
+    }
 }
 
 /// The switch of RGB waveforms on audio clips; whether it was clicked.

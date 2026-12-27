@@ -60,6 +60,8 @@ impl App {
     pub(super) fn poll_clip_bands(&mut self, ctx: &egui::Context) {
         let on = self.arrangement.rgb_waveforms;
         bands::show(ctx, on);
+        // The other look of the Arrangement the window hands it each frame.
+        self.arrangement.icons = self.settings.view.view_icons;
         if self.clip_bands.work.as_ref().is_some_and(|work| work.thread.is_finished()) {
             self.clip_bands.work = None;
         }

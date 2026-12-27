@@ -24,6 +24,10 @@ const WEIGHTS: [f32; 3] = [1.0, 1.4, 2.2];
 /// it: far enough to read, not so far that the three look the same.
 const CONTRAST: f32 = 2.0;
 const MOST_INK: f32 = 0.6;
+/// The same on an Arrangement clip's own body, where a compact lane leaves the waveform a few points:
+/// it has to read as the clip's text does.
+const CLIP_CONTRAST: f32 = 3.0;
+const MOST_CLIP_INK: f32 = 0.9;
 
 /// One file's bands: the mean square of each, over the same stretches as its [`super::Peaks`] have.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -96,6 +100,12 @@ fn mean(buckets: &[[f32; 3]]) -> [f32; 3] {
 /// `colors` mixed by how loud each band is (`squares`: its level squared, so the loudest decides
 /// and the mix does not turn gray); `None` for silence.
 pub fn mix(squares: [f32; 3], colors: [Color32; 3]) -> Option<Color32> {
+    mixed(squares, colors, true)
+}
+
+/// [`mix`]; with `lift` as bright as the colors it is made of, else their plain mean, which is no
+/// lighter than they are.
+fn mixed(squares: [f32; 3], colors: [Color32; 3], lift: bool) -> Option<Color32> {
     let mut shares = [0.0; 3];
     for ((share, square), weight) in shares.iter_mut().zip(squares).zip(WEIGHTS) {
         *share = square.max(0.0) * weight * weight;
@@ -110,7 +120,7 @@ pub fn mix(squares: [f32; 3], colors: [Color32; 3]) -> Option<Color32> {
     let mixed = [0, 1, 2].map(|at| mean(&|color| color.to_array()[at]));
     let brightest = |color: Color32| color.to_array().into_iter().take(3).max().unwrap_or(0);
     // As bright as the colors it is made of: an even mix of them is a gray darker than any.
-    let lift = mean(&brightest) / mixed.into_iter().fold(1.0, f32::max);
+    let lift = if lift { mean(&brightest) / mixed.into_iter().fold(1.0, f32::max) } else { 1.0 };
     let [r, g, b] = mixed.map(|value| (value * lift).round().clamp(0.0, 255.0) as u8);
     Some(Color32::from_rgb(r, g, b))
 }
@@ -118,12 +128,16 @@ pub fn mix(squares: [f32; 3], colors: [Color32; 3]) -> Option<Color32> {
 /// The bands' colors as they read on `body`: each moved toward the body's own ink until it stands
 /// out from it, so a red waveform shows on a red clip. The body is left as it is.
 pub fn colors_on(body: Color32) -> [Color32; 3] {
+    colors_within(body, CONTRAST, MOST_INK)
+}
+
+fn colors_within(body: Color32, contrast: f32, most: f32) -> [Color32; 3] {
     let ink = theme::text_on(body);
     COLORS.map(|color| {
         let mut shown = color;
-        let mut share = 0.0;
-        while share < MOST_INK && theme::text_contrast(shown, body) < CONTRAST {
-            share += 0.1;
+        let mut share: f32 = 0.0;
+        while share < most && theme::text_contrast(shown, body) < contrast {
+            share = (share + 0.05).min(most);
             shown = motion::mix(color, ink, share);
         }
         shown
@@ -135,11 +149,65 @@ pub fn squares(peak: BandPeak) -> [f32; 3] {
     [peak.low, peak.mid, peak.high].map(|level| level.max(0.0).powi(2))
 }
 
-/// What a frequency-colored waveform is drawn on inside a clip whose body is `body`: nearly black,
-/// tinted by it, so the bands show at their full strength on a clip of any color. `lit` for the
-/// selection's fill, which stays easier to tell.
-pub fn plate(body: Color32, lit: bool) -> Color32 {
-    motion::mix(body, Color32::from_rgb(12, 12, 14), if lit { 0.72 } else { 0.86 })
+/// The dark plate a frequency-colored waveform is drawn on where it does not stand on a clip's own
+/// color: nearly black, tinted by `around` (the clip's body, or Main's panel), so the bands show at
+/// their full strength. `lit` for the selection's fill, which stays easier to tell.
+pub fn plate(around: Color32, lit: bool) -> Color32 {
+    motion::mix(around, Color32::from_rgb(12, 12, 14), if lit { 0.72 } else { 0.86 })
+}
+
+/// The bands' inks on an Arrangement clip: straight on its body, whose color runs on under the
+/// waveform as it does under the name ([`ClipInks::on`]), or on a [`plate`] ([`ClipInks::on_plate`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipInks {
+    bands: [Color32; 3],
+    /// What the loud core of the waveform goes toward: the ink that reads on the body.
+    core: Color32,
+    /// The inks are lighter than the body, so a mix of them is kept as light.
+    light: bool,
+    /// The peaks are see-through, as a plain waveform's are.
+    soft: bool,
+}
+
+impl ClipInks {
+    /// On the dark `plate`, at the bands' own strength.
+    pub fn on_plate(plate: Color32, share: f32) -> Self {
+        let bands = colors_on(plate).map(|ink| motion::mix(plate, ink, share));
+        Self { bands, core: plate, light: true, soft: true }
+    }
+
+    /// On `body`, `share` (0 to 1) of the way out of it: a muted clip's step back.
+    pub fn on(body: Color32, share: f32) -> Self {
+        let text = theme::text_on(body);
+        let out = |ink: Color32| motion::mix(body, ink, share);
+        Self {
+            bands: colors_within(body, CLIP_CONTRAST, MOST_CLIP_INK).map(out),
+            core: out(text),
+            light: theme::text_contrast(text, Color32::BLACK) > theme::text_contrast(body, Color32::BLACK),
+            soft: false,
+        }
+    }
+
+    /// The colors of a stretch with `squares` in its bands; `None` for silence. On a clip's body the
+    /// peaks are solid: see-through they were lost on one of nearly their lightness.
+    pub fn colors(&self, squares: [f32; 3]) -> Option<super::Colors> {
+        let peak = mixed(squares, self.bands, self.light)?;
+        if self.soft {
+            return Some(super::Colors::from(peak));
+        }
+        Some(super::Colors { peak, rms: motion::mix(peak, self.core, 0.25) })
+    }
+}
+
+/// The colors of a clip's `columns`, as [`column_colors`].
+pub fn clip_colors(
+    columns: &[Column],
+    squares: impl Fn(&Column) -> [f32; 3],
+    inks: impl Fn(f32) -> ClipInks,
+    silent: Color32,
+) -> impl Fn(f32) -> super::Colors {
+    let colors = columns.iter().map(|column| inks(column.x).colors(squares(column))).collect();
+    by_column(columns, colors, silent)
 }
 
 /// The colors of `columns`, by what sounds in each (`squares`), in `inks`; `silent` where nothing
@@ -150,15 +218,21 @@ pub fn column_colors(
     inks: impl Fn(&Column) -> [Color32; 3],
     silent: Color32,
 ) -> impl Fn(f32) -> super::Colors {
+    let colors = columns.iter().map(|c| mix(squares(c), inks(c)).map(super::Colors::from)).collect();
+    by_column(columns, colors, silent)
+}
+
+fn by_column(
+    columns: &[Column],
+    colors: Vec<Option<super::Colors>>,
+    silent: Color32,
+) -> impl Fn(f32) -> super::Colors + use<> {
     let first = columns.first().map_or(0.0, |column| column.x);
-    let colors: Vec<super::Colors> = columns
-        .iter()
-        .map(|column| super::Colors::from(mix(squares(column), inks(column)).unwrap_or(silent)))
-        .collect();
+    let silent = super::Colors::from(silent);
     // Columns are a point apart.
     move |x| {
         let at = (x - first).max(0.0).round() as usize;
-        colors.get(at.min(colors.len().saturating_sub(1))).copied().unwrap_or(super::Colors::from(silent))
+        colors.get(at.min(colors.len().saturating_sub(1))).copied().flatten().unwrap_or(silent)
     }
 }
 
@@ -253,6 +327,42 @@ mod tests {
             for (loudest, color) in colors.into_iter().enumerate() {
                 assert!(theme::text_contrast(color, body) >= CONTRAST, "{color:?} on {body:?}");
                 assert_eq!(brightest(color), loudest, "{color:?} on {body:?}");
+            }
+        }
+    }
+
+    /// On a clip's own body every sound reads, a lone band or any mix, at its peaks and its core,
+    /// whatever the palette's color, theme and color strength made of the body.
+    #[test]
+    fn a_clips_inks_read_straight_on_its_body() {
+        for surface in [Color32::from_rgb(26, 28, 32), Color32::from_rgb(243, 246, 244)] {
+            for color in suhina_session::colors::PALETTE {
+                for strength in [0.4, 0.82, 1.0] {
+                    let body = motion::mix(surface, Color32::from_rgb(color.0, color.1, color.2), strength);
+                    let inks = ClipInks::on(body, 1.0);
+                    for (loudest, squares) in
+                        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].into_iter().enumerate()
+                    {
+                        let colors = inks.colors(squares).unwrap();
+                        assert_eq!(brightest(colors.peak), loudest, "{colors:?} on {body:?}");
+                    }
+                    for squares in [
+                        [1.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0],
+                        [0.0, 0.0, 1.0],
+                        [1.0, 0.51, 0.2],
+                        [1.0, 0.51, 0.0],
+                        [0.0, 0.4, 0.2],
+                        [1.0, 0.0, 0.2],
+                    ] {
+                        let colors = inks.colors(squares).unwrap();
+                        for shown in [colors.peak, colors.rms] {
+                            let contrast = theme::text_contrast(shown, body);
+                            assert!(contrast >= 2.95, "{squares:?} {shown:?} on {body:?}: {contrast}");
+                        }
+                    }
+                    assert_eq!(inks.colors([0.0; 3]), None);
+                }
             }
         }
     }
