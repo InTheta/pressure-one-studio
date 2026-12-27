@@ -71,6 +71,28 @@ window[detail="beside"] workspace-panel[kind="detail"] { margin: 0 6px 0 0; }
 divider[kind="detail-splitter"] { background-color: transparent; }
 browser-fill[kind="splitter"] { background-color: transparent; }
 
+/* The track band carries the project color. Keep values and fader positions easy to
+   compare across strips, with the same geometry at rest and under the pointer. */
+mixer { background-color: var(--surface); }
+mixer[selected] { background-color: color-mix(in oklab, var(--surface), var(--highlight) 10%); }
+mixer[muted] { background-color: var(--track-mutedBackground); }
+mixer track-name { background-color: var(--control-background); color: var(--text-primary); }
+mixer track-name[selected] { background-color: var(--highlight); color: var(--text-inverse); }
+mixer[muted] track-name { color: var(--text-secondary); }
+mixer[muted] track-name[selected] { color: var(--text-inverse); }
+mixer #mixer-buttons { gap: 3px; }
+mixer[narrow] #mixer-buttons { gap: 2px; }
+mixer #mixer-volume-readout { width: 36px; font-size: 10px; background-color: var(--ground); border-radius: 3px; }
+mixer fader-scale { color: var(--text-secondary); }
+mixer fader-rail { width: 4px; color: var(--ground); }
+mixer fader-cap { width: 18px; color: color-mix(in oklab, var(--surface), var(--ink) 57%); }
+mixer fader-cap:hover { color: var(--tint); }
+mixer fader-cap:active { color: var(--highlight); }
+mixer fader:hover #mixer-volume-readout { color: var(--tint); }
+mixer fader:active #mixer-volume-readout { color: var(--highlight); }
+mixer value-fill, arrangement track-header value-fill { background-color: color-mix(in oklab, var(--surface), var(--mint) 28%); }
+arrangement track-header[selected] { border-color: var(--highlight); }
+
 /* The toolbar: its fields and the transport are wells on the chrome. */
 toolbar { padding: 0 8px; }
 toolbar-module { border-radius: 5px; }
