@@ -65,7 +65,7 @@ fn snapshot(mut data: ExportData, candidate: Option<suhina_engine::model::Projec
         let pair = analyze(vec![current, proposed])?;
         Ok(Outcome::Pair(Box::new(pair)))
     } else {
-        let (audio, rate) = decode(&current)?;
+        let (audio, rate, _) = decode(&current)?;
         let mut metrics = levels(&current, &audio, rate, &mut Vec::new())?;
         stereo(&audio, &mut metrics);
         metrics["sample_rate"] = json!(rate);

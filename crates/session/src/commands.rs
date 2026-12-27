@@ -1347,7 +1347,11 @@ fn markers(session: &mut Session, _: &Value) -> Result<Value, CommandError> {
         markers
             .entries()
             .enumerate()
-            .map(|(index, (id, m))| json!({ "index": index, "id": id.0, "beat": m.beat, "name": m.name }))
+            .map(|(index, (id, m))| {
+                json!({
+                    "index": index, "id": id.0, "beat": m.beat, "length": m.length, "name": m.name, "color": m.color,
+                })
+            })
             .collect(),
     ))
 }

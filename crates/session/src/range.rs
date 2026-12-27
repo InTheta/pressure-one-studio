@@ -206,7 +206,7 @@ pub(crate) fn insert_time(session: &mut Session, params: &Value) -> Result<Value
         .iter()
         .flat_map(|l| &l.clips)
         .map(|c| c.start)
-        .chain(p.arrangement.markers.iter().map(|m| m.beat))
+        .chain(p.arrangement.markers.iter().map(suhina_model::Marker::end))
         .fold(0.0, f64::max);
     // The rest that moves later too: tempo changes, automation points and the loop's end, which
     // `transport.setLoop` and the automation commands also keep within the song's last beat.
@@ -244,6 +244,9 @@ pub(crate) fn insert_time(session: &mut Session, params: &Value) -> Result<Value
     for marker in &mut p.arrangement.markers {
         if after(marker.beat) {
             marker.beat += length;
+        } else if marker.end() > start + 1e-9 {
+            // A region the new time is inside grows by it, as the loop does.
+            marker.length += length;
         }
     }
     let mut shift = |lanes: &mut Vec<suhina_model::AutomationLane>| {

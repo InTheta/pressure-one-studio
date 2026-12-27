@@ -1068,6 +1068,7 @@ impl App {
                 let monitor = self.session().and_then(|s| s.player()).map(|p| p.monitor());
                 let beat = monitor.map_or(0.0, |m| if m.running() { m.beat() } else { m.start_beat() });
                 let beat = if beat.is_finite() { (beat.max(0.0) * 1000.0).round() / 1000.0 } else { 0.0 };
+                self.arrangement.markers_hidden = false;
                 actions.push(Action::new("marker.add", json!({ "beat": beat })));
             }
             "selection.launch" => {

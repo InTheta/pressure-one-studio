@@ -1759,22 +1759,32 @@ impl Arrangement {
     }
 }
 
-/// A named position on the arrangement's timeline (a locator): playback can jump to it.
+/// A named position on the arrangement's timeline (a locator), or a named region of it: playback
+/// can jump to it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marker {
     /// Beats from the start, at least 0.
     pub beat: f64,
+    /// How many beats the region reaches from `beat`; 0 for a marker that is only a position.
+    pub length: f64,
     pub name: String,
+    /// Its color, an index in the application's palette; `None` for the theme's marker color.
+    pub color: Option<u8>,
 }
 
 impl Marker {
     pub fn new(beat: f64, name: impl Into<String>) -> Self {
-        Self { beat, name: name.into() }
+        Self { beat, length: 0.0, name: name.into(), color: None }
     }
 
-    /// Whether the beat is a finite number, not negative.
+    /// Where its region ends: its own beat when it has none.
+    pub fn end(&self) -> f64 {
+        self.beat + self.length
+    }
+
+    /// Whether the beat and the length are finite numbers, not negative.
     pub fn is_valid(&self) -> bool {
-        self.beat.is_finite() && self.beat >= 0.0
+        self.beat.is_finite() && self.beat >= 0.0 && self.length.is_finite() && self.length >= 0.0
     }
 }
 

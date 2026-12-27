@@ -16,6 +16,7 @@ pub mod closing_dialog;
 mod color_window;
 mod control_bar;
 mod detail_area;
+mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
@@ -625,6 +626,7 @@ pub struct App {
     scan: Option<RunningScan>,
     rendering_ara: Option<RenderingAra>,
     ara_cache: ara_cache::Cache,
+    main_waveform: main_waveform::Worker,
     /// Which keys run which action, and whether that changed and should be saved.
     keymap: Keymap,
     keymap_changed: bool,
@@ -1032,6 +1034,7 @@ impl App {
             scan: None,
             rendering_ara: None,
             ara_cache: ara_cache::Cache::default(),
+            main_waveform: main_waveform::Worker::default(),
             keymap: Keymap::default(),
             keymap_changed: false,
             detail_showing: detail_view::Showing::Devices,
@@ -4261,6 +4264,7 @@ impl App {
         self.poll_scan(ui.ctx());
         self.poll_ara_render(ui.ctx());
         self.poll_ara_cache(ui.ctx());
+        self.poll_main_waveform(ui.ctx());
         self.frame_trace.mark("plug-in scan");
         self.poll_export(ui.ctx());
         self.frame_trace.mark("export");

@@ -70,6 +70,7 @@ mod launch;
 mod library;
 mod live_input;
 mod macros;
+mod main_waveform;
 mod mapping;
 mod master;
 pub use master::{MasterPlan, MasterReview};
@@ -142,6 +143,7 @@ pub use library::{
     Category, Found, PreparedSearch, UserPreset, file_info, library_commands, prepare_search, search_items,
     user_preset, user_presets,
 };
+pub use main_waveform::{BandPeak, MAIN_WAVEFORM_CROSSOVERS, MainWaveform, MainWaveformJob, MainWaveformStamp};
 pub use mapping::{MAX_MAPPINGS, mapped_command, target_exists};
 pub use metronome_sounds::{MetronomeState, library_folder as metronome_folder};
 pub use midi::{

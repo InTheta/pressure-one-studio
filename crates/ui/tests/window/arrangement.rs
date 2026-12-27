@@ -233,6 +233,148 @@ fn markers_are_added_jumped_to_and_deleted_from_the_marker_row() {
     assert_eq!(markers(&harness)[0], (24.0, "Marker 1".to_string()));
 }
 
+/// The markers of the open project: beat, length, name and color.
+fn sections(h: &Harness<'static, App>) -> Vec<(f64, f64, String, Option<u8>)> {
+    let markers = h.state().session().map(|s| s.project().arrangement.markers.clone()).unwrap_or_default();
+    markers.iter().map(|m| (m.beat, m.length, m.name.clone(), m.color)).collect()
+}
+
+/// The marker row's switch hides the row and gives its room to the lanes, the markers kept; a
+/// marker added from the ruler's menu brings it back.
+#[test]
+fn the_marker_row_is_switched_off_and_on() {
+    let mut harness = arrangement_app();
+    harness
+        .state_mut()
+        .run(&Action::new("marker.add", json!({ "beat": 16, "length": 16, "name": "Drop", "color": 7 })));
+    harness.run();
+    let top = harness.get_by_label("Track Drums").rect().top();
+    assert!(harness.query_by_label("Marker Drop").is_some());
+
+    harness.get_by_label("Toggle timeline markers").click();
+    harness.run();
+    assert!(harness.query_by_label("Marker Drop").is_none() && harness.query_by_label("Markers").is_none());
+    assert_eq!(harness.get_by_label("Track Drums").rect().top(), top - 17.0, "the row and its line");
+    assert_eq!(sections(&harness).len(), 1);
+    // The corner's controls stay clear of each other in the lower corner.
+    let resize = harness.get_by_label("Resize all tracks").rect();
+    assert!(!resize.intersects(harness.get_by_label("Waveform zoom").rect()));
+
+    harness.get_by_label("Ruler").click_secondary();
+    harness.run();
+    harness.get_by_label("Add marker here").click();
+    harness.run();
+    assert!(harness.query_by_label("Marker Drop").is_some(), "adding one shows the row again");
+    assert_eq!(sections(&harness).len(), 2);
+}
+
+/// A double-click on the marker row adds a marker and opens its name on the flag; one on a flag
+/// opens it again, and Escape leaves it as it was. Its menu colors it and makes it a region.
+#[test]
+fn a_marker_is_added_and_named_on_the_timeline_then_colored() {
+    let mut app = demo_app();
+    app.run(&Action::new("marker.add", json!({ "beat": 80, "name": "Outro" })));
+    let mut harness = window_with_step(app, 1.0 / 60.0);
+    harness.get_by_label("Arrangement view").click();
+    harness.run_steps(30);
+    let double_click = |h: &mut Harness<'static, App>, at: egui::Pos2| {
+        h.hover_at(at);
+        h.step();
+        for _ in 0..2 {
+            h.drag_at(at);
+            h.step();
+            h.drop_at(at);
+            h.step();
+        }
+        h.run_steps(4);
+    };
+    let row = harness.get_by_label("Markers").rect();
+    // 8 points a beat: bar 9.
+    double_click(&mut harness, egui::pos2(row.left() + 32.0 * 8.0 + 1.0, row.center().y));
+    let field = harness.get_by_label("Marker name on the timeline");
+    assert!(field.is_focused());
+    field.type_text("Build");
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(sections(&harness)[0], (32.0, 0.0, "Build".to_string(), None));
+    assert!(harness.query_by_label("Marker name on the timeline").is_none());
+
+    let flag = harness.get_by_label("Marker Build").rect().center();
+    // Past the time in which a click would count with the last two.
+    harness.run_steps(60);
+    double_click(&mut harness, flag);
+    harness.get_by_label("Marker name on the timeline").type_text("Nope");
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert_eq!(sections(&harness)[0].2, "Build");
+
+    harness.get_by_label("Marker Build").click_secondary();
+    harness.run_steps(10);
+    harness.get_by_label("Region to the next marker").click();
+    harness.run_steps(10);
+    assert_eq!(sections(&harness)[0].1, 48.0);
+    harness.get_by_label("Marker Build").click_secondary();
+    harness.run_steps(10);
+    harness.get_by_label("Marker color").click();
+    harness.run_steps(30);
+    let red = suhina_session::colors::PALETTE[7];
+    harness.get_by_label(&format!("Color #{:02x}{:02x}{:02x}", red.0, red.1, red.2)).click();
+    harness.run_steps(10);
+    assert_eq!(sections(&harness)[0], (32.0, 48.0, "Build".to_string(), Some(7)));
+}
+
+/// Main's waveform is off until its switch shows it, under Main's row; it follows a solo, and
+/// switched off again nothing of it is left.
+#[test]
+fn the_main_waveform_lane_is_switched_on_and_follows_a_solo() {
+    // The four bars of the loop alone, a short render.
+    let mut project = project_with_audio().0;
+    project.arrangement.lanes.retain(|lane| lane.name == "Loop");
+    let mut session = Session::new(project);
+    let samples: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.3).sin() * 0.5).collect();
+    let mut pool = suhina_engine::AudioPool::new();
+    pool.files.insert(
+        "loop.wav".into(),
+        std::sync::Arc::new(suhina_engine::AudioData { sample_rate: 8000, channels: 1, samples }),
+    );
+    session.set_audio(pool);
+    let mut app = App::new();
+    app.set_session(session, &[]);
+    let mut harness = window(app);
+    harness.get_by_label("Arrangement view").click();
+    harness.run();
+    assert!(!harness.state().arrangement().main_waveform.open);
+    assert!(harness.query_by_label_contains("Main RGB waveform:").is_none());
+    let main = harness.get_by_label("Select Main").rect();
+
+    harness.get_by_label("Toggle Main RGB waveform").click();
+    harness.run();
+    let lane = harness.get_by_label_contains("Main RGB waveform:").rect();
+    let row = harness.get_by_label("Select Main").rect();
+    assert_eq!(row.top(), main.top() - 49.0, "Main's row moves up for it");
+    assert_eq!(lane.top(), row.bottom() + 1.0);
+
+    let loudest = |h: &mut Harness<'static, App>| {
+        let ctx = h.ctx.clone();
+        h.state_mut().finish_main_waveform(&ctx);
+        h.run();
+        assert!(h.query_by_label("Main RGB waveform: Up to date").is_some());
+        h.state().arrangement().main_waveform.waveform().map(|w| w.between(0.0, 16.0).full)
+    };
+    assert!(loudest(&mut harness).is_some_and(|full| full > 0.05));
+    harness.state_mut().run(&Action::new("track.setSolo", json!({ "tracks": ["Drums"], "solo": true })));
+    assert!(loudest(&mut harness).is_some_and(|full| full < 0.001), "the loop is not heard");
+    harness.state_mut().run(&Action::new("track.setSolo", json!({ "tracks": ["Drums"], "solo": false })));
+    assert!(loudest(&mut harness).is_some_and(|full| full > 0.05));
+
+    harness.get_by_label("Toggle Main RGB waveform").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Main RGB waveform:").is_none());
+    assert_eq!(harness.get_by_label("Select Main").rect().top(), main.top());
+}
+
 /// The demo project in the Arrangement with a loop from beat 4 to beat 12, and a click on its
 /// brace at beat 8 (8 points a beat by default).
 fn arrangement_with_a_clicked_loop_brace() -> Harness<'static, App> {

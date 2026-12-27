@@ -4,9 +4,12 @@
 //! Shared filters and staged local files. Picking a file never edits a project.
 use super::*;
 use crate::App;
+mod splice;
 
 #[derive(Default)]
 pub(in crate::app::pressure::studio) struct Library {
+    splice_root: std::sync::OnceLock<Option<PathBuf>>,
+    splice: Option<splice::Folder>,
     query: String,
     kind: String,
     source: String,
@@ -214,13 +217,31 @@ impl Studio {
     }
 
     pub(super) fn browse_audio(&mut self, ui: &mut Ui) -> bool {
+        if self.library.splice.is_some() && !self.take_preview {
+            self.browse_splice(ui);
+            return false;
+        }
         ui.horizontal_wrapped(|ui| {
             self.file_buttons(ui);
+            if !self.take_preview
+                && let Some(root) = self.library.splice_root.get_or_init(splice::default_splice_dir)
+            {
+                let enabled = self.pending.is_none() && self.library.staged.is_none() && self.loaded;
+                let r = button_if(ui, "Splice folder", enabled)
+                    .on_hover_text("Browse your synced local Splice sounds folder");
+                show_focus(ui, &r);
+                if r.clicked() {
+                    self.library.splice = Some(splice::Folder::open(root.clone(), ui.ctx()));
+                    self.stop_cue();
+                    ui.ctx().request_repaint();
+                }
+            }
             if Action::Refresh.draw(ui, self.pending.is_none() && !self.take_preview).clicked()
                 || (!self.loaded && self.pending.is_none())
             {
                 self.stop_cue();
                 self.take_review = None;
+                self.library.splice_root.take();
                 self.waves = waves::Waves::default();
                 self.takes.clear();
                 self.loaded = true;
