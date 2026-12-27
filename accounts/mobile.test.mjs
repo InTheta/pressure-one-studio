@@ -83,6 +83,11 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await once(server, "listening");
   t.after(() => server.close());
   assert.equal((await fetch(origin + "/server.mjs")).status, 400);
+  for (const path of ["/", "/brand.css", "/manrope.woff2", "/Manrope-LICENSE.txt", "/arrange.mjs"]) {
+    const response = await fetch(origin + path, { method: "HEAD" });
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), "");
+  }
   const post = (body, cookie = "", owner = "", site = origin) => fetch(origin + "/v1/mobile" +
     (body.action === "save" ? "/save" : ""), { method: "POST",
     headers: { "content-type": "application/json", origin: site, cookie, "x-pressure-owner": owner },
@@ -418,6 +423,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#desk:enabled");
   await page.click("#outward");
   await shot(820, 1180, "ipad-arrange");
+  assert.equal(await page.isVisible("#stage"), true);
+  assert.ok(await page.evaluate(() => Math.abs(
+    document.querySelector("#save").getBoundingClientRect().top -
+    document.querySelector("#inward").getBoundingClientRect().top) < 2));
   await shot(1180, 820, "ipad-wide");
   await page.click("#edit");
   await shot(820, 1180, "ipad-mixer");

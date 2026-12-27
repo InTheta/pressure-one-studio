@@ -63,33 +63,65 @@ export function writingModels(rows) {
 export function mount(root, { run, check, say }) {
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Create with an agent</summary>
-    <label>Destination<select data-id="mode"></select></label>
+    <div class="composer"><div class="prompt-pane">
+    <label>Draft for<select data-id="mode"></select></label>
     <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Write a bassline house vocal about the last train home"></textarea></label>
-    <button data-id="snapshot">Read mix details</button>
-    <textarea hidden aria-label="Mix details to share" data-id="mix" maxlength="2000"></textarea>
-    <label>Song context · review before sharing<textarea data-id="context" maxlength="6000" placeholder="Key, BPM, style, existing lyrics or a section to focus on"></textarea></label>
-    <details open><summary>Writing model</summary>
+    <div class="row">
+      <button data-id="snapshot">＋ Mix details</button>
+      <button data-id="context-toggle" aria-expanded="false" aria-controls="song-notes">＋ Context</button>
+    </div>
+    <div id="song-notes" hidden>
+      <label data-id="mix-label" hidden>Mix details<textarea aria-label="Mix details to share" data-id="mix" maxlength="2000"></textarea></label>
+      <label>Song context<textarea data-id="context" maxlength="6000" placeholder="Key, BPM, style, lyrics or a section to focus on"></textarea></label>
+      <p>Review what to share. Remove private names.</p>
+      <button data-id="detach">Remove context</button>
+    </div>
+    <details class="writer"><summary>Writing model</summary>
     <button data-id="prices">Compare writing costs</button>
-    <label hidden data-id="rates">USD per million input / output tokens � lowest output cost first
+    <label hidden data-id="rates">USD per million input / output tokens · lowest output cost first
       <select data-id="catalog"></select>
     </label>
     <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
     <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
-    <p>Fill sends the brief and context directly to OpenRouter. Text charges may apply. No audio is sent. Your key is cleared after use.</p>
-    <button data-id="fill" class="primary">Fill draft</button></details>
+    </details>
+    <p>Fill sends your brief and attached text to OpenRouter. Charges may apply. Your key clears after use.</p>
+    <button data-id="fill" class="primary">✦ Fill draft</button>
+    <output role="status" data-id="status"></output></div>
+    <div class="review-pane"><div class="row"><h3>Draft</h3><button data-id="undo" hidden>Undo fill</button></div>
     <div data-id="fields"></div>
     <p>Review before saving. This downloads an editable Pressure One draft. No media is generated.</p>
-    <div class="row"><button data-id="save">Save draft file</button><button data-id="clear">Clear</button></div>
-    <output role="status" data-id="status"></output></details>`;
+    <div class="row"><button data-id="save">Save draft</button><button data-id="clear">Clear</button></div>
+    </div></div></details>`;
   const el = id => root.querySelector('[data-id="'+id+'"]');
   const mode = el("mode"), host = el("fields");
   for (const [id,[label]] of Object.entries(modes)) mode.add(new Option(label,id));
   const controls = {};
   const values = () => Object.fromEntries(Object.entries(controls).map(([k,input]) =>
     [k, input.type === "checkbox" ? input.checked : input.value]));
-  const cache = new Map();
+  const cache = new Map(), previous = new Map();
+  const prompts = {
+    song:"Write a bassline house vocal about the last train home",
+    sound:"A short dub chord stab with a tape echo tail",
+    lyria:"Slow-building synths and a soft percussion groove",
+    video:"A low tracking shot through rain on a neon-lit street",
+  };
+  function contextShown(open) {
+    root.querySelector("#song-notes").hidden = !open;
+    el("context-toggle").setAttribute("aria-expanded", String(open));
+    const attached = el("mix").value.trim() || el("context").value.trim();
+    el("context-toggle").textContent = open ? "Hide context" : attached ? "✓ Context" : "＋ Context";
+  }
+  function detach() {
+    el("mix").value = el("context").value = "";
+    el("mix-label").hidden = true;
+    contextShown(false);
+  }
+  el("context-toggle").onclick = () => contextShown(root.querySelector("#song-notes").hidden);
+  el("detach").onclick = detach;
   let active = mode.value;
   function render(data = {}) {
+    el("brief").placeholder = prompts[active];
+    el("undo").hidden = !previous.has(active);
     host.replaceChildren();
     for (const k of Object.keys(controls)) delete controls[k];
     const list = modes[active].slice(1);
@@ -101,6 +133,8 @@ export function mount(root, { run, check, say }) {
       const options = k === "aspect" ? aspects : k === "key" ? keys : null;
       const input = document.createElement(options ? "select" : ["prompt","lyrics","style","description"].includes(k) ? "textarea" : "input");
       controls[k] = input;
+      label.dataset.field = k;
+      if (input.tagName === "TEXTAREA") input.rows = k === "lyrics" ? 6 : 3;
       if (options) for (const v of options) input.add(new Option(v || "Any",v));
       if (ranges[k]) {
         const [min,max,initial] = ranges[k];
@@ -119,24 +153,36 @@ export function mount(root, { run, check, say }) {
   }
   render();
   mode.onchange = () => {
-    cache.set(active, values()); active = mode.value; render(cache.get(active)); el("status").textContent = "";
+    cache.set(active, {data:values(),brief:el("brief").value});
+    active = mode.value;
+    const saved = cache.get(active);
+    el("brief").value = saved?.brief || "";
+    render(saved?.data);
+    el("status").textContent = "";
   };
   el("snapshot").onclick = () => {
     const tracks = Array.from(document.querySelectorAll("#tracks article"), card =>
       [card.querySelector("strong")?.textContent, card.querySelector("output")?.textContent,
         ...Array.from(card.querySelectorAll('button[aria-pressed="true"]'), b => b.textContent)].join(" "));
-    el("mix").hidden = false;
+    el("mix-label").hidden = false;
+    contextShown(true);
     el("mix").value = [document.getElementById("title")?.value, ...tracks].filter(Boolean).join("\n").slice(0,2000);
   };
   root.addEventListener("mixchange", () => {
-    el("mix").value = el("context").value = "";
-    el("mix").hidden = true;
+    detach();
     el("status").textContent = "Mix changed. Review your brief and refresh the context.";
   }, { signal:controller.signal });
   el("clear").onclick = () => {
-    el("mix").hidden = true;
-    for (const k of ["key","context","brief","mix"]) el(k).value = "";
-    cache.clear(); render(); el("status").textContent = "";
+    el("key").value = el("brief").value = "";
+    detach();
+    previous.delete(active); cache.delete(active); render(); el("status").textContent = "";
+  };
+  el("undo").onclick = () => {
+    const before = previous.get(active);
+    if (!before) return;
+    previous.delete(active);
+    render(before);
+    el("status").textContent = "Previous draft restored.";
   };
   el("prices").onclick = () => run(async epoch => {
     let models;
@@ -153,7 +199,7 @@ export function mount(root, { run, check, say }) {
     const catalog = el("catalog");
     catalog.replaceChildren(new Option("Select a text model",""));
     const price = n => "$"+Number(n.toPrecision(5));
-    for (const {id,input,output} of models) catalog.add(new Option(id+" � "+price(input)+" / "+price(output),id));
+    for (const {id,input,output} of models) catalog.add(new Option(id+" · "+price(input)+" / "+price(output),id));
     catalog.onchange = () => { if (catalog.value) el("writer").value = catalog.value; };
     el("writer").oninput = () => { catalog.value = ""; };
     el("rates").hidden = false;
@@ -162,6 +208,7 @@ export function mount(root, { run, check, say }) {
     el("status").textContent = "";
     const model = el("writer").value.trim(), key = el("key").value.trim();
     const brief = el("brief").value.trim(), context = [el("context").value, el("mix").value].filter(Boolean).join("\n");
+    if (!model || !key) root.querySelector(".writer").open = true;
     if (!brief || !model || !key) throw Error("Enter a brief, writing model and API key.");
     el("key").value = "";
     const fields = modes[active].slice(1);
@@ -184,6 +231,7 @@ export function mount(root, { run, check, say }) {
     check(epoch);
     const selected = Object.fromEntries(fields.filter(k => Object.hasOwn(result,k)).map(k => [k,result[k]]));
     draft(active,selected);
+    previous.set(active, values());
     render({...selected, model:controls.model?.value, loop:controls.loop?.checked});
     el("status").textContent = "Draft filled. Review each field.";
   });
@@ -196,5 +244,5 @@ export function mount(root, { run, check, say }) {
     link.click(); setTimeout(() => URL.revokeObjectURL(link.href),1000);
     say("Draft prepared. Open the file in Pressure One to continue.");
   });
-  return () => { controller.abort(); cache.clear(); root.replaceChildren(); };
+  return () => { controller.abort(); cache.clear(); previous.clear(); root.replaceChildren(); };
 }

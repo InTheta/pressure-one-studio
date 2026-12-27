@@ -48,6 +48,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   await p.locator("summary").first().click();
   await get("snapshot").click();
   await get("brief").fill("Write a chorus");
+  await p.locator(".writer summary").click();
   await get("writer").fill("fixture/model");
   await get("key").fill("fixture-key");
   await get("fill").click();
@@ -58,12 +59,17 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   for (const mode of ["sound","lyria","video","song"]) {
     await get("mode").selectOption(mode);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await get("brief").inputValue(),mode === "song" ? "Write a chorus" : "");
   }
   const download = p.waitForEvent("download");
   await get("save").click();
   const saved = JSON.parse(await readFile(await (await download).path(),"utf8"));
   assert.deepEqual(saved.suno.controls,{weirdness:.33,style_influence:.85});
   assert.equal(saved.suno.submit,undefined);
+  await get("undo").click();
+  assert.equal(await p.locator('[data-field="title"] input').inputValue(),"");
+  await get("context-toggle").click();
+  assert.match(await get("context-toggle").textContent(),/✓/);
   await p.evaluate(()=>document.querySelector("#create").dispatchEvent(new Event("mixchange")));
   assert.equal(await get("mix").inputValue(),"");
   await p.evaluate(()=>window.clean());

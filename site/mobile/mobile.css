@@ -32,8 +32,8 @@ input[type=range]{padding:0;margin:0;cursor:pointer}
 #play.running:before{border:0;border-inline:3px solid;width:4px;height:11px}
 #rewind{font-size:21px;padding:4px 10px;min-width:44px}
 #desk nav{padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:14px}
-#desk nav button:not(#save){color:var(--muted);background:none;border:1px solid transparent}
-#desk nav button[aria-pressed=true]:not(#save){color:var(--accent);background:#55dfaf12;border-color:#55dfaf42}
+#desk nav>button:not(#save){color:var(--muted);background:none;border:1px solid transparent}
+#desk nav>button[aria-pressed=true]:not(#save){color:var(--accent);background:#55dfaf12;border-color:#55dfaf42}
 #save,#undo,#outward{margin-left:auto}
 #balance{margin-left:auto}
 #undo{margin-left:0}
@@ -99,11 +99,7 @@ input[type=range]{padding:0;margin:0;cursor:pointer}
   .console{display:grid;padding:6px 10px 0;gap:0 10px}
   .transport{margin:0}
   #now{font-size:16px}
-  #desk nav{padding:5px 0;margin:0;border:none}
   #desk:has(#arrangement:not([hidden])) .library{display:none}
-  #desk:has(#arrangement:not([hidden])) nav{display:inline-flex}
-  #desk:has(#arrangement:not([hidden])) #save{min-width:50px}
-  #desk:has(#arrangement:not([hidden])) .zoom{position:absolute;right:16px;transform:translateY(-49px)}
   .timeline{margin:0;grid-template-columns:148px minmax(0,1fr)}
   #laneLabels>div{padding-inline:5px}
 }
@@ -111,13 +107,79 @@ input[type=range]{padding:0;margin:0;cursor:pointer}
 #desk:has(#arrangement:not([hidden])) .console{position:sticky;top:0;z-index:2}
 @media(orientation:landscape) and (max-height:540px) and (max-width:660px){
   #desk nav button{padding-inline:6px}
-  #desk nav,.zoom{gap:3px}
-  .zoom{right:10px}
   .identity{font-size:12px}
   .transport{gap:4px}
 }
 @media(orientation:landscape) and (max-height:540px) and (max-width:549px){
-  #desk:has(#arrangement:not([hidden])) .zoom{position:static;transform:none;margin-bottom:4px}
   .console{display:block}
   #desk:has(#arrangement:not([hidden])) .console{position:static}
+}
+
+/* Keep the project switcher and account control in one strip. */
+body:has(#login[hidden])>header{display:none}
+header img,.studio-name img{border-radius:27%}
+.studio-name{display:flex;align-items:center;gap:9px;margin-right:auto;font-size:18px}
+.library{padding:10px 0;gap:8px}
+#out,#rewind,#wav,#desk nav button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+#out{margin:0;color:var(--muted);background:transparent;border-color:transparent;min-width:44px;padding:0}
+#out:hover{color:var(--text);background:var(--raised)}
+#projects{max-width:300px}
+#message.compact{position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0;margin:0;overflow:hidden}
+main:has(#message.compact) #summary:after{content:" · Unsaved";color:var(--warm)}
+#desk nav{padding-block:9px;margin-bottom:10px}
+#desk #seek{height:34px;min-height:34px}
+#desk #seek::-webkit-slider-runnable-track{height:5px;border-radius:4px;background:var(--line)}
+#desk #seek::-webkit-slider-thumb{margin-top:-5px}
+#desk .console{background:linear-gradient(110deg,#1e2929,var(--panel) 55%);padding:12px 16px 0}
+#desk .identity{min-width:0}
+@media(max-width:920px){
+  .library label{display:none}
+  #projects{max-width:unset}
+}
+@media(max-width:719px){
+  .studio-name .wordmark{display:none}
+  .library{gap:5px;padding-block:7px}
+  .library :is(select,button){padding-inline:8px}
+  #desk .console{padding:10px 11px 0}
+  #desk .identity{display:flex;align-items:center;gap:10px}
+  #now{font-size:18px;flex:1;margin:0}
+  #summary{font-size:12px;white-space:nowrap}
+  #desk .transport{display:flex;gap:6px;margin-top:8px}
+  #desk #clock{flex:1;text-align:center}
+  #desk #wav{width:44px}
+  #desk #wav span{display:none}
+  #desk nav button{padding-inline:10px}
+  #desk nav{gap:4px}
+  #desk #save{min-width:44px}
+  #desk #save span{display:none}
+}
+@media(max-width:359px){.studio-name{display:none}#desk #clock{font-size:11px}}
+@media(orientation:landscape) and (max-height:540px){
+  #desk:has(#arrangement:not([hidden])) nav button svg{display:none}
+  #desk:has(#arrangement:not([hidden])) nav #save svg{display:block}
+  #desk:has(#arrangement:not([hidden])) nav #save span{display:none}
+  #desk:has(#arrangement:not([hidden])) nav #save{min-width:44px}
+  #desk .console{padding:4px 8px 0}
+  #desk .transport{margin:0}
+  #desk #seek{height:24px;min-height:24px}
+}
+
+@media(min-width:720px) and (min-height:541px){
+  #desk:has(#arrangement:not([hidden])) #save{margin-left:auto}
+}
+@media(min-width:720px) and (max-width:799px){
+  #desk nav button{padding-inline:9px}
+  #desk nav button svg{display:none}
+}
+#desk:not(:has(#arrangement:not([hidden]))) .zoom{display:none}
+#desk nav{flex-wrap:wrap}
+#desk nav .zoom{gap:5px;margin-left:10px}
+#desk nav .zoom button{font:500 18px system-ui;padding:0;min-width:44px}
+#desk nav .zoom #outward{margin-left:0}
+#desk nav .zoom #scale{min-width:28px}
+@media(orientation:landscape) and (max-height:540px){
+  #desk nav{gap:4px;margin:0;padding:5px 0;border:0}
+  #desk nav .zoom{gap:3px;margin-left:4px}
+  #desk:has(#arrangement:not([hidden])) .console{margin-top:max(5px,env(safe-area-inset-top))}
+  #desk:has(#arrangement:not([hidden])) .timeline{margin:0}
 }

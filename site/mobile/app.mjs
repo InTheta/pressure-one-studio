@@ -3,7 +3,10 @@ import { timeline, waveform } from "./arrange.mjs";
 import { budget, trackLimit, inspect, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
-const say = message => $("message").textContent = message;
+const say = message => {
+  $("message").classList.toggle("compact", message === "Unsaved changes");
+  $("message").textContent = message;
+};
 const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
 let previousLevels, savedControls, releaseCreate, createAvailable;
@@ -112,6 +115,8 @@ async function list(epoch) {
   check(epoch);
   rows = result;
   $("projects").replaceChildren(...rows.map(row => new Option(row.name, row.slot)));
+  if (!rows.length) $("projects").add(new Option("No saved mixes", ""));
+  $("projects").disabled = !rows.length;
   if (slot !== undefined) $("projects").value = slot;
   $("open").disabled = !rows.length;
 }
@@ -138,7 +143,7 @@ async function enter(epoch) {
 let accountEmail = "", addressAction;
 function showIdentity(identity) {
   accountEmail = identity.email;
-  $("account").textContent = [identity.name, identity.email].filter(Boolean).join(" · ");
+  $("account").textContent = [identity.name, identity.email].filter(Boolean).join(" Â· ");
   $("name").value = identity.name || "";
 }
 function clearSettings() {
