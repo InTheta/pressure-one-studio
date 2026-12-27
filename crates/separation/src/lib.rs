@@ -7,18 +7,25 @@
 //! and channel count, cut into the model's windows (the last one padded), each window handed to
 //! a [`Backend`], the windows' outputs added back with their weighting divided out, and the stems
 //! brought back to the source's rate and channels. [`BandSplitter`] is a backend with no weights
-//! that runs the whole pipeline in tests. Nothing here touches the audio thread or the disk.
+//! that runs the whole pipeline in tests. Nothing here touches the audio thread.
+//!
+//! A model is the user's own: `manifest` describes one and checks its values, license and files,
+//! `registry` keeps the added ones on disk, and `onnx` (the `onnx` feature) runs one.
 //!
 //! In detail: Stem separation (spec (`docs/spec/stem-separation.md`), planned in steps): a source
 //! brought to a model's sample rate and channels (`resample`, a windowed-sinc resampler), cut into
 //! the model's windows with the last one padded, each handed to a `Backend`, and the windows'
 //! outputs added back with their weighting divided out (`chunk`); limits on every shape and source
 //! (`shape`); progress per window and cancel between windows. `BandSplitter` is a backend with no
-//! weights that runs the pipeline in tests. No model, runtime, command or session wiring yet.
+//! weights that runs the pipeline in tests. No command or session wiring yet.
 
 pub mod backend;
 pub mod band_splitter;
 pub mod chunk;
+pub mod manifest;
+#[cfg(feature = "onnx")]
+pub mod onnx;
+pub mod registry;
 pub mod resample;
 pub mod shape;
 
@@ -27,6 +34,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use backend::{Backend, BackendError};
 pub use band_splitter::BandSplitter;
+pub use manifest::{Architecture, LicenseInfo, ManifestError, ModelFile, ModelManifest, StemSpec};
+#[cfg(feature = "onnx")]
+pub use onnx::OnnxBackend;
+pub use registry::{InstalledModel, ModelRegistry, ModelStatus, RegistryError};
 pub use shape::{ModelShape, Weighting};
 
 use chunk::{OverlapAdd, Plan, fill_window};
@@ -263,5 +274,7 @@ fn passes(source: usize, model: usize) -> Result<Vec<Vec<usize>>, Error> {
     }
 }
 
+#[cfg(test)]
+mod model_tests;
 #[cfg(test)]
 mod tests;
