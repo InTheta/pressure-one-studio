@@ -255,3 +255,60 @@ fn boundary_retrigger_after_complete_slice_leaves_silent_neighbor_silent() {
         assert!(render(&mut s, 2).iter().all(|x| *x == 0.));
     }
 }
+
+#[test]
+fn exact_resampled_impulse_end_does_not_bleed_on_retrigger() {
+    // Ten milliseconds of source at half speed must finish in exactly 20 ms.
+    let mut failures = Vec::new();
+    for source_rate in [44100_u32, 48000, 96000] {
+        let frames = source_rate as usize / 100;
+        for rate in [44100, 48000, 96000] {
+            let mut s = BreakLab::with_rate(rate as f64).unwrap();
+            for reverse in [false, true] {
+                let mut pcm = vec![0.; frames * 2];
+                pcm[if reverse { 0 } else { frames - 1 }] = 1.;
+                s.load_sample(source_rate, 1, Arc::from(pcm));
+                s.set_param(SliceBy as usize, 3.);
+                s.load_sample_slices(Some(Arc::from([0.5])));
+                s.set_param(Reverse as usize, f64::from(reverse));
+                s.set_param(Speed as usize, 0.5);
+                for _ in 0..3 {
+                    play(&mut s, 36);
+                    let hit = render(&mut s, rate / 50);
+                    assert!(*hit.last().unwrap() > 0.);
+                    let head = s.sample_position();
+                    play(&mut s, 37);
+                    let bleed = render(&mut s, 8).into_iter().fold(0_f32, f32::max);
+                    if head.is_some() || bleed > 0. {
+                        failures.push((source_rate, rate, reverse, head, bleed));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn rapid_alternating_impulse_retriggers_stay_bounded_at_device_rates() {
+    for rate in [44100, 48000, 96000] {
+        let mut s = BreakLab::with_rate(f64::from(rate)).unwrap();
+        let mut pcm = vec![0.; 512];
+        pcm[0] = 1.;
+        pcm[511] = -1.;
+        s.load_sample(48000, 1, Arc::from(pcm));
+        s.set_param(SliceBy as usize, 3.);
+        s.load_sample_slices(Some(Arc::from([0.5])));
+        s.set_param(Speed as usize, 0.5);
+        s.set_param(Gain as usize, 0.);
+        for i in 0..256 {
+            let reverse = i % 2 == 1;
+            s.set_param(Reverse as usize, f64::from(reverse));
+            play(&mut s, if reverse { 37 } else { 36 });
+            assert_eq!(s.sample_position(), Some(if reverse { 511. / 512. } else { 0. }));
+            let hit = render(&mut s, 1 + i % 3);
+            assert!(hit.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+        }
+    }
+}

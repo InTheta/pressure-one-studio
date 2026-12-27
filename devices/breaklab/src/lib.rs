@@ -34,6 +34,7 @@ struct Voice {
     lo: f64,
     hi: f64,
     pos: f64,
+    position_error: f64,
     reverse: bool,
     ratio: f64,
     age: f64,

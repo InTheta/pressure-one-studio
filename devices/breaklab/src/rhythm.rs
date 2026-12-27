@@ -92,6 +92,7 @@ impl BreakLab {
     fn rewind(&mut self) {
         let v = &mut self.voice;
         v.pos = if v.reverse { (v.hi - 1.).max(v.lo) } else { v.lo };
+        v.position_error = 0.;
         v.age = 0.;
     }
     pub(super) fn tick(&mut self, inc: f64, speed: f64) -> [f64; 2] {
@@ -127,6 +128,7 @@ impl BreakLab {
         if !scheduled && v.looping && length > 0. && progress >= gate {
             let offset = (progress * length) % (gate * length);
             v.pos = if v.reverse { v.hi - 1. - offset } else { v.lo + offset };
+            v.position_error = 0.;
             v.age = 0.;
             progress = offset / length;
         }
@@ -145,7 +147,14 @@ impl BreakLab {
             let fade = (v.age + 1.).min(edge / stride.max(1e-10)).min(remaining).max(0.);
             let amp = v.velocity * (fade / (self.rate * 0.001)).min(1.);
             out = self.source.read(pos, v.hi).map(|x| x * amp);
-            v.pos += if v.reverse { -stride } else { stride };
+            // Compensate fractional strides so rate conversion cannot accumulate a
+            // spurious extra frame. Snap only roundoff at the exclusive endpoint,
+            // keeping real overshoot for the next loop.
+            let delta = if v.reverse { -stride } else { stride } - v.position_error;
+            let next = v.pos + delta;
+            v.position_error = (next - v.pos) - delta;
+            let end = if v.reverse { v.lo - 1. } else { v.hi };
+            v.pos = if (next - end).abs() <= 4. * f64::EPSILON * v.hi { end } else { next };
         } else if !scheduled {
             // The strike already faded out. Only an interrupted strike needs a release tail.
             self.finish();
