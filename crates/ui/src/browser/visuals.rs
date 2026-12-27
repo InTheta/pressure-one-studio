@@ -243,7 +243,20 @@ impl Visuals {
             let mut shown: Vec<u64> = self.entries.values().map(|entry| entry.shown).collect();
             shown.sort_unstable();
             let oldest = shown.get(shown.len() - KEPT).copied().unwrap_or(0).min(self.frame);
-            self.entries.retain(|_, entry| entry.shown >= oldest);
+            // Files from a single frame share a timestamp. Bound ties too, except
+            // for currently visible rows, which must survive this paint.
+            let newer = shown.partition_point(|&frame| frame <= oldest);
+            let mut ties = KEPT.saturating_sub(shown.len() - newer);
+            self.entries.retain(|_, entry| {
+                if entry.shown >= self.frame || entry.shown > oldest {
+                    true
+                } else if entry.shown == oldest && ties > 0 {
+                    ties -= 1;
+                    true
+                } else {
+                    false
+                }
+            });
         }
         self.textures.retain(|_, texture| texture.strong_count() > 0);
     }

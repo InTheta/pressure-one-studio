@@ -4487,14 +4487,16 @@ impl App {
                     // Its items are laid out in its whole box, inside its border and padding (#1372).
                     bar_box(ui, &bar, egui::CornerRadius::ZERO);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(ui.max_rect()), |ui| {
-                        application_bar::show(
+                        if application_bar::show(
                             ui,
                             &bar,
                             self.settings.view,
                             &project_info,
                             &timing,
                             self.session().and_then(|session| session.source()),
-                        )
+                        ) {
+                            self.settings_open = true;
+                        }
                     })
                 });
         }

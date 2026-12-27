@@ -1,7 +1,7 @@
 /* Pressure Night: Pressure One's own look. Graphite chrome, panels as quiet rounded cards on it,
    and one vivid mint for what is on. Apricot marks what is selected, coral what records. */
-@property --ground { syntax: "<color>"; initial-value: #0F1211; label: "Background"; group: "Colors"; }
-@property --surface { syntax: "<color>"; initial-value: #1A1E1D; label: "Panels"; group: "Colors"; }
+@property --ground { syntax: "<color>"; initial-value: #101114; label: "Background"; group: "Colors"; }
+@property --surface { syntax: "<color>"; initial-value: #1A1C20; label: "Panels"; group: "Colors"; }
 @property --ink { syntax: "<color>"; initial-value: #EDF2EF; label: "Text"; group: "Colors"; }
 @property --tint { syntax: "<color>"; initial-value: #4FE0A6; label: "Accent"; group: "Colors"; }
 @property --highlight { syntax: "<color>"; initial-value: #FFAC76; label: "Selection"; group: "Colors"; }
@@ -62,7 +62,7 @@
 window, application-bar, menu-bar, project-tabs, toolbar, status-bar { background-color: var(--chrome); }
 application-bar, menu-bar, project-tabs, toolbar, status-bar,
 separator[kind="views-top"], separator[kind="views-bottom"] { border-color: transparent; }
-workspace-panel { border-width: 1px; border-color: var(--border); border-radius: 8px; }
+workspace-panel { border-width: 1px; border-color: var(--border); border-radius: 10px; }
 workspace-panel[kind="main"] { margin: 0 6px; background-color: var(--ground); }
 workspace-panel[kind="browser"] { margin: 0 0 0 6px; background-color: var(--surface); }
 window[browser="right"] workspace-panel[kind="browser"] { margin: 0 6px 0 0; }
@@ -91,6 +91,23 @@ menu, popup, dialog { background-color: color-mix(in oklab, var(--surface), var(
 tooltip { background-color: color-mix(in oklab, var(--surface), var(--ink) 10%); border-radius: 6px; }
 
 /* Clips read as objects on the grid. */
-arrangement { header-tint: 18; }
+arrangement { header-tint: 10; }
 clip { border-radius: 4px; }
 device-panel, device { border-radius: 6px; }
+
+
+/* Keep the search field distinct from the flat list and the filter switches. */
+text-input#browser-search {
+  background-color: color-mix(in oklab, var(--surface), var(--ink) 7%);
+  border-width: 1px;
+  border-color: var(--border);
+  border-radius: 12px;
+}
+browser-row, browser-place { border-radius: 5px; }
+browser-fill[kind="window"] { background-color: color-mix(in oklab, var(--ground), var(--surface) 52%); }
+browser-row[selected], browser-place[selected] {
+  background-color: color-mix(in oklab, var(--surface), var(--tint) 20%);
+}
+button[kind="assistant"], button[kind="settings"], button[kind="chip"] { border-radius: 8px; }
+toolbar-module[kind="transport"] { border-radius: 10px; }
+arrangement value-fill { background-color: color-mix(in oklab, var(--surface), var(--mint) 35%); }

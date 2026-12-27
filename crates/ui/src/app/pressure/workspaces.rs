@@ -349,8 +349,11 @@ fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usi
                     let pos = origin + egui::vec2(offset as f32 * (pane + gap), 0.);
                     // Bound nested lists to one viewport, but let forms grow the page vertically.
                     let rect = egui::Rect::from_min_size(pos, egui::vec2(pane, height));
-                    let mut child =
-                        ui.new_child(egui::UiBuilder::new().id_salt((view, section)).layout(layout).max_rect(rect));
+                    let pad = if pane >= 360. { 10. } else { 6. };
+                    let panel = ui.painter().add(egui::Shape::Noop);
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new().id_salt((view, section)).layout(layout).max_rect(rect.shrink(pad)),
+                    );
                     // Only oversized single controls (e.g. a long file name) need local horizontal scrolling.
                     egui::ScrollArea::horizontal().auto_shrink([false, true]).show(&mut child, |ui| {
                         draw(ui, section);
@@ -362,7 +365,20 @@ fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usi
                             ui.scroll_to_rect(response.rect, None);
                         }
                     });
-                    used = used.max(child.min_rect().height());
+                    let min_height = if columns == 3 { height - gap } else { 0. };
+                    let panel_height = (child.min_rect().height() + 2. * pad).max(min_height);
+                    let bounds = egui::Rect::from_min_size(pos, egui::vec2(pane, panel_height));
+                    let surface = ui.visuals().panel_fill;
+                    let ink = ui.visuals().text_color();
+                    let fill = surface.lerp_to_gamma(ink, if section == 0 { 0.055 } else { 0.035 });
+                    ui.painter().set(panel, egui::Shape::rect_filled(bounds, 10., fill));
+                    ui.painter().rect_stroke(
+                        bounds,
+                        10.,
+                        egui::Stroke::new(1., surface.lerp_to_gamma(ink, 0.12)),
+                        egui::StrokeKind::Inside,
+                    );
+                    used = used.max(panel_height);
                 }
                 ui.allocate_space(egui::vec2(width, used));
             }

@@ -1628,7 +1628,9 @@ fn file_card(
             (row.context.as_ref().map_or(facts.clone(), |context| format!("{facts} · {context}")), Align2::LEFT_CENTER)
         }
     };
-    widgets::text_in(painter, card.facts, align, &words, mono, tier.hint);
+    if card.facts.width() > 0. {
+        widgets::text_in(painter, card.facts, align, &words, mono, tier.secondary);
+    }
 }
 
 /// How far the preview voice is through a file `seconds` long, 0 to 1.
@@ -1652,7 +1654,13 @@ fn view_switch(ui: &mut Ui, area: Rect, state: &mut BrowserState, out: &mut Brow
         let response = ui.interact(rect, Id::unique(("browser-view", view.title())), Sense::click());
         let chosen = shown == Some(view);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, &label));
-        let response = response.on_hover_text(&label);
+        let tip = match view {
+            BrowserView::List => "Compact filenames",
+            BrowserView::Detail => "Artwork, tempo and key",
+            BrowserView::Wave => "Waveforms and MIDI notes",
+            BrowserView::Image => "Artwork grid",
+        };
+        let response = response.on_hover_text(format!("{label} · {tip}"));
         let lit = widgets::lit_toggle_words(ui, &response, BUTTON.builder(), &[Checked], chosen, "chip");
         if response.clicked() {
             state.mode = crate::browser::ResultsMode::List;
@@ -1660,7 +1668,15 @@ fn view_switch(ui: &mut Ui, area: Rect, state: &mut BrowserState, out: &mut Brow
             out.view = Some(view);
         }
         let (fill, ink) = lit.colors();
-        widgets::toggle_surface(&painter, rect, &lit.el, &response, fill, lit.toggle.image(lit.lit), 0.0);
+        widgets::toggle_surface(&painter, rect.shrink(1.), &lit.el, &response, fill, lit.toggle.image(lit.lit), 5.0);
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                5.,
+                egui::Stroke::new(1., crate::kit::element::accent_ink()),
+                egui::StrokeKind::Inside,
+            );
+        }
         result_card::paint_view_icon(&painter, rect.center(), view, ink);
     }
 }

@@ -215,6 +215,8 @@ fn only_so_many_files_are_kept_but_never_fewer_than_show() {
     }
     visuals.frame = 10_000;
     // The worker is there only once something unknown is asked for.
+    // Mark the visible row before the first eviction, not after it has already gone.
+    let _ = visuals.wave(Path::new("old 0"));
     let _ = visuals.wave(Path::new("nowhere"));
     visuals.exchange(&ctx, Vec::new);
     visuals.settle();

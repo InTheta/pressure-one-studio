@@ -300,10 +300,11 @@ fn changing_the_view_keeps_what_is_at_the_top() {
 fn render_the_browser_views() {
     let (settings, folder) = (temp("render-settings"), temp("render"));
     library(&folder);
+    suhina_ui::kit::native_css::set_user_sheet(Some(include_str!("../themes/pressure-night/theme.css").into()));
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
     std::fs::create_dir_all(&out).unwrap();
     for (size, width) in [("narrow", 200), ("standard", 300), ("wide", 560)] {
-        let mut app = app(&settings, &folder, width);
+        let mut app = app(&settings.join(size), &folder, width);
         for sub in ["Dusk Drums", "Tidal Keys"] {
             let (root, sub) = (folder.display().to_string(), folder.join(sub).display().to_string());
             app.browser.open.insert(format!("{root}\u{1}{sub}"));
@@ -335,6 +336,7 @@ fn render_the_browser_views() {
             part.save(out.join(format!("browser-views-{size}-{file}.png"))).unwrap();
         }
     }
+    suhina_ui::kit::native_css::set_user_sheet(None);
     let _ = std::fs::remove_dir_all(&settings);
     let _ = std::fs::remove_dir_all(&folder);
 }

@@ -57,7 +57,8 @@ pub(super) fn parts(view: BrowserView, rect: Rect, indent: f32) -> Parts {
         };
     }
     // Deep in the tree a narrow card keeps most of its width.
-    let left = rect.left() + PAD + indent.min(rect.width() * 0.2);
+    let room = (rect.width() - 2. * PAD - ART - 8. - 36.).max(0.);
+    let left = rect.left() + PAD + indent.min(rect.width() * 0.2).min(room);
     let art = Rect::from_min_size(Pos2::new(left, rect.center().y - ART / 2.0), Vec2::splat(ART));
     let (from, to) = (art.right() + 8.0, (rect.right() - PAD).max(art.right() + 8.0));
     let line = |top: f32, bottom: f32| {
@@ -66,7 +67,10 @@ pub(super) fn parts(view: BrowserView, rect: Rect, indent: f32) -> Parts {
     let (name, facts, wave) = match view {
         BrowserView::Wave => {
             let mut name = line(5.0, 19.0);
-            name.max.x = (name.max.x - LENGTH).max(name.min.x);
+            // Keep the filename legible before spending space on the duration.
+            if name.width() >= LENGTH + 52. {
+                name.max.x -= LENGTH;
+            }
             let facts = Rect::from_min_max(Pos2::new(name.right(), name.top()), Pos2::new(to, name.bottom()));
             (name, facts, Some(line(21.0, rect.height() - 5.0)))
         }

@@ -220,7 +220,7 @@ pub(super) fn page_icon(ui: &mut Ui, name: &str, on: bool) -> egui::Response {
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
     let el = BUTTON.attribute("kind", "entry").attr(Checked, on).response(&response).enter();
     let painter = ui.painter();
-    let ink = widgets::hover_face(ui, painter, rect, &el, &response, on, 4.);
+    let ink = widgets::hover_face(ui, painter, rect, &el, &response, on, 7.);
     let stroke = egui::Stroke::new(1.6, ink);
     let point = |x, y| rect.center() + egui::vec2(x, y);
     let bar = |x: f32, y: f32, w: f32| {

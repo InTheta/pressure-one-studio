@@ -16,7 +16,7 @@ pub(super) fn show(
     project: &str,
     timing: &str,
     _source: Option<&std::path::Path>,
-) {
+) -> bool {
     use crate::kit::native_css::row::{self, Bar, Item};
     let mut styled_ui = style_class.ui(ui);
     let ui = &mut *styled_ui;
@@ -32,6 +32,20 @@ pub(super) fn show(
         egui::pos2(controls.left(), whole.bottom()),
     );
     let body = Rect::from_min_max(whole.min, egui::pos2(desk.left(), whole.bottom()));
+    let settings_rect = Rect::from_min_size(desk.min, egui::vec2(30., desk.height())).shrink(2.);
+    let prefs = widgets::button_area(ui, settings_rect, ui.scope_id().with("pressure-settings"), "Open Settings")
+        .on_hover_text("Open Settings");
+    let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&prefs).enter();
+    let ink = widgets::hover_face(ui, ui.painter(), settings_rect, &face, &prefs, false, 6.);
+    drop(face);
+    let pen = egui::Stroke::new(1.45, ink);
+    let center = settings_rect.center();
+    for (y, x) in [(-5., -3.), (0., 3.), (5., -1.)] {
+        let row = center + egui::vec2(0., y);
+        ui.painter().line_segment([row - egui::vec2(7., 0.), row + egui::vec2(7., 0.)], pen);
+        ui.painter().circle_filled(row + egui::vec2(x, 0.), 2., ink);
+    }
+    let desk = Rect::from_min_max(desk.min + egui::vec2(30., 0.), desk.max);
     let button = desk.shrink2(egui::vec2(6.0, 3.0)).intersect(style_class.input_clip(whole));
     let response = widgets::button_area(ui, button, ui.scope_id().with("pressure-desk"), "Toggle Pressure AI")
         .on_hover_text("Show or hide the mix engineer (F10)");
@@ -42,9 +56,14 @@ pub(super) fn show(
         .attr(crate::kit::element::Checked, on)
         .response(&response)
         .enter();
-    let ink = widgets::hover_face(ui, ui.painter(), button, &face, &response, on, 4.0);
+    let ink = widgets::hover_face(ui, ui.painter(), button, &face, &response, on, 8.0);
     drop(face);
-    widgets::text_in(ui.painter(), button, Align2::CENTER_CENTER, "AI   F10", theme::ui_font(theme::TEXT), ink);
+    let at = button.center() - egui::vec2(18., 0.);
+    let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
+    ui.painter()
+        .add(egui::Shape::closed_line(spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(), egui::Stroke::new(1.3, ink)));
+    let shortcut = Rect::from_min_max(button.min + egui::vec2(19., 0.), button.max);
+    widgets::text_in(ui.painter(), shortcut, Align2::CENTER_CENTER, "F10", theme::mono_font(theme::TEXT), ink);
     if response.clicked() {
         super::pressure::toggle(ui.ctx());
     }
@@ -81,11 +100,19 @@ pub(super) fn show(
         Item::named("group", "app-bar-end"),
     ];
     // After the first of a group, an item's text starts with a dot that sets it apart.
+    let show_mark = whole.width() >= 760.;
     let mut texts = Vec::new();
     for (group, list) in [(0, &start), (1, &center)] {
         for (index, (id, text)) in list.iter().enumerate() {
             let text = if index == 0 { (*text).to_owned() } else { format!("· {text}") };
-            items.push(Item::named("bar-item", id).width(widgets::text_width(ui, &text, font.clone())).in_group(group));
+            items.push(
+                Item::named("bar-item", id)
+                    .width(
+                        widgets::text_width(ui, &text, font.clone())
+                            + if show_mark && *id == "app-name" { 23. } else { 0. },
+                    )
+                    .in_group(group),
+            );
             texts.push((items.len() - 1, *id, text));
         }
     }
@@ -99,12 +126,20 @@ pub(super) fn show(
         for (index, id, text) in texts.iter().filter(|(index, ..)| items[*index].parent == Some(group_index)) {
             let Some(rect) = laid.at(*index, body.min) else { continue };
             let item = crate::kit::element::BAR_ITEM.id(id).attribute("kind", id).enter();
-            let content = item.paint(ui.painter(), rect).content;
+            let mut content = item.paint(ui.painter(), rect).content;
+            if show_mark && *id == "app-name" && content.width() >= 23. {
+                let mark = egui::pos2(content.left() + 8., content.center().y);
+                for (dx, height) in [(-6., 5.), (-3., 11.), (0., 16.), (3., 9.), (6., 5.)] {
+                    let bar = Rect::from_center_size(mark + egui::vec2(dx, 0.), egui::vec2(2., height));
+                    ui.painter().rect_filled(bar, 1., crate::kit::element::accent_ink());
+                }
+                content.min.x += 23.;
+            }
             group(ui, content, text.clone(), item.color());
         }
     }
     if !custom_controls {
-        return;
+        return prefs.clicked();
     }
     for (index, (label, command)) in [
         ("Minimize", egui::ViewportCommand::Minimized(true)),
@@ -140,6 +175,7 @@ pub(super) fn show(
             ui.ctx().send_viewport_cmd(command);
         }
     }
+    prefs.clicked()
 }
 
 /// How wide each of the window's buttons is, in points: the system's own width on Windows.
@@ -209,6 +245,8 @@ mod tests {
                     show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", None);
                 });
                 harness.run();
+                assert!(harness.query_by_label("Open Settings").is_some());
+                assert!(harness.query_by_label("Toggle Pressure AI").is_some());
                 for label in ["Window Minimize", "Window Maximize", "Window Close"] {
                     assert_eq!(
                         harness.query_by_label(label).is_some(),

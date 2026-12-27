@@ -359,6 +359,7 @@ fn main() -> ExitCode {
             // Choose only for a new profile. An existing settings file owns its theme, including
             // an explicit choice of Suhina Studio.
             if first_start {
+                settings.view.browser_view = suhina_ui::settings::view_settings::BrowserView::Wave;
                 settings.theme = match cc.egui_ctx.system_theme() {
                     Some(eframe::egui::Theme::Light) => "pressure-night@light",
                     _ => "pressure-night",
