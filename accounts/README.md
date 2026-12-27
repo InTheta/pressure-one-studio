@@ -1,6 +1,6 @@
 # Optional Pressure One accounts
 
-Local projects, editing, saving and export work without a login. Account activation is pending. In enabled desktop builds, choose **Options → Pressure One account**. Enter an email address and verify the eight-digit code within five minutes. Verification creates the account on first use and signs returning users in. The worker keeps the session in the OS credential store. Sign out removes the local credential even offline and reports if remote revocation could not be confirmed. Sessions expire after 30 days.
+Local projects, editing, saving and export work without a login. The [mobile beta](https://mobile.pressureone.app/) requires sign-in. Desktop account activation is pending. In enabled desktop builds, choose **Options → Pressure One account**. Enter an email address and verify the eight-digit code within five minutes. Verification creates the account on first use and signs returning users in. The worker keeps the session in the OS credential store. Sign out removes the local credential even offline and reports if remote revocation could not be confirmed. Sessions expire after 30 days.
 
 The service receives an email address, verification code and connection metadata. Resend delivers the code. Project contents, file paths, audio and provider keys stay out of this request. Existing provider accounts remain separate.
 

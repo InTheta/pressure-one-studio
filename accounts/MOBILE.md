@@ -1,6 +1,6 @@
 # Pressure One Mobile
 
-This is a cloud-only stem mixer for mobile browsers. Deployment and real-device qualification are pending. The native desktop workflow remains independent and offline-capable. Mobile mixes do not read or write native Suhina projects, plug-ins, MIDI or automation.
+This is a cloud-only stem mixer for mobile browsers. The [mobile beta](https://mobile.pressureone.app/) is live. Email activation and sign-out have been checked in Chromium with a phone viewport. Google sign-in is limited to designated testers. Physical phone and tablet checks are pending. The native desktop workflow remains independent and offline-capable. Mobile mixes do not read or write native Suhina projects, plug-ins, MIDI or automation.
 
 ## Using the mixer
 
@@ -26,7 +26,7 @@ Follow the account service setup in [README.md](README.md). Ship both the accoun
 - Route mobile.pressureone.app over HTTPS to the same loopback service. Allow GET of the root, the assets listed in server.mjs and the exact Google callback path, and POST /v1/mobile and /v1/mobile/save. The dedicated host serves the application at root. Exclude site/mobile from static website publication. A static Pages copy alone has no API.
 - Google sign-in requires both read-only files `/run/secrets/google-client-id` and `/run/secrets/google-client-secret`. Register the web origin `https://mobile.pressureone.app` and redirect URI `https://mobile.pressureone.app/api/auth/callback/google`. Preserve callback query parameters and redirects without logging them. Allow the root with `?login=google` or `?login=failed`.
 - Overwrite CF-Connecting-IP at trusted ingress. Preserve Origin, Cookie, Set-Cookie, Sec-Fetch-Site and X-Pressure-Owner. Disable edge caching, content rewriting and request or response body and credential logging. Do not enable CORS. Apply edge request and concurrency limits, especially for large saves and downloads. Allow 14 MiB JSON for save and 2 KiB elsewhere. The service has a 60-second request timeout. Benchmark memory under concurrent uploads before release.
-- Validate HTTPS, Secure cookie behaviour, service worker scope, standalone launch, actual mail delivery with consent, sign-out, expiry and downloads on physical iOS and Android. No production verification is implied.
+- Validate HTTPS, Secure cookie behaviour, service worker scope, standalone launch, actual mail delivery with consent, sign-out, expiry and downloads on physical iOS and Android. Repeat these checks after deployment changes.
 
 ## Local qualification
 

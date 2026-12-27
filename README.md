@@ -80,7 +80,7 @@ One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading pe
 The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
 - **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
-- **[Pressure One Mobile](accounts/MOBILE.md) (deployment pending).** Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Phones start with a player and an expandable mixer. Tablets show both side by side. Try a level balance, undo it or save a separate cloud copy. Each mix supports up to eight 16-bit PCM WAV stems and 10 MiB total. Native desktop sessions, plug-ins and automation stay on desktop.
+- **[Pressure One Mobile](https://mobile.pressureone.app/) (live beta).** Use an email code to get started. Google sign-in is limited to test accounts. [Mobile guide](accounts/MOBILE.md). Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Phones start with a player and an expandable mixer. Tablets show both side by side. Try a level balance, undo it or save a separate cloud copy. Each mix supports up to eight 16-bit PCM WAV stems and 10 MiB total. Native desktop sessions, plug-ins and automation stay on desktop.
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
 - **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the sliders in the Windows title bar or press `Ctrl+,`.
@@ -105,7 +105,7 @@ You can open, edit and export local projects without a Pressure One account. Exp
 
 1. **Mastering devices.** Qualify the new inserts against independent meters, check delay compensation on real sessions and measure CPU use across buffer sizes.
 2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
-3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets before publishing the mobile player. Desktop export stays free offline.
+3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets before wider rollout. Desktop export stays free offline.
 4. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
 
 ## Writing and Suno capabilities
