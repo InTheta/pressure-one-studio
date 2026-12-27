@@ -118,7 +118,7 @@ impl Session {
     pub fn prepare_separation(&self, params: &Value) -> Result<SeparationJob, CommandError> {
         let session = self;
         let model = Args::new(params).text("model")?;
-        Args::new(params).opt_bool("mute_source")?;
+        Args::new(params).opt_bool("muteSource")?;
 
         if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
             return Err("stop playback and recording before separating audio".into());
@@ -253,7 +253,7 @@ pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Val
     {
         return Err("project changed during separation; select the clip again".into());
     }
-    let mute = Args::new(params).opt_bool("mute_source")?.unwrap_or(true);
+    let mute = Args::new(params).opt_bool("muteSource")?.unwrap_or(true);
     if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
         return Err("stop playback and recording before separating audio".into());
     }

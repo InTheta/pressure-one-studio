@@ -251,7 +251,7 @@ impl App {
                     state.message = "Project changed. Select the clip again.".into();
                     return;
                 }
-                match session.prepare_separation(&json!({"clip":clip, "model":model, "mute_source":!state.keep})) {
+                match session.prepare_separation(&json!({"clip":clip, "model":model, "muteSource":!state.keep})) {
                     Ok(job) => {
                         state.message = "Separating audio locally…".into();
                         let cancel = Arc::new(AtomicBool::new(false));

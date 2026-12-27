@@ -45,7 +45,7 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 
 The Windows beta 2 ZIP predates these controls. Build the editor and its matching worker from the same revision to try them.
 
-- **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color individual audio clips by low, mid and high frequency content. Markers and regions support names, lengths and colors.
+- **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
 - **Local stem separation.** Stop playback, right-click one arrangement audio clip and choose **Separate stems…**. Install a local [model manifest](docs/spec/stem-separation.md), select the model and split. The built-in option separates frequency bands. Vocals, drums, bass and other sources require compatible weights that you supply.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
 - **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.

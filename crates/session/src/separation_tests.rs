@@ -149,7 +149,7 @@ fn split_reconstructs_the_source_and_is_one_edit() {
         s.add_audio("mix.wav".into(), AudioData { sample_rate: 48000, channels, samples: samples.clone() });
         let mut args = json!({"clip": original.id.0});
         if channels == 1 {
-            args["mute_source"] = json!(false);
+            args["muteSource"] = json!(false);
         }
         let result = if channels == 1 {
             s.execute(COMMAND, &args).unwrap()
@@ -213,7 +213,7 @@ fn invalid_and_midi_clips_leave_no_history() {
         json!({"clip":999}),
         json!({"clip":false}),
         json!({"clip":id}),
-        json!({"clip":id,"mute_source":"yes"}),
+        json!({"clip":id,"muteSource":"yes"}),
     ] {
         assert!(s.execute(COMMAND, &params).is_err());
         assert_eq!(s.project, project);

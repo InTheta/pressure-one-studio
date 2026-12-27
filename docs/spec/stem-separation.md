@@ -31,7 +31,7 @@ with 250 Hz and 2500 Hz crossovers, 16384-frame Hann windows and an 8192-frame h
 This synchronous session command splits the complete source so the three clips can keep
 the original offset, loop, warp settings, fades and arrangement timing. It creates Low, Mid
 and High audio tracks after the source track and returns their `tracks` and `clips` ids.
-It disables only the selected clip unless `mute_source` is false. One undo restores the
+It disables only the selected clip unless `muteSource` is false. One undo restores the
 previous arrangement. Float WAV files in `Separated` beside the project (in temporary
 storage for an unsaved project) remain available for redo. Collect temporary files with
 the project to keep them permanently. No weights or network access are involved.
@@ -155,11 +155,11 @@ cores, a model kept loaded between jobs) belongs to the session (planned).
   `separation.removeModel { model }` deletes the installed copy. Both return the id under
   `model`. These settings changes are outside project history and unavailable to agents
   attached to the editor.
-- `separation.separate { clip, model, mute_source? }` uses the same stopped transport, source,
+- `separation.separate { clip, model, muteSource? }` uses the same stopped transport, source,
   float WAV storage, alignment and single undo step as `separation.splitBands`. The built-in
   id runs that split. An installed model creates one track per manifest stem in output order,
   named after the source and stem, with the stem color. The synchronous command returns
-  `tracks` and `clips` arrays. It disables the original clip unless `mute_source` is false.
+  `tracks` and `clips` arrays. It disables the original clip unless `muteSource` is false.
 
 ## Planned
 

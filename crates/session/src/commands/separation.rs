@@ -7,7 +7,7 @@ use super::*;
 
 const MODEL: Param = param("model", ParamType::Text, "Model id from separation.models");
 const SOURCE: Param = param("clip", ParamType::Clip, "Arrangement audio clip id or unique name");
-const MUTE: Param = optional("mute_source", ParamType::Bool, "Disable the source clip after splitting (default true)");
+const MUTE: Param = optional("muteSource", ParamType::Bool, "Disable the source clip after splitting (default true)");
 const INSTALL: Policy = Policy { agents: Agents::NotWhenAttached(Agents::SETTINGS), ..Policy::UNHEARD };
 
 pub(super) static COMMANDS: &[CommandSpec] = &[
