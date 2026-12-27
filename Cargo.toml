@@ -1,9 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "devices/*", "apps/*"]
-exclude = ["third_party/asio-sys", "third_party/cpal", "third_party/nam-rs"]
+exclude = ["third_party/asio-sys", "third_party/cpal", "third_party/nam-rs", "third_party/zbus"]
 
 [patch.crates-io]
+# D-Bus header compatibility for AccessKit, AT-SPI and rtkit (RUSTSEC-2026-0724).
+zbus = { path = "third_party/zbus" }
 cpal = { path = "third_party/cpal" }
 # Initialize the host fields passed to ASIOInit (third_party/asio-sys/VENDORED.md).
 asio-sys = { path = "third_party/asio-sys" }
