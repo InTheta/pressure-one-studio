@@ -441,6 +441,13 @@ longer than Suno takes is counted and blocks the review. Each card has a button 
 **Speech** speaks a script in a tone, or writes the words from a prompt with Simple. Its tool takes
 no model, sliders or Max mode. **Sounds** takes a type, a tempo and a key.
 
+**Explanations.** An "i" after an option says what it does, what it costs and which plan it needs,
+under the pointer, with the keys on it and to a screen reader. The words follow Suno's tool
+declarations. An option that cannot be set is listed as Unavailable with the reason: the mode, the
+model, a missing song or voice, or the plan. Personalize, Variety for speech and style guides exist
+on suno.com only. Max mode is off until it is turned on and costs a multiple of the normal credits.
+The plan check does not report whether the plan has it, so Suno may still refuse.
+
 **Drafts.** The lyrics, style and description cards can ask Codex, Claude Code or OpenRouter for a draft. The worker says
 which it has. **Find Codex and Claude** asks it, without contacting a provider. OpenRouter also
 takes a model ID, a fine-tuned one included. The brief on screen is all that is sent. It is
@@ -450,7 +457,7 @@ replaces the field only with its Replace button.
 **Learn from a Suno song** reads a finished song in the account: its analysis, the words it
 sings, or an answer to one question. It never hears the project and makes no lyrics or stems.
 
-**Sounds** makes one short sound or loop from text and needs Suno Pro or Premier. **Split
+**Sounds** makes two short sounds or loops from text and needs Suno Pro or Premier. **Split
 stems** is a paid split of a finished song. **Find existing stems** opens the browser for a
 split that was made before. One new stem written to fit a project is a Suno Studio feature
 without an interface here.

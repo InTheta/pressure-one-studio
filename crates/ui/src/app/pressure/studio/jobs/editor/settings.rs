@@ -29,7 +29,7 @@ pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: us
 /// [`field`] where `operation` has a limit of its own for `key`.
 pub(super) fn field_for(ui: &mut Ui, v: &mut Value, operation: &str, key: &str, label: &str, rows: usize) {
     let mut text = v[key].as_str().unwrap_or_default().to_owned();
-    ui.small(label);
+    help::label(ui, label, help::text(operation, key));
     let edit = if rows > 1 {
         egui::TextEdit::multiline(&mut text).desired_rows(rows)
     } else {
@@ -74,8 +74,8 @@ pub(super) fn forget(v: &mut Value, keys: &[&str]) {
 }
 
 /// [`field`] on one line with a button of its own that empties it.
-pub(super) fn line(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
-    field(ui, v, key, label, 1);
+pub(super) fn line(ui: &mut Ui, v: &mut Value, operation: &str, key: &str, label: &str) {
+    field_for(ui, v, operation, key, label, 1);
     if v[key].is_string() {
         let clear = controls::button_named(ui, "Clear", &format!("Clear {}", label.to_lowercase()));
         show_focus(ui, &clear);
@@ -86,26 +86,47 @@ pub(super) fn line(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
 }
 
 /// A name with its choices at the end of the row, or under it when they do not fit.
-fn choose<T: Copy + PartialEq>(ui: &mut Ui, name: &str, options: &[(&str, T)], current: T) -> Option<T> {
+fn choose<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    (name, words): (&str, &str),
+    options: &[(&str, T)],
+    current: T,
+) -> Option<T> {
     ui.horizontal_wrapped(|ui| {
-        controls::text(ui, name);
+        help::named(ui, name, words);
         let font = theme::ui_font(theme::TEXT_SMALL);
         let width: f32 = options.iter().map(|(text, _)| widgets::text_width(ui, text, font.clone()) + 20.).sum();
         if ui.available_size_before_wrap().x < width {
             ui.end_row();
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| switch(ui, name, options, current)).inner
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let start = ui.next_widget_position();
+            let picked = switch(ui, name, options, current);
+            // The choices explain themselves too, before one is clicked.
+            let rect = egui::Rect::from_center_size(
+                egui::pos2(start.x - width / 2., ui.min_rect().center().y),
+                egui::vec2(width, controls::HEIGHT),
+            );
+            let over = ui.interact(rect, ui.scope_id().with(("create-choices", name)), egui::Sense::hover());
+            if !words.is_empty() {
+                over.on_hover_text(words);
+            }
+            picked
+        })
+        .inner
     })
     .inner
 }
 
 /// Sets `key` to one of `options`. `Null` leaves it out of the request.
-pub(super) fn pick(ui: &mut Ui, v: &mut Value, key: &str, name: &str, options: &[(&str, Value)]) {
+pub(super) fn pick(ui: &mut Ui, v: &mut Value, (operation, key): (&str, &str), name: &str, options: &[(&str, Value)]) {
     let off = v[key] == false && !options.iter().any(|(_, value)| *value == false);
     let current = if off { &Value::Null } else { &v[key] };
     let at = options.iter().position(|(_, value)| value == current).unwrap_or(usize::MAX);
     let names: Vec<_> = options.iter().enumerate().map(|(index, (text, _))| (*text, index)).collect();
-    if let Some((_, value)) = choose(ui, name, &names, at).and_then(|index| options.get(index)) {
+    if let Some((_, value)) =
+        choose(ui, (name, help::text(operation, key)), &names, at).and_then(|index| options.get(index))
+    {
         if value.is_null() {
             forget(v, &[key]);
         } else {
@@ -118,11 +139,14 @@ pub(super) fn pick(ui: &mut Ui, v: &mut Value, key: &str, name: &str, options: &
 pub(super) fn amount(
     ui: &mut Ui,
     v: &mut Value,
-    (key, name, unit): (&str, &str, &str),
+    (operation, key): (&str, &str),
+    (name, unit): (&str, &str),
     (min, max): (f64, f64),
     start: u64,
 ) {
-    if let Some(custom) = choose(ui, name, &[("Auto", false), ("Custom", true)], v[key].is_number()) {
+    if let Some(custom) =
+        choose(ui, (name, help::text(operation, key)), &[("Auto", false), ("Custom", true)], v[key].is_number())
+    {
         if custom {
             v[key] = json!(start);
         } else {
@@ -138,18 +162,35 @@ pub(super) fn amount(
     }
 }
 
-pub(super) fn vocal_gender(ui: &mut Ui, v: &mut Value) {
+/// Whether the control for `key` is drawn. Refused by the account, it is stated instead, unless
+/// it holds a value that has to be removable.
+pub(super) fn offered(
+    ui: &mut Ui,
+    v: &Value,
+    (operation, key): (&str, &str),
+    name: &str,
+    refused: Option<&str>,
+) -> bool {
+    let Some(reason) = refused.filter(|_| v.get(key).is_none()) else { return true };
+    help::unavailable(ui, name, help::text(operation, key), reason);
+    false
+}
+
+pub(super) fn vocal_gender(ui: &mut Ui, v: &mut Value, operation: &str, refused: Option<&str>) {
+    if !offered(ui, v, (operation, "vocal_gender"), "Vocal gender", refused) {
+        return;
+    }
     let genders = [("Auto", Value::Null), ("Male", json!("male")), ("Female", json!("female"))];
-    pick(ui, v, "vocal_gender", "Vocal gender", &genders);
+    pick(ui, v, (operation, "vocal_gender"), "Vocal gender", &genders);
     if v["vocal_gender"].is_string() && v["voice_id"].is_string() {
         ui.small("The chosen voice decides this.");
     }
 }
 
 /// How long the result should be, with the length of the project's selection on offer.
-pub(super) fn duration(ui: &mut Ui, v: &mut Value, project: Option<&Context>) {
+pub(super) fn duration(ui: &mut Ui, v: &mut Value, operation: &str, project: Option<&Context>) {
     let seconds = project.and_then(Context::seconds);
-    amount(ui, v, ("duration", "Duration", " s"), (15., 360.), seconds.unwrap_or(60));
+    amount(ui, v, (operation, "duration"), ("Duration", " s"), (15., 360.), seconds.unwrap_or(60));
     if let Some(seconds) = seconds
         && v["duration"] != seconds
         && action(ui, &format!("Use selection length · {seconds} s"), None)
@@ -173,7 +214,12 @@ fn toggle(ui: &mut Ui, v: &mut Value, key: &str, label: &str) -> Option<egui::Id
 
 pub(super) fn flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
     let current = v[key] == true;
-    if check_box(ui, label, current).clicked() {
+    let clicked = ui.horizontal(|ui| {
+        let clicked = check_box(ui, label, current).on_hover_text(help::text("", key)).clicked();
+        help::info(ui, label, help::text("", key));
+        clicked
+    });
+    if clicked.inner {
         if current {
             if let Some(o) = v.as_object_mut() {
                 o.remove(key);
@@ -356,6 +402,12 @@ impl Studio {
             && !has(account, "allowed_models", model)
         {
             return Some("Choose a model available on this account.");
+        }
+        if used("model") && used("custom_model_id") {
+            return Some("Keep one of the two models.");
+        }
+        if used("midi_upload_id") && used("custom_model_id") {
+            return Some("Suno plays a MIDI score on its own models only. Remove the custom model.");
         }
         for (key, feature, reason) in [
             ("midi_upload_id", "audio.midi", "MIDI input unavailable on this account."),

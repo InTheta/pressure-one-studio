@@ -8,10 +8,10 @@ use super::settings::{field, forget, has, number};
 use super::song::Form;
 use super::*;
 
-fn choices(ui: &mut Ui, v: &mut Value, model: &Value, key: &str, label: &str) {
+fn choices(ui: &mut Ui, v: &mut Value, model: &Value, key: &str, label: &str, words: &str) {
     let list: Vec<_> = model[format!("{key}s")].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if !list.is_empty() {
-        options(ui, v, key, label, &list);
+        options(ui, v, key, label, &list, words);
     }
 }
 
@@ -30,13 +30,20 @@ fn lengths<'a>(v: &Value, model: &'a Value) -> Vec<&'a Value> {
 
 fn video_options(ui: &mut Ui, v: &mut Value, model: &Value) {
     let prior = v["resolution"].clone();
-    choices(ui, v, model, "resolution", "Resolution");
+    let mut words = help::text("video", "resolution").to_owned();
+    for (resolution, credits) in model["credits_per_second"].as_object().into_iter().flatten() {
+        words += &format!("\n{resolution}: {credits} visual credits a second");
+    }
+    if model["credits_per_second"].is_object() {
+        words += "\nListed rates. The quote has the price of this clip.";
+    }
+    choices(ui, v, model, "resolution", "Resolution", &words);
     let times = lengths(v, model);
     if prior != v["resolution"] && !times.iter().any(|s| s.as_f64() == v["duration_s"].as_f64()) {
         forget(v, &["duration_s"]);
     }
     if !times.is_empty() {
-        ui.small("Clip length");
+        help::label(ui, "Clip length", help::text("video", "duration_s"));
         ui.horizontal_wrapped(|ui| {
             let default = model["default_duration_s"].as_f64().or_else(|| model["durations"][0].as_f64());
             if times.iter().any(|s| s.as_f64() == default)
@@ -54,7 +61,16 @@ fn video_options(ui: &mut Ui, v: &mut Value, model: &Value) {
         });
     }
     if let Some(discount) = model["standard_discount_percent"].as_f64().filter(|d| *d > 0.) {
-        options(ui, v, "speed", &format!("Speed · standard saves {discount}%"), &["standard", "turbo"]);
+        options(
+            ui,
+            v,
+            "speed",
+            &format!("Speed · standard saves {discount}%"),
+            &["standard", "turbo"],
+            help::text("video", "speed"),
+        );
+    } else {
+        help::unavailable(ui, "Speed", help::text("video", "speed"), "This model has one speed.");
     }
     if matches!(model["audio"].as_str(), Some("optional" | "required")) {
         field(
@@ -69,7 +85,11 @@ fn video_options(ui: &mut Ui, v: &mut Value, model: &Value) {
             optional_flag(ui, v, "lip_sync", "Lip sync");
         } else {
             forget(v, &["song_start_s", "lip_sync"]);
+            help::unavailable(ui, "Lip sync", help::text("video", "lip_sync"), "Enter a Suno song first.");
         }
+    } else {
+        help::unavailable(ui, "Song", help::text("video", "song_id"), "This model takes no Suno song.");
+        help::unavailable(ui, "Lip sync", help::text("video", "lip_sync"), "This model takes no Suno song.");
     }
 }
 
@@ -90,7 +110,8 @@ fn sources(ui: &mut Ui, v: &mut Value, model: &Value, refs: &mut String) {
     if !v["first_frame_asset_id"].is_string() {
         if supports("reference_to_video") && limit > 0 && !v["continues_asset_id"].is_string() {
             let mut input = json!({"ids":refs});
-            field(ui, &mut input, "ids", &format!("Reference images · up to {limit}, comma separated"), 1);
+            help::label(ui, "Reference images", help::text("video", "reference_asset_ids"));
+            field(ui, &mut input, "ids", &format!("Up to {limit} IDs, comma separated"), 1);
             *refs = input["ids"].as_str().unwrap_or_default().to_owned();
             let ids: Vec<_> = refs.split(',').map(str::trim).filter(|id| !id.is_empty()).collect();
             if ids.is_empty() {
@@ -141,10 +162,10 @@ impl Editor {
         let id = v.get("model").unwrap_or(&catalog["defaults"][task]);
         let current = rows.iter().position(|m| m["id"] == *id);
         let labels: Vec<_> = rows.iter().filter_map(|m| m["label"].as_str()).collect();
+        let tip = current.and_then(|i| rows.get(i)?["description"].as_str()).unwrap_or("Models listed by Suno");
         let face = current.and_then(|i| labels.get(i).copied()).unwrap_or("Choose model");
         if !rows.is_empty()
-            && let Some(index) =
-                model_picker(ui, "Visual model", face, ui.available_width(), "Models listed by Suno", &labels, current)
+            && let Some(index) = model_picker(ui, "Visual model", face, ui.available_width(), tip, &labels, current)
             && let Some(m) = rows.get(index)
             && v["model"] != m["id"]
         {
@@ -178,7 +199,13 @@ impl Editor {
                 if !image {
                     video_options(ui, v, m);
                 }
-                choices(ui, v, m, "aspect", "Aspect ratio");
+                choices(ui, v, m, "aspect", "Aspect ratio", help::text("", "aspect"));
+                if !image {
+                    let reason = "Suno's tools take a character only as a start frame. Enter its ID there.";
+                    help::unavailable(ui, "Character", help::text("video", "character"), reason);
+                }
+                let reason = "Only on suno.com. Describe the look in the prompt instead.";
+                help::unavailable(ui, "Style guide", help::text("", "style_guide"), reason);
             });
             match hit {
                 Some(Hit::Fold) => f.layout.flip("visual-options"),

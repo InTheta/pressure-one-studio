@@ -556,9 +556,12 @@ fn every_advanced_song_option_reaches_the_request_and_can_be_cleared() {
     click(&mut h, "Max mode: On");
     assert_eq!(h.state().editor_request()["suno"], json!({}), "Max mode waits for lyrics or a style");
     click(&mut h, "Mode: Simple");
-    for label in ["Title", "Excluded styles", "Max mode: On"] {
+    for label in ["Title", "Max mode: On"] {
         assert!(h.query_by_label(label).is_none(), "{label} is not part of Simple");
     }
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Excluded styles").is_none());
+    h.get_by_label("About Excluded styles");
+    h.get_by_label("About Max mode");
     assert!(!h.state().jobs.busy());
 }
 
@@ -611,7 +614,8 @@ fn speech_options_are_the_ones_its_tool_takes() {
     click(&mut h, "Clear tone");
     assert_eq!(h.state().editor_request()["suno"], json!({"script":"Welcome."}));
     click(&mut h, "Speech: Simple");
-    assert!(h.query_by_label("Clear script").is_none() && h.query_by_label("Excluded styles").is_none());
+    assert!(h.query_by_label("Clear script").is_none());
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Excluded styles").is_none());
     assert_eq!(h.state().editor_request()["suno"], json!({}));
     click(&mut h, "Speech: Advanced");
     assert_eq!(h.state().editor_request()["suno"], json!({"script":"Welcome."}));
@@ -692,4 +696,106 @@ fn create_pages_are_drawn_for_review() {
             h.render().unwrap().save(format!("../../target/create-{name}-{width}.png")).unwrap();
         }
     }
+}
+
+/// The words that show while the pointer rests on `label`.
+fn hover(h: &mut Harness<'static, Studio>, label: &str, words: &str) {
+    h.get_by_label(label).hover();
+    // The tooltip waits for the pointer to rest.
+    h.run_steps(60);
+    assert!(h.query_by_label_contains(words).is_some(), "{label} does not say {words:?}");
+    h.hover_at(egui::pos2(1., 1.));
+    h.run_steps(8);
+    assert!(h.query_by_label_contains(words).is_none(), "{label} leaves its words up");
+}
+
+#[test]
+fn max_mode_says_what_it_costs_before_it_is_chosen() {
+    let words = "multiple of its normal credits";
+    for (operation, id) in [("", None), ("cover", Some("a")), ("extend", Some("a")), ("mashup", Some("a"))] {
+        let mut h = panel(Value::Null);
+        let mut request = json!({"provider":"suno","mode":"custom","suno":{"style":"folk"}});
+        if let Some(id) = id {
+            request["operation"] = json!(operation);
+            request["audio_id"] = json!(id);
+        }
+        h.state_mut().edit_draft(&request, false).unwrap();
+        h.run();
+        for label in ["Max mode: On", "Max mode: Off", "Max mode", "About Max mode"] {
+            hover(&mut h, label, words);
+        }
+        assert!(
+            h.state().editor_request()["suno"].get("max_mode").is_none(),
+            "{operation:?}: it is never on by itself"
+        );
+        click(&mut h, "Max mode: On");
+        assert_eq!(h.state().editor_request()["suno"]["max_mode"], true, "{operation:?}");
+    }
+}
+
+#[test]
+fn options_that_cannot_be_set_say_why() {
+    let mut h = panel(Value::Null);
+    let page = |h: &mut Harness<'static, Studio>, request: Value| {
+        h.state_mut().edit_draft(&request, false).unwrap();
+        h.run();
+    };
+    page(&mut h, json!({"provider":"suno","suno":{"description":"Rain"}}));
+    hover(&mut h, "Max mode", "Choose Advanced");
+    hover(&mut h, "About Personalize", "Only on suno.com");
+    h.state_mut().jobs.account = json!({"features":["generate.custom"],"tools":["audio-create","speech-create"]});
+    page(&mut h, json!({"provider":"suno","mode":"custom","suno":{"style":"folk"}}));
+    for label in ["Vocal gender", "Excluded styles"] {
+        hover(&mut h, label, "does not list advanced controls");
+    }
+    assert!(h.query_by_label("Vocal gender: Female").is_none());
+    assert!(!h.get_by_label("Variety: Auto").accesskit_node().is_disabled(), "Variety is not a paid feature");
+    // A value from another account is still there to be removed.
+    page(&mut h, json!({"provider":"suno","mode":"custom","suno":{"style":"folk","vocal_gender":"male"}}));
+    click(&mut h, "Vocal gender: Auto");
+    assert!(h.query_by_label("Vocal gender: Auto").is_none());
+    page(&mut h, json!({"provider":"suno","operation":"speech","suno":{"script":"Welcome."}}));
+    hover(&mut h, "Variety", "Only on suno.com");
+    hover(&mut h, "Model", "There is none to choose");
+}
+
+#[test]
+fn a_mark_explains_its_option_to_the_keys_and_to_a_reader() {
+    let mut h = panel(Value::Null);
+    h.state_mut().edit_draft(&json!({"provider":"suno","operation":"sounds","suno":{}}), false).unwrap();
+    h.run();
+    for name in ["Describe the sound you want", "Type", "BPM", "Key", "Title", "Model"] {
+        let label = format!("About {name}");
+        let mark = h.get_by_label(&label);
+        assert!(mark.accesskit_node().description().is_some_and(|words| !words.is_empty()), "{name}");
+    }
+    h.get_by_label("About Type").focus();
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("repeats without a seam").is_some());
+}
+
+#[test]
+fn visual_options_follow_the_model_and_explain_the_rest() {
+    let mut h = panel(Value::Null);
+    h.state_mut().jobs.video_models = json!({"defaults":{"text_to_video":"movie"},"models":[
+        {"id":"movie","label":"Motion","media_type":"video","tasks":["text_to_video"],"durations":[5],
+         "resolutions":["480p"],"credits_per_second":{"480p":7},"aspects":["9:16"],"audio":"not_supported"},
+        {"id":"song","label":"Song","media_type":"video","tasks":["text_to_video"],"durations":[5],
+         "standard_discount_percent":30,"audio":"optional"}]});
+    let video = |model: &str| json!({"provider":"suno","operation":"video","suno":{"prompt":"Rain","model":model}});
+    h.state_mut().edit_draft(&video("movie"), false).unwrap();
+    h.run();
+    hover(&mut h, "About Resolution", "480p: 7 visual credits a second");
+    for (label, words) in [
+        ("Speed", "one speed"),
+        ("Lip sync", "takes no Suno song"),
+        ("Character", "start frame"),
+        ("Style guide", "Only on suno.com"),
+    ] {
+        hover(&mut h, label, words);
+    }
+    h.state_mut().edit_draft(&video("song"), false).unwrap();
+    h.run();
+    hover(&mut h, "Lip sync", "Enter a Suno song first");
+    h.get_by_label("Speed · standard saves 30% · turbo");
 }

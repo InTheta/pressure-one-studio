@@ -125,11 +125,11 @@ fn track(ui: &mut Ui, control: &Control, value: Option<f64>) -> Option<Change> {
 
 /// Its name, its value as a field, the way back to Auto, and the track. `reason` says why it
 /// cannot be set. A value that is already there can always be removed.
-fn row(ui: &mut Ui, control: &Control, value: Option<f64>, reason: Option<&str>) -> Option<Change> {
+fn row(ui: &mut Ui, operation: &str, control: &Control, value: Option<f64>, reason: Option<&str>) -> Option<Change> {
     let mut change = None;
     ui.push_id(control.key, |ui| {
         ui.horizontal_wrapped(|ui| {
-            crate::kit::controls::text(ui, control.name);
+            help::named(ui, control.name, help::text(operation, control.key));
             if control.unit.is_empty()
                 && let Some(step) = value.and_then(|value| STEPS.get(value as usize))
             {
@@ -190,19 +190,19 @@ fn row(ui: &mut Ui, control: &Control, value: Option<f64>, reason: Option<&str>)
 
 /// The sliders of a song request. `granted` is what the account offers and `source` whether the
 /// request has audio to follow.
-pub(super) fn influences(ui: &mut Ui, settings: &mut Value, granted: bool, source: bool) {
+pub(super) fn influences(ui: &mut Ui, settings: &mut Value, operation: &str, granted: bool, source: bool) {
     let mut controls = settings["controls"].clone();
     for control in [&WEIRDNESS, &STYLE, &AUDIO, &VARIETY] {
         let share = control.max > 10.;
         let value = controls[control.key].as_f64().map(|v| if share { (v * 100.).round() } else { v });
         let reason = if share && !granted {
-            Some("Not offered to this Suno account")
+            Some("Not in your Suno plan")
         } else if control.key == AUDIO.key && !source {
             Some("Choose a voice or rework a song")
         } else {
             None
         };
-        match row(ui, control, value, reason) {
+        match row(ui, operation, control, value, reason) {
             Some(Change::Set(v)) => {
                 controls[control.key] = if share { json!(v / 100.) } else { json!(v as u64) };
             }
@@ -233,7 +233,7 @@ mod tests {
         Harness::builder()
             .allow_missing_glyphs()
             .with_size(vec2(230., 320.))
-            .build_ui_state(move |ui, v: &mut Value| influences(ui, v, granted, source), settings)
+            .build_ui_state(move |ui, v: &mut Value| influences(ui, v, "cover", granted, source), settings)
     }
 
     #[test]

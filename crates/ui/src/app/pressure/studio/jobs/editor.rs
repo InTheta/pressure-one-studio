@@ -3,6 +3,7 @@
 //! Editor state shared by the detail panel, Browser actions and attached clients.
 use super::*;
 
+mod help;
 mod influence;
 mod media;
 mod settings;

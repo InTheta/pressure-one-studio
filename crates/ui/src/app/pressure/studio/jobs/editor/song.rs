@@ -8,7 +8,9 @@ use super::super::cards::{
 use super::super::panel::action;
 use super::super::{insight, writing};
 use super::influence::influences;
-use super::settings::{duration, field, flag, forget, has, line, named_id, number, pick, vocal_gender};
+use super::settings::{
+    duration, field, field_for, flag, forget, has, line, named_id, number, offered, pick, vocal_gender,
+};
 use super::*;
 use crate::kit::{
     controls::{disclosure, note},
@@ -45,6 +47,12 @@ pub(super) struct Form<'a> {
 impl Form<'_> {
     pub(super) fn library(&mut self, request: Value) {
         self.send = Some(("studio.generationLibrary", request));
+    }
+
+    /// Why the settings Suno counts as advanced controls cannot be used, once the account says so.
+    pub(super) fn refused(&self) -> Option<&'static str> {
+        (self.account.is_object() && !has(self.account, "features", "controls.advanced"))
+            .then_some("Your Suno plan does not list advanced controls.")
     }
 
     /// Why a list cannot be asked for now. An account that was not checked is not refused.
@@ -267,7 +275,8 @@ impl Editor {
             None
         };
         let named = self.named("voice_id");
-        let voice = source(ui, share(row, 1, 3), "Voice", named.is_some(), reason);
+        let voice =
+            source(ui, share(row, 1, 3), "Voice", named.is_some(), reason).on_hover_text(help::text("", "voice_id"));
         egui::Popup::menu(&voice).show(|ui| {
             for (words, collection) in [("My voices…", "own"), ("Loved voices…", "loved")] {
                 if menu::entry(ui, words, None, f.unlisted("voices-list").is_none()).clicked() {
@@ -283,7 +292,9 @@ impl Editor {
         } else {
             None
         };
-        let inspo = source(ui, share(row, 2, 3), "Inspo", self.reference_count() > 0, reason);
+        let inspo = source(ui, share(row, 2, 3), "Inspo", self.reference_count() > 0, reason).on_hover_text(
+            "Up to ten Suno songs to work from: remix, sample or restyle them, or change one. The originals stay as they are.",
+        );
         egui::Popup::menu(&inspo).show(|ui| {
             if menu::entry(ui, "Choose in the Suno browser", None, true).clicked() {
                 f.browse = true;
@@ -452,7 +463,7 @@ impl Editor {
             }
             let height = if tall { f32::INFINITY } else { 150. };
             egui::ScrollArea::vertical().id_salt("lyrics-text").max_height(height).show(ui, |ui| {
-                field(ui, v, "lyrics", "Lyrics", if tall { 18 } else { 7 });
+                field_for(ui, v, &self.operation, "lyrics", "Lyrics", if tall { 18 } else { 7 });
             });
             ui.horizontal_wrapped(|ui| {
                 for name in ["Verse", "Chorus", "Bridge", "Outro"] {
@@ -528,7 +539,7 @@ impl Editor {
 
     fn options_card(&mut self, ui: &mut Ui, f: &mut Form) {
         let source = self.has_audio_source();
-        let granted = !f.account.is_object() || has(f.account, "features", "controls.advanced");
+        let refused = f.refused();
         const KEYS: [&str; 7] = [
             "negative_style",
             "vocal_gender",
@@ -541,23 +552,37 @@ impl Editor {
         let set = KEYS.iter().any(|key| self.settings.get(key).is_some() && !self.parked(key));
         let tools = [(Glyph::Clear, "Reset options", set)];
         let hit = section(ui, "More options", f.layout.open("options"), &tools, |ui| {
-            if !self.parked("negative_style") {
-                line(ui, &mut self.settings, "negative_style", "Excluded styles");
+            let op = self.operation.clone();
+            let (key, name) = ((op.as_str(), "negative_style"), "Excluded styles");
+            if self.parked("negative_style") {
+                let reason = "Suno takes these beside a style of your own. Choose Advanced.";
+                help::unavailable(ui, name, help::text(key.0, key.1), reason);
+            } else if offered(ui, &self.settings, key, name, refused) {
+                line(ui, &mut self.settings, key.0, key.1, name);
             }
-            influences(ui, &mut self.settings, granted, source);
-            if self.operation.is_empty() {
-                vocal_gender(ui, &mut self.settings);
+            influences(ui, &mut self.settings, &op, refused.is_none(), source);
+            if op.is_empty() {
+                vocal_gender(ui, &mut self.settings, &op, refused);
             }
-            duration(ui, &mut self.settings, f.project);
-            if self.custom {
-                pick(ui, &mut self.settings, "max_mode", "Max mode", &[("Off", Value::Null), ("On", json!(true))]);
+            duration(ui, &mut self.settings, &op, f.project);
+            let max = help::text(&op, "max_mode");
+            if !self.custom {
+                let reason = "Suno needs lyrics or a style for it. Choose Advanced.";
+                help::unavailable(ui, "Max mode", max, reason);
+            } else {
+                let choices = [("Off", Value::Null), ("On", json!(true))];
+                pick(ui, &mut self.settings, (&op, "max_mode"), "Max mode", &choices);
                 if self.settings["max_mode"] == true {
                     ui.small(if self.parked("max_mode") {
                         "Add lyrics or a style first. Until then it is left out."
                     } else {
-                        "Costs several times the credits of a song."
+                        "Costs a multiple of the normal credits."
                     });
                 }
+            }
+            if op.is_empty() {
+                let reason = "Only on suno.com. Suno's tools for other apps do not take it.";
+                help::unavailable(ui, "Personalize", help::text(&op, "personalize"), reason);
             }
             self.details(ui);
         });
@@ -577,7 +602,7 @@ impl Editor {
         let title = if self.custom { "Title and workspace" } else { "Workspace" };
         let hit = section(ui, title, f.layout.open("save"), &[], |ui| {
             if self.custom {
-                line(ui, &mut self.settings, "title", "Title");
+                line(ui, &mut self.settings, &self.operation, "title", "Title");
             }
             self.workspace(ui, f);
         });
@@ -591,6 +616,7 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             let name = self.named("workspace_id");
             ui.label(format!("Save to · {}", name.as_deref().unwrap_or("Suno default")));
+            help::info(ui, "Save to", help::text("", "workspace_id"));
             if action(ui, "Select workspace", f.unlisted("workspaces-list")) {
                 f.library(json!({"action":"workspaces"}));
             }

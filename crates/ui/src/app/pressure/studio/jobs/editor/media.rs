@@ -3,13 +3,13 @@
 //! Non-song requests and the local upload source selector.
 use super::super::cards::{Glyph, Hit, chip, picker, section, switch};
 use super::super::panel::action;
-use super::settings::{amount, duration, field_for, forget, line, pick, vocal_gender};
+use super::settings::{amount, duration, field_for, forget, line, offered, pick, vocal_gender};
 use super::song::Form;
 use super::*;
 
-pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choices: &[&str]) {
+pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choices: &[&str], words: &str) {
     ui.push_id(key, |ui| {
-        ui.small(label);
+        help::label(ui, label, words);
         ui.horizontal_wrapped(|ui| {
             for &item in std::iter::once(&"Auto").chain(choices) {
                 let selected = v[key].as_str().unwrap_or("Auto") == item;
@@ -31,7 +31,7 @@ pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choice
 
 pub(super) fn optional_flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
     ui.push_id(key, |ui| {
-        ui.small(label);
+        help::label(ui, label, help::text("", key));
         let current = v[key].as_bool();
         if let Some(selected) = switch(ui, label, &[("Auto", None), ("On", Some(true)), ("Off", Some(false))], current)
         {
@@ -86,7 +86,7 @@ impl Editor {
                 }
             });
         }
-        line(ui, &mut self.settings, "title", "Title");
+        line(ui, &mut self.settings, "upload", "title", "Title");
         ui.small("Submit only audio you have permission to share with Suno.");
     }
 
@@ -97,6 +97,8 @@ impl Editor {
             self.spoken_prompt = generated;
             std::mem::swap(&mut self.settings, &mut self.alternate_speech);
         }
+        help::stated(ui, "Model", "Suno default", help::text("speech", "model"));
+        let refused = f.refused();
         if self.spoken_prompt {
             self.words_card(ui, f, ("speech", "prompt", "Prompt", "Describe what the speaker should say"), 4);
         } else {
@@ -108,13 +110,23 @@ impl Editor {
             ["negative_style", "vocal_gender", "backing_music", "duration", "duration_guidance", "duration_strict"];
         let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
         let hit = section(ui, "Advanced", f.layout.open("speech-options"), &tools, |ui| {
-            if !self.spoken_prompt {
-                line(ui, &mut self.settings, "negative_style", "Excluded styles");
+            let (key, name) = (("speech", "negative_style"), "Excluded styles");
+            if self.spoken_prompt {
+                help::unavailable(ui, name, help::text(key.0, key.1), "Suno takes these with a script only.");
+            } else if offered(ui, &self.settings, key, name, refused) {
+                line(ui, &mut self.settings, key.0, key.1, name);
             }
-            vocal_gender(ui, &mut self.settings);
+            vocal_gender(ui, &mut self.settings, "speech", refused);
             let music = [("Off", Value::Null), ("On", json!(true))];
-            pick(ui, &mut self.settings, "backing_music", "Background music", &music);
-            duration(ui, &mut self.settings, None);
+            pick(ui, &mut self.settings, ("speech", "backing_music"), "Background music", &music);
+            duration(ui, &mut self.settings, "speech", None);
+            let variety = help::text("speech", "variety");
+            help::unavailable(
+                ui,
+                "Variety",
+                variety,
+                "Only on suno.com. Suno's speech tool for other apps does not take it.",
+            );
             self.details(ui);
         });
         match hit {
@@ -135,6 +147,7 @@ impl Editor {
                     f.library(json!({"action":"voices","collection":collection}));
                 }
             }
+            help::info(ui, "Voice", help::text("speech", "voice_id"));
         });
         f.close_picker |= self.chooser(ui, f, &["voices"]);
         self.save_card(ui, f);
@@ -159,8 +172,9 @@ impl Editor {
     }
 
     pub(super) fn sounds(&mut self, ui: &mut Ui, f: &mut Form) {
-        ui.small("Makes one short sound or loop from text. Needs Suno Pro or Premier.");
-        ui.small("It does not hear your project and is not a stem of it. Set the tempo and key to match.");
+        ui.small("Makes two short sounds or loops from text, each for credits. Needs Suno Pro or Premier.");
+        ui.small("They do not hear your project and are not stems of it. Set the tempo and key to match.");
+        help::stated(ui, "Model", "Chosen by Suno", help::text("sounds", "model"));
         self.words_card(ui, f, ("sounds", "description", "Sound", "Describe the sound you want"), 3);
         let v = &mut self.settings;
         const KEYS: [&str; 3] = ["loop", "tempo", "key"];
@@ -174,12 +188,12 @@ impl Editor {
             Some(Hit::Tool(_)) => forget(v, &KEYS),
             None => (),
         }
-        line(ui, v, "title", "Title");
+        line(ui, v, "sounds", "title", "Title");
     }
 }
 
 fn sound_options(ui: &mut Ui, v: &mut Value, project: Option<&Context>) {
-    pick(ui, v, "loop", "Type", &[("One-shot", Value::Null), ("Loop", json!(true))]);
+    pick(ui, v, ("sounds", "loop"), "Type", &[("One-shot", Value::Null), ("Loop", json!(true))]);
     if let Some(project) = project {
         let (tempo, key) = (project.tempo(), project.key());
         let words: Vec<_> = tempo.map(|bpm| format!("{bpm} BPM")).into_iter().chain(key.clone()).collect();
@@ -193,7 +207,8 @@ fn sound_options(ui: &mut Ui, v: &mut Value, project: Option<&Context>) {
             }
         }
     }
-    amount(ui, v, ("tempo", "BPM", ""), (1., 300.), project.and_then(Context::tempo).unwrap_or(120));
+    amount(ui, v, ("sounds", "tempo"), ("BPM", ""), (1., 300.), project.and_then(Context::tempo).unwrap_or(120));
+    help::label(ui, "Key", help::text("sounds", "key"));
     let roots = suhina_engine::model::ROOT_NAMES;
     let keys: Vec<_> = roots.iter().flat_map(|root| [(*root).to_owned(), format!("{root}m")]).collect();
     let items: Vec<_> = std::iter::once("Any key").chain(keys.iter().map(String::as_str)).collect();
