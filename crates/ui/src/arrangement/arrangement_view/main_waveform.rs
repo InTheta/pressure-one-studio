@@ -15,6 +15,7 @@ use crate::arrangement::timeline::MarkerFlag;
 use crate::kit::waveform::bands;
 
 const HEIGHT: f32 = 48.0;
+
 /// Main's waveform lane: whether it shows, and the last waveform rendered for this project.
 #[derive(Debug, Default)]
 pub struct MainWaveformLane {
@@ -62,6 +63,12 @@ fn band_color(peak: BandPeak) -> Color32 {
     Color32::from_rgb(part(r), part(g), part(b))
 }
 
+/// What the lane is drawn on: the dark plate of the clips' waveforms, tinted by the theme's `panel`.
+/// The bands' bright colors were lost on a light theme's panel.
+fn lane_ground(panel: Color32) -> Color32 {
+    bands::plate(panel.to_opaque(), false)
+}
+
 /// Where the lane is and which beats it shows.
 pub(super) struct LanePlace {
     pub(super) time: Rect,
@@ -80,7 +87,8 @@ pub(super) fn lane(
 ) {
     let time = place.time;
     let inside = painter.with_clip_rect(time.intersect(painter.clip_rect()));
-    inside.rect_filled(time, 0.0, panel_surface());
+    let ground = lane_ground(panel_surface());
+    inside.rect_filled(time, 0.0, ground);
     if let Some(waveform) = &state.shown {
         // Faint while the project has moved on from it.
         let opacity = if state.current { 1.0 } else { 0.45 };
@@ -89,6 +97,8 @@ pub(super) fn lane(
     let x_of = |beat: f64| time.left() + (beat * f64::from(place.beat_width)) as f32 - place.scroll_x;
     for marker in markers {
         let ink = marker.color.map_or_else(|| crate::kit::element::MARKER.look().border(), rgb);
+        // A light theme's own marker color is dark, as a deep one from the palette is.
+        let ink = crate::kit::selection::readable(ink, ground);
         let x = x_of(marker.beat).round() + 0.5;
         if marker.length > 0.0 {
             let span = egui::Rangef::new(x, x_of(marker.beat + marker.length)).intersection(time.x_range());
@@ -247,6 +257,18 @@ mod tests {
         // Nothing, or a value gone wrong, is still a color.
         assert_eq!(peak(0.0, 0.0, 0.0), bands::COLORS[1]);
         assert_eq!(peak(f32::INFINITY, 0.0, 0.0), bands::COLORS[1]);
+    }
+
+    #[test]
+    fn every_band_reads_on_the_lane_whatever_the_themes_panel() {
+        let peak = |low, mid, high| BandPeak { low, mid, high, full: 1.0 };
+        let sounds = [peak(1.0, 0.0, 0.0), peak(0.0, 1.0, 0.0), peak(0.0, 0.0, 1.0), peak(1.0, 0.7, 0.45)];
+        for panel in [Color32::WHITE, Color32::from_rgb(243, 246, 244), Color32::from_rgb(16, 17, 20), Color32::BLACK] {
+            for sound in sounds {
+                let contrast = theme::text_contrast(band_color(sound), lane_ground(panel));
+                assert!(contrast >= 3.0, "{sound:?} on {panel:?}: {contrast}");
+            }
+        }
     }
 
     #[test]

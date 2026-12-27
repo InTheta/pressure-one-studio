@@ -1246,6 +1246,8 @@ fn show_lanes(
         });
     }
     loop_brace(ui, timeline, state, actions, loop_row, &x_of);
+    let lane_markers =
+        if state.markers_hidden || !state.main_waveform.open { Vec::new() } else { shown_markers(ui, timeline, state) };
     if !state.markers_hidden {
         marker_flags(ui, timeline, state, actions, marker_row, &x_of);
     }
@@ -2287,14 +2289,13 @@ fn show_lanes(
         }
         if waveform_height > 0.0 {
             let row = egui::Rangef::new(header.bottom() + 1.0, header.bottom() + waveform_height);
-            let markers = if state.markers_hidden { &[][..] } else { &timeline.markers[..] };
             let lane = main_waveform::LanePlace {
                 time: Rect::from_x_y_ranges(time.x_range(), row),
                 header: Rect::from_x_y_ranges(headers, row),
                 scroll_x: state.scroll.x,
                 beat_width: state.beat_width,
             };
-            main_waveform::lane(ui, &fixed_painter, &lane, &state.main_waveform, markers);
+            main_waveform::lane(ui, &fixed_painter, &lane, &state.main_waveform, &lane_markers);
             fixed_painter.hline(area.x_range(), header.bottom() + 0.5, theme::hairline(row_line));
         }
         let fixed_geometry = automation::Geometry { visible: fixed, ..geometry };

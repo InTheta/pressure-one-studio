@@ -1701,9 +1701,17 @@ pub(super) fn paint_clip(
             Pos2::new((rect.right() - rim).max(rect.left() + edge_width), rect.bottom() - rim),
         );
         let fill = waveform::bands::plate(body, selection_fill.is_some());
-        painter.rect_filled(area, 0.0, fill);
+        // Inside the clip's own rounded corners, so the plate never stands outside them.
+        let corners = plate_corners(radius, edge_width, rim);
+        painter.rect_filled(area, corners, fill);
         if let Some((lit, lit_fill)) = time_lit {
-            painter.rect_filled(lit.intersect(area), 0.0, waveform::bands::plate(lit_fill, true));
+            let lit = lit.intersect(area);
+            let corners = egui::CornerRadius {
+                sw: if lit.left() <= area.left() { corners.sw } else { 0 },
+                se: if lit.right() >= area.right() { corners.se } else { 0 },
+                ..egui::CornerRadius::ZERO
+            };
+            painter.rect_filled(lit, corners, waveform::bands::plate(lit_fill, true));
         }
         fill
     });
@@ -2143,6 +2151,13 @@ pub(super) fn wave_area(rect: Rect) -> Rect {
         Pos2::new(rect.left() + 3.0, bar.map_or(rect.top() + 4.0, |bar| bar.bottom() + 3.0)),
         Pos2::new(rect.right(), rect.bottom() - 3.0),
     )
+}
+
+/// The corners of the plate a clip's frequency colors are drawn on, `edge` in from the clip's left
+/// and `rim` in from its right and bottom: concentric with the clip's own `radius`.
+fn plate_corners(radius: f32, edge: f32, rim: f32) -> egui::CornerRadius {
+    let inside = |inset: f32| (radius - inset).ceil().clamp(0.0, 255.0) as u8;
+    egui::CornerRadius { nw: 0, ne: 0, sw: inside(edge.max(rim)), se: inside(rim) }
 }
 
 /// The bands' colors at each x of a clip drawn on `ground`: on the time selection's own fill where

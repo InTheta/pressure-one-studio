@@ -937,8 +937,9 @@ The waveform button in Main's row (Toggle Main RGB waveform, also in the menu of
 track headers) shows a lane under it with what Main plays along the whole arrangement. It is off in
 a project just opened. Each column is as tall as the largest level of either side there (0 dBFS fills
 the lane) and colored by what the sound is made of: red below 250 Hz, green from there to 2.5 kHz,
-blue above, mixed by the bands' levels. The colors are the same in every theme. The markers show over
-it as faint lines and bands while their row does.
+blue above, mixed by the bands' levels. The colors are the same in every theme, on the dark plate
+clips' [frequency colors](waveforms.md#frequency-colors) are drawn on, tinted by the theme's panel. The
+markers show over it as faint lines and bands while their row does, a dragged one where it is held.
 
 It is an offline render of the project as it is heard, the one an export makes: Main's devices, the
 faders, mutes and solos count, so soloing a track shows that track alone and ending the solo shows the

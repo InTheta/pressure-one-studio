@@ -477,6 +477,53 @@ fn a_midi_clip_shows_the_sound_its_instrument_makes() {
     assert!(waveform_inks(&harness, played).is_empty());
 }
 
+/// The markers' lines over Main's waveform are at the flags' beats, and go with a flag while it is
+/// dragged.
+#[test]
+fn marker_lines_over_the_main_waveform_follow_a_dragged_flag() {
+    let mut harness = arrangement_app();
+    harness.state_mut().run(&Action::new("marker.add", json!({ "beat": 16, "name": "Drop", "color": 7 })));
+    harness.get_by_label("Toggle Main RGB waveform").click();
+    harness.run();
+    // The vertical lines as tall as the lane.
+    let lines = |h: &Harness<'static, App>| {
+        fn collect(shape: &egui::Shape, rows: egui::Rangef, xs: &mut Vec<f32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, rows, xs)),
+                egui::Shape::LineSegment { points: [a, b], .. }
+                    if a.x == b.x && a.y.min(b.y) == rows.min && a.y.max(b.y) == rows.max =>
+                {
+                    xs.push(a.x);
+                }
+                _ => {}
+            }
+        }
+        let rows = h.get_by_label_contains("Main RGB waveform:").rect().y_range();
+        let mut xs = Vec::new();
+        h.output().shapes.iter().for_each(|s| collect(&s.shape, rows, &mut xs));
+        xs
+    };
+    // The flag's area reaches two points past it on each side.
+    let flag = |h: &Harness<'static, App>| h.get_by_label("Marker Drop").rect().left() + 2.0;
+    let rest = flag(&harness);
+    assert_eq!(lines(&harness), [rest]);
+    let from = harness.get_by_label("Marker Drop").rect().left_center() + egui::vec2(6.0, 0.0);
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.run();
+    for by in [30.0, 64.0] {
+        harness.hover_at(from + egui::vec2(by, 0.0));
+        harness.run();
+    }
+    // 8 points a beat: two bars on.
+    assert_eq!(flag(&harness), rest + 64.0);
+    assert_eq!(lines(&harness), [rest + 64.0], "held");
+    harness.drop_at(from + egui::vec2(64.0, 0.0));
+    harness.run();
+    assert_eq!(lines(&harness), [rest + 64.0], "let go");
+}
+
 /// The switches over the track headers stay in reach, clear of each other, at every width of the
 /// header column and on either side.
 #[test]
