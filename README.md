@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
-  <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
+  <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
 [![Pressure Night arrangement with four color-coded tracks, grouped transport and two returns](assets/pressure-one/night-arrangement.png)](https://www.pressureone.app/#editor)
@@ -63,8 +63,60 @@ The Windows beta 2 download does not include the Splice folder browser or either
 
 One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading per application excludes companion programs and libraries. The beta 2 export test used one warm-up and five fresh processes (2.69–6.91 s). Each produced identical 48 kHz stereo float32 WAV bytes. Background load varied. [Full comparison and test limits](https://www.pressureone.app/#bench). No comparative speed, memory or latency result.
 
-## Why Pressure One
+## Mix, master and split stems
 
+These effects are built in. Use them on any track or on Main, automate them, or ask your agent to set them up. **Beta 2** marks what is in the Windows download. **Source** means you need the current source build.
+
+| Effect | Use it to | Build |
+| --- | --- | --- |
+| [EQ](docs/spec/eq.md) | Shape up to 24 bands. Dynamic bands follow level, and Spectral bands turn down only the frequencies that stick out. Place bands on left, right, mid or side | Beta 2 |
+| [Compressor](docs/spec/compressor.md) | Control peaks, or key it from a kick to make room in the bass | Beta 2 |
+| [Multiband](docs/spec/multiband.md) | Hold peaks and lift quiet parts separately in the lows, mids and highs | Beta 2 |
+| [Saturator](docs/spec/saturator.md) | Add color with eight drive curves | Beta 2 |
+| [Limiter](devices/limiter/src/lib.rs) | Hold sample peaks under a ceiling | Beta 2 |
+| [True Peak Maximizer](docs/spec/mastering-dsp.md) | Set a final ceiling that also checks between samples | Source |
+| [Stereo Imager](docs/spec/mastering-dsp.md) | Set width in three bands and fold the lows to mono | Source |
+| [Bass Control, De-Esser, Stereo Gate and Transient Shaper](devices/master-tools/README.md) | Steady the lows, soften S sounds, quiet the gaps and sharpen drums | Source |
+
+**Try a master.** In Mastering, stage the built-in chain or ask Codex or Claude Code for a proposal. The agent sees measurements and settings, not your audio. Compare both versions at matched loudness, use the blind test, then apply the change as one undo step. [How the review works](docs/spec/pressure.md#review-a-mastering-proposal).
+
+### Split a recording into stems
+
+*Source build only.* Turn one audio clip into aligned **Drums**, **Bass**, **Other** and **Vocals** tracks. Separation runs on your processor, so the audio stays on your computer.
+
+1. Download the [supported HTDemucs file](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx) (166 MB). The publisher lists MIT terms, so read them first. No model ships with Pressure One.
+2. Install it once under **Options → Separation models…**
+3. Stop playback, right-click an audio clip in the arrangement and choose **Separate stems…** One undo takes it back.
+
+Clips can be up to 30 minutes long. Separation can take several times the length of the clip, and parts may bleed into each other. We tested the model with synthetic audio and have not rated its sound on real songs. Without a model, the built-in splitter makes Low, Mid and High bands, not instruments. [Full guide](docs/spec/stem-separation.md#htdemucs-four-stem-quick-start).
+
+### The same jobs in Ozone and FabFilter
+
+This compares documented features, not sound quality. The Pressure One column describes the source build.
+
+| Job | Pressure One | iZotope Ozone 12 | FabFilter |
+| --- | --- | --- | --- |
+| Tame a harsh resonance | EQ with Dynamic and Spectral bands. No reference matching | [Dynamic EQ](https://docs.izotope.com/ozone12/en/dynamic-eq.html), [Stabilizer](https://docs.izotope.com/ozone12/en/stabilizer.html) and [Match EQ](https://docs.izotope.com/ozone12/en/match-eq.html) | [Pro-Q 4](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in) with dynamic and spectral bands, plus EQ Match |
+| Compress by frequency | Three bands, upward and downward. No linear phase or sidechain yet | [Dynamics](https://docs.izotope.com/ozone12/en/dynamics.html), up to four bands | [Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in), up to six bands with sidechain and linear phase |
+| Adjust width | Three bands and Bass Mono. No live meter | [Imager](https://docs.izotope.com/ozone12/en/imager.html), up to four bands | No dedicated imager listed. Pro-Q 4 can EQ the sides |
+| Limit the final level | One true peak method with soft clipping | [Maximizer](https://docs.izotope.com/ozone12/en/maximizer.html) with several IRC modes and a LUFS target | [Pro-L 2](https://www.fabfilter.com/products/pro-l-2-limiter-plug-in) with eight algorithms, loudness metering and dithering |
+| Get a starting point | Built-in chain, or a Codex or Claude Code proposal | [Master Assistant](https://docs.izotope.com/ozone12/en/master-assistant.html) with genre and custom targets | Presets in each plug-in |
+| Work on parts of a stereo file | Four editable tracks from a model you install | [Stem EQ](https://docs.izotope.com/ozone12/en/stem-eq.html) inside the stereo mix, [Advanced edition only](https://izotope.com/products/ozone-advanced) | No stem separation listed |
+| Use it in another DAW | No | Yes | Yes |
+
+You can also load compatible Ozone or FabFilter plug-ins beside the built-in effects if you own them. We have not certified individual plug-ins. [See the full comparison](https://www.pressureone.app/#tools), including de-essing and reference checks. Checked 27 December 2026 against the linked pages. Pressure One is not affiliated with iZotope or FabFilter.
+
+### More to play with
+
+- **[Sample map](docs/spec/sample-map.md).** See your library arranged by sound. Point to listen, then find 16 more like it. *Beta 2*
+- **[Take lanes](docs/spec/recording.md).** Loop a part, keep every pass and build one take from the best phrases. *Beta 2*
+- **[Drum kits](docs/spec/drum-kit.md) and [Sampler](docs/spec/sampler.md).** Use 128 pads with their own effects and choke groups, slice a loop or play it as grains. *Beta 2*
+- **[Guitar amps and cabs](docs/spec/nam-amp-and-cab.md).** Start with the included NAM models or load your own captures. *Beta 2*
+- **[FM Synth](docs/spec/fm-synth.md).** Load DX7 `.syx` voices and shape them with six operators. *Beta 2*
+- **[Violin, viola, cello and double bass](docs/spec/violin.md).** Play with vibrato, mutes, harmonics and pizzicato. *Source*
+- **[LFO](docs/spec/lfo.md).** Move up to eight controls on a track, including those of a hosted plug-in. *Source*
+
+## Why Pressure One
 **Keep the session editable.** Ask an agent to cut a vocal or automate a filter. Inspect the resulting clips and envelopes, adjust them by hand or undo the change. You control the scope of each task.
 
 **Work locally.** Record audio, load stems or import a project. The Rust engine handles playback and offline export. CLAP, VST3 and VST2 plug-ins run in a separate host process. You can save and export without a Pressure One login.
@@ -88,9 +140,9 @@ The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes 
 - **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for reverse swells, throws and flutter. Leave headroom for its wet signal.
 - **Playback review.** After stopping, review sustained renderer load, missed plug-in deadlines and peaks. The assistant suggests next steps without changing tracks. For a recorded set, choose a marker and preview a phrase before splitting it or preparing a scoped request.
 - **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
-- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source registry now contains 29 devices. Add Stereo Imager, True Peak Maximizer, Vintage Filter, Stereo Gate, De-Esser, Bass Control or Transient Shaper from the Main panel. See the [processing guide](devices/master-tools/README.md).
+- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source build has 34 built-in devices, up from 20 in beta 2. New effects include a resonant [Vintage Filter](devices/vintage-filter/src/lib.rs) and the [mastering tools above](#mix-master-and-split-stems).
 - **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
-- **[Four-stem separation](docs/spec/stem-separation.md#htdemucs-four-stem-quick-start).** In **Options → Separation models…**, browse to the supported `htdemucs_fp16weights.onnx` file and install it once. Stop playback and right-click an arrangement audio clip → **Separate stems…** to create Drums, Bass, Other and Vocals. One undo restores the arrangement. The Rust backend runs locally. Without model weights, the built-in splitter only separates frequency bands.
+- **Four-stem separation.** [Install a model once](#split-a-recording-into-stems), then split a clip into drums, bass, other and vocals on your own computer.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
 - **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
 
