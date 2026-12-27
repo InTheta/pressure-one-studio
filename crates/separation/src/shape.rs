@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What a model takes and gives (docs/spec/stem-separation.md › Chunking): its sample rate,
-//! channels, window, hop, weighting and stem count. A model's manifest supplies these later; every
+//! channels, window, hop, weighting and stem count. A model's manifest supplies these; every
 //! value is checked here, since a manifest is input.
+
+use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
@@ -23,7 +25,8 @@ pub const MAX_OVERLAP: usize = 16;
 
 /// How a window's output is weighted before the windows are added up; the sum of the weights
 /// at each frame is divided out afterwards, so any weighting gives unity gain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Weighting {
     /// Every frame of the window counts the same: neighbouring windows meet with a step if
     /// their outputs differ.

@@ -6,10 +6,23 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["onnx"]
+# The ONNX backend (src/onnx.rs). Without it the crate still validates and keeps models.
+onnx = ["dep:tract-onnx"]
+
 [dependencies]
+suhina-fs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"  # MIT OR Apache-2.0; the model files' checksums
+# ONNX inference in pure Rust. No default features: they add the transformer operators, which no
+# time-domain separation model needs.
+tract-onnx = { version = "0.23.12", default-features = false, optional = true }  # MIT OR Apache-2.0
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 suhina-test-support.workspace = true
+prost = "0.14"  # Apache-2.0; writes the tests' ONNX graphs, as tract-onnx reads them

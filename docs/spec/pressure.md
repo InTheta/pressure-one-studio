@@ -167,6 +167,15 @@ device.read, device.setParam and device.setEnabled. The workspace and provider s
 stay outside the project format. The companion pressure-runtime is a separate Cargo
 workspace and runs on worker threads. Its source MCP server cannot authorize spending.
 
+In Agents, **External MCP** shows the active tab, its connection state and **Copy MCP config**.
+The button copies a `pressure_live` server entry for the `suhina-cli` beside the app, or
+`suhina-cli` on PATH when it is not there. Task history covers tasks started in the app. Calls
+from external clients are not listed.
+**In-app prompt** keeps threads for each open project. Each thread has its own draft, provider,
+model, reasoning level and task history. Threads stay in memory until the project closes.
+Switching threads or projects clears task approval. **Dictate prompt** focuses the request for the
+system's own dictation. The app records no speech.
+
 Live control checks project.list, project.info, the active ID and source before each
 operation. Native connection decisions still apply. Track names, mixer data and clip
 positions may be shared, never source paths or audio. Each task allows up to twelve

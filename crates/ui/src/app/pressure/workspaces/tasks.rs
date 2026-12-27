@@ -10,6 +10,7 @@ use std::thread;
 
 pub(super) struct Task {
     target: Target,
+    thread: usize,
     request: String,
     provider: String,
     settings: String,
@@ -22,6 +23,7 @@ pub(super) struct Task {
 
 pub(super) struct Receipt {
     target: Target,
+    thread: usize,
     title: String,
     detail: String,
 }
@@ -31,6 +33,7 @@ impl Workspace {
         if busy {
             self.task = Some(Task {
                 target,
+                thread: 0,
                 request: "demo-12-stems".into(),
                 provider: "Codex".into(),
                 settings: "CLI default · low".into(),
@@ -43,6 +46,7 @@ impl Workspace {
         } else {
             self.receipts.push_back(Receipt {
                 target,
+                thread: 0,
                 title: "Claude Code · Failed · Demo mix".into(),
                 detail: "Connection interrupted before verification. Check Bass in the mixer before trying again."
                     .into(),
@@ -82,6 +86,7 @@ impl Task {
         };
         Receipt {
             target: self.target,
+            thread: self.thread,
             title: format!("{} · {} · Tab {} · {}", self.provider, status, self.target.0, self.request),
             detail: format!("Requested: {}\n{detail}", self.settings),
         }
@@ -197,6 +202,7 @@ impl Workspace {
         self.target = Some(target);
         self.task = Some(Task {
             target,
+            thread: self.threads.active(self.current),
             request,
             provider: provider.to_owned(),
             settings,
@@ -268,11 +274,14 @@ impl Workspace {
             ui.strong(format!("{} · {}", task.provider, task.request));
             ui.horizontal_wrapped(|ui| self.task_button(ui));
         }
-        if self.receipts.iter().any(|r| Some(r.target) == target) {
+        // An external client works on the whole project, so its view shows every thread.
+        let thread = if self.external { None } else { Some(self.threads.active(target)) };
+        let shown = |r: &&Receipt| Some(r.target) == target && thread.is_none_or(|t| t == r.thread);
+        if self.receipts.iter().any(|r| shown(&r)) {
             ui.strong("Task history");
             ui.small("Undo in the transport reverses the latest edit, including any manual changes.");
-            egui::ScrollArea::vertical().id_salt(("live-log", target)).show(ui, |ui| {
-                for receipt in self.receipts.iter().filter(|r| Some(r.target) == target) {
+            egui::ScrollArea::vertical().id_salt(("live-log", target, thread)).show(ui, |ui| {
+                for receipt in self.receipts.iter().filter(shown) {
                     ui.strong(&receipt.title);
                     ui.label(&receipt.detail);
                     ui.separator();
@@ -284,13 +293,12 @@ impl Workspace {
 
 impl Engineer {
     pub(in crate::app) fn check_task_target(&mut self, active: Option<Target>, enabled: bool) {
-        let w = &mut self.workspace;
-        if w.current != active {
-            w.goal.clear();
-            w.level_draft = None;
+        let switched = self.workspace.current != active;
+        if switched {
+            self.open_project_threads(active);
         }
-        if w.current != active || !enabled {
-            w.current = active;
+        let w = &mut self.workspace;
+        if switched || !enabled {
             w.probe = None;
             w.last_read = None;
             w.grant = None;
@@ -333,6 +341,7 @@ mod tests {
         w.grant = Some(("test-key".into(), Instant::now()));
         w.task = Some(Task {
             target: TARGET,
+            thread: 0,
             request: "public-id".into(),
             provider: "Codex".into(),
             settings: "CLI default · low".into(),
@@ -410,5 +419,28 @@ mod tests {
             assert!(!receipt.detail.contains("Bass"));
             assert!(receipt.title.contains("Unverified"));
         }
+    }
+
+    #[test]
+    fn receipts_stay_with_the_thread_that_started_the_task() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(520., 260.)).build_ui_state(
+            |ui, f: &mut Fixture| {
+                f.engineer.receive_task(ui);
+                let w = &mut f.engineer.workspace;
+                w.task_panel(ui, w.current);
+            },
+            fixture(),
+        );
+        h.state_mut().engineer.new_thread();
+        h.state().result.send(Ok(verified())).unwrap();
+        h.run();
+        assert!(h.query_by_label("Task history").is_none());
+        h.state_mut().engineer.workspace.external = true;
+        h.run();
+        h.get_by_label("Task history");
+        h.state_mut().engineer.workspace.external = false;
+        h.state_mut().engineer.open_thread(0);
+        h.run();
+        h.get_by_label("Task history");
     }
 }
