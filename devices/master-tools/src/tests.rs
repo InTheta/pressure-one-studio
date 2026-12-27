@@ -225,7 +225,10 @@ fn sample_timed_automation_matches_single_frame_render_with_irregular_host_block
                     (3700, 2, 0.8),
                     (3701, 0, 0.8),
                     (4097, 5, 0.2),
+                    (4500, 6, 0.5),
+                    (4620, 6, 1.0),
                     (6143, 1, 0.2),
+                    (7001, 6, 0.0),
                 ]
                 .into_iter()
                 .peekable();
@@ -262,6 +265,164 @@ fn sample_timed_automation_matches_single_frame_render_with_irregular_host_block
                     "{} at {rate} Hz with {blocks:?}",
                     Processor::new(mode, rate).unwrap().info().id
                 );
+            }
+        }
+    }
+}
+
+/// A frequency each mode's detector responds to.
+fn active_hz(mode: Mode) -> f64 {
+    match mode {
+        Mode::Bass => 50.0,
+        Mode::DeEsser => 6500.0,
+        Mode::Gate | Mode::Punch => 1000.0,
+    }
+}
+
+/// Settings under which a full-level part is audibly changed in every mode.
+fn working(mode: Mode, channels: f64) -> Processor {
+    let mut device = Processor::new(mode, 48000.0).unwrap();
+    let (first, second) = match mode {
+        Mode::Gate => (0.0, 40.0),
+        Mode::Punch => (6.0, -6.0),
+        Mode::Bass | Mode::DeEsser => (-30.0, 12.0),
+    };
+    device.set_param(0, first);
+    device.set_param(1, second);
+    device.set_param(6, channels);
+    device.reset();
+    device
+}
+
+fn mid_side(audio: &[f32]) -> Vec<[f32; 2]> {
+    audio.as_chunks::<2>().0.iter().map(|[l, r]| [0.5 * (l + r), 0.5 * (l - r)]).collect()
+}
+
+fn power(parts: &[[f32; 2]], index: usize) -> f64 {
+    parts.iter().map(|p| f64::from(p[index]).powi(2)).sum::<f64>()
+}
+
+#[test]
+fn channels_is_appended_and_starts_at_stereo() {
+    for mode in MODES {
+        let device = Processor::new(mode, 48000.0).unwrap();
+        let params = &device.info().params;
+        assert_eq!(params.len(), 7);
+        assert_eq!(params[5].id, "mix");
+        assert_eq!(params[6].id, "channels");
+        assert_eq!(device.param(6), Some(0.0));
+    }
+}
+
+#[test]
+fn mid_and_side_change_their_own_part_and_leave_the_other() {
+    for mode in MODES {
+        for (channels, target) in [(1.0, 0), (2.0, 1)] {
+            let mut device = working(mode, channels);
+            let mut audio = vec![0.0; 48000];
+            for (i, frame) in audio.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let phase = std::f64::consts::TAU * active_hz(mode) * i as f64 / 48000.0;
+                let (m, s) = (0.4 * phase.sin(), 0.4 * phase.cos());
+                *frame = [(m + s) as f32, (m - s) as f32];
+            }
+            let before = mid_side(&audio);
+            device.process(&ProcessContext::default(), &mut audio);
+            let after = mid_side(&audio);
+            let id = &device.info().id;
+            let other = 1 - target;
+            for (a, b) in after.iter().zip(&before) {
+                assert!((a[other] - b[other]).abs() < 1e-6, "{id} changed the part it was not aimed at");
+            }
+            let change = 10.0 * (power(&after[12000..], target) / power(&before[12000..], target)).log10();
+            assert!(change < -3.0, "{id} changed its own part by {change} dB");
+        }
+    }
+}
+
+#[test]
+fn the_detector_ignores_the_part_it_is_not_aimed_at() {
+    for mode in MODES {
+        // Loud material with nothing in the selected part comes out bit for bit.
+        for (channels, right) in [(1.0, -1.0), (2.0, 1.0)] {
+            let mut audio = vec![0.0; 9600];
+            for (i, frame) in audio.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let x = (0.8 * (std::f64::consts::TAU * active_hz(mode) * i as f64 / 48000.0).sin()) as f32;
+                *frame = [x, right * x];
+            }
+            let original = audio.clone();
+            let mut device = working(mode, channels);
+            device.process(&ProcessContext::default(), &mut audio);
+            assert!(audio == original, "{} reacted to the wrong part", device.info().id);
+        }
+    }
+}
+
+#[test]
+fn mid_on_a_mono_signal_matches_stereo() {
+    for mode in MODES {
+        let mut stereo = suhina_device_api::conformance::test_signal(9600);
+        for frame in stereo.as_chunks_mut::<2>().0 {
+            frame[1] = frame[0];
+        }
+        let mut mid = stereo.clone();
+        working(mode, 0.0).process(&ProcessContext::default(), &mut stereo);
+        working(mode, 1.0).process(&ProcessContext::default(), &mut mid);
+        assert!(stereo == mid);
+    }
+}
+
+#[test]
+fn the_stereo_peak_is_the_sum_of_the_mid_and_side_levels() {
+    // Just off full stereo takes the matrix path, which must land on the stereo path's result.
+    let nearly = 1.0 - f64::EPSILON;
+    for band in [[0.8, 0.3], [-0.8, 0.3], [0.1, -0.9], [-0.5, -0.5], [0.0, 0.7], [0.0, 0.0]] {
+        let (plain, peak) = select(band, [1.0, 1.0]);
+        let (matrixed, sum) = select(band, [nearly, nearly]);
+        assert!((peak - sum).abs() < 1e-12);
+        assert!((plain[0] - matrixed[0]).abs() < 1e-12 && (plain[1] - matrixed[1]).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn switching_channels_ramps_instead_of_stepping() {
+    // A held level through a closed gate: the output only moves because Channels does.
+    let mut gate = working(Mode::Gate, 0.0);
+    gate.set_param(1, 90.0);
+    gate.reset();
+    let mut last = [0.0_f32; 2];
+    // Mid is 0.3 and side 0.2: what is left is the part the gate is not aimed at.
+    for (channels, expected) in
+        [(0.0, [0.0, 0.0]), (1.0, [0.2, -0.2]), (2.0, [0.3, 0.3]), (1.0, [0.2, -0.2]), (0.0, [0.0, 0.0])]
+    {
+        gate.set_param(6, channels);
+        let mut audio = [0.5, 0.1].repeat(4800);
+        gate.process(&ProcessContext::default(), &mut audio);
+        for frame in audio.as_chunks::<2>().0 {
+            for (now, before) in frame.iter().zip(last) {
+                assert!((now - before).abs() < 0.003, "stepped from {before} to {now}");
+            }
+            last = *frame;
+        }
+        for (now, settled) in last.iter().zip(expected) {
+            assert!((now - settled).abs() < 1e-4, "settled at {last:?} with Channels at {channels}");
+        }
+    }
+}
+
+#[test]
+fn mid_and_side_stay_finite_on_extreme_input_at_every_rate() {
+    for mode in MODES {
+        for rate in [44100.0, 48000.0, 96000.0, 192000.0] {
+            for channels in [1.0, 2.0] {
+                let mut device = Processor::new(mode, rate).unwrap();
+                device.set_param(6, channels);
+                let mut loud = [f32::MAX, -f32::MAX, f32::INFINITY, f32::NAN, f32::MAX, f32::MAX].repeat(200);
+                device.process(&ProcessContext::default(), &mut loud);
+                assert!(loud.iter().all(|v| v.is_finite()));
+                device.reset();
+                let mut silence = [0.0; 128];
+                device.process(&ProcessContext::default(), &mut silence);
+                assert_eq!(silence, [0.0; 128]);
             }
         }
     }

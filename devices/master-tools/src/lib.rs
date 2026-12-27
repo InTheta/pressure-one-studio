@@ -3,6 +3,7 @@
 
 //! Stereo-linked processors for voice, drum and mix buses. Control ramps persist across blocks.
 //! No buffers, locks or lookahead. Band processors mix a gain delta into the untouched signal.
+//! Channels aims a processor at the whole stereo signal, or only at its mid or side part.
 
 use suhina_device_api::{
     Device, DeviceError, DeviceInfo, ParamBank, ParamInfo, ProcessContext, Role, Scale, Unit, check_sample_rate,
@@ -22,39 +23,45 @@ const fn seconds(id: &'static str, name: &'static str, default: f64) -> ParamInf
 }
 
 const MIX: ParamInfo = ParamInfo::continuous("mix", "Mix", (0.0, 1.0), 1.0, Unit::Percent, Scale::Linear);
+const CHANNELS: ParamInfo = ParamInfo::choice("channels", "Channels", &["Stereo", "Mid", "Side"], 0);
+const CHANNELS_INDEX: usize = 6;
 const RANGE: ParamInfo = db("range", "Range", (0.0, 24.0), 6.0);
 
-static GATE_PARAMS: [ParamInfo; 6] = [
+static GATE_PARAMS: [ParamInfo; 7] = [
     db("threshold", "Threshold", (-90.0, 0.0), -48.0),
     db("range", "Range", (0.0, 90.0), 50.0),
     db("hysteresis", "Hysteresis", (0.0, 18.0), 4.0),
     seconds("attack", "Attack", 0.0005),
     seconds("release", "Release", 0.10),
     MIX,
+    CHANNELS,
 ];
-static ESS_PARAMS: [ParamInfo; 6] = [
+static ESS_PARAMS: [ParamInfo; 7] = [
     db("threshold", "Threshold", (-70.0, 0.0), -24.0),
     RANGE,
     frequency((2000.0, 16000.0), 6500.0),
     seconds("attack", "Attack", 0.001),
     seconds("release", "Release", 0.06),
     MIX,
+    CHANNELS,
 ];
-static BASS_PARAMS: [ParamInfo; 6] = [
+static BASS_PARAMS: [ParamInfo; 7] = [
     db("threshold", "Threshold", (-70.0, 0.0), -18.0),
     RANGE,
     frequency((30.0, 500.0), 140.0),
     seconds("attack", "Attack", 0.012),
     seconds("release", "Release", 0.16),
     MIX,
+    CHANNELS,
 ];
-static PUNCH_PARAMS: [ParamInfo; 6] = [
+static PUNCH_PARAMS: [ParamInfo; 7] = [
     db("attackGain", "Attack Gain", (-12.0, 12.0), 3.0),
     db("body", "Body", (-12.0, 12.0), 0.0),
     db("floor", "Noise Floor", (-96.0, -18.0), -65.0),
     seconds("attack", "Fast", 0.001),
     seconds("release", "Slow", 0.05),
     MIX,
+    CHANNELS,
 ];
 
 pub static GATE: DeviceInfo = DeviceInfo::new("gate", "Stereo Gate", Role::Effect, &GATE_PARAMS);
@@ -73,8 +80,10 @@ pub enum Mode {
 pub struct Processor {
     mode: Mode,
     rate: f64,
-    values: ParamBank<6>,
+    values: ParamBank<7>,
     ramps: [Smoother; 6],
+    /// How much of the mid and of the side is processed. Both at 1 is plain stereo.
+    parts: [Smoother; 2],
     filters: [Svf; 2],
     envelope: f64,
     slow: f64,
@@ -97,6 +106,7 @@ impl Processor {
             rate: check_sample_rate(rate)?,
             values: ParamBank::new(params),
             ramps: [Smoother::new(0.0, 1); 6],
+            parts: [Smoother::new(1.0, 1); 2],
             filters: [Svf::default(); 2],
             envelope: 0.0,
             slow: 0.0,
@@ -118,6 +128,14 @@ impl Processor {
             _ => value,
         };
         mapped as f32
+    }
+
+    fn part_targets(&self) -> [f32; 2] {
+        match self.values.get(CHANNELS_INDEX).round() as u8 {
+            1 => [1.0, 0.0],
+            2 => [0.0, 1.0],
+            _ => [1.0, 1.0],
+        }
     }
 
     fn band(&mut self, input: [f64; 2], hz: f64) -> [f64; 2] {
@@ -176,6 +194,21 @@ impl Processor {
     }
 }
 
+/// The part of `band` to process, as left and right, and the level its detector reads.
+///
+/// `max(|l|, |r|)` equals `|m| + |s|`, so the weighted level moves without a step from the
+/// stereo peak to the level of one part while the weights ramp.
+fn select(band: [f64; 2], [mid, side]: [f64; 2]) -> ([f64; 2], f64) {
+    let [l, r] = band;
+    // Plain stereo skips the matrix, whose rounding would change existing projects' output.
+    if mid == 1.0 && side == 1.0 {
+        return (band, l.abs().max(r.abs()));
+    }
+    let m = 0.5 * (l + r) * mid;
+    let s = 0.5 * (l - r) * side;
+    ([m + s, m - s], m.abs() + s.abs())
+}
+
 impl Device for Processor {
     fn info(&self) -> &DeviceInfo {
         match self.mode {
@@ -194,6 +227,7 @@ impl Device for Processor {
         for i in 0..6 {
             self.ramps[i] = Smoother::new(self.target(i), Smoother::ramp_frames(0.01, self.rate));
         }
+        self.parts = self.part_targets().map(|part| Smoother::new(part, Smoother::ramp_frames(0.01, self.rate)));
         self.filters = [Svf::default(); 2];
         self.hz = 0.0;
         self.envelope = 0.0;
@@ -203,9 +237,19 @@ impl Device for Processor {
         self.gain = if matches!(self.mode, Mode::Gate) { f64::from(self.target(1)) } else { 1.0 };
     }
     fn set_param(&mut self, index: usize, value: f64) {
-        if self.values.set(index, value).is_some() {
+        if self.values.set(index, value).is_none() {
+            return;
+        }
+        if index == CHANNELS_INDEX {
+            let targets = self.part_targets();
+            for (part, target) in self.parts.iter_mut().zip(targets) {
+                part.set_target(target);
+            }
+        } else {
             let target = self.target(index);
-            self.ramps[index].set_target(target);
+            if let Some(ramp) = self.ramps.get_mut(index) {
+                ramp.set_target(target);
+            }
         }
     }
     fn param(&self, index: usize) -> Option<f64> {
@@ -216,7 +260,9 @@ impl Device for Processor {
             let controls = self.ramps.each_mut().map(|s| f64::from(s.next_value()));
             let input = frame.map(|v| if v.is_finite() { f64::from(v) } else { 0.0 });
             let band = self.band(input, controls[2]);
-            let gain = self.dynamics(band[0].abs().max(band[1].abs()), controls);
+            let parts = self.parts.each_mut().map(|s| f64::from(s.next_value()));
+            let (band, peak) = select(band, parts);
+            let gain = self.dynamics(peak, controls);
             for i in 0..2 {
                 let out = input[i] + controls[5] * (gain - 1.0) * band[i];
                 frame[i] = out.clamp(f64::from(f32::MIN), f64::from(f32::MAX)) as f32;
