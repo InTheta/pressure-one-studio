@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
-import { mobile } from "./mobile.mjs";
+import { mobile, googleCallback } from "./mobile.mjs";
 import { accounts } from "./auth.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
@@ -52,16 +53,26 @@ async function start() {
   ]);
   const secret = await read("auth-secret");
   if (secret.length < 32 || !(await read("resend-key"))) throw Error("Missing credentials");
+  const optional = name => read(name).catch(e => {
+    if (e.code !== "ENOENT") throw e;
+    return "";
+  });
+  const clientId = await optional("google-client-id");
+  const clientSecret = await optional("google-client-secret");
+  if (!!clientId !== !!clientSecret) throw Error("Incomplete Google configuration");
   const handle = accounts({
+    google: clientId ? { clientId, clientSecret } : undefined,
     database: mongodbAdapter(db, { transaction: false }), secret,
     limit: rateLimiter(limits, async batch_input => post(
       new URL("/v1/transit/hmac/pressure-one/sha2-256", vault),
       { "X-Vault-Token": await read("vault-token") }, { batch_input },
     )),
-    async deliver(email, otp) {
+    async deliver(email, otp, type) {
+      const purpose = { "forget-password": "password reset", "change-email": "new email",
+        "email-verification": "email verification" }[type] || "sign-in";
       await post("https://api.resend.com/emails", { Authorization: "Bearer " + await read("resend-key") }, {
-        from: "Pressure One <hello@pressureone.app>", to: [email], subject: "Your Pressure One sign-in code",
-        text: "Enter " + otp + " in Pressure One within five minutes. If you did not request this code, ignore this email.",
+        from: "Pressure One <hello@pressureone.app>", to: [email], subject: "Your Pressure One " + purpose + " code",
+        text: "Your Pressure One " + purpose + " code is " + otp + ". It expires in five minutes. Never share it. If you did not request it, ignore this email.",
       });
     },
   });
@@ -70,6 +81,8 @@ async function start() {
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/create.mjs", ["create.mjs", "text/javascript"]],
+  ["/create.css", ["create.css", "text/css"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
   ["/wav.mjs", ["wav.mjs", "text/javascript"]],
   ["/sw.js", ["sw.js", "text/javascript"]],
@@ -80,12 +93,16 @@ const assets = new Map([
 ]);
 
 export function accountServer(handle, projects, origin = "https://mobile.pressureone.app") {
+  const createAvailable = ["create.mjs", "create.css"].every(file =>
+    existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
     res.setHeader("cache-control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'");
-    const asset = assets.get(req.url);
+    const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
+    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
+      (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    const asset = assets.get(route);
     if (projects && asset && req.method === "GET") {
       try {
         const bytes = await readFile(new URL("../site/mobile/" + asset[0], import.meta.url));
@@ -94,8 +111,11 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     }
     res.setHeader("content-type", "application/json");
     const ip = req.headers["cf-connecting-ip"];
+    if (projects && isIP(ip) && req.method === "GET" && req.url.startsWith("/api/auth/callback/google?")) {
+      return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
+    }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable).catch(() => res.writeHead(503).end("{}"));
     }
     if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
         req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {

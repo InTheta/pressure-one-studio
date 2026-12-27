@@ -70,3 +70,11 @@ article{margin:0}
   #wav{width:100%}
   #clock{margin-left:auto}
 }
+
+#method,#google,#settings button{display:block;width:100%;margin:8px 0 16px}
+#settings form{border-top:1px solid #42584f;margin:0;padding:16px 0 0}
+#settings summary{color:#9edacc;padding-top:0}
+#settings input{background:#101916}
+#settings{margin-bottom:8px}
+#create{grid-column:1/-1}
+#create:empty{display:none}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101916">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pressure One • Mobile</title>
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -17,14 +17,41 @@
 <small>Private studio</small>
 <h1>Open your mixes</h1>
 <p>Sign in to work with your cloud projects. Mobile requires an internet connection.</p>
+<button type="button" hidden id="google">Continue with Google</button>
 <form id="signin">
+<label>Sign in or create an account
+<select id="method">
+<option value="code">Email code</option>
+<option value="signup">Create and activate account</option>
+<option value="password">Password</option>
+<option value="forgot">Forgot password?</option>
+</select></label>
 <label>Email address<input id="email" type="email" required autocomplete="email" placeholder="artist@example.com"></label>
 <label hidden id="challenge">Eight-digit code<input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
+<label id="secret" hidden>Password (12 to 128 characters)<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password"></label>
 <button class="primary" id="send">Email me a code</button><button type="reset" id="again" hidden>Start over</button>
 </form>
 </section>
 <fieldset id="desk" hidden>
 <section class="player"><small id="account"></small>
+<details id="settings">
+<summary>Manage account</summary>
+<form id="profile"><label>Display name<input id="name" required maxlength="60" autocomplete="nickname"></label><button>Save name</button></form>
+<form id="address">
+<label>New email<input id="newEmail" type="email" required maxlength="254" autocomplete="off"></label>
+<p>Verify both addresses. A linked Google account can still sign in.</p>
+<label id="addressStep" hidden><span id="addressPrompt"></span><input id="addressCode" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
+<button id="changeEmail">Verify current email</button><button type="reset">Cancel</button>
+</form>
+<form id="credentials">
+<p>Setting or resetting your password signs you out on all devices. Save your mix first.</p>
+<div id="resetFields" hidden>
+<label>Eight-digit code<input id="resetCode" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
+<label>New password (12 to 128 characters)<input id="newPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
+</div>
+<button id="changePassword">Email me a password reset code</button>
+</form>
+</details>
 <div class="row"><select aria-label="Cloud projects" id="projects"></select><button id="open">Open</button><button id="fresh">New</button></div>
 <h2 id="now"></h2>
 <p id="summary"></p>
@@ -45,6 +72,7 @@
 <p>Save before leaving. Signing out, losing connection or leaving the page clears unsaved work.</p>
 <details><summary>Manage project</summary><button id="remove">Delete cloud mix</button></details>
 </section>
+<section id="create" aria-label="Create"></section>
 </fieldset>
 <details><summary>Install on your phone</summary><p>In Safari, use Share → Add to Home Screen. In Chrome, open the menu and choose Install app or Add to Home screen.</p></details>
 </main>

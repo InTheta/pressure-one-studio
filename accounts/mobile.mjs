@@ -20,7 +20,30 @@ export function validate({ name, tracks }) {
   }) };
 }
 
-export async function mobile(req, res, handle, projects, origin, ip) {
+function sessionCookies(value) {
+  return [cookie + "=" + value +
+    "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + (value ? 2592000 : 0),
+    "__Host-pressure-logout=; Path=/; Secure; SameSite=Strict; Max-Age=0"];
+}
+
+// Keep the framework's signed state host-only across the provider redirect.
+const stateName = "__Host-pressure-google-state=";
+const internalState = "__Secure-pressure-google-state=";
+export async function googleCallback(req, res, handle) {
+  const state = req.headers.cookie?.split(/; */).find(c => c.startsWith(stateName));
+  if (state && handle.googleCallback) {
+    const response = await handle.googleCallback(req.url.slice(req.url.indexOf("?") + 1), state.replace(stateName, internalState));
+    const token = response.headers.get("set-auth-token");
+    if (token && response.headers.get("location") === "https://mobile.pressureone.app/") {
+      res.setHeader("Set-Cookie", [...sessionCookies(token),
+        stateName + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"]);
+      return res.writeHead(303, { location: "/?login=google" }).end();
+    }
+  }
+  return res.writeHead(303, { location: "/?login=failed" }).end();
+}
+
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -31,9 +54,7 @@ export async function mobile(req, res, handle, projects, origin, ip) {
   // A locally requested sign-out must survive a failed request and reload.
   // Only a fresh verification or a response clearing the session resets it.
   const signingOut = cookies.includes("__Host-pressure-logout=1");
-  const set = value => res.setHeader("Set-Cookie", [cookie + "=" + value +
-    "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + (value ? 2592000 : 0),
-    "__Host-pressure-logout=; Path=/; Secure; SameSite=Strict; Max-Age=0"]);
+  const set = value => res.setHeader("Set-Cookie", sessionCookies(value));
   const session = () => signingOut ? {} : handle({ action: "status", token }, ip, true);
   const authorized = async () => {
     const result = await session();
@@ -51,9 +72,19 @@ export async function mobile(req, res, handle, projects, origin, ip) {
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
   if (!body || typeof body !== "object") return reply(400);
   const { action, email, code, slot, revision } = body;
-  if (!save && ["request", "verify", "logout"].includes(action)) {
+  if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable });
+  if (!save && action === "google" && handle.googleStart) {
+    const result = await handle.googleStart(ip);
+    if (!result) return reply(429);
+    const state = result.headers.getSetCookie().find(c => c.startsWith(internalState));
+    const { url } = await result.json();
+    if (!state || !url || new URL(url).origin !== "https://accounts.google.com") return reply(503);
+    res.setHeader("Set-Cookie", state.replace(internalState, stateName));
+    return reply(200, { url });
+  }
+  if (!save && ["request", "verify", "logout", "password", "forgot", "reset"].includes(action)) {
     if (action === "logout") set("");
-    const result = await handle({ action, email, code, token }, ip);
+    const result = await handle({ action, email, code, token, password: body.password }, ip, true);
     if (result.token) set(result.token);
     return result.error ? reply(result.error === "limit" ? 429 : 400, { error: result.error }) : reply(200);
   }
@@ -62,6 +93,11 @@ export async function mobile(req, res, handle, projects, origin, ip) {
   if (!owner || !(expires > Date.now())) return reply(401);
   if (!save && action === "status") return reply(200, identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
+  if (!save && ["profile", "confirmAddress", "newAddress", "replaceAddress"].includes(action)) {
+    const result = await handle({ action, token, code, name: body.name,
+      email: action === "confirmAddress" ? identity.email : email }, ip, true);
+    return result.error ? reply(result.error === "limit" ? 429 : 400, { error: result.error }) : reply(200);
+  }
   // Fixed slots enforce a per-user quota even under concurrent inserts.
   const id = slot => owner + "/" + slot;
   if (!save && action === "list") {

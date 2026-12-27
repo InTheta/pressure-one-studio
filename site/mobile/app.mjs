@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const say = message => $("message").textContent = message;
 const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
-let previousLevels, savedControls;
+let previousLevels, savedControls, releaseCreate, createAvailable;
 let rows = [], tracks = [], slot, revision, audio, playing, offset = 0, start;
 const duration = () => Math.max(0, ...tracks.map(t => t.buffer.duration));
 const position = () => playing ? audio.currentTime - start : offset;
@@ -38,6 +38,11 @@ function lock(message = "") {
   $("desk").hidden = $("out").hidden = true;
   $("login").hidden = false;
   $("signin").reset();
+  clearSettings();
+  $("create").replaceChildren();
+  const cleanup = releaseCreate;
+  releaseCreate = undefined;
+  try { cleanup?.(); } catch { /* Do not block session teardown. */ }
   say(message);
 }
 function check(epoch) {
@@ -66,6 +71,7 @@ async function api(action, fields = {}) {
   }
   if (!response.ok) throw Error(response.status === 409 ? "Mix changed elsewhere. Export your edits before reloading." :
     response.status === 429 ? "Too many attempts. Try later." :
+    action === "password" ? "Check your email and password, or use Forgot password." :
     data.error === "code" ? "Check your code or request another." : "Request failed. Please try again.");
   return data;
 }
@@ -109,36 +115,152 @@ async function enter(epoch) {
   const identity = await verify();
   await list(epoch);
   check(epoch);
-  $("account").textContent = identity.email;
+  clearSettings();
+  showIdentity(identity);
   $("login").hidden = true;
   $("desk").hidden = document.hidden;
   $("out").hidden = false;
   $("signin").reset();
   setMix();
+  if (!createAvailable) return;
+  import("/create.mjs").then(({ mount }) => {
+    check(epoch);
+    releaseCreate = mount($("create"), { run, api, say, check });
+  }).catch(() => {
+    if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
+  });
 }
-$("signin").onreset = () => {
+let accountEmail = "", addressAction;
+function showIdentity(identity) {
+  accountEmail = identity.email;
+  $("account").textContent = [identity.name, identity.email].filter(Boolean).join(" · ");
+  $("name").value = identity.name || "";
+}
+function clearSettings() {
+  accountEmail = "";
+  $("settings").open = false;
+  for (const id of ["profile", "address", "credentials"]) $(id).reset();
+  $("resetFields").hidden = true;
+  $("newPassword").required = $("resetCode").required = false;
+  $("changePassword").textContent = "Email me a password reset code";
+}
+function loginMode(mode) {
   $("challenge").hidden = $("again").hidden = true;
-  $("code").required = $("email").readOnly = false;
-  $("send").textContent = "Email me a code";
+  $("method").disabled = $("code").required = $("email").readOnly = false;
+  $("password").value = $("code").value = "";
+  $("secret").hidden = mode !== "password";
+  $("password").required = mode === "password";
+  $("password").autocomplete = mode === "forgot" ? "new-password" : "current-password";
+  $("send").textContent = ({ password: "Sign in", forgot: "Send reset code",
+    signup: "Send activation code" })[mode] || "Email me a code";
   $("send").disabled = $("again").disabled = false;
-};
+}
+$("method").onchange = () => { loginMode($("method").value); say(""); };
+$("signin").onreset = () => loginMode("code");
+function passwordDone() {
+  lock("Password saved. Sign in again.");
+  channel.postMessage("changed");
+  $("method").value = "password";
+  loginMode("password");
+}
 $("signin").onsubmit = event => {
   event.preventDefault();
   run(async epoch => {
-    const email = $("email").value.trim();
-    if ($("challenge").hidden) {
-      await api("request", { email });
+    const email = $("email").value.trim(), mode = $("method").value;
+    if (mode !== "password" && $("challenge").hidden) {
+      $("method").disabled = $("email").readOnly = true;
+      try { await api(mode === "forgot" ? "forgot" : "request", { email }); }
+      catch (error) { $("method").disabled = $("email").readOnly = false; throw error; }
       $("challenge").hidden = $("again").hidden = false;
-      $("email").readOnly = $("code").required = true;
+      $("code").required = true;
       $("send").textContent = "Sign in";
+      if (mode === "forgot") {
+        $("secret").hidden = false;
+        $("password").required = true;
+        $("send").textContent = "Reset password";
+      }
+      if (mode === "signup") $("send").textContent = "Activate account";
       $("code").focus();
-      say("Check your inbox. Your code expires in five minutes.");
-    } else {
-      await api("verify", { email, code: $("code").value });
-      channel.postMessage("changed");
-      await enter(epoch);
+      say(mode === "forgot" ? "If your account exists, check your inbox for a reset code." :
+        "Check your inbox. Your code expires in five minutes.");
+      return;
+    }
+    if (mode === "forgot") {
+      await api("reset", { email, code: $("code").value, password: $("password").value });
+      return passwordDone();
+    }
+    await api(mode === "password" ? "password" : "verify",
+      mode === "password" ? { email, password: $("password").value } : { email, code: $("code").value });
+    channel.postMessage("changed");
+    await enter(epoch);
+    if (mode === "signup") {
+      $("settings").open = true;
+      say("Account activated. You can set a password in Manage account.");
     }
   }, false);
+};
+$("google").onclick = () => run(async () => {
+  const result = await api("google");
+  location.assign(result.url);
+}, false);
+
+$("profile").onsubmit = event => {
+  event.preventDefault();
+  run(async epoch => {
+    await api("profile", { name: $("name").value });
+    const identity = await verify();
+    check(epoch);
+    showIdentity(identity);
+    say("Display name saved.");
+  });
+};
+$("address").onreset = () => {
+  addressAction = "confirmAddress";
+  $("addressStep").hidden = true;
+  $("newEmail").readOnly = $("addressCode").required = false;
+  $("changeEmail").textContent = "Verify current email";
+};
+$("address").onsubmit = event => {
+  event.preventDefault();
+  run(async epoch => {
+    await api(addressAction, { email: $("newEmail").value.trim(), code: $("addressCode").value });
+    check(epoch);
+    if (addressAction === "replaceAddress") {
+      const identity = await verify();
+      check(epoch);
+      showIdentity(identity);
+      $("address").reset();
+      channel.postMessage("changed");
+      say("Email changed. Other sessions have ended.");
+      return;
+    }
+    const current = addressAction === "confirmAddress";
+    addressAction = current ? "newAddress" : "replaceAddress";
+    $("addressStep").hidden = false;
+    $("newEmail").readOnly = $("addressCode").required = true;
+    $("addressCode").value = "";
+    $("addressPrompt").textContent = current ? "Code from current email" : "Code from new email";
+    $("changeEmail").textContent = current ? "Verify new email" : "Change email";
+    $("addressCode").focus();
+  });
+};
+$("credentials").onsubmit = event => {
+  event.preventDefault();
+  if (!discard()) return;
+  run(async epoch => {
+    if ($("resetFields").hidden) {
+      await api("forgot", { email: accountEmail });
+      check(epoch);
+      $("resetFields").hidden = false;
+      $("newPassword").required = $("resetCode").required = true;
+      $("changePassword").textContent = "Set new password";
+      $("resetCode").focus();
+    } else {
+      await api("reset", { email: accountEmail, code: $("resetCode").value, password: $("newPassword").value });
+      check(epoch);
+      passwordDone();
+    }
+  });
 };
 $("out").onclick = async () => {
   if (!discard()) return;
@@ -413,4 +535,19 @@ $("wav").onclick = () => run(async epoch => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 navigator.serviceWorker?.register("/sw.js").catch(() => say("Installation unavailable."));
-run(enter, false);
+const loginResult = new URLSearchParams(location.search).get("login");
+if (loginResult) history.replaceState(null, "", "/");
+if (loginResult === "google") channel.postMessage("changed");
+run(async epoch => {
+  const options = await api("options");
+  $("google").hidden = !options.google;
+  createAvailable = options.create;
+  if (createAvailable) {
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = "/create.css";
+    document.head.append(style);
+  }
+  if (loginResult === "failed") return lock("Google sign-in failed. Try an email code.");
+  await enter(epoch);
+}, false);

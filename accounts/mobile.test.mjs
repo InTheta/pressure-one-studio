@@ -130,19 +130,28 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
       assert.equal(await page.isVisible("#" + id), false, id);
     }
-    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space"]) {
+    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space", "create"]) {
       assert.equal(await page.textContent("#" + id), "", id);
     }
-    assert.equal(await page.inputValue("#title"), "");
+    for (const field of ["title", "name", "newEmail", "addressCode", "resetCode", "newPassword"]) {
+      assert.equal(await page.inputValue("#" + field), "", field);
+    }
   };
   await page.waitForSelector("#send:enabled");
   await locked();
+  await page.selectOption("#method", "signup");
   await page.fill("#email", email);
   await page.click("#send");
   await page.waitForSelector("#code");
   await page.fill("#code", codes.get(email));
   await page.click("#send");
   await page.waitForSelector("#desk");
+  await page.waitForSelector("#settings[open]");
+  await page.fill("#name", "Studio artist");
+  await page.click("#profile button");
+  await page.waitForSelector("text=Display name saved.");
+  assert.match(await page.textContent("#account"), /Studio artist/);
+  await page.click("#settings summary");
   assert.equal(await page.isVisible("#editor"), false);
   await page.click("#fresh");
   await page.waitForSelector("#editor");
@@ -311,5 +320,50 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#wav");
   await page.waitForSelector("#login");
   await locked();
+  await signIn(page, email);
+  await page.click("#settings summary");
+  const renamed = "renamed@example.org";
+  await page.fill("#newEmail", renamed);
+  await page.click("#changeEmail");
+  await page.waitForSelector("#addressCode");
+  await page.fill("#addressCode", codes.get(email));
+  await page.click("#changeEmail");
+  await page.waitForSelector("text=Code from new email");
+  await page.fill("#addressCode", codes.get(renamed));
+  await page.click("#changeEmail");
+  await page.waitForSelector("#account:has-text('renamed@example.org')");
+  await page.click("#changePassword");
+  await page.waitForSelector("#resetCode");
+  await page.fill("#resetCode", codes.get(renamed));
+  await page.fill("#newPassword", "fixture password one");
+  await page.click("#changePassword");
+  await page.waitForSelector("#password");
+  await locked();
+  await page.fill("#email", renamed);
+  await page.fill("#password", "fixture password one");
+  await page.click("#send");
+  await page.waitForSelector("#desk");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#out");
+  await page.waitForSelector("text=Signed out.");
+  await page.selectOption("#method", "forgot");
+  await page.fill("#email", renamed);
+  await page.click("#send");
+  await page.waitForSelector("#code");
+  await page.fill("#code", codes.get(renamed));
+  await page.fill("#password", "fixture password two");
+  await page.click("#send");
+  await page.waitForSelector("text=Password saved. Sign in again.");
+  await page.fill("#email", renamed);
+  await page.fill("#password", "fixture password one");
+  await page.click("#send");
+  await page.waitForSelector("#send:enabled");
+  await locked();
+  await page.fill("#password", "fixture password two");
+  await page.click("#send");
+  await page.waitForSelector("#desk");
+  assert.match(await page.textContent("#account"), /Studio artist/);
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Phone mix')");
   assert.deepEqual(errors, []);
 });
