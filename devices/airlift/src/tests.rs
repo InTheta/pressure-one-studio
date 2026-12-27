@@ -118,3 +118,49 @@ fn a_full_room_tail_survives_block_splits_and_resets_cleanly() {
     let split = render(&mut fx, 74);
     assert!(reference.iter().zip(split).all(|(a, b)| (a - b).abs() < 1e-6));
 }
+
+#[test]
+fn settled_bypass_and_zero_amount_null_exactly_without_losing_the_tail() {
+    for (parameter, muted, active) in [(param::BYPASS, 1.0, 0.0), (param::AMOUNT, 0.0, 1.0)] {
+        let mut fx = AirLift::with_rate(RATE).unwrap();
+        let ctx = ProcessContext::default();
+        fx.set_param(param::EFFECT, 2.0);
+        fx.set_param(param::AMOUNT, 1.0);
+        // At 120 BPM the first Throw repeat is 3000 frames after the dry hit.
+        let mut start = vec![0.0; 2 * (LAT + 1800)];
+        start[0] = 1.0;
+        fx.process(&ctx, &mut start);
+        assert_eq!(start[2 * LAT], 1.0);
+        fx.set_param(parameter, muted);
+        let mut first = vec![0.0; 2 * 1201];
+        fx.process(&ctx, &mut first);
+        assert_eq!(first[2401], 0.0, "muted parameter {parameter} leaked a repeat");
+        fx.set_param(parameter, active);
+        let mut rest = vec![0.0; 2 * 7000];
+        fx.process(&ctx, &mut rest);
+        assert_eq!(fx.latency() as usize, LAT);
+        assert!((rest[2 * 2999 + 1] - 0.56_f32.tanh()).abs() < 1e-7);
+        assert!((rest[2 * 5999 + 1] - 0.23_f32.tanh()).abs() < 1e-7);
+        assert!(rest[2 * 6000..].iter().all(|&x| x == 0.0));
+    }
+}
+
+#[test]
+fn switching_from_throw_to_halo_stops_cross_channel_repeats() {
+    let mut fx = AirLift::new();
+    let ctx = ProcessContext::default();
+    fx.set_param(param::EFFECT, 2.0);
+    let latency = fx.latency() as usize;
+    let mut start = vec![0.0; 2 * (latency + 1)];
+    start[0] = 1.0;
+    fx.process(&ctx, &mut start);
+    fx.set_param(param::EFFECT, 1.0);
+    let mut tail = vec![0.0; 2 * 56_000];
+    for block in tail.chunks_mut(514) {
+        fx.process(&ctx, block);
+    }
+    assert!(tail.iter().all(|v| v.is_finite()));
+    assert!(tail.iter().step_by(2).any(|v| v.abs() > 1e-4));
+    assert!(tail.iter().skip(1).step_by(2).all(|&v| v == 0.0));
+    assert!(tail[2 * 36_000..].iter().all(|v| v.abs() < 1e-7));
+}

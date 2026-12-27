@@ -28,6 +28,15 @@ pub static INFO: DeviceInfo = DeviceInfo::new("airlift", "AirLift FX", Role::Eff
 // Stage whole blocks even if automation splits the host buffer into single frames.
 const BLOCK: usize = 512;
 
+// Finish the exponential fade below -200 dB. Otherwise a muted path can
+// leak tiny echoes into dry silence and eventually run at subnormal gains.
+fn approach(value: &mut f64, target: f64, step: f64) {
+    *value += step * (target - *value);
+    if (*value - target).abs() < 1e-10 {
+        *value = target;
+    }
+}
+
 struct Room {
     forward: Convolver,
     backward: Convolver,
@@ -201,9 +210,9 @@ impl Device for AirLift {
         for frame in buffer.as_chunks_mut::<2>().0 {
             let step = if self.fresh { 1.0 } else { self.smooth };
             self.fresh = false;
-            self.gain += step * (gain - self.gain);
+            approach(&mut self.gain, gain, step);
             for (i, w) in self.weight.iter_mut().enumerate() {
-                *w += step * (f64::from(i == mode) - *w);
+                approach(w, f64::from(i == mode), step);
             }
             let dry = frame.map(|x| if x.is_finite() { x } else { 0.0 });
             self.ring[self.at] = Frame { dry, halo: self.rooms.each_ref().map(|r| r.halo[self.pos]) };
