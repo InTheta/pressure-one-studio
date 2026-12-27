@@ -13,6 +13,7 @@ suhina-dsp.workspace = true
 suhina-fs.workspace = true
 suhina-model.workspace = true
 suhina-engine.workspace = true
+suhina-separation.workspace = true
 suhina-stretch.workspace = true
 suhina-media.workspace = true
 suhina-mp3.workspace = true

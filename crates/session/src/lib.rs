@@ -99,6 +99,7 @@ mod sample_audition;
 mod scales;
 mod selection;
 mod sends;
+mod separation;
 pub mod shipped_scripts;
 mod soundmap;
 mod swing;

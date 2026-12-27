@@ -40,6 +40,7 @@ mod returns;
 mod sample_replace;
 mod scene;
 mod selection;
+mod separation;
 mod slot_block;
 mod surface;
 pub(crate) mod take;
@@ -734,6 +735,7 @@ static NAMESPACES: &[&[CommandSpec]] = &[
     mapping::COMMANDS,
     scene::COMMANDS,
     selection::COMMANDS,
+    separation::COMMANDS,
     surface::COMMANDS,
     view::COMMANDS,
     device::COMMANDS,

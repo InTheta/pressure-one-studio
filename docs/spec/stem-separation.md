@@ -6,6 +6,8 @@ status: planned
 last_verified: 2026-11-23
 covers:
   - crates/separation/**
+  - crates/session/src/separation.rs
+  - crates/session/src/commands/separation.rs
 ---
 
 # Stem separation
@@ -18,9 +20,21 @@ licence.
 - **Sources:** own design, from issue [#146](https://github.com/suhina-daw/suhina-daw/issues/146)
   and the research posted on it (public papers, the models' own repositories and licence
   statements). No other program was observed for it.
-- **Status:** planned, built in steps (#146 lists them). Parts marked **(implemented)** exist in
-  `crates/separation`; everything else is **(planned)**. Nothing a user can do changes yet: there
-  is no command, no model and no menu item.
+- **Status:** frequency splitting and the separation pipeline are implemented. Instrument
+  separation, model management and the background job are planned.
+
+## Offline frequency split (implemented)
+
+With playback and recording stopped, `separation.splitBands` takes an arrangement audio
+clip by `clip` (id or unique name). It runs the weight-free band splitter at the source rate
+with 250 Hz and 2500 Hz crossovers, 16384-frame Hann windows and an 8192-frame hop.
+This synchronous session command splits the complete source so the three clips can keep
+the original offset, loop, warp settings, fades and arrangement timing. It creates Low, Mid
+and High audio tracks after the source track and returns their `tracks` and `clips` ids.
+It disables only the selected clip unless `mute_source` is false. One undo restores the
+previous arrangement. Float WAV files in `Separated` beside the project (in temporary
+storage for an unsaved project) remain available for redo. Collect temporary files with
+the project to keep them permanently. No weights or network access are involved.
 
 ## Naming
 
