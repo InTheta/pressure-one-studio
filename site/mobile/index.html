@@ -24,18 +24,27 @@
 </form>
 </section>
 <fieldset id="desk" hidden>
-<small id="account"></small>
+<section class="player"><small id="account"></small>
 <div class="row"><select aria-label="Cloud projects" id="projects"></select><button id="open">Open</button><button id="fresh">New</button></div>
-<input id="title" aria-label="Mix name" maxlength="80" value="Untitled mix" autocomplete="off">
+<h2 id="now"></h2>
+<p id="summary"></p>
 <div class="row"><button class="primary" id="play">Play</button><output id="clock"></output><button id="wav">Export WAV</button></div>
 <input type="range" min="0" step="0.01" value="0" id="seek" aria-label="Seek in seconds">
+<button id="edit" aria-expanded="false" aria-controls="editor">Edit mix</button>
+</section>
+<section id="editor" aria-label="Mix editor">
+<label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" value="Untitled mix" autocomplete="off"></label>
+<div class="row tools"><button id="balance">Generate balance</button><button id="undo">Undo balance</button></div>
+<p>Match stem levels on this device. Mute and solo stay as set.</p>
 <div id="tracks"></div>
 <button id="add">＋ Add stems</button>
 <input hidden type="file" id="files" accept=".wav,audio/wav" multiple>
 <p id="space"></p>
 <p>16-bit PCM WAV • 44.1 or 48 kHz • mono or stereo. All stems start together. Use audio you own.</p>
-<div class="row"><button id="save" class="primary">Save to cloud</button><button id="remove">Delete mix</button></div>
+<div class="row"><button id="save" class="primary">Save to cloud</button><button id="copy">Save a copy</button></div>
 <p>Save before leaving. Signing out, losing connection or leaving the page clears unsaved work.</p>
+<details><summary>Manage project</summary><button id="remove">Delete cloud mix</button></details>
+</section>
 </fieldset>
 <details><summary>Install on your phone</summary><p>In Safari, use Share → Add to Home Screen. In Chrome, open the menu and choose Install app or Add to Home screen.</p></details>
 </main>
