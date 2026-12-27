@@ -70,6 +70,23 @@ fn route(v: &V) -> R<(&'static str, &'static str, V)> {
     Ok((tool, field, args))
 }
 
+// Optional facts of a song. A field the provider leaves out, or gives in another
+// shape, stays null. The day alone is kept of a timestamp.
+fn day(row: &V) -> V {
+    let date = row["created_at"].as_str().and_then(|s| s.get(..10)).filter(|s| {
+        s.bytes().enumerate().all(|(i, c)| if matches!(i, 4 | 7) { c == b'-' } else { c.is_ascii_digit() })
+    });
+    json!(date)
+}
+
+fn seconds(row: &V) -> V {
+    let found = [&row["duration_s"], &row["duration"], &row["metadata"]["duration_s"], &row["metadata"]["duration"]]
+        .into_iter()
+        .find_map(V::as_f64)
+        .filter(|n| *n > 0. && *n <= 86_400.);
+    json!(found)
+}
+
 // Each verified pair gets an independent local marker, even for pending splits.
 pub(super) fn remember(root: &Path, audio: &str, group: &str) -> R<()> {
     let dir = root.join("SunoSplits").join(Uuid::parse_str(audio)?.to_string());
@@ -117,6 +134,8 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             song["path"] = json!(cached(&id));
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
+            song["created_at"] = day(row);
+            song["duration_seconds"] = seconds(row);
         }
         songs.push(song);
     }
@@ -174,6 +193,23 @@ mod tests {
         assert_eq!(reply["songs"][0]["take"], "2");
         assert_eq!(reply["songs"][0]["source_id"], source);
         assert_eq!(known(root.path(), &source), vec![split]);
+    }
+    #[test]
+    fn song_facts_are_kept_only_when_well_formed() {
+        let d = tempfile::tempdir().unwrap();
+        let ids: Vec<_> = (0..3).map(|_| Uuid::new_v4().to_string()).collect();
+        let page = list(d.path(), &json!({}), |_, _| {
+            Ok(json!({"items":[
+                {"id":ids[0],"title":"Same","created_at":"2026-12-12T10:00:00Z","metadata":{"duration":61.5,"style":"dub"}},
+                {"id":ids[1],"title":"Same","created_at":"../../secret","duration":-4},
+                {"id":ids[2],"title":"Same"}]}))
+        })
+        .unwrap();
+        assert_eq!(page["songs"][0]["created_at"], "2026-12-12");
+        assert_eq!(page["songs"][0]["duration_seconds"], 61.5);
+        for i in [1, 2] {
+            assert!(page["songs"][i]["created_at"].is_null() && page["songs"][i]["duration_seconds"].is_null());
+        }
     }
     #[test]
     fn page_and_scope() {

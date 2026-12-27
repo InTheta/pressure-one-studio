@@ -29,9 +29,12 @@ const GAP: f32 = 6.0;
 pub(super) const TILE_WORDS: f32 = 28.0;
 
 /// Whether `row` shows as a card: a file with something to show besides its name. What opens
-/// stays a row, so the tree reads the same in every view.
+/// stays a row, so the tree reads the same in every view. A song with no local file is a card
+/// too: it says why it has no waveform.
 pub(super) fn is_card(row: &Row) -> bool {
-    !row.opens && matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi | ItemKind::Project)
+    !row.opens
+        && (matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi | ItemKind::Project)
+            || super::no_local_audio(&row.item))
 }
 
 /// The results laid out for one view at one width.
@@ -253,6 +256,21 @@ mod tests {
             [layout.line(5, true), layout.line(4, false), layout.line(1, false), layout.line(0, false)],
             [5, 2, 0, 0]
         );
+    }
+
+    #[test]
+    fn a_remote_song_is_a_card_and_a_provider_folder_is_a_row() {
+        let row = |key: &str| Row {
+            item: BrowserItem { key: key.into(), name: "Same".into(), kind: ItemKind::Heading, plugin: false },
+            depth: 0,
+            opens: false,
+            open: false,
+            context: None,
+            columns: None,
+            node: None,
+        };
+        assert!(is_card(&row("studio:suno:a")) && is_card(&row("studio:missing:a")));
+        assert!(!is_card(&row("studio:folder:a")) && !is_card(&row("heading")));
     }
 
     #[test]

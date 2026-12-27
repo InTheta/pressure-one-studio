@@ -15,7 +15,7 @@ use suhina_engine::model::TrackId;
 use suhina_library::{FolderContent, FolderState, Group, Item, SectionKind};
 use suhina_session::{Category, Projects};
 
-use crate::browser::{BrowserState, Place, Row, duration_text, result_card, results_layout};
+use crate::browser::{BrowserState, Place, Row, duration_text, no_local_audio, result_card, results_layout};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use crate::interaction::status::Status;
 use crate::kit::element::{
@@ -539,6 +539,11 @@ fn search_field(ui: &mut Ui, rect: Rect, state: &mut BrowserState, key: &str, ou
                 && state.studio.folders.contains_key(&item.key)
             {
                 state.studio.action = Some(("folder", item.key.clone()));
+            } else if let Some(item) = state.selected.last()
+                && no_local_audio(item)
+                && state.studio.songs.contains_key(&item.key)
+            {
+                state.studio.action = Some(("details", item.key.clone()));
             } else {
                 out.add = state.selected.iter().filter(|item| item.kind != ItemKind::Heading).cloned().collect();
             }
@@ -618,15 +623,26 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
         if index < rows.len() {
             click_row(state, &rows, index, Modifiers::NONE);
         }
+        if let Some(row) = rows.get(index) {
+            open_provider_row(state, &row.item.key);
+        }
+        return;
+    }
+    if state.studio.details && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        state.studio.details = false;
         return;
     }
     if let Some(key) = state.selected.last().map(|item| item.key.clone())
         && state.studio_source() == Some("suno")
-        && state.studio.folders.contains_key(&key)
-        && (right || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)))
     {
-        state.studio.action = Some(("folder", key));
-        return;
+        let folder = state.studio.folders.contains_key(&key);
+        if (folder && right)
+            || ((folder || state.studio.songs.contains_key(&key))
+                && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)))
+        {
+            open_provider_row(state, &key);
+            return;
+        }
     }
     if !(left || right) {
         return;
@@ -650,6 +666,19 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
         state.toggle(&node);
     } else if left && let Some(parent) = rows.get(..current).and_then(|r| r.iter().rposition(|r| r.depth < depth)) {
         move_selection(state, parent as isize - current as isize);
+    }
+}
+
+/// Opens what a Suno row stands for: a workspace, playlist or album lists its songs, a song shows
+/// its details. Any other row is left alone.
+fn open_provider_row(state: &mut BrowserState, key: &str) {
+    if state.studio_source() != Some("suno") {
+        return;
+    }
+    if state.studio.folders.contains_key(key) {
+        state.studio.action = Some(("folder", key.to_string()));
+    } else if state.studio.songs.contains_key(key) {
+        state.studio.action = Some(("details", key.to_string()));
     }
 }
 
@@ -1251,8 +1280,8 @@ fn results_view(
             continue;
         }
         let response = ui.interact(shown, row_id(row.node(), index), Sense::click_and_drag() | Sense::FOCUSABLE);
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Browser {}", row.item.name)));
+        let title = state.studio.title(&row.item);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Browser {title}")));
         let selected = state.selected.iter().any(|s| s.key == row.item.key);
         let drop_here = dragging_samples
             && row.item.kind == ItemKind::Folder
@@ -1299,7 +1328,7 @@ fn results_view(
         // The button that previews a row, over its lead or its picture; `true` when it was clicked.
         let preview = |button: Rect| {
             let id = row_id(row.node(), index).with("play");
-            let response = widgets::button_area(ui, button, id, format!("Preview {}", row.item.name));
+            let response = widgets::button_area(ui, button, id, format!("Preview {title}"));
             // `browser-play`, `[checked]` while it plays, `color` its glyph.
             let style = BROWSER_PLAY.id("browser-play").response(&response).attr(Checked, playing).enter();
             if card.is_some() {
@@ -1342,7 +1371,9 @@ fn results_view(
             }
             x = lead.right() + 2.0;
             let icon_rect = Rect::from_min_size(Pos2::new(x, rect.center().y - 6.0), Vec2::splat(12.0));
-            icon(&painter, icon_rect, row.item.kind, icon_color(row.item.kind, tier.secondary));
+            // A song with no local file is a note, never a folder.
+            let kind = if no_local_audio(&row.item) { ItemKind::Midi } else { row.item.kind };
+            icon(&painter, icon_rect, kind, icon_color(row.item.kind, tier.secondary));
             x = icon_rect.right() + 5.0;
             // The plug-ins' list's columns, those there is room for.
             if let Some(columns) = &row.columns {
@@ -1391,13 +1422,19 @@ fn results_view(
             )
         };
         let color = row_style.color_or(if selected { tier.primary } else { tier.value });
-        let galley = widgets::fitted(&painter, &row.item.name, font.clone(), color, (name.width() - dots).max(0.0));
+        let room = (name.width() - dots).max(0.0);
+        let mut galley = widgets::fitted(&painter, &title, font.clone(), color, room);
         let truncated = galley.elided;
+        // Cut short, songs with one title still differ: the start of the ID leads.
+        if truncated && let Some(note) = state.studio.notes.get(&row.item.key).filter(|note| !note.mark.is_empty()) {
+            let mark: String = note.mark.chars().take(4).collect();
+            galley = widgets::fitted(&painter, &format!("{mark} · {}", row.item.name), font.clone(), color, room);
+        }
         let name_pos = Pos2::new(name.left(), name.center().y - galley.size().y / 2.0);
         let name_end = name_pos.x + galley.size().x;
         widgets::paint_text(&painter, name_pos, galley, color);
         if truncated {
-            let _ = response.clone().on_hover_text(&row.item.name);
+            let _ = response.clone().on_hover_text(title.as_ref());
         }
         for (i, tag_id) in item_tags.iter().enumerate() {
             if let Some(tag) = tags.iter().find(|t| t.id == *tag_id) {
@@ -1445,21 +1482,8 @@ fn results_view(
         // opened an empty one.
         if state.studio_source() == Some("suno") && state.studio.songs.contains_key(&item.key) {
             response.context_menu(|ui| {
-                for (action, label) in [
-                    ("create", "Create from this"),
-                    ("extend", "Extend"),
-                    ("cover", "Cover"),
-                    ("mashup", "Mash up with…"),
-                    ("mashup_second", "Use as second song"),
-                    ("video", "Create video…"),
-                    ("split", "Split stems"),
-                    ("wav", "Save WAV..."),
-                    ("mp3", "Save MP3..."),
-                    ("stems", "View stems"),
-                ] {
-                    if action == "stems" && !state.studio.groups.contains_key(&item.key) {
-                        continue;
-                    }
+                let details = std::iter::once(("details", "Song details"));
+                for (action, label) in details.chain(state.studio.song_actions(&item.key)) {
                     if crate::kit::menu::entry(ui, label, None, true).clicked() {
                         state.studio.action = Some((action, item.key.clone()));
                         ui.close();
@@ -1543,6 +1567,8 @@ fn results_view(
                 state.category = Category::All;
                 state.scroll = 0.0;
             }
+        } else if no_local_audio(&row.item) {
+            open_provider_row(state, &row.item.key);
         } else if row.item.kind != ItemKind::Heading && row.item.kind != ItemKind::Folder {
             out.add = vec![row.item.clone()];
         }
@@ -1621,6 +1647,9 @@ fn file_card(
     tier: Inks,
 ) {
     let kind = row.item.kind;
+    if no_local_audio(&row.item) {
+        return silent_card(painter, card, row, state, tier);
+    }
     let Some(path) = row.item.path() else { return };
     let sounds = kind != ItemKind::Project;
     let info = if sounds { state.info(&path, false).cloned() } else { None }.unwrap_or_default();
@@ -1678,6 +1707,46 @@ fn file_card(
     };
     if card.facts.width() > 0. {
         widgets::text_in(painter, card.facts, align, &words, mono, tier.secondary);
+    }
+}
+
+/// Draws the card of a song with no local file: a note for its picture and, where a waveform would
+/// be, why there is none.
+fn silent_card(painter: &egui::Painter, card: &result_card::Parts, row: &Row, state: &BrowserState, tier: Inks) {
+    result_card::paint_art(painter, card.art, None, (ItemKind::Midi, tier.secondary));
+    let note = state.studio.notes.get(&row.item.key);
+    let status = row.context.as_deref().unwrap_or("Unavailable");
+    let facts = note.map_or("", |note| note.facts.as_str());
+    let join = |first: &str| if facts.is_empty() { first.to_string() } else { format!("{first} · {facts}") };
+    if let Some(strip) = card.wave {
+        let why = note.map_or("Local file missing", |note| note.why.as_str());
+        return result_card::paint_no_wave(painter, strip, Some(&join(why)), tier.hint);
+    }
+    let words = match note {
+        // A tile is too narrow for its name to keep the ID that tells it apart.
+        Some(note) if state.view == BrowserView::Image && !note.mark.is_empty() => note.mark.clone(),
+        _ => join(status),
+    };
+    widgets::text_in(painter, card.facts, Align2::LEFT_CENTER, &words, theme::mono_font(theme::TEXT_TINY), tier.hint);
+}
+
+/// The strip under the list for a selected song with no local file: what it is, why it cannot be
+/// heard here, and the button for its details.
+fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserState, tier: Inks) {
+    let painter = ui.painter_at(area);
+    let line = |top: f32, height: f32| {
+        Rect::from_min_size(area.min + Vec2::new(PAD, top), Vec2::new((area.width() - PAD).max(0.0), height))
+    };
+    let title = state.studio.title(item).into_owned();
+    let why = state.studio.notes.get(&item.key).map_or("No local audio", |note| note.why.as_str());
+    let small = theme::ui_font(theme::TEXT_SMALL);
+    widgets::text_in(&painter, line(3.0, 15.0), Align2::LEFT_CENTER, &title, small, tier.primary);
+    widgets::text_in(&painter, line(18.0, 14.0), Align2::LEFT_CENTER, why, theme::ui_font(theme::TEXT_TINY), tier.hint);
+    let mut button = line(33.0, 18.0);
+    button.set_width(button.width().min(84.0));
+    let id = Id::unique("browser-song-details");
+    if widgets::button_with_id(ui, &painter, button, id, "Song details", "Show song details", false).clicked() {
+        state.studio.action = Some(("details", item.key.clone()));
     }
 }
 
@@ -3393,6 +3462,10 @@ fn preview_strip(
         if state.studio_source().is_some() && state.selected.len() > 1 { focused } else { state.selected.as_slice() };
     let item = match selection {
         [one] if matches!(one.kind, ItemKind::Sample | ItemKind::Midi) => one.clone(),
+        [one] if state.studio.songs.contains_key(&one.key) && !preview_sounding(projects).0 => {
+            let one = one.clone();
+            return silent_strip(ui, area, &one, state, tier);
+        }
         _ => {
             // Nothing to preview picked, but a preview still sounding (its point was unpicked on
             // the map): a Stop button for it, so a sounding preview always has one (#836).

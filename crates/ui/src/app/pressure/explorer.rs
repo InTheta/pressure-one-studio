@@ -5,10 +5,13 @@
 //! row rendering, selection, preview decoding, scrubbing and project drag.
 use super::{Context, Duration, Instant, Value, json, song_file, studio::Studio};
 use crate::App;
-use crate::browser::{BrowserState, Place, ResultsMode, Row, StudioRows};
+use crate::browser::{BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongNote, StudioRows};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use std::collections::{HashMap, HashSet};
+mod details;
 mod manage;
+#[cfg(test)]
+mod window_tests;
 
 #[derive(Default)]
 pub(in crate::app) struct Explorer {
@@ -97,7 +100,12 @@ impl Remote {
         self.message = if self.songs.len() >= 2048 {
             "Showing 2048 results. Narrow your search.".into()
         } else {
-            reply["message"].as_str().unwrap_or("Right-click a song for options").chars().take(180).collect()
+            reply["message"]
+                .as_str()
+                .unwrap_or("Double-click or press Enter for song details")
+                .chars()
+                .take(180)
+                .collect()
         };
     }
 
@@ -106,6 +114,10 @@ impl Remote {
         view.more = !self.cursor.is_null();
         view.message = self.message.clone();
         let folder = matches!(self.location(), "workspaces" | "playlists" | "albums");
+        let mut titles: HashMap<String, usize> = HashMap::new();
+        for song in self.songs.iter().filter(|_| !folder) {
+            *titles.entry(same_title(song)).or_default() += 1;
+        }
         for song in &self.songs {
             let Some(id) = song["id"].as_str() else { continue };
             let title = song["title"].as_str().unwrap_or("Untitled");
@@ -121,12 +133,32 @@ impl Remote {
                 Some("processing" | "queued" | "pending" | "generating") => "Preparing",
                 _ => "Remote",
             };
-            let mut item = ready.unwrap_or_else(|| heading(format!("studio:suno:{id}"), title));
+            let why = match status {
+                "Ready" => "",
+                "Preparing" => "Suno is still preparing this audio",
+                "Unavailable" => "Unavailable on Suno · no local audio",
+                _ => "On Suno · no local audio",
+            };
+            let prefix = if folder { "studio:folder:" } else { REMOTE_SONG };
+            let mut item = ready.filter(|_| !folder).unwrap_or_else(|| heading(format!("{prefix}{id}"), title));
             item.name = title.into();
             if folder {
                 view.folders.insert(item.key.clone(), id.into());
             } else {
                 view.songs.insert(item.key.clone(), id.into());
+                let twin = titles.get(&same_title(song)).is_some_and(|n| *n > 1);
+                let note = SongNote {
+                    mark: if twin { id.chars().take(8).collect() } else { String::new() },
+                    facts: facts(song),
+                    why: why.into(),
+                    groups: song["group_ids"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|group| group.as_str().map(str::to_owned))
+                        .collect(),
+                };
+                view.notes.insert(item.key.clone(), note);
                 if let Some(group) = song["group_ids"].get(0).and_then(Value::as_str) {
                     view.groups.insert(item.key.clone(), group.into());
                 }
@@ -137,6 +169,26 @@ impl Remote {
             view.entries.push(row(item, 0, false, status));
         }
     }
+}
+
+fn same_title(song: &Value) -> String {
+    song["title"].as_str().unwrap_or("Untitled").trim().to_lowercase()
+}
+
+/// What the library said of a song: its date, length and style, those it gave.
+fn facts(song: &Value) -> String {
+    let mut facts = Vec::new();
+    if let Some(day) = song["created_at"].as_str().and_then(|date| date.get(..10)) {
+        facts.push(day.to_owned());
+    }
+    if let Some(seconds) = song["duration_seconds"].as_f64().filter(|s| s.is_finite() && (0.5..=86_400.).contains(s)) {
+        let whole = seconds.round() as u64;
+        facts.push(format!("{}:{:02}", whole / 60, whole % 60));
+    }
+    if let Some(style) = song["style"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        facts.push(style.chars().take(80).collect());
+    }
+    facts.join(" · ")
 }
 
 fn heading(key: String, title: &str) -> BrowserItem {
@@ -152,6 +204,7 @@ impl Explorer {
         view.entries.clear();
         view.songs.clear();
         view.groups.clear();
+        view.notes.clear();
         view.folders.clear();
         view.stems.clear();
         view.more = false;
@@ -190,7 +243,7 @@ impl Explorer {
                     count += 1;
                 }
                 let ready = available.is_some();
-                let item = available.unwrap_or_else(|| heading(format!("studio:missing:{file}"), &filename));
+                let item = available.unwrap_or_else(|| heading(format!("{MISSING_FILE}{file}"), &filename));
                 if ready {
                     self.files.insert(item.key.clone(), (take.clone(), file));
                     if !mix {
@@ -297,6 +350,7 @@ impl App {
                 .filter(|_| self.browser.selected.len() == 1)
                 .and_then(|item| Some((self.browser.studio.songs.get(&item.key)?.as_str(), item.name.as_str())));
             self.engineer.explorer.manage.show(ui, area, inside, selected);
+            details::show(ui, area, inside, &mut self.browser);
             return;
         }
         if !self.engineer.studio_enabled
@@ -461,6 +515,19 @@ impl App {
             return;
         }
         if let Some((action, key)) = self.browser.studio.action.take() {
+            if action == "details" {
+                let item = self.browser.studio.entries.iter().find(|r| r.item.key == key).map(|r| r.item.clone());
+                if let Some(item) = item {
+                    if self.browser.selected.iter().map(|s| &s.key).ne([&key]) {
+                        self.browser.select(vec![item]);
+                        // Reading about a song does not start it.
+                        self.browser.selection_changed = false;
+                    }
+                    self.browser.studio.details = true;
+                }
+                ctx.request_repaint();
+                return;
+            }
             let view = &self.browser.studio;
             let song = view.songs.get(&key).cloned().unwrap_or_default();
             let title =
@@ -474,11 +541,14 @@ impl App {
                     let p = json!({"source":"suno","location":location,"folder_id":view.folders.get(&key),"query":""});
                     self.explorer_command("studio.browser.open", &p).map(|_| ())
                 }
+                "stems" if self.engineer.explorer.awaiting.is_some() => Err("Wait for the current page".into()),
                 "stems" => {
                     let e = &mut self.engineer.explorer;
                     let group = view.groups.get(&key).cloned().unwrap_or_default();
                     e.remote = Remote { audio: song, group, ..Default::default() };
                     self.browser.search.clear();
+                    self.browser.select(Vec::new());
+                    self.browser.scroll = 0.;
                     let result = e.submit(&mut self.engineer.studio, ctx, false);
                     e.rebuild(&mut self.browser, &self.engineer.studio);
                     result

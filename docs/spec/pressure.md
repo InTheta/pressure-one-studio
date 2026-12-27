@@ -362,8 +362,21 @@ Takes, Collections, Suno and Lyria are places in the normal browser. Suno
 uses a separate search scope. Search text in a local folder stays local.
 Browse songs, liked items, workspaces, playlists and albums. Only ready local
 files can be dragged or previewed. Use the song menu to prepare an unlocked
-WAV or MP3, inspect known stem splits, or set up a new Create request. The
-first known split is offered in the menu. A specific split can be addressed
+WAV or MP3, inspect known stem splits, or set up a new Create request.
+
+A song is a card in the Detail, Wave and Image views, with or without local audio.
+Only workspaces, playlists and albums have the folder icon. A song with no local file
+shows a note for its picture and says why there is no waveform: it is on Suno only, still
+being prepared, or unavailable. No waveform or artwork is made up or fetched for it.
+Songs with the same title show the start of their IDs. The date, length and style show
+when the library reports them.
+
+A click selects a song. A double-click on a remote song, Enter in the list, or
+**Song details** under the list or in the menu opens its details over the list: status,
+ID, every stem split known on this computer, and the actions of the menu. Escape closes
+them. A double-click on a song with local audio adds it to the project, as a sample does.
+
+The first known split is offered in the menu, all of them in the details. A specific split can be addressed
 by its song and group IDs over MCP. Unavailable split IDs cannot be inferred
 from a title. The clip menu can reference audio still in its original Suno
 cache by ID. No clip audio is uploaded.

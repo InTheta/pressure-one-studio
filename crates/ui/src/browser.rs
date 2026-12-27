@@ -380,6 +380,30 @@ struct SearchJob {
 
 type SourcePosition = (String, f32, Vec<BrowserItem>);
 
+/// What a Suno song's row says beside its name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct SongNote {
+    /// The start of its ID, when another listed song has the same title.
+    pub mark: String,
+    /// What the library reported: the date, the length and the style.
+    pub facts: String,
+    /// Why it cannot be heard or drawn here; empty with a local file.
+    pub why: String,
+    /// The stem splits known on this computer.
+    pub groups: Vec<String>,
+}
+
+/// The key of a listed song with no local file.
+pub(crate) const REMOTE_SONG: &str = "studio:suno:";
+/// The key of a take's file that is gone.
+pub(crate) const MISSING_FILE: &str = "studio:missing:";
+
+/// Whether `item` stands for a sound with no local file: a remote song or a missing take file.
+/// It cannot be previewed, drawn or dropped, and it is no folder.
+pub(crate) fn no_local_audio(item: &BrowserItem) -> bool {
+    item.kind == ItemKind::Heading && (item.key.starts_with(REMOTE_SONG) || item.key.starts_with(MISSING_FILE))
+}
+
 /// Source adapters supply ordinary rows. A non-file entry has a synthetic key and
 /// cannot enter the library, the preview reader or a project drop.
 #[derive(Default)]
@@ -395,8 +419,46 @@ pub(crate) struct StudioRows {
     pub more: bool,
     pub location: String,
     pub groups: HashMap<String, String>,
+    pub notes: HashMap<String, SongNote>,
+    /// The selected song's details show over the list.
+    pub details: bool,
     pub focus: Option<BrowserItem>,
     pub saved: HashMap<Option<&'static str>, SourcePosition>,
+}
+
+impl StudioRows {
+    /// A row's name as shown and read out: songs with one title are told apart by their IDs.
+    pub(crate) fn title<'a>(&self, item: &'a BrowserItem) -> std::borrow::Cow<'a, str> {
+        match self.notes.get(&item.key).filter(|note| !note.mark.is_empty()) {
+            Some(note) => format!("{} · {}", item.name, note.mark).into(),
+            None => item.name.as_str().into(),
+        }
+    }
+
+    /// What can be done with the song at `key`, for its menu and its details. Each opens a
+    /// preparation or a read: none sends a paid request.
+    pub(crate) fn song_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
+        [
+            ("stems", "View stems"),
+            ("create", "Create from this"),
+            ("extend", "Extend"),
+            ("cover", "Cover"),
+            ("mashup", "Mash up with…"),
+            ("mashup_second", "Use as second song"),
+            ("video", "Create video…"),
+            ("split", "Split stems"),
+            ("wav", "Save WAV..."),
+            ("mp3", "Save MP3..."),
+        ]
+        .into_iter()
+        .filter(|(action, _)| match *action {
+            "stems" => self.groups.contains_key(key),
+            // A stem is not split again.
+            "split" => self.location != "stems",
+            _ => true,
+        })
+        .collect()
+    }
 }
 
 /// The browser panel's state. One for the window: it is the same whichever project shows.
@@ -892,6 +954,8 @@ impl BrowserState {
         self.studio.entries.clear();
         self.studio.location.clear();
         self.studio.groups.clear();
+        self.studio.notes.clear();
+        self.studio.details = false;
         self.studio.songs.clear();
         self.studio.stems.clear();
         self.studio.folders.clear();
