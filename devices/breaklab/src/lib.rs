@@ -31,6 +31,8 @@ struct Voice {
     duration: f64,
     strike: usize,
     hits: usize,
+    added_hits: bool,
+    strike_ratio: f64,
     lo: f64,
     hi: f64,
     pos: f64,
@@ -118,6 +120,13 @@ impl BreakLab {
     }
 }
 impl Device for BreakLab {
+    fn readouts(&self) -> Option<[f32; suhina_device_api::MAX_READOUTS]> {
+        let mut values = [0.; suhina_device_api::MAX_READOUTS];
+        if self.voice.active && self.voice.added_hits && self.voice.hi > self.voice.lo {
+            values[0] = self.voice.hits as f32;
+        }
+        Some(values)
+    }
     fn samples(&mut self) -> Option<&mut dyn SampleSource> {
         Some(self)
     }

@@ -312,3 +312,149 @@ fn rapid_alternating_impulse_retriggers_stay_bounded_at_device_rates() {
         }
     }
 }
+
+#[test]
+fn muted_vocal_leader_silences_answers_even_when_their_slots_are_set() {
+    for key in [60, 62] {
+        let mut s = sample();
+        s.set_param(Style as usize, 4.);
+        for (slot, number) in [0., 7., 0., 9.].into_iter().enumerate() {
+            s.set_param(Step01 as usize + slot, number);
+        }
+        play(&mut s, key);
+        assert!(render(&mut s, 4000).iter().all(|x| *x == 0.));
+        assert!(render(&mut s, 100).iter().any(|x| *x != 0.));
+    }
+}
+
+#[test]
+fn free_pattern_clock_keeps_the_project_beat_grid_and_corrections() {
+    let mut s = sample();
+    s.set_context(&ProcessContext { tempo: 120., ..Default::default() });
+    s.set_param(SliceBy as usize, 1.);
+    s.set_param(Sensitivity as usize, 0.4);
+    s.set_param(Bpm as usize, 180.);
+    for sync in [0., 1.] {
+        s.set_param(Sync as usize, sync);
+        play(&mut s, 37);
+        assert_eq!(s.voice.lo, 4000.);
+        let waveform: Vec<_> = suhina_device_sdk::sample_instrument::PARAMS
+            .iter()
+            .map(|p| INFO.param_index(&p.id).and_then(|i| s.param(i)).unwrap_or(p.default))
+            .collect();
+        let identity = suhina_device_sdk::sample_instrument::SliceAnalysis::identity(&waveform, 16000, 8000., 0.25);
+        let mut moved = Some(Arc::new(SampleEdits::new(vec![0.3], vec![(1, identity)]).unwrap()));
+        s.swap_sample_edits(&mut moved);
+        play(&mut s, 37);
+        assert_eq!(s.voice.lo, 4800.);
+        s.swap_sample_edits(&mut moved);
+        play(&mut s, 37);
+        assert_eq!(s.voice.lo, 4000.);
+        play(&mut s, 60);
+        render(&mut s, 800);
+        assert_eq!(s.voice.step, usize::from(sync == 0.));
+    }
+}
+
+#[test]
+fn indexed_auditions_bypass_shortcuts_without_remapping_keys() {
+    let mut s = sample();
+    s.set_param(Sensitivity as usize, 1.);
+    for root in [36., 44.] {
+        s.set_param(Root as usize, root);
+        for index in 23..=28 {
+            s.reset();
+            assert!(s.audition_slice(index, 1.));
+            assert!(!s.voice.pattern);
+            assert_eq!(s.voice.lo, (index * 500) as f64);
+            assert_eq!(s.voice.hi, ((index + 1) * 500) as f64);
+            assert!(render(&mut s, 500).iter().any(|x| *x > 0.));
+            assert!(render(&mut s, 10).iter().all(|x| *x == 0.));
+        }
+        for key in 60..=63 {
+            play(&mut s, key);
+            assert!(s.voice.pattern);
+        }
+    }
+    s.set_param(SliceBy as usize, 3.);
+    s.load_sample_slices(Some(Arc::from((1..128).map(|i| f64::from(i) / 128.).collect::<Vec<_>>())));
+    for index in [92, 100, 127] {
+        assert!(s.audition_slice(index, 1.));
+        assert_eq!(s.voice.lo, (125 * index) as f64);
+    }
+    assert!(!s.audition_slice(128, 1.));
+    assert!(!s.audition_slice(0, f32::NAN));
+    assert_eq!(s.voice.lo, 15875.);
+}
+
+#[test]
+fn replacement_discards_old_pins_manual_slices_and_echo() {
+    let mut s = sample();
+    s.set_param(Echo as usize, 1.);
+    s.set_param(SliceBy as usize, 3.);
+    s.load_sample_slices(Some(Arc::from([0.125])));
+    let original = Arc::new(SampleEdits::new(vec![0.25], vec![]).unwrap());
+    s.load_sample_edits(Some(original.clone()));
+    assert!(s.audition_slice(1, 1.));
+    assert_eq!(s.voice.lo, 4000.);
+    assert!(render(&mut s, 500).iter().any(|v| *v > 0.));
+    s.load_shared_sample(16000, 2, Arc::new(vec![0_f32; 16000]));
+    assert_eq!(s.sample_position(), None);
+    assert!(!s.audition_slice(1, 1.));
+    assert!(s.audition_slice(0, 1.));
+    assert_eq!(s.voice.hi, 8000.);
+    assert!(render(&mut s, 5000).iter().all(|v| *v == 0.));
+    s.load_sample(8000, 1, Arc::from(vec![0.25; 16000]));
+    s.load_sample_edits(Some(original));
+    assert!(s.audition_slice(1, 1.));
+    assert_eq!(s.voice.lo, 4000.);
+}
+
+#[test]
+fn triplets_land_every_sixth_beat_and_wrap_on_the_meter() {
+    for (meter, pairs) in [(0., 8), (1., 7), (2., 5)] {
+        for block in [31, 512] {
+            let mut s = sample();
+            let mut pcm = vec![0.; 16000];
+            for x in pcm.iter_mut().step_by(1000) {
+                *x = 1.;
+            }
+            s.load_sample(8000, 1, Arc::from(pcm));
+            s.set_param(Sync as usize, 0.);
+            s.set_param(Bpm as usize, 100.);
+            s.set_param(Meter as usize, meter);
+            s.set_param(Grid as usize, 1.);
+            s.set_param(Swing as usize, 1.);
+            play(&mut s, 60);
+            let mut b = vec![0.; 2 * (2400 * pairs + 1)];
+            for chunk in b.chunks_mut(2 * block) {
+                s.process(&ProcessContext::default(), chunk);
+            }
+            let onsets: Vec<_> = b.iter().step_by(2).enumerate().filter_map(|(i, x)| (*x > 0.).then_some(i)).collect();
+            assert_eq!(onsets, (0..=pairs * 3).map(|i| i * 800).collect::<Vec<_>>());
+            assert_eq!(s.voice.step, 0);
+        }
+    }
+}
+
+#[test]
+fn groove_anchors_pitch_and_live_roll_override() {
+    for shift in [-12., 12.] {
+        let mut s = sample();
+        s.set_param(Kick as usize, 3.);
+        s.set_param(Snare as usize, 7.);
+        s.set_param(Stutter as usize, 2.);
+        s.set_param(StrikePitch as usize, shift);
+        play(&mut s, 60);
+        assert_eq!(s.voice.lo, 2000.);
+        assert_eq!(s.readouts().unwrap()[0], 2.);
+        render(&mut s, 501);
+        assert_eq!(s.voice.pos, 2000. + (shift / 12.).exp2());
+        render(&mut s, 3500);
+        assert_eq!(s.voice.lo, 6000.);
+        s.set_param(Stutter as usize, 1.);
+        play(&mut s, 61);
+        render(&mut s, 3001);
+        assert_eq!(s.readouts().unwrap()[0], 4.);
+    }
+}

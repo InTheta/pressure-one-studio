@@ -56,7 +56,7 @@ fn add(ui: &mut DeviceUi, page: u8, index: Option<usize>, bounds: [f32; 4], capt
         x,
         y,
         drawing: vec![],
-        visible_when: (page < 4).then(|| {
+        visible_when: (page < 5).then(|| {
             UiValue::Expression(Box::new(UiExpression::Equal {
                 a: UiValue::parameter("page", false),
                 b: f32::from(page).into(),
@@ -71,14 +71,23 @@ pub fn layout() -> Layout {
         hidden_parameters: PARAMS.iter().map(|p| p.id.to_string()).collect(),
         ..DeviceUi::default()
     };
-    add(&mut ui, 4, Some(Page as usize), [0., 0., 112., 24.], "Page");
+    add(&mut ui, 5, Some(Page as usize), [0., 0., 112., 24.], "Page");
     add(
         &mut ui,
-        4,
+        5,
         None,
-        [120., 0., 776., 24.],
-        "Root+  Pads      60  Pattern      61  Jungle      62  Vocal      63  Fill      •      Hold a key to play",
+        [120., 0., 555., 24.],
+        "Root+  Pads      60  Pattern      61  Jungle      62  Vocal      63  Fill",
     );
+    for hits in 2..=16 {
+        add(&mut ui, 5, None, [679., 0., 219., 24.], &format!("Hits raised to {hits}"));
+        if let Some(c) = ui.controls.last_mut() {
+            c.visible_when = Some(UiValue::Expression(Box::new(UiExpression::Equal {
+                a: UiValue::Expression(Box::new(UiExpression::Readout { index: 0 })),
+                b: (hits as f32).into(),
+            })));
+        }
+    }
     add(&mut ui, 0, None, [0., 28., 900., 80.], "Waveform");
     let mut row = |page: u8, top: f32, keys: &[Key]| {
         let w = 900. / keys.len() as f32;
@@ -99,6 +108,28 @@ pub fn layout() -> Layout {
     row(2, 104., &[Speed, Ramp, Pitch, Reverse, Stutter, Chop]);
     row(3, 38., &[Filter, Cutoff, Resonance, Drive]);
     row(3, 104., &[Echo, Feedback, Width, Gain]);
+    row(4, 30., &[Grid, Meter, Kick, Snare, StrikePitch]);
+    add(
+        &mut ui,
+        4,
+        None,
+        [0., 88., 900., 22.],
+        "Triplets play 2 + 1 hits per pair without swing. Higher Hits, Stutter or style rolls take priority.",
+    );
+    add(
+        &mut ui,
+        4,
+        None,
+        [0., 112., 900., 22.],
+        "Kick and snare alternate on quarter notes outside Vocal. Zero keeps the step. Pitch per hit is in semitones.",
+    );
+    add(
+        &mut ui,
+        4,
+        None,
+        [0., 136., 900., 22.],
+        "Pattern meter uses the first 16, 14 or 10 steps. The project meter stays unchanged.",
+    );
     for i in 0..16 {
         let x = 60. + 52.5 * i as f32;
         add(&mut ui, 1, None, [x, 28., 51., 17.], &format!("{:02}", i + 1));

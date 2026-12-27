@@ -15,7 +15,7 @@ macro_rules! parameters {
 }
 
 parameters! {
- Page=>P::choice("page","Page",&["Source","Steps","Motion","FX"],0),
+ Page=>P::choice("page","Page",&["Source","Steps","Motion","FX","Groove"],0),
  Playback=>P::choice("playback","Playback",&["Gate","One shot","Loop","Slices"],3),
  Start=>amount("start","Start",0.),
  End=>amount("end","End",1.),
@@ -77,4 +77,9 @@ parameters! {
  Roll14=>P::integer("roll_14","Hits 14",(1,16),1,Unit::None),
  Roll15=>P::integer("roll_15","Hits 15",(1,16),1,Unit::None),
  Roll16=>P::integer("roll_16","Hits 16",(1,16),1,Unit::None),
+ Grid=>P::choice("grid","Grid",&["1/16","1/16 triplet"],0),
+ Meter=>P::choice("meter","Pattern meter",&["4/4","7/8","5/8"],0),
+ Kick=>P::integer("kick","Kick slice",(0,128),0,Unit::None),
+ Snare=>P::integer("snare","Snare slice",(0,128),0,Unit::None),
+ StrikePitch=>P::integer("strike_pitch","Pitch per hit",(-12,12),0,Unit::Semitones),
 }

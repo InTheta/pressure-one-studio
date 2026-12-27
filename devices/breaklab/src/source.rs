@@ -15,26 +15,40 @@ pub(super) struct Source {
     edits: Option<Arc<SampleEdits>>,
     manual: Option<Arc<[f64]>>,
 }
+pub(super) enum Selection {
+    Whole,
+    Pad(usize),
+    Audition(usize),
+}
+impl Selection {
+    fn index(&self, count: usize) -> Option<usize> {
+        match *self {
+            Self::Pad(i) => Some(i % count),
+            Self::Audition(i) if i < count => Some(i),
+            _ => None,
+        }
+    }
+}
 impl Source {
-    pub fn region(&self, params: &ParamBank<COUNT>, tempo: f64, index: usize, whole: bool) -> (f64, f64) {
+    pub fn region(&self, params: &ParamBank<COUNT>, tempo: f64, selection: Selection) -> Option<(f64, f64)> {
         let start = params.get(Start as usize);
         let end = params.get(End as usize);
         let frames = self.frames as f64;
-        if start >= end {
-            return (0., 0.);
+        if start >= end || self.frames == 0 {
+            return None;
         }
-        if whole {
-            return (start * frames, end * frames);
+        if matches!(selection, Selection::Whole) {
+            return Some((start * frames, end * frames));
         }
         let mode = params.get(SliceBy as usize);
         if mode == 3. && self.edits.is_none() {
             let marks = self.manual.as_deref().unwrap_or_default();
             let first = marks.partition_point(|x| *x <= start);
             let last = marks.partition_point(|x| *x < end);
-            let i = index % (last.saturating_sub(first) + 1);
+            let i = selection.index(last.saturating_sub(first) + 1)?;
             let lo = if i == 0 { start } else { marks.get(first + i - 1).copied().unwrap_or(start) };
             let hi = marks.get(first + i).copied().unwrap_or(end).min(end);
-            return (lo * frames, hi * frames);
+            return Some((lo * frames, hi * frames));
         }
         // Legacy sampler waveform uses normalized sensitivity for beat divisions and region count.
         let mut values = [0.; 61];
@@ -59,8 +73,8 @@ impl Source {
             self.analysis.points(&values, self.frames, self.rate, tempo)
         };
         let n = points.partition_point(|x| *x < end).clamp(1, 128);
-        let i = index % n;
-        (points[i] * frames, points[i + 1] * frames)
+        let i = selection.index(n)?;
+        Some((points[i] * frames, points[i + 1] * frames))
     }
     pub fn read(&self, pos: f64, end: f64) -> [f64; 2] {
         let Some(pcm) = self.pcm.as_deref() else { return [0.; 2] };
