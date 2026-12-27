@@ -1,0 +1,384 @@
+{
+  "ui": {
+    "size": [280,168],
+    "background": [37,36,33,255],
+    "accent_on": true,
+    "hidden_parameters": [
+      "effect",
+      "amount",
+      "bypass"
+    ],
+    "layers": [],
+    "controls": [
+      {
+        "id": "reverse",
+        "name": "Reverse",
+        "widget": {
+          "kind": "button",
+          "label": "Reverse"
+        },
+        "bounds": [8,6,63,23],
+        "gesture": {
+          "set": 0
+        },
+        "tooltip": "Pre-reverb · Keep current amount",
+        "x": {
+          "parameter": "effect"
+        }
+      },
+      {
+        "id": "display_0",
+        "name": "Pre-reverb",
+        "bounds": [8,36,178,71],
+        "widget": {
+          "kind": "graphic",
+          "drawing": [
+            {
+              "kind": "rect",
+              "rect": [0,0,178,71],
+              "color": [3,0,1,255],
+              "radius": 5
+            },
+            {
+              "kind": "text",
+              "position": [10,8],
+              "text": "Pre-reverb",
+              "color": [3,0,3,255],
+              "size": 11
+            },
+            {
+              "kind": "rect",
+              "rect": [10,48,158,1],
+              "color": [3,0,3,75],
+              "radius": 0
+            },
+            {
+              "kind": "path",
+              "points": [[11,48],[15,48],[19,48],[23,48],[26,48],[30,48],[34,48],[38,48],[42,47],[46,48],[50,47],[53,49],[57,46],[61,49],[65,46],[69,49],[73,45],[76,49],[80,45],[84,50],[88,43],[92,50],[96,43],[100,51],[103,41],[107,51],[111,41],[115,52],[119,38],[123,52],[127,39],[130,53],[134,35],[138,53],[142,36],[146,54],[150,32],[153,54],[157,34],[161,56],[165,28]],
+              "color": [3,0,3,255],
+              "width": 2
+            }
+          ]
+        },
+        "visible_when": {
+          "op": "equal",
+          "a": {
+            "op": "parameter",
+            "parameter": "effect",
+            "normalized": false,
+            "logarithmic": false
+          },
+          "b": 0
+        }
+      },
+      {
+        "id": "preset_0",
+        "name": "Rise",
+        "widget": {
+          "kind": "button",
+          "label": "Rise"
+        },
+        "bounds": [8,138,63,23],
+        "gesture": {
+          "preset": 0
+        },
+        "tooltip": "Reverse at 34% · Keep bypass state",
+        "x": null
+      },
+      {
+        "id": "halo",
+        "name": "Halo",
+        "widget": {
+          "kind": "button",
+          "label": "Halo"
+        },
+        "bounds": [75,6,63,23],
+        "gesture": {
+          "set": 1
+        },
+        "tooltip": "Stereo wash · Keep current amount",
+        "x": {
+          "parameter": "effect"
+        }
+      },
+      {
+        "id": "display_1",
+        "name": "Stereo wash",
+        "bounds": [8,36,178,71],
+        "widget": {
+          "kind": "graphic",
+          "drawing": [
+            {
+              "kind": "rect",
+              "rect": [0,0,178,71],
+              "color": [3,0,1,255],
+              "radius": 5
+            },
+            {
+              "kind": "text",
+              "position": [10,8],
+              "text": "Stereo wash",
+              "color": [3,0,4,255],
+              "size": 11
+            },
+            {
+              "kind": "rect",
+              "rect": [10,48,158,1],
+              "color": [3,0,4,75],
+              "radius": 0
+            },
+            {
+              "kind": "path",
+              "points": [[11,28],[15,55],[19,34],[23,55],[26,32],[30,53],[34,36],[38,54],[42,35],[46,52],[50,39],[53,52],[57,38],[61,51],[65,41],[69,51],[73,41],[76,50],[80,43],[84,50],[88,43],[92,50],[96,45],[100,50],[103,45],[107,49],[111,46],[115,49],[119,46],[123,49],[127,47],[130,48],[134,47],[138,48],[142,48],[146,48],[150,48],[153,48],[157,48],[161,48],[165,48]],
+              "color": [3,0,4,255],
+              "width": 2
+            }
+          ]
+        },
+        "visible_when": {
+          "op": "equal",
+          "a": {
+            "op": "parameter",
+            "parameter": "effect",
+            "normalized": false,
+            "logarithmic": false
+          },
+          "b": 1
+        }
+      },
+      {
+        "id": "preset_1",
+        "name": "Haze",
+        "widget": {
+          "kind": "button",
+          "label": "Haze"
+        },
+        "bounds": [75,138,63,23],
+        "gesture": {
+          "preset": 1
+        },
+        "tooltip": "Halo at 21% · Keep bypass state",
+        "x": null
+      },
+      {
+        "id": "throw",
+        "name": "Throw",
+        "widget": {
+          "kind": "button",
+          "label": "Throw"
+        },
+        "bounds": [142,6,63,23],
+        "gesture": {
+          "set": 2
+        },
+        "tooltip": "Dotted eighths · Keep current amount",
+        "x": {
+          "parameter": "effect"
+        }
+      },
+      {
+        "id": "display_2",
+        "name": "Dotted eighths",
+        "bounds": [8,36,178,71],
+        "widget": {
+          "kind": "graphic",
+          "drawing": [
+            {
+              "kind": "rect",
+              "rect": [0,0,178,71],
+              "color": [3,0,1,255],
+              "radius": 5
+            },
+            {
+              "kind": "text",
+              "position": [10,8],
+              "text": "Dotted eighths",
+              "color": [3,0,2,255],
+              "size": 11
+            },
+            {
+              "kind": "rect",
+              "rect": [10,48,158,1],
+              "color": [3,0,2,75],
+              "radius": 0
+            },
+            {
+              "kind": "path",
+              "points": [[11,28],[16,48],[21,48],[25,48],[30,48],[35,48],[40,48],[45,48],[50,48],[54,48],[59,34],[64,48],[69,48],[74,48],[78,48],[83,48],[88,48],[93,48],[98,48],[102,48],[107,39],[112,48],[117,48],[122,48],[127,48],[131,48],[136,48],[141,48],[146,48],[151,48],[155,43],[160,48],[165,48]],
+              "color": [3,0,2,255],
+              "width": 2
+            }
+          ]
+        },
+        "visible_when": {
+          "op": "equal",
+          "a": {
+            "op": "parameter",
+            "parameter": "effect",
+            "normalized": false,
+            "logarithmic": false
+          },
+          "b": 2
+        }
+      },
+      {
+        "id": "preset_2",
+        "name": "Bounce",
+        "widget": {
+          "kind": "button",
+          "label": "Bounce"
+        },
+        "bounds": [142,138,63,23],
+        "gesture": {
+          "preset": 2
+        },
+        "tooltip": "Throw at 46% · Keep bypass state",
+        "x": null
+      },
+      {
+        "id": "flutter",
+        "name": "Flutter",
+        "widget": {
+          "kind": "button",
+          "label": "Flutter"
+        },
+        "bounds": [209,6,63,23],
+        "gesture": {
+          "set": 3
+        },
+        "tooltip": "16th repeats · Keep current amount",
+        "x": {
+          "parameter": "effect"
+        }
+      },
+      {
+        "id": "display_3",
+        "name": "16th repeats",
+        "bounds": [8,36,178,71],
+        "widget": {
+          "kind": "graphic",
+          "drawing": [
+            {
+              "kind": "rect",
+              "rect": [0,0,178,71],
+              "color": [3,0,1,255],
+              "radius": 5
+            },
+            {
+              "kind": "text",
+              "position": [10,8],
+              "text": "16th repeats",
+              "color": [3,0,5,255],
+              "size": 11
+            },
+            {
+              "kind": "rect",
+              "rect": [10,48,158,1],
+              "color": [3,0,5,75],
+              "radius": 0
+            },
+            {
+              "kind": "path",
+              "points": [[11,28],[16,48],[21,48],[25,48],[30,48],[35,48],[40,48],[45,58],[50,48],[54,48],[59,48],[64,48],[69,48],[74,48],[78,37],[83,48],[88,48],[93,48],[98,48],[102,48],[107,48],[112,52],[117,48],[122,48],[127,48],[131,48],[136,48],[141,48],[146,44],[151,48],[155,48],[160,48],[165,48]],
+              "color": [3,0,5,255],
+              "width": 2
+            }
+          ]
+        },
+        "visible_when": {
+          "op": "equal",
+          "a": {
+            "op": "parameter",
+            "parameter": "effect",
+            "normalized": false,
+            "logarithmic": false
+          },
+          "b": 3
+        }
+      },
+      {
+        "id": "preset_3",
+        "name": "Scatter",
+        "widget": {
+          "kind": "button",
+          "label": "Scatter"
+        },
+        "bounds": [209,138,63,23],
+        "gesture": {
+          "preset": 3
+        },
+        "tooltip": "Flutter at 30% · Keep bypass state",
+        "x": null
+      },
+      {
+        "id": "amount",
+        "name": "Amount",
+        "widget": {
+          "kind": "dial",
+          "label": "Amount",
+          "decimals": 0,
+          "format": "percent"
+        },
+        "bounds": [192,31,80,81],
+        "gesture": "drag",
+        "y": {
+          "parameter": "amount"
+        },
+        "tooltip": "Add wet signal to dry · Shift for precision · Double-click to reset"
+      },
+      {
+        "id": "bypass",
+        "name": "Bypass",
+        "widget": {
+          "kind": "button",
+          "label": "Bypass"
+        },
+        "bounds": [192,113,80,19],
+        "gesture": "toggle",
+        "tooltip": "Fade to dry while keeping timing and tails",
+        "x": {
+          "parameter": "bypass"
+        }
+      },
+      {
+        "id": "presets",
+        "name": "Quick presets",
+        "bounds": [8,113,110,19],
+        "widget": {
+          "kind": "label",
+          "label": "Quick presets"
+        }
+      }
+    ],
+    "presets": [
+      {
+        "name": "Rise",
+        "values": {
+          "effect": 0,
+          "amount": 0.34
+        }
+      },
+      {
+        "name": "Haze",
+        "values": {
+          "effect": 1,
+          "amount": 0.21
+        }
+      },
+      {
+        "name": "Bounce",
+        "values": {
+          "effect": 2,
+          "amount": 0.46
+        }
+      },
+      {
+        "name": "Scatter",
+        "values": {
+          "effect": 3,
+          "amount": 0.3
+        }
+      }
+    ]
+  }
+}
