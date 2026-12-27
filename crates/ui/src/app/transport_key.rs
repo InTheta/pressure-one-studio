@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Estimate a selected clip's source key only while the scale menu asks for it.
+//! Estimate the selected clip or an explicitly chosen source while the scale menu is open.
 use super::{App, Scale, ScaleMode, Ui, View};
 use crate::kit::menu;
 use std::sync::{Arc, OnceLock, Weak};
@@ -32,11 +32,71 @@ fn selected(app: &App) -> Option<Arc<AudioData>> {
     session.audio().files.get(&view.file).cloned()
 }
 
-pub(super) fn suggestion(ui: &mut Ui, app: &App) -> Option<Scale> {
-    let Some(audio) = selected(app) else {
-        menu::entry(ui, "Detect key", None, false).on_disabled_hover_text("Select a loaded audio clip");
+/// Only offer sources used by clips. The audio pool may also contain instrument samples.
+fn source_picker(ui: &mut Ui, app: &App) -> Option<Arc<AudioData>> {
+    let id = ui.scope_id().with(("key-source", app.projects.active()));
+    if let Some(audio) = selected(app) {
+        ui.data_mut(|d| d.remove::<Weak<AudioData>>(id));
+        return Some(audio);
+    }
+    let session = app.session()?;
+    let project = session.project();
+    let clips = project
+        .arrangement
+        .lanes
+        .iter()
+        .flat_map(|lane| &lane.clips)
+        .chain(project.launcher.columns.iter().flat_map(|c| c.slots.iter().filter_map(|s| s.clip.as_ref())));
+    let mut files = std::collections::BTreeMap::new();
+    for clip in clips {
+        let Some(content) = project.content(clip.content) else { continue };
+        for lane in &content.lanes {
+            if let suhina_engine::model::LaneData::Audio(region) = &lane.data
+                && let Some(audio) = session.audio().files.get(&region.file)
+            {
+                files.insert(region.file.as_str(), audio);
+            }
+        }
+    }
+    if files.is_empty() {
+        menu::entry(ui, "Load an audio clip first", None, false);
         return None;
-    };
+    }
+    let current = ui.data(|d| d.get_temp::<Weak<AudioData>>(id)).and_then(|w| w.upgrade());
+    let chosen = current.filter(|a| files.values().any(|b| Arc::ptr_eq(a, b)));
+    let open = id.with("open");
+    let expanded = ui.data(|d| d.get_temp::<bool>(open)).unwrap_or(false);
+    let caption = if chosen.is_some() { "Change audio source…" } else { "Detect key from…" };
+    if menu::entry(ui, caption, None, true).clicked() {
+        ui.data_mut(|d| d.insert_temp(open, !expanded));
+    }
+    if expanded {
+        egui::ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+            for (file, audio) in files {
+                let name = std::path::Path::new(file).file_name().and_then(|s| s.to_str()).unwrap_or(file);
+                let (face, _) = crate::kit::table::middle_cut(
+                    ui.painter(),
+                    name,
+                    &crate::kit::theme::ui_font(crate::kit::theme::TEXT),
+                    135.,
+                );
+                let row = menu::Entry::new(&face).named(name).show(ui).on_hover_text(file);
+                if row.clicked() {
+                    ui.data_mut(|d| {
+                        d.insert_temp(id, Arc::downgrade(audio));
+                        d.insert_temp(open, false);
+                    });
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+        return None;
+    }
+    chosen
+}
+
+pub(super) fn suggestion(ui: &mut Ui, app: &App) -> Option<Scale> {
+    let audio = source_picker(ui, app)?;
     let id = egui::Id::unique("source-key");
     let previous = ui.ctx().data(|d| d.get_temp::<Scan>(id));
     let source = Arc::downgrade(&audio);
@@ -141,5 +201,14 @@ mod tests {
         h.state_mut().0.view.selected_slot = None;
         h.run();
         assert!(h.query_by_label("Use detected C major").is_none());
+        h.get_by_label("Detect key from…").click();
+        h.run();
+        h.get_by_label("test.wav").click();
+        h.run();
+        assert!(h.query_by_label("Use detected C major").is_some());
+        h.state_mut().0.set_session(Session::new(suhina_session::blank_project()), &[]);
+        h.run();
+        assert!(h.query_by_label("Use detected C major").is_none());
+        assert!(h.query_by_label("Load an audio clip first").is_some());
     }
 }

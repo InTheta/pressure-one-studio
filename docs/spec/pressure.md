@@ -201,6 +201,14 @@ data** shows the rest. Icon buttons keep a name for screen readers and a tooltip
 Connection details and verified receipts stay folded. Connection problems, provider
 problems and every other task outcome are always spelled out.
 
+### Detect key
+
+Open the project scale menu with an audio clip selected to scan its source file.
+With no loaded clip selected, choose **Detect key from…** and pick a file used
+by an Arrangement or Launcher clip. **Use detected** applies the estimate to
+the project scale. The scan runs locally on the source before pitch edits.
+It does not analyse the master mix or change the pitch of the audio.
+
 ### Focus
 
 **Focus in Pressure One** limits the next task to one part of the project. It is in the
