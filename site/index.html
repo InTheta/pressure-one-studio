@@ -128,32 +128,32 @@
 <article class="cap">
 <span class="cap-kicker">01 · Engine &amp; Plug-ins</span>
 <h3>Pure Rust engine &amp; sandboxed host</h3>
-<p>Zero-allocation audio callback, lock-free graph swaps and a single render path for live playback and offline export (WASAPI &amp; ASIO). CLAP, VST3 and VST2 plug-ins run out of process over shared-memory IPC, so a crashing plug-in never kills your session.</p>
-<div class="cap-meta">Beta 2 · WASAPI &amp; ASIO · CLAP / VST3 / VST2 IPC</div>
+<p>Zero-allocation audio callback, lock-free graph swaps and a single render path for live playback and offline export. CLAP, VST3 and VST2 plug-ins run in separate processes, designed to keep a plug-in crash out of the editor.</p>
+<div class="cap-meta">Beta 2: WASAPI · CLAP / VST3 / VST2 hosting<br>Source: optional ASIO build</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">02 · AI Agents &amp; MCP</span>
 <h3>Model controls &amp; External MCP bridge</h3>
 <p>Start a separate conversation for each idea. Choose a model, review what it can change and approve the task. Copy the MCP configuration to work from an external client.</p>
-<div class="cap-meta">Beta 2 + Source · Model &amp; effort choosers · Idea Threads</div>
+<div class="cap-meta">Beta 2: approved agent tasks · MCP attach<br>Source: model &amp; effort choosers · Idea Threads · MCP config copy</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">03 · Timing, Key &amp; Warp</span>
 <h3>Key, Camelot &amp; beat-grid attacks</h3>
 <p>Check the detected key and tempo. Zoom in on the first kick, keep a pickup ahead of the beat and adjust warp markers before cutting.</p>
-<div class="cap-meta">Beta 2 + Source · 24-key Camelot · Real-time warp</div>
+<div class="cap-meta">Beta 2: tempo detection · beat grid · warp markers<br>Source: key detection · 24-key Camelot</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">04 · Mastering &amp; Delivery</span>
 <h3>Compare a mix and its master</h3>
 <p>Compare two renders at matched loudness without changing the export. Check true peak, channel count and integrated loudness before delivery.</p>
-<div class="cap-meta">Beta 2 + Source · ITU-R BS.1770-4 · Delivery preflight</div>
+<div class="cap-meta">Beta 2: matched A/B · LUFS &amp; true peak<br>Source: delivery target checks</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">05 · Stems &amp; Sources</span>
 <h3>Split a clip into editable tracks</h3>
 <p>Browse downloaded Splice samples or load your own stems. Split an audio clip into frequency bands, or install a compatible ONNX model to separate instruments.</p>
-<div class="cap-meta">Beta 2 + Source · Splice folder · SHA-256 ONNX registry</div>
+<div class="cap-meta">Beta 2: load your own stems<br>Source: Splice folder · frequency split · local ONNX models</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
@@ -174,13 +174,13 @@
 </section>
 <section class="wrap" id="compare">
 <h2>What can you do<br>with the same session?</h2>
-<p>Start with a vocal, a beat and an Ableton Live Set. Here’s how you can change the mix, find another sound and take the result back to Live. The Pressure One column describes the desktop source build. The Windows beta 2 download predates Focus.</p>
+<p>Start with a vocal, a beat and an Ableton Live Set. Here’s how you can change the mix, find another sound and take the result back to Live. The Pressure One column describes the desktop source build. The Windows beta 2 download does not include Focus, the Splice folder browser or stem separation.</p>
 <div class="table"><table aria-label="Music production workflows by product">
 <thead><tr><th scope="col">Task</th><th scope="col">Pressure One</th><th scope="col">Ableton Live 12 Standard</th><th scope="col"><a href="https://splice.com/create">Splice Create</a> (beta)</th><th scope="col"><a href="https://suno.com/blog/studio-2-1">Suno Studio 2.1</a></th></tr></thead>
 <tbody>
 <tr><th scope="row">Built-in assistant</th><td>Choose Codex, Claude Code or OpenRouter in the Agents panel. Approve each editing task.</td><td>No built-in chat editor identified in Live 12 Standard. <a href="https://claude.com/connectors/ableton-knowledge">Ableton Knowledge</a> searches documentation.</td><td>Ask <a href="https://support.splice.com/en/articles/17907403-how-do-i-use-rheo-in-create">Rheo</a> by voice or text to lower the bass or add delay to a vocal.</td><td>Use <a href="https://help.suno.com/en/articles/13670529">Chat</a> to arrange sections, generate clips or design effects.</td></tr>
 <tr><th scope="row">Control the session from an AI client</th><td>Connect an external MCP client to the editor’s built-in server to inspect and edit the open project.</td><td><a href="https://github.com/hidingwill/AbletonBridge">AbletonBridge</a> by hidingwill connects Claude to Live through a community MCP server and Remote Script on Windows and macOS.</td><td><a href="https://claude.com/connectors/splice">Splice MCP</a> finds sounds and builds stacks. Control of an open Create project is undocumented.</td><td><a href="https://suno.com/mcp">Suno MCP</a> creates and remixes songs in your library. Control of an open Studio timeline is undocumented.</td></tr>
-<tr><th scope="row">Target a specific part</th><td>Right-click a track, device, clip or automation lane. Focus restricts edits to the target. Clip and range edits toggle clips on or off.</td><td>AbletonBridge exposes track, clip, device and automation tools. The external client chooses which tools to call.</td><td>Rheo shows the selected tracks, clips, sections, effects or pads above the prompt.</td><td>Studio 2.1 suggests <a href="https://suno.com/blog/studio-2-1">Actions</a> based on the current timeline selection.</td></tr>
+<tr><th scope="row">Target a specific part</th><td>Right-click a track, device, clip or automation lane. Focus restricts edits to the target. Clip and range edits toggle clips on or off. Moving an automation point at a range edge can change the curve just outside it.</td><td>AbletonBridge exposes track, clip, device and automation tools. The external client chooses which tools to call.</td><td>Rheo shows the selected tracks, clips, sections, effects or pads above the prompt.</td><td>Studio 2.1 suggests <a href="https://suno.com/blog/studio-2-1">Actions</a> based on the current timeline selection.</td></tr>
 <tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, search your library and import available audio or stems.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
 <tr><th scope="row">Find Splice samples</th><td>Audition WAVs already synced to a local folder. Catalog search and licensing stay in Splice.</td><td>Live 12.3+ includes <a href="https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ">Splice search, preview and licensing</a>. Search with Sound recommends samples from your audio.</td><td>Ask Rheo to search the catalog. Create matches samples to the project’s key and tempo.</td><td>No integrated Splice catalog documented. Import your licensed audio files.</td></tr>
 <tr><th scope="row">Move a project into Live</th><td>Export tracks as WAV. Pressure One reads supported parts of a Live Set but cannot save one. The Windows listener check does not transfer audio.</td><td>Open the original <code>.als</code> Set. Use Collect All and Save to gather referenced samples.</td><td><a href="https://support.splice.com/en/articles/17907968-how-do-i-export-my-create-project-to-ableton-live">Export a Live Set</a> with clips, MIDI and automation on a paid plan. Requires Live 12+, or 12.2+ for Create’s new Auto Filter.</td><td><a href="https://help.suno.com/en/articles/13925249">Export WAV stems</a> from Studio and import them into Live.</td></tr>
@@ -193,12 +193,12 @@
 <section class="bench" aria-labelledby="benchmarks" id="bench">
 <h3 id="benchmarks">Windows benchmarks</h3>
 <p>We measured each main executable on the same Windows 11 PC. These figures exclude libraries, plug-ins, samples and companion processes.</p>
-<div class="bench-row"><strong>Pressure One · 452386e9</strong><span><i style="width:78.1%"></i></span><b>118.24 MB</b></div>
+<div class="bench-row"><strong>Pressure One · beta 2</strong><span><i style="width:61.5%"></i></span><b>93.04 MB</b></div>
 <div class="bench-row"><strong>Ableton Live 12 Standard · 12.4.17</strong><span><i style="width:100%"></i></span><b>151.39 MB</b></div>
 <p>File size alone tells us nothing about latency, memory use or sound quality.</p>
 <h4>Offline export · Pressure One beta 2</h4>
 <p>Importing a Live Set and writing an 11-second stereo WAV took <strong>3.60 seconds median</strong> across five CLI runs (2.69–6.91 seconds). All five files were byte-identical. We haven’t timed an equivalent export in Live.</p>
-<details><summary>Test method and limitations</summary><p>Windows 11 Pro, i9-10900K, 128 GiB RAM, shared workstation. One file-size reading per app in decimal MB, December 2026. Export used an earlier Pressure One build, one warm-up, then five new processes. Timing includes loading, decoding, processing, writing 48 kHz stereo float32 audio and exiting. No audio interface was involved. Background load varied. No cross-DAW performance ranking.</p></details>
+<details><summary>Test method and limitations</summary><p>Windows 11 Pro, i9-10900K, 128 GiB RAM, shared workstation. One file-size reading per app in decimal MB, December 2026. Export used the beta 2 CLI, one warm-up, then five new processes. Timing includes loading, decoding, processing, writing 48 kHz stereo float32 audio and exiting. No audio interface was involved. Background load varied. No cross-DAW performance ranking.</p></details>
 </section>
 <aside class="roadmap shipped" aria-labelledby="next-beta-title">
 <div><h3 id="next-beta-title">In the source build</h3><p>Explore the <a href="https://github.com/InTheta/suhina-daw/pull/32">development build</a>. The Windows beta 2 download predates these changes.</p></div>

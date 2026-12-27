@@ -46,22 +46,22 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 
 Both support launching clips and arranging on a timeline. [Live](https://www.ableton.com/en/live-manual/12/live-concepts/) edits its native Sets. Pressure One imports supported parts of a Set and saves a separate project. Render tracks that depend on Live devices before moving them. Pressure One also exposes agent controls through MCP.
 
-| Task | Pressure One desktop | Live 12 Standard |
+| Task | Pressure One source build | Live 12 Standard |
 | --- | --- | --- |
 | Built-in assistant | Choose Codex, Claude Code or OpenRouter and approve each task | No built-in editing assistant identified. [Ableton Knowledge](https://claude.com/connectors/ableton-knowledge) searches product documentation |
 | External AI control | Attach an MCP client to the editor’s built-in server | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
-| Add Suno audio | Retrieve audio and stems through the helper, then import files | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) uploads the project to Suno and places generated clips in Live 12+ on Mac only, with Premier and credits |
+| Add Suno audio | Connect Codex to Suno, then import available audio and stems | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) uploads the project to Suno and places generated clips in Live 12+ on Mac only, with Premier and credits |
 | Find Splice samples | Browse locally synced WAVs | [Integrated catalog and Search with Sound](https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ) from Live 12.3 |
 | Separate stems | Frequency split or a compatible user-supplied ONNX model | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
 
-[Compare the same tasks with Splice Create (beta) and Suno Studio 2.1](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
+The Windows beta 2 download does not include the Splice folder browser or either stem separation option. [Compare the same tasks with Splice Create (beta) and Suno Studio 2.1](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
 
 | Windows benchmark | Pressure One | Ableton Live 12 Standard |
 | --- | --- | --- |
-| Main executable, decimal MB | 118.24 (build `452386e9`) | 151.39 (12.4.17) |
+| Main executable, decimal MB | 93.04 (beta 2) | 151.39 (12.4.17) |
 | Import a Live Set and export 11 seconds of WAV | 3.60 s median (beta 2 CLI) | No matched timing |
 
-One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading per application excludes companion programs and libraries. The earlier beta 2 export test used one warm-up and five fresh processes (2.69–6.91 s). Each produced identical 48 kHz stereo float32 WAV bytes. Background load varied. [Full comparison and test limits](https://www.pressureone.app/#bench). No comparative speed, memory or latency result.
+One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading per application excludes companion programs and libraries. The beta 2 export test used one warm-up and five fresh processes (2.69–6.91 s). Each produced identical 48 kHz stereo float32 WAV bytes. Background load varied. [Full comparison and test limits](https://www.pressureone.app/#bench). No comparative speed, memory or latency result.
 
 ## Why Pressure One
 
@@ -98,7 +98,7 @@ The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes 
 
 You can open, edit and export local projects without a Pressure One account. Export remains free offline. The [optional email account](accounts/README.md) is in source and awaits service activation. Connected services still use their own sign-in.
 
-- [Splice](pressure-runtime/splice.md) — Browse synced WAVs, review a sample before saving it to the library, or import a WAV export from Create. Scan the INSTRUMENT VST3 in the plug-in browser. Splice manages installation and licensing.
+- [Splice](pressure-runtime/splice.md) — In the source build, browse synced WAVs and review a sample before saving it to the library. You can also import a WAV export from Create. Scan the INSTRUMENT VST3 in the plug-in browser. Splice manages installation and licensing.
 - [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.
 
 ### Next on the roadmap
@@ -198,7 +198,7 @@ The master was **6.33 dB louder**. Pressure turned it down for playback and comp
 
 ## Build the fork
 
-Use this repository’s **pressure** branch and the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
+For the source-build features above, use the **feature/pressure-roadmap** branch until [PR #32](https://github.com/InTheta/suhina-daw/pull/32) merges into **pressure**. Install the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
 
 ```sh
 cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
