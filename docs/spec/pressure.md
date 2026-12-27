@@ -189,6 +189,11 @@ bounded edits. The receipt records successful commands. Partial edits remain und
 
 The composer is one card: the request, the provider, model and effort pickers,
 **Allow this task** and the send button, which is named "Run with" and the provider.
+Click the empty space beside the controls to focus the request. Tab moves through
+the controls in display order and ends on Send. When opened with the keyboard,
+each picker starts on the current choice. Selecting an item or pressing Escape
+returns focus to the picker. After clearing a draft, Ctrl+Z restores the text.
+You must approve the restored request again.
 Ctrl+Enter in the request does what the send button does and needs the same approval.
 When it cannot send, the reason appears under the approval. The line under the card
 always names who receives the data and that it uses a plan or credits. **Task scope and
