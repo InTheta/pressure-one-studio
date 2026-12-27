@@ -9,13 +9,16 @@ use crate::kit::{
 use suhina_engine::model::TrackId;
 
 mod beats;
+mod bridge;
 mod calibration;
 mod latency;
 mod live_rows;
 mod preview;
 mod remote;
 mod tasks;
+mod threads;
 use tasks::{Receipt, Task};
+use threads::Threads;
 type Target = (u32, u64);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,7 +30,7 @@ enum View {
     Mastering,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct TaskOptions {
     preset: Option<&'static str>,
     custom: String,
@@ -90,6 +93,10 @@ pub(in crate::app) struct Workspace {
     pub(in crate::app) create_height: f32,
     open_create: bool,
     goal: String,
+    threads: Threads,
+    external: bool,
+    copied: Option<(f64, bool)>,
+    dictating: bool,
     cli_options: Option<TaskOptions>,
     level_draft: Option<(u32, String, f64)>,
     access: bool,
@@ -145,7 +152,11 @@ impl Workspace {
         } else if self.pending_connections > 0 {
             ui.small("Waiting for connection approval in the editor");
         } else {
-            ui.small(format!("Editor ready · {} MCP clients · External host status unknown", self.clients));
+            let plural = if self.clients == 1 { "" } else { "s" };
+            ui.small(format!("Editor ready · {} MCP client{plural}", self.clients));
+        }
+        if self.external {
+            self.copy_config(ui);
         }
         let probe = button_if(
             ui,
@@ -297,8 +308,10 @@ impl Workspace {
 
     fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, name: &str, ready: bool) {
         section_heading(ui, "Edit with an agent");
+        let mut dictate = false;
         ui.horizontal_wrapped(|ui| {
             note(ui, &format!("{} / 1500", self.goal.chars().count()));
+            dictate = studio::Action::Dictate.draw(ui, true).clicked();
             if !self.goal.is_empty() && self.task.is_none() {
                 let clear = studio::Action::ClearDraft.draw(ui, true);
                 if clear.clicked() {
@@ -336,10 +349,18 @@ impl Workspace {
                 .hint_text("Lower Bass by 1 dB. Verify the fader and leave other tracks unchanged."),
         );
         request.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live edit request"));
+        if dictate {
+            request.request_focus();
+            self.dictating = true;
+        }
         show_focus(ui, &request);
         if request.changed() {
             self.consent = false;
             self.level_draft = None;
+            self.dictating = false;
+        }
+        if self.dictating {
+            ui.small("Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak");
         }
         let stale = !self.draft_current(s);
         if let Some((id, track, db)) = &self.level_draft {
@@ -528,6 +549,10 @@ impl crate::app::App {
     }
 
     pub(in crate::app) fn studio_navigation(&mut self, ui: &mut Ui, project: &str, timing: &str) {
+        let projects = &self.projects;
+        self.engineer.workspace.threads.retain(|(tab, identity)| {
+            projects.get(suhina_session::ProjectId(tab)).is_some_and(|s| s.studio_identity() == identity)
+        });
         self.engineer.navigation(ui, project, timing);
         self.show_beat_grid(ui);
         if std::mem::take(&mut self.engineer.workspace.open_create) {
@@ -804,7 +829,14 @@ impl Engineer {
             }
             (View::Agents, 0) => {
                 section_heading(ui, "Agent connection");
+                self.workspace.mode_bar(ui);
                 self.workspace.connection_panel(ui, s, id);
+                if self.workspace.external {
+                    ui.separator();
+                    self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+                    return;
+                }
+                self.thread_bar(ui);
                 ui.add_enabled_ui(self.workspace.task.is_none(), |ui| self.providers(ui));
                 let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
                 let ready =
@@ -1155,5 +1187,140 @@ mod tests {
         assert!(!engineer.consume_task("old", Some((7, 100)), 4));
         engineer.workspace.probe = None;
         assert!(!engineer.consume_task("old", Some((7, 100)), 4));
+    }
+
+    #[test]
+    fn copied_mcp_config_is_valid_json_with_and_without_the_cli() {
+        for (cli, command) in
+            [(Some(r#"C:\Pressure "One"\suhina-cli.exe"#), r#"C:\Pressure "One"\suhina-cli.exe"#), (None, "suhina-cli")]
+        {
+            let config: Value = serde_json::from_str(&bridge::mcp_config(cli)).unwrap();
+            assert_eq!(config["mcpServers"]["pressure_live"]["command"], command);
+            assert_eq!(config["mcpServers"]["pressure_live"]["args"], json!(["mcp", "--attach"]));
+        }
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 400.)).build_ui_state(
+            |ui, (w, s): &mut (Workspace, Session)| {
+                w.mode_bar(ui);
+                w.connection_panel(ui, s, Some(3));
+            },
+            (
+                Workspace { access: true, clients: 2, ..Default::default() },
+                Session::new(suhina_session::blank_project()),
+            ),
+        );
+        h.run();
+        h.get_by_label("Editor ready · 2 MCP clients");
+        assert!(h.query_by_label("Copy MCP config").is_none());
+        h.state_mut().0.consent = true;
+        h.get_by_label("External MCP").click();
+        h.run();
+        assert!(!h.state().0.consent);
+        h.get_by_label("Copy MCP config").click();
+        let mut copied = None;
+        for _ in 0..4 {
+            h.step();
+            for command in &h.output().platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    copied = Some(text.clone());
+                }
+            }
+        }
+        let config: Value = serde_json::from_str(&copied.unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["pressure_live"]["args"], json!(["mcp", "--attach"]));
+        h.get_by_label("Copied");
+    }
+
+    #[test]
+    fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(310., 400.))
+            .build_ui_state(|ui, e: &mut Engineer| e.thread_bar(ui), Engineer::default());
+        h.run();
+        let w = &mut h.state_mut().workspace;
+        w.current = Some((1, 10));
+        w.goal = "Lower Bass".into();
+        w.consent = true;
+        w.cli_options = Some(TaskOptions { preset: Some("gpt-5.4"), effort: 2, ..Default::default() });
+        h.run();
+        h.get_by_label("+ Idea").click();
+        h.run();
+        let e = h.state_mut();
+        assert!(e.workspace.goal.is_empty() && !e.workspace.consent);
+        assert_eq!(e.workspace.threads.active(Some((1, 10))), 1);
+        e.workspace.goal = "Try a drop".into();
+        e.workspace.consent = true;
+        e.provider = 2;
+        e.workspace.cli_options = Some(TaskOptions { preset: Some(ROUTER_DEFAULT), ..Default::default() });
+        h.get_by_label("Rename").click();
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run();
+        h.get_by_label("Thread name").type_text("Drop");
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        h.get_by_label("Thread Drop");
+        h.get_by_label("Thread Arrangement").click();
+        h.run();
+        let e = h.state();
+        assert_eq!((e.workspace.goal.as_str(), e.provider, e.workspace.consent), ("Lower Bass", 0, false));
+        let options = e.workspace.cli_options.as_ref().unwrap();
+        assert_eq!((options.preset, options.effort), (Some("gpt-5.4"), 2));
+        h.get_by_label("Thread Drop").click();
+        h.run();
+        let e = h.state();
+        assert_eq!((e.workspace.goal.as_str(), e.provider), ("Try a drop", 2));
+        assert_eq!(e.workspace.cli_options.as_ref().unwrap().preset, Some(ROUTER_DEFAULT));
+    }
+
+    #[test]
+    fn projects_keep_their_own_threads_until_they_close() {
+        let mut e = Engineer::default();
+        let (one, two) = (Some((1, 10)), Some((2, 20)));
+        e.check_task_target(one, true);
+        e.workspace.goal = "First".into();
+        e.new_thread();
+        e.workspace.goal = "Second".into();
+        e.workspace.consent = true;
+        e.check_task_target(two, true);
+        assert!(e.workspace.goal.is_empty() && !e.workspace.consent);
+        assert_eq!(e.workspace.threads.active(two), 0);
+        e.workspace.goal = "Other song".into();
+        e.workspace.consent = true;
+        e.check_task_target(one, true);
+        assert_eq!(e.workspace.goal, "Second");
+        assert!(!e.workspace.consent);
+        e.open_thread(0);
+        assert_eq!(e.workspace.goal, "First");
+        // A new session in the same tab is another song.
+        e.check_task_target(Some((1, 11)), true);
+        assert!(e.workspace.goal.is_empty());
+        e.workspace.threads.retain(|target| target != (2, 20));
+        e.check_task_target(two, true);
+        assert!(e.workspace.goal.is_empty());
+        e.check_task_target(one, true);
+        assert_eq!(e.workspace.goal, "First");
+    }
+
+    #[test]
+    fn dictate_button_focuses_the_request_and_shows_the_shortcut() {
+        const HINT: &str = "Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak";
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 640.)).build_ui_state(
+            |ui, (w, s): &mut (Workspace, Session)| w.control(ui, s, Some(1), "Codex", true),
+            (Workspace::default(), Session::new(suhina_session::blank_project())),
+        );
+        h.run();
+        assert!(h.query_by_label(HINT).is_none());
+        let button = h.get_by_label("Dictate prompt");
+        assert_eq!(button.rect().size(), egui::vec2(30., 26.));
+        button.click();
+        h.run();
+        assert!(h.get_by_label("Live edit request").is_focused());
+        h.get_by_label(HINT);
+        h.get_by_label("Live edit request").type_text("Lower Bass");
+        h.run();
+        assert_eq!(h.state().0.goal, "Lower Bass");
+        assert!(h.query_by_label(HINT).is_none());
     }
 }
