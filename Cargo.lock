@@ -6677,6 +6677,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-imager"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-instrument"
 version = "0.0.1"
 dependencies = [
@@ -6687,6 +6695,14 @@ dependencies = [
 
 [[package]]
 name = "suhina-device-limiter"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-maximizer"
 version = "0.0.1"
 dependencies = [
  "suhina-device-api",
@@ -6752,8 +6768,10 @@ dependencies = [
  "suhina-device-dub-roll",
  "suhina-device-eq",
  "suhina-device-fm-synth",
+ "suhina-device-imager",
  "suhina-device-instrument",
  "suhina-device-limiter",
+ "suhina-device-maximizer",
  "suhina-device-multiband",
  "suhina-device-nam-amp-modeler",
  "suhina-device-nam-cab-loader",
@@ -6765,6 +6783,7 @@ dependencies = [
  "suhina-device-sdk",
  "suhina-device-subtractive",
  "suhina-device-utility",
+ "suhina-device-vintage-filter",
  "suhina-device-vinyl-distortion",
  "suhina-dsp",
  "suhina-model",
@@ -6821,6 +6840,14 @@ dependencies = [
 
 [[package]]
 name = "suhina-device-utility"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-vintage-filter"
 version = "0.0.1"
 dependencies = [
  "suhina-device-api",
