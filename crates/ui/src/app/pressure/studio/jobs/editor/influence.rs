@@ -125,8 +125,11 @@ fn track(ui: &mut Ui, control: &Control, value: Option<f64>) -> Option<Change> {
 fn row(ui: &mut Ui, control: &Control, value: Option<f64>, reason: Option<&str>) -> Option<Change> {
     let mut change = None;
     ui.push_id(control.key, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             crate::kit::controls::text(ui, control.name);
+            if ui.available_size_before_wrap().x < 106. {
+                ui.end_row();
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let Some(mut number) = value else {
                     crate::kit::controls::note(ui, if reason.is_some() { "Unavailable" } else { "Auto" });

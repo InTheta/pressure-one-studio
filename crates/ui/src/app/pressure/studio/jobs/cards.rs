@@ -124,6 +124,57 @@ pub(super) fn section(
     })
 }
 
+/// Fit the visible model name to the panel and its menu to the window. Keep the
+/// complete label for assistive technology and use the original index for selection.
+pub(super) fn model_picker(
+    ui: &mut Ui,
+    name: &str,
+    value: &str,
+    width: f32,
+    tip: &str,
+    items: &[&str],
+    current: Option<usize>,
+) -> Option<usize> {
+    let width = width.min(ui.available_width()).max(1.);
+    // The Songs header lays out from the right. Keep the arrow and popup on the same
+    // side as the Visuals picker, with the padding inside the allocated width.
+    let (_, rect) = ui.allocate_space(vec2(width, controls::HEIGHT));
+    let mut field = ui.new_child(
+        egui::UiBuilder::new().id_salt(name).max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let ui = &mut field;
+    ui.spacing_mut().button_padding = vec2(6., 2.);
+    let (face, cut) = middle_cut(ui.painter(), value, &theme::ui_font(theme::TEXT), (width - 34.).max(1.));
+    let menu_width = (ui.ctx().content_rect().width() - 64.).clamp(32., 360.);
+    let mut picked = None;
+    let combo = egui::ComboBox::from_id_salt(("create-model", name)).width(width).selected_text(face).truncate();
+    let response = widgets::combo_box(ui, combo, |ui| {
+        for (index, &text) in items.iter().enumerate() {
+            let (short, clipped) = middle_cut(ui.painter(), text, &theme::ui_font(theme::TEXT), menu_width);
+            let item = crate::kit::menu::Entry::new(&short).named(text).chosen(current == Some(index)).show(ui);
+            show_focus(ui, &item);
+            if item.clicked() {
+                ui.close();
+                if current != Some(index) {
+                    picked = Some(index);
+                }
+            }
+            if clipped {
+                item.on_hover_text(text);
+            }
+        }
+    })
+    .response;
+    response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), format!("{name} {value}")));
+    show_focus(ui, &response);
+    if cut {
+        response.on_hover_text(format!("{value}\n{tip}"));
+    } else {
+        response.on_hover_text(tip);
+    }
+    picked
+}
+
 /// Tabs across the row, the open one underlined. The one clicked, if it is another one.
 pub(super) fn tabs(ui: &mut Ui, tabs: &[(&str, &'static str)], current: &str) -> Option<&'static str> {
     let (_, row) = ui.allocate_space(vec2(ui.available_width(), TALL));
@@ -164,7 +215,8 @@ fn face(ui: &Ui, rect: Rect, (text, name): (&str, &str), on: bool) -> egui::Resp
 pub(super) fn chip(ui: &mut Ui, text: &str, name: &str, on: bool) -> egui::Response {
     let width = (widgets::text_width(ui, text, font()) + 18.).min(ui.max_rect().width()).ceil();
     let (_, rect) = ui.allocate_space(vec2(width, controls::HEIGHT));
-    face(ui, rect, (text, name), on)
+    let response = face(ui, rect, (text, name), on);
+    if widgets::text_width(ui, text, font()) + 18. > rect.width() { response.on_hover_text(text) } else { response }
 }
 
 /// A row of choices, one of them chosen, each named "`name`: words". The value clicked, if it is
@@ -201,6 +253,10 @@ pub(super) fn source_row(ui: &mut Ui) -> Rect {
 pub(super) fn source(ui: &mut Ui, rect: Rect, name: &str, on: bool, disabled: Option<&str>) -> egui::Response {
     let cell = widgets::cell(ui, rect, disabled.is_none());
     let response = face(&cell, rect, (name, name), on);
+    // Omit the decorative mark when it would collide with the centered label.
+    if rect.width() < widgets::text_width(ui, name, font()) + 40. {
+        return response.on_disabled_hover_text(disabled.unwrap_or_default());
+    }
     // The mark has a place of its own, so the name stays where it is.
     let (at, on) = (pos2(rect.left() + 14., rect.center().y), on && disabled.is_none());
     let look =
