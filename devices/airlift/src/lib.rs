@@ -82,6 +82,14 @@ impl Room {
     fn feed(&mut self, pos: usize, x: f64, lo: f64, hi: f64) {
         self.low += lo * (x - self.low);
         self.high += hi * (x - self.low - self.high);
+        // A decaying pole can stick at a nonzero subnormal indefinitely.
+        // Clear only state far below the f32 room input, leaving queued tails intact.
+        if self.low.is_subnormal() {
+            self.low = 0.0;
+        }
+        if self.high.is_subnormal() {
+            self.high = 0.0;
+        }
         self.input[pos] = self.high as f32;
         if pos + 1 == BLOCK {
             self.forward.process(&self.input, &mut self.halo);

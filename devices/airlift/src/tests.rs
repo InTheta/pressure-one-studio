@@ -164,3 +164,37 @@ fn switching_from_throw_to_halo_stops_cross_channel_repeats() {
     assert!(tail.iter().skip(1).step_by(2).all(|&v| v == 0.0));
     assert!(tail[2 * 36_000..].iter().all(|v| v.abs() < 1e-7));
 }
+
+#[test]
+fn repeated_presets_keep_tails_finite_and_reset_clears_every_path() {
+    let mut fx = AirLift::with_rate(RATE).unwrap();
+    let ctx = ProcessContext { tempo: 40.0, ..Default::default() };
+    // Rise, Haze, Bounce and Scatter. Change while each previous fade is still active.
+    let recall = |device: &mut AirLift, i: usize| {
+        device.set_param(param::EFFECT, (i % 4) as f64);
+        device.set_param(param::AMOUNT, [0.34, 0.21, 0.46, 0.30][i % 4]);
+    };
+    let mut signal = suhina_device_api::conformance::test_signal(17_023);
+    for (i, block) in signal.chunks_mut(2 * 137).enumerate() {
+        recall(&mut fx, i);
+        fx.process(&ctx, block);
+    }
+    assert!(signal.iter().all(|x| x.is_finite() && x.abs() < 2.0));
+    assert!(signal[2 * LAT..].iter().any(|x| x.abs() > 0.1));
+    let mut tail = vec![0.0; 2 * 5003];
+    fx.process(&ctx, &mut tail);
+    assert!(tail.iter().any(|x| x.abs() > 0.01));
+    for room in &fx.rooms {
+        assert_eq!((room.low, room.high), (0.0, 0.0));
+    }
+
+    // Reset off a partition boundary with long echoes still pending.
+    fx.reset();
+    assert_eq!(fx.param(param::AMOUNT), Some(0.34));
+    let mut silence = vec![0.0; 2 * (LAT + 3 * 9000 + BLOCK)];
+    for (i, block) in silence.chunks_mut(2 * 193).enumerate() {
+        recall(&mut fx, i);
+        fx.process(&ctx, block);
+    }
+    assert!(silence.iter().all(|&x| x == 0.0));
+}
