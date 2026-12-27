@@ -8,6 +8,7 @@ mod insight;
 mod inventory;
 mod jobs;
 mod manage;
+mod schema;
 mod visuals;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -136,9 +137,7 @@ fn fetch(tool: &str, args: V) -> R<V> {
     if server["authStatus"] == "notLoggedIn" {
         return Err("login".into());
     }
-    if server["tools"].get(tool).is_none() {
-        return Err("Unavailable".into());
-    }
+    schema::require(&server["tools"], tool, &args)?;
     let t = proc.request("thread/start", json!({"ephemeral":true,"sandbox":"read-only","approvalPolicy":"never"}))?;
     let r = proc.request(
         "mcpServer/tool/call",
@@ -150,7 +149,7 @@ fn fetch(tool: &str, args: V) -> R<V> {
         serde_json::from_str(r["content"][0]["text"].as_str().ok_or("Bad response")?)?
     };
     if tool == "account-usage" && data.is_object() {
-        data["tools"] = json!(server["tools"].as_object().ok_or("Missing tools")?.keys().collect::<Vec<_>>());
+        data["tools"] = schema::available(&server["tools"])?;
     }
     if tool == "audio-download" && data["status"] == "requires_credit" {
         return Ok(data);

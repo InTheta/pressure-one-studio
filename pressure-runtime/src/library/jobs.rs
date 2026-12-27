@@ -107,7 +107,15 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
         if matches!(tool, "image-create" | "video-create") {
             return visual(root, v, fetch);
         }
-        let data = fetch(tool, args)?;
+        let data = match fetch(tool, args) {
+            Err(err) if err.is::<schema::Unsupported>() => {
+                return Ok(ResultData::Blocked(
+                    "plan_required",
+                    "Suno no longer offers this tool or setting. Nothing submitted.",
+                ));
+            }
+            result => result?,
+        };
         if tool == "audio-stems-create" {
             return Ok(ResultData::Split(uid(data.get("group_id").unwrap_or(&data["id"]))?));
         }
