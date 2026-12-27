@@ -61,3 +61,50 @@ Before release, test startup on a clean target machine, audio input, third-party
 plug-in loading, Lua, Faust, the worker and CLI connection with a disposable
 project. Check system library requirements and redistribute corresponding source.
 No native launch, signature or notarisation is established by fixture tests.
+
+## Native installers
+
+Add `--installer` to select a native installer instead of a portable archive.
+With `--dry-run` this writes an unsigned `installer-root` in the output folder.
+It does not invoke packaging or signing tools. Use the same candidate directory
+and architecture as above. Examples for separate build hosts follow.
+
+```sh
+python3 pressure-runtime/unix-package.py linux x86_64 1.0.0 "$candidate" "$HOME/deb-layout" --installer --dry-run
+python3 pressure-runtime/unix-package.py macos arm64 1.0.0 "$candidate" "$HOME/pkg-layout" --installer --dry-run
+```
+
+On Debian or Ubuntu with dpkg-deb and GnuPG, build without root privileges.
+
+```sh
+python3 pressure-runtime/unix-package.py linux x86_64 1.0.0 "$candidate" "$HOME/deb-release" --installer --sign "$GPG_FINGERPRINT"
+cd "$HOME/deb-release"
+gpg --verify SHA256SUMS.asc SHA256SUMS
+gpg --verify pressure-one-1.0.0-linux-x86_64.deb.asc pressure-one-1.0.0-linux-x86_64.deb
+sha256sum -c SHA256SUMS
+dpkg-deb --contents pressure-one-1.0.0-linux-x86_64.deb
+```
+
+Check both signer fingerprints independently. The signatures are detached.
+There is no APT repository signature. The tool extracts to a temporary directory
+and compares file hashes and modes before signing. The desktop entry launches
+/usr/bin/pressure-one, which starts Pressure alongside the helpers under
+/usr/lib/pressure-one. Validate the declared dependency baseline against the
+actual linked libraries and target distribution before release.
+
+On macOS use two distinct identities belonging to the same team.
+
+```sh
+python3 pressure-runtime/unix-package.py macos arm64 1.0.0 "$candidate" "$HOME/pkg-release" --installer --sign "$DEVELOPER_ID_APPLICATION" --installer-sign "$DEVELOPER_ID_INSTALLER"
+cd "$HOME/pkg-release"
+pkgutil --check-signature pressure-one-1.0.0-macos-arm64.pkg
+pkgutil --payload-files pressure-one-1.0.0-macos-arm64.pkg
+shasum -a 256 -c SHA256SUMS
+```
+
+The app is signed first. pkgbuild targets /Applications/Pressure One.app,
+then productsign timestamps the installer. Verify the expected team and certificate
+chain. The tool checks the package signature and lists all five executables.
+The installer does not include source.zip. Keep that archive with the release.
+Test install, upgrade, removal and launch only on disposable native machines.
+The build commands never install the packages. Notarisation and stapling remain separate.

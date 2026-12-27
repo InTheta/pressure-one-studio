@@ -4,6 +4,7 @@
 """Offline fixture checks. No executables are launched and no credentials are used."""
 from pathlib import Path
 import plistlib
+import shutil
 import runpy
 import tempfile
 import unittest
@@ -73,6 +74,48 @@ class Packaging(unittest.TestCase):
         (self.candidate / "pressure-runtime").unlink()
         with self.assertRaises(ValueError):
             self.stage("linux", "arm64")
+
+    def test_debian_layout_and_signing(self):
+        self.fixtures("linux", "x86_64")
+        root = pkg["installer_root"](self.stage("linux", "x86_64"), False, "x86_64", "1.2.3")
+        self.assertIn("Architecture: amd64", (root / "DEBIAN/control").read_text())
+        self.assertIn('exec /usr/lib/pressure-one/Pressure "$@"', (root / "usr/bin/pressure-one").read_text())
+        self.assertTrue((root / "usr/share/applications/pressure-one.desktop").is_file())
+        for name in ("Pressure", *bins[1:]):
+            self.assertTrue((root / "usr/lib/pressure-one" / name).is_file())
+
+        def simulate(args, check):
+            if "--extract" in args:
+                shutil.copytree(root / "usr", args[-1] / "usr")
+
+        with patch("subprocess.run", side_effect=simulate) as run:
+            pkg["build_installer"](root, False, "1.2.3", self.root / "test.deb", "A" * 40)
+            calls = [c.args[0] for c in run.call_args_list]
+            self.assertEqual([c[0] for c in calls], ["dpkg-deb"] * 3 + ["gpg"] * 2)
+            self.assertIn("--root-owner-group", calls[0])
+            self.assertIn("--detach-sign", calls[-2])
+            self.assertIn("--verify", calls[-1])
+
+    def test_mac_installer_layout_and_missing_payload(self):
+        self.fixtures("macos", "arm64")
+        root = pkg["installer_root"](self.stage("macos", "arm64"), True, "arm64", "1.2.3")
+        folder = root / "Applications/Pressure One.app/Contents/MacOS"
+        self.assertEqual({p.name for p in folder.iterdir()}, {"Pressure", *bins[1:]})
+        payload = "\n".join("./" + p.relative_to(root).as_posix() for p in folder.iterdir())
+        args = (root, True, "1.2.3", self.root / "test.pkg", "Developer ID Installer: Fixture")
+        with patch("subprocess.run") as run, patch("subprocess.check_output", return_value=payload) as listing:
+            pkg["build_installer"](*args)
+            self.assertEqual([c.args[0][0] for c in run.call_args_list], ["pkgbuild", "productsign", "pkgutil"])
+            self.assertIn("--check-signature", run.call_args.args[0])
+            listing.return_value = ""
+            with self.assertRaisesRegex(ValueError, "Missing installer executable"):
+                pkg["build_installer"](*args)
+
+    def test_installer_identity_required(self):
+        with self.assertRaisesRegex(ValueError, "Developer ID Installer"):
+            pkg["package"]("macos", "arm64", "1.2.3", self.candidate, self.root / "out",
+                           "Developer ID Application: Fixture", True)
+        self.assertFalse((self.root / "out").exists())
 
     def test_mac_sign_order(self):
         self.fixtures("macos", "arm64")

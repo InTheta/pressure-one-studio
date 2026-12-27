@@ -87,9 +87,81 @@ def sign_mac(app, identity):
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
-def package(system, arch, version, candidate, out, signer):
+def installer_root(app, mac, arch, version):
+    root = app.parent / "installer-root"
+    destination = root / ("Applications/Pressure One.app" if mac else "usr/lib/pressure-one")
+    destination.parent.mkdir(parents=True)
+    app.rename(destination)
+    if not mac:
+        control = root / "DEBIAN/control"
+        control.parent.mkdir()
+        control.write_text(
+            f"Package: pressure-one\nVersion: {version}\n"
+            f"Architecture: {'amd64' if arch == 'x86_64' else 'arm64'}\n"
+            "Section: sound\nPriority: optional\n"
+            "Maintainer: Pressure One contributors <https://github.com/InTheta/suhina-daw/issues>\n"
+            "Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libdbus-1-3, libssl3 | libssl3t64\n"
+            "Description: Pressure One audio workstation and companion tools\n", newline="\n")
+        launcher = root / "usr/bin/pressure-one"
+        launcher.parent.mkdir()
+        launcher.write_text('#!/bin/sh\nexec /usr/lib/pressure-one/Pressure "$@"\n', newline="\n")
+        launcher.chmod(0o755)
+        desktop = root / "usr/share/applications/pressure-one.desktop"
+        desktop.parent.mkdir(parents=True)
+        desktop.write_text("[Desktop Entry]\nType=Application\nName=Pressure One\n"
+                           "Exec=/usr/bin/pressure-one\nCategories=AudioVideo;Audio;\n", newline="\n")
+        docs = root / "usr/share/doc/pressure-one"
+        docs.mkdir(parents=True)
+        shutil.copyfile(destination / "LICENSE", docs / "copyright")
+    for path in [root, *root.rglob("*")]:
+        if path.is_dir():
+            path.chmod(0o755)
+        elif not path.stat().st_mode & 0o111:
+            path.chmod(0o644)
+    return root
+
+
+def sign_gpg(path, signer):
+    run("gpg", "--local-user", signer, "--armor", "--detach-sign", path)
+    run("gpg", "--verify", str(path) + ".asc", path)
+
+
+def build_installer(root, mac, version, output, identity):
+    if mac:
+        unsigned = root.parent / "unsigned.pkg"
+        run("pkgbuild", "--root", root, "--install-location", "/", "--ownership", "recommended",
+            "--identifier", "com.intheta.pressure-one.pkg", "--version", version, unsigned)
+        run("productsign", "--sign", identity, "--timestamp", unsigned, output)
+        run("pkgutil", "--check-signature", output)
+        payload = subprocess.check_output(["pkgutil", "--payload-files", output], text=True)
+        entries = {line.removeprefix("./") for line in payload.splitlines()}
+        for name in ("Pressure", *BINS[1:]):
+            require("Applications/Pressure One.app/Contents/MacOS/" + name in entries,
+                    f"Missing installer executable: {name}")
+    else:
+        run("dpkg-deb", "--root-owner-group", "--build", root, output)
+        run("dpkg-deb", "--info", output)
+        extracted = root.parent / "extracted"
+        run("dpkg-deb", "--extract", output, extracted)
+        for file in (root / "usr").rglob("*"):
+            if file.is_file():
+                copy = extracted / file.relative_to(root)
+                require(pilot["digest"](file) == pilot["digest"](copy)
+                        and file.stat().st_mode & 0o777 == copy.stat().st_mode & 0o777,
+                        f"Debian payload mismatch: {file.name}")
+        sign_gpg(output, identity)
+
+
+def package(system, arch, version, candidate, out, signer, installer=False, installer_sign=None):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Use a numeric three-part version")
     mac = system == "macos"
+    if installer and mac and signer:
+        require(installer_sign and installer_sign.startswith("Developer ID Installer: "),
+                "Supply --installer-sign with a Developer ID Installer identity")
+    else:
+        require(installer_sign is None, "--installer-sign requires a signed macOS installer")
+    if signer and not mac:
+        require(re.fullmatch("[0-9a-fA-F]{40}", signer), "Use the full signing key fingerprint")
     require(not signer or sys.platform == ("darwin" if mac else "linux"), "Sign on the target OS")
     require(not out.exists() and not out.is_symlink(), "Output must be new")
     for root in (pilot["ROOT"], candidate, pilot["ROOT"].parent / "PressureStudioMain"):
@@ -108,14 +180,18 @@ def package(system, arch, version, candidate, out, signer):
             require(archive.comment == commit.encode() and archive.testzip() is None, "Invalid source archive")
             stage(candidate, app, system, arch, version, archive)
         label = f"pressure-one-{version}-{system}-{arch}"
-        if not signer:
-            app.rename(folder / app.name)
-            (folder / "UNSIGNED.txt").write_text("Unsigned staging rehearsal only.\n")
-        elif mac:
+        if signer and mac:
             sign_mac(app, signer)
+        payload = installer_root(app, mac, arch, version) if installer else app
+        if not signer:
+            payload.rename(folder / payload.name)
+            (folder / "UNSIGNED.txt").write_text("Unsigned staging rehearsal only.\n")
+        elif installer:
+            output = folder / (label + (".pkg" if mac else ".deb"))
+            build_installer(payload, mac, version, output, installer_sign if mac else signer)
+        elif mac:
             run("ditto", "-c", "-k", "--keepParent", app, folder / (label + ".zip"))
         else:
-            require(re.fullmatch("[0-9a-fA-F]{40}", signer), "Use the full signing key fingerprint")
             with tarfile.open(folder / (label + ".tar.gz"), "x:gz") as tar:
                 tar.add(app, arcname=app.name)
         sums = folder / "SHA256SUMS"
@@ -123,8 +199,7 @@ def package(system, arch, version, candidate, out, signer):
                                 for p in sorted(folder.rglob("*")) if p.is_file()),
                         encoding="utf-8", newline="\n")
         if signer and not mac:
-            run("gpg", "--local-user", signer, "--armor", "--detach-sign", sums)
-            run("gpg", "--verify", str(sums) + ".asc", sums)
+            sign_gpg(sums, signer)
         folder.rename(out)
         print(f"Source commit {commit}. Binary correspondence requires independent verification.")
 
@@ -136,12 +211,14 @@ if __name__ == "__main__":
     parser.add_argument("version")
     parser.add_argument("candidate", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--installer", action="store_true", help="Stage or build a .deb or .pkg")
+    parser.add_argument("--installer-sign", metavar="IDENTITY", help="Developer ID Installer identity")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--sign", metavar="IDENTITY")
     args = parser.parse_args()
     try:
         require(args.dry_run or args.sign, "Missing signing identity")
-        package(args.system, args.arch, args.version, args.candidate, args.out, args.sign)
+        package(args.system, args.arch, args.version, args.candidate, args.out, args.sign, args.installer, args.installer_sign)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
