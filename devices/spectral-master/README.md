@@ -13,8 +13,7 @@ Response sets the averaging time. The SDK generates these controls and a fourth 
 
 * Match EQ compares each band's share of measured power with its share in
   the external stereo key. Route a reference as the key and play both together.
-  Turning the reference up alone should leave the result unchanged. Missing
-  or silent reference releases correction. Key audio never enters the output. Tilt adjusts the reference by the same slope used in Spectral Balance.
+  Turning the reference up alone should leave the result unchanged. A silent connected key fades the correction over Response. Disconnecting the key returns to dry within two 64-frame hops. Key audio never enters the output. Tilt adjusts the reference by the same slope used in Spectral Balance.
 * Clarity reduces excess low mids relative to presence and adds a smaller
   presence lift. Threshold sets the low-mid to presence ratio in dB where processing starts. A bright source needs no correction.
 * Spectral Balance moves the distribution towards equal power per band.

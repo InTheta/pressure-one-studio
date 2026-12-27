@@ -63,6 +63,11 @@ suhina-device-multiband = { path = "devices/multiband" }
 suhina-device-limiter = { path = "devices/limiter" }
 suhina-device-airlift = { path = "devices/airlift" }
 suhina-device-breaklab = { path = "devices/breaklab" }
+suhina-device-spectral-master = { path = "devices/spectral-master" }
+suhina-device-harmonics = { path = "devices/harmonics" }
+suhina-device-stem-eq = { path = "devices/stem-eq" }
+suhina-device-six-band = { path = "devices/six-band" }
+suhina-device-vintage-master = { path = "devices/vintage-master" }
 suhina-device-master-tools = { path = "devices/master-tools" }
 suhina-device-imager = { path = "devices/imager" }
 suhina-device-maximizer = { path = "devices/maximizer" }

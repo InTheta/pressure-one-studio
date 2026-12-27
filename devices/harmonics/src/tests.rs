@@ -147,3 +147,20 @@ fn invalid_inputs_and_rate_changes() {
         }
     }
 }
+
+#[test]
+fn steady_tones_are_not_given_constant_makeup_gain() {
+    for hz in [50.0, 1000.0] {
+        let mut d = Processor::with_rate(Mode::Unlimiter, 48000.0).unwrap();
+        d.set_param(0, 12.0);
+        d.set_param(2, 0.1);
+        d.set_param(3, 0.01);
+        d.reset();
+        let input: Vec<_> = (0..72000)
+            .flat_map(|n| [0.5 * (n as f64 * hz * std::f64::consts::TAU / 48000.0).sin() as f32; 2])
+            .collect();
+        let mut output = input.clone();
+        run(&mut d, &mut output);
+        assert!(output.iter().zip(&input).skip(120000).all(|(a, b)| (a - b).abs() < 0.0001), "{hz} Hz");
+    }
+}

@@ -139,6 +139,11 @@ reads the program's RAM for the control bar and the plug-in hosts' reports their
 | `devices/lfo` | The LFO effect and its eight parameter-modulation slots: seven waveforms, free or tempo-synced rate, depth, offset, phase, delay, attack, smooth, jitter, hold and retrigger; maps parameters of built-in, .sd and hosted plug-in devices on the same track, with the theme-accent dot and live values in the panels ([spec](spec/lfo.md)). | dsp, device-api |
 | `devices/dj-eq` | The DJ EQ: low, mid and high bands with gains and kills, movable crossovers at 24 or 48 dB/octave; with every gain at 0 dB the sum keeps a small dip at the low crossover, as the measured three-band EQ does ([spec](spec/dj-eq.md)). | dsp, device-api |
 | `devices/eq` | [Parametric EQ](spec/eq.md) with up to 24 bands, per-band stereo placement, dynamic and spectral processing, Scale and Adaptive Q. | dsp, device-api |
+| `devices/six-band` | Six-band dynamics with independent key filters and lookahead latched at graph build. | dsp, device-api |
+| `devices/spectral-master` | Five-band analysis for keyed Match EQ, Clarity and Spectral Balance. | dsp, device-api |
+| `devices/harmonics` | Three-band Exciter and linked Unlimiter onset enhancement. | dsp, device-api |
+| `devices/vintage-master` | Vintage Compressor, EQ, Limiter and Tape. | dsp, device-api |
+| `devices/stem-eq` | Editable level and tone per separated track. See [stem mix](spec/stem-separation.md#stem-eq-and-master-rebalance). | dsp, device-api |
 | `devices/master-tools` | [Stereo Gate, De-Esser, Bass Control and Transient Shaper](../devices/master-tools/README.md) share a processor with Stereo, Mid and Side detection and gain control. | dsp, device-api |
 | `devices/imager` | [Stereo Imager](spec/mastering-dsp.md) splits three bands for independent width control and optional Bass Mono. | dsp, device-api |
 | `devices/maximizer` | [True Peak Maximizer](spec/mastering-dsp.md) uses a 4× inter-sample detector and linked lookahead limiting. It reports its delay to the engine. | dsp, device-api |

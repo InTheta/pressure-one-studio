@@ -208,25 +208,25 @@ tracks are editable project audio, not a stem selector inside each processor.
 | Module | Native starting point | Missing capability or next check |
 | --- | --- | --- |
 | Bass Control | Bass Control ducks a low band | Independent punch and harmonic drive controls |
-| Clarity | Spectral EQ can reduce resonances | Adaptive broad spectral balancing |
+| Clarity | Clarity detects excess low-mid energy relative to presence | Compare against listening targets on varied mixes |
 | Dynamic EQ | Level-sensitive EQ bands | Check attack and release across gain changes |
-| Dynamics | Three-band Multiband with external key | Fourth band and per-band limiting |
+| Dynamics | Three-band Multiband and Six-Band Dynamics with external key | Per-band limiting and gain meters |
 | Equalizer | 24-band EQ with stereo placement | Compare measured curves across sample rates |
-| Exciter | Saturator | Independent drive and mix per band |
+| Exciter | Three independent excitation amounts with 2× oversampling | Independent drive curves per band |
 | Imager | Three width bands and Bass Mono | Fourth band, stereo synthesis and correlation display |
 | Impact | Transient Shaper | Independent envelope controls per band |
 | Low End Focus | Bass Control and Transient Shaper | Frequency-limited contrast shaping |
-| Master Rebalance | Split to tracks and adjust faders | Integrated source gain in a stereo insert |
-| Match EQ | Spectrum display and manual EQ | Reference capture, averaging and bounded curve fitting |
+| Master Rebalance | Set levels while separating, then adjust each Stem EQ | Inline source gain in a stereo insert |
+| Match EQ | Five-band adaptive matching from a routed reference | Capture and recall a static reference profile |
 | Maximizer | Fourfold peak detection, lookahead and soft clipping | Alternative limiting modes and loudness targeting |
 | Spectral Shaper | Spectral EQ and De-Esser | Dedicated spectral dynamics over a chosen range |
-| Stabilizer | Manual dynamic and spectral EQ | Target curves with time-varying correction |
-| Stem EQ | Split to tracks, then EQ individual tracks | Inline stem selection and recombination |
-| Unlimiter | No equivalent | Restoration requires separate evaluation on known limited pairs |
-| Vintage Compressor | Compressor | Character-specific timing and saturation |
-| Vintage EQ | Parametric shelves | Coupled boost and cut curves |
-| Vintage Limiter | Limiter | Character-dependent release and colour |
-| Vintage Tape | Saturator | Tape-specific frequency, level and time behaviour |
+| Stabilizer | Spectral Balance adapts five bands to a target slope | Genre-specific curves |
+| Stem EQ | Optional editable EQ and trim on each split track | Inline selection inside a stereo insert |
+| Unlimiter | Bounded transient boost from surviving attacks | Lost waveform peaks cannot be recovered |
+| Vintage Compressor | Linked compression with programme-dependent release | Listening tests across programme types |
+| Vintage EQ | Broad boosts and overlapping attenuation | Measure interactions on complete masters |
+| Vintage Limiter | Coloured levelling and oversampled peak detection | Verify encoded files with an independent meter |
+| Vintage Tape | Speed, bias, saturation with memory, head bump and flutter | No crosstalk, dropout or print-through |
 
 ### FabFilter
 
@@ -240,10 +240,10 @@ belongs outside the mastering chain.
 | Pro-C 3 | Compressor with external key | Style-dependent envelopes and advanced key filtering |
 | Pro-L 2 | Limiter and True Peak Maximizer | Alternative algorithms and integrated delivery meters |
 | Pro-R 2 | Reverb | Frequency-dependent decay editing |
-| Pro-MB | [Multiband](multiband.md#duck-bass-from-a-kick) | Free detector range, extra bands, lookahead and phase choices |
+| Pro-MB | [Six-Band Dynamics](../../devices/six-band/README.md) and [Multiband](multiband.md#duck-bass-from-a-kick) | Selectable phase modes and detector audition |
 | Pro-DS | De-Esser | Audition detector and compare split versus broadband reduction |
 | Pro-G | Stereo Gate | External key and lookahead |
-| Saturn 2 | Saturator | Independent distortion stages and modulation by band |
+| Saturn 2 | Saturator and three-band Exciter | Per-band distortion models and modulation |
 | Timeless 3 | Delay and Dub Roll | Modulated multi-tap feedback network |
 | Volcano 3 | Vintage Filter | Multiple routable filter stages and modulation |
 | Twin 3 | Subtractive synth | Compare oscillator, voice and modulation routing |
@@ -256,16 +256,48 @@ belongs outside the mastering chain.
 [Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in)
 supports six freely positioned bands, multiple phase modes and up to 20 ms of
 lookahead. Its [expert controls](https://www.fabfilter.com/help/pro-mb/using/expertbandcontrols)
-separate the trigger frequency range from the processing range. Pressure currently
-splits at two shared crossovers. Each band can listen to its own signal, the whole
-external key, or any one of the three external bands. There is one source track per
-insert. Gain placement is independent of detection. There is no key audition,
-continuous free-frequency key filter or selectable phase mode.
+separate the trigger frequency range from the processing range. Choose between two compatible workflows.
 
-Before extending the band count, test bypass reconstruction, sample-accurate delay
-compensation and project recall for every phase mode. For detector work, measure
-rejection outside the passband, verify that audition is opt-in and compare offline
-renders with changing block sizes. Recheck allocation counts during automation.
+- **Multiband** uses two shared crossovers. Each band can listen to itself, the full
+  key or a key band. Gain can target Stereo, Mid or Side independently of detection.
+- **Six-Band Dynamics** uses five adjustable splits and six independent pairs of
+  detector filters. Each band can use the shared external key or its own input.
+  Set Ratio above 1 to engage processing. Negative Range cuts and positive Range
+  boosts. Set Lookahead before playback. The delay is fixed at graph construction,
+  so live automation cannot sweep it. Its crossovers change phase even at zero mix.
+
+For kick-triggered ducking, insert `six-band` on Bass. Use `device.setKey` with
+Kick as the source. Start band 1 with Detect Low at 35 Hz, Detect High at 100 Hz,
+Threshold at −24 dB, Ratio at 4 and Range at −6 dB. Try 5 ms of lookahead
+(`lookahead` = 0.005 seconds). At 48 kHz the engine compensates 240 frames.
+Adjust the detector edges to follow the kick while keeping the audio split fixed.
+
+### Working with the new inserts
+
+Open Mastering and choose an insert in **Tone**, **Dynamics**, **Colour** or
+**Width & output**. These shortcuts append to Main. Use the effects browser
+for individual tracks. Each insert uses the same device and settings in playback
+and offline export.
+
+- [Match EQ, Clarity and Spectral Balance](../../devices/spectral-master/README.md).
+  For Match EQ, put a reference on a separate track, send it to the sidechain
+  before the fader and turn the reference fader down. Play both together. Match EQ
+  compares relative energy across five broad regions. A silent connected key fades
+  the correction over Response. Disconnecting it returns the signal to dry.
+- [Exciter and Unlimiter](../../devices/harmonics/README.md). Start with a low Mix,
+  compare at equal loudness and leave peak headroom. Unlimiter emphasises attacks
+  still present in the recording. It cannot reconstruct a clipped waveform.
+- [Vintage processors](../../devices/vintage-master/README.md). Try Tape before
+  Compressor for smoother peaks. Compare the EQ with overlapping low boost and
+  attenuation. Place Limiter after any stage that increases level. Recheck the
+  final render, especially near Nyquist.
+- [Stem EQ and Master Rebalance](../../devices/stem-eq/README.md). In Separate
+  stems, enable **Stem EQ & Rebalance**. Set the initial trim and three tone controls
+  per output. Later edits use each track's own insert without running inference again.
+
+The controls use generated panels. There are no new live reduction meters, selectable
+linear-phase crossovers or claims of commercial processor equivalence. Tests use
+synthetic signals. Listening comparisons and encoded-delivery checks remain separate.
 
 ## Sources
 

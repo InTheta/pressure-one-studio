@@ -51,7 +51,7 @@ refine.
 - **Its own track.** A key from the reader's own channel is allowed at `PreFx` (the track's signal before its
   devices, as a detector with its own filter reads it); after its devices it is a loop and refused.
 - **Replace, not refuse.** `device.setKey` on a device that has a key replaces it, in one undo step.
-- **Which devices read one.** The built-in `compressor`, `eq`, [`multiband`](multiband.md#duck-bass-from-a-kick) and every plug-in (`reads_a_key`,
+- **Which devices read one.** The built-in `compressor`, `eq`, [`multiband`](multiband.md#duck-bass-from-a-kick), `six-band`, `match-eq` and every plug-in (`reads_a_key`,
   `crates/session/src/devices.rs`). A plug-in that has no auxiliary input ignores the key.
 - **device-api.** `Device::process_keyed(context, key, buffer)`, defaulting to `process`, instead of an
   `Inputs` value: one key is all a built-in reads today, and the default keeps every other device unchanged.

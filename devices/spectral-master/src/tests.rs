@@ -148,3 +148,19 @@ fn response_controls_relearning_and_amount_automation_returns_to_dry() {
     };
     assert!(run(0.03) > run(2.0) + 1.0);
 }
+
+#[test]
+fn a_short_reference_pause_preserves_the_learned_tone() {
+    let mut p = Processor::with_rate(Mode::Match, 48000.0).unwrap();
+    let mut out = tones(0.1, 0.4);
+    let ctx = ProcessContext::default();
+    p.process_keyed(&ctx, &tones(0.4, 0.1), &mut out);
+    let correction = |p: &Processor| p.gains.iter().map(|g| g.target().abs()).fold(0.0_f32, f32::max);
+    let before = correction(&p);
+    assert!(before > 0.1);
+    p.process_keyed(&ctx, &[0.0; 256], &mut out[..256]);
+    assert!(correction(&p) > before * 0.95);
+    let silence = vec![0.0; out.len()];
+    p.process_keyed(&ctx, &silence, &mut out);
+    assert!(correction(&p) < before * 0.3);
+}

@@ -10,7 +10,7 @@ Drive sets the common pre-gain for a soft symmetric saturation curve. At twice t
 
 ## Unlimiter design
 
-Compare an instantaneous peak follower with a slower one driven by the louder channel. Attack sets the slower rise time. Release sets the decay of both. Scale Boost by the envelope difference divided by the fast peak, with Floor setting a minimum denominator to reduce emphasis on quiet detail. Apply the same gain to both channels. A sustained plateau returns towards unity. This can emphasise surviving onsets in limited material. It cannot infer lost peaks or undo clipping.
+Hold the louder channel’s peak for 12 ms and compare this envelope with a slower follower of the same envelope. Attack sets the slower rise time. Release sets the decay of both. Scale Boost by the envelope difference divided by the fast peak, with Floor setting a minimum denominator to reduce emphasis on quiet detail. Apply the same gain to both channels. A sustained plateau returns towards unity. This can emphasise surviving onsets in limited material. It cannot infer lost peaks or undo clipping.
 
 ## Verification
 

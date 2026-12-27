@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 use suhina_engine::AudioData;
-use suhina_model::{AudioRegion, Clip, ClipContent, ContentId, ContentLane, LaneData};
+use suhina_model::{AudioRegion, Clip, ClipContent, ContentId, ContentLane, Device, DeviceKind, DeviceParam, LaneData};
 use suhina_separation::{Audio, Backend, BandSplitter, ModelRegistry, Weighting, separate};
 
 use crate::commands::{Args, named_arrangement_clip};
@@ -94,6 +94,7 @@ struct Output {
     title: String,
     color: Option<suhina_model::Rgb>,
     audio: AudioData,
+    eq: Option<Device>,
 }
 
 /// Owns newly written files until the dispatcher accepts them.
@@ -154,6 +155,29 @@ impl Session {
     }
 }
 
+// Validate against the actual manifest before opening the backend or creating WAVs.
+fn mix_inserts(params: &Value, count: usize) -> Result<Vec<Option<Device>>, CommandError> {
+    let Some(mix) = Args::new(params).value("stemMix") else { return Ok(vec![None; count]) };
+    let values = mix.as_array().ok_or("stemMix must be a list of dB values")?;
+    let info = suhina_device_registry::info("stem-eq").ok_or("Stem EQ unavailable")?;
+    if values.len() != count.saturating_mul(4) || info.params.len() != 4 {
+        return Err("stemMix needs level, low, mid and high for every output in model order".into());
+    }
+    let mut inserts = Vec::with_capacity(count);
+    for group in values.as_chunks::<4>().0 {
+        let mut device = Device::new(&*info.name, DeviceKind::Builtin("stem-eq".into()));
+        for (v, param) in group.iter().zip(info.params.iter()) {
+            let db = v
+                .as_f64()
+                .filter(|x| (param.min..=param.max).contains(x))
+                .ok_or_else(|| format!("stemMix {} must be {} to {} dB", param.id, param.min, param.max))?;
+            device.params.push(DeviceParam::new(&*param.id, db));
+        }
+        inserts.push(Some(device));
+    }
+    Ok(inserts)
+}
+
 impl SeparationJob {
     /// Validate and load the model, run inference and write WAV files off the UI thread.
     pub fn render(
@@ -177,6 +201,7 @@ impl SeparationJob {
         } else {
             BANDS.map(|name| (name, None)).to_vec()
         };
+        let inserts = mix_inserts(&self.params, labels.len())?;
         let channels = usize::from(data.channels);
         let rate = data.sample_rate;
         if !(1..=2).contains(&channels) || !data.samples.len().is_multiple_of(channels) {
@@ -213,7 +238,7 @@ impl SeparationJob {
         std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the separation folder: {e}"))?;
         let mut result = SeparationResult { job: self, outputs: Vec::new() };
         let name = &result.job.name;
-        for (index, (&(label, color), stem)) in labels.iter().zip(stems.stems).enumerate() {
+        for (index, ((&(label, color), stem), eq)) in labels.iter().zip(stems.stems).zip(inserts).enumerate() {
             let title = format!("{name} · {label}");
             let prefix = if color.is_some() { format!("{} - {}", sanitized(name), index + 1) } else { sanitized(name) };
             let path = free_path(&folder, &format!("{prefix} - {}", sanitized(label)))?;
@@ -224,7 +249,7 @@ impl SeparationJob {
             }
             let audio = AudioData { sample_rate: rate, channels: channels as u16, samples: stem.interleaved() };
             write_stem(&key, &audio)?;
-            result.outputs.push(Output { key, title, color, audio });
+            result.outputs.push(Output { key, title, color, audio, eq });
         }
         Ok(result)
     }
@@ -280,7 +305,7 @@ pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Val
     }
 
     for output in &result.outputs {
-        let Output { key, title, color, audio: stem } = output;
+        let Output { key, title, color, audio: stem, eq } = output;
         let color = *color;
         let rate = stem.sample_rate;
         let channels = stem.channels;
@@ -293,6 +318,10 @@ pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Val
             stream: None,
         };
         after = insert_track(p, TrackKind::Audio, title, Some(after), None)?;
+        if let Some(insert) = eq {
+            let channel = p.track(after).and_then(|t| t.channel).ok_or("new stem has no channel")?;
+            p.channel_mut(channel).ok_or("new stem channel missing")?.devices.push(insert.clone());
+        }
         if color.is_some() {
             p.track_mut(after).ok_or("the new track is missing")?.color = color;
         }

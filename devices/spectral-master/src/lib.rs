@@ -153,8 +153,18 @@ impl Processor {
                 let range = self.values.get(1);
                 let amount = self.values.get(0);
                 let db = self.correction();
+                // A routed reference can contain rests. Fade the last correction
+                // over Response instead of snapping dry on the first silent hop.
+                let release = matches!(self.mode, Mode::Match) && !self.key_active && !key.is_empty();
+                let decay = (1.0 - self.alpha).powi(HOP as i32) as f32;
                 for (gain, change) in self.gains.iter_mut().zip(db) {
-                    gain.set_target((10.0_f64.powf(amount * change.clamp(-range, range) / 20.0) - 1.0) as f32);
+                    let target = if release && amount > 0.0 && range > 0.0 {
+                        let next = gain.target() * decay;
+                        if next.abs() < 1e-7 { 0.0 } else { next }
+                    } else {
+                        (10.0_f64.powf(amount * change.clamp(-range, range) / 20.0) - 1.0) as f32
+                    };
+                    gain.set_target(target);
                 }
                 self.frames = 0;
                 self.key_active = false;

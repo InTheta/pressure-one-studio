@@ -202,3 +202,14 @@ fn exported_device_process_restores_the_host_floating_point_mode() {
         "exported device left the host thread flushing subnormals: {restored:e}"
     );
 }
+
+#[test]
+fn saved_lookahead_is_latched_on_activation() {
+    let info = suhina_device_registry::info("six-band").unwrap();
+    let parameters = Parameters::new(info).unwrap();
+    parameters.restore(&[("lookahead", 0.01)]).unwrap();
+    let mut processor = Processor::new(&parameters, 48000.0, 512).unwrap();
+    assert_eq!(processor.latency(), 480);
+    processor.reset();
+    assert_eq!(processor.latency(), 480);
+}

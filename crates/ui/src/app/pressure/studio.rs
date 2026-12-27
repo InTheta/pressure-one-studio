@@ -438,33 +438,63 @@ impl Studio {
     }
     pub(super) fn builtins(&mut self, ui: &mut Ui, track: u32) {
         ui.strong("Add a built-in effect");
-        ui.vertical(|ui| {
-            for (name, id, help) in [
-                ("EQ", "eq", "Shape tone by frequency"),
-                ("Stereo width", "utility", "Adjust width and centre the bass"),
-                ("Multiband", "multiband", "Control dynamics by band"),
-                ("De-Esser", "de-esser", "Soften sharp consonants in a frequency band"),
-                ("Bass Control", "bass-control", "Tame bass peaks below a crossover"),
-                ("Transient Shaper", "transient-shaper", "Balance attack and body"),
-                ("Stereo Gate", "gate", "Attenuate quiet passages with linked detection"),
-                ("Vintage Filter", "vintage-filter", "Sweep a resonant four-pole low-pass with drive"),
-                ("Stereo Imager", "imager", "Set width by band and center low frequencies"),
-                ("Limiter", "limiter", "Catch peaks at the end of the chain"),
-                ("True Peak Maximizer", "maximizer", "Limit peaks with oversampled detection and lookahead"),
-            ] {
-                let add = ui
-                    .horizontal_wrapped(|ui| {
-                        let b = button(ui, name);
-                        show_focus(ui, &b);
-                        ui.small(help);
-                        b.clicked()
-                    })
-                    .inner;
-                if add {
-                    self.insert = Some(("device.add", json!({"track":track,"id":id})));
+        for (section, ids) in [
+            ("Tone", &["eq", "stem-eq", "match-eq", "clarity", "spectral-balance"][..]),
+            (
+                "Dynamics",
+                &[
+                    "compressor",
+                    "multiband",
+                    "six-band",
+                    "de-esser",
+                    "bass-control",
+                    "transient-shaper",
+                    "gate",
+                    "unlimiter",
+                ][..],
+            ),
+            ("Colour", &["exciter", "vintage-filter", "vintage-compressor", "vintage-eq", "vintage-tape"][..]),
+            ("Width & output", &["utility", "imager", "limiter", "maximizer", "vintage-limiter"][..]),
+        ] {
+            ui.small(section);
+            ui.horizontal_wrapped(|ui| {
+                for &id in ids {
+                    let Some(info) = suhina_device_registry::info(id) else { continue };
+                    let response = button(ui, &info.name);
+                    show_focus(ui, &response);
+                    if response.clicked() {
+                        self.insert = Some(("device.add", json!({"track":track,"id":id})));
+                    }
+                    response.on_hover_text(match id {
+                        "six-band" => {
+                            "Set each detector range, then route an optional sidechain. Lookahead adds delay."
+                        }
+                        "match-eq" => "Route a reference to the sidechain and play both together.",
+                        "stem-eq" => "Adjust one source after separation. On Main this affects the whole mix.",
+                        "clarity" => "Reduce low-mid buildup as the spectrum changes.",
+                        "spectral-balance" => "Move five broad bands toward a target slope.",
+                        "exciter" => "Add saturation independently to lows, mids and highs.",
+                        "unlimiter" => "Lift surviving attacks. Leave headroom for peaks.",
+                        "imager" => "Set width by band and centre low frequencies.",
+                        "utility" => "Adjust width and centre the bass.",
+                        "limiter" => "Catch sample peaks at the end of the chain.",
+                        "maximizer" => "Limit peaks with oversampled detection and lookahead.",
+                        "vintage-limiter" => "Limit the output with a coloured response.",
+                        "vintage-tape" => "Add tape saturation and memory.",
+                        "vintage-compressor" => "Compress with programme-dependent timing.",
+                        "vintage-eq" => "Combine overlapping boosts and cuts.",
+                        "vintage-filter" => "Sweep a resonant four-pole low-pass with drive.",
+                        "gate" => "Attenuate quiet passages with linked detection.",
+                        "transient-shaper" => "Balance attack and body.",
+                        "bass-control" => "Tame bass peaks below a crossover.",
+                        "de-esser" => "Soften sharp consonants in a frequency band.",
+                        "multiband" => "Apply dynamics and Mid/Side gain in three bands.",
+                        "compressor" => "Control dynamics with an optional sidechain.",
+                        _ => "Shape tone by frequency.",
+                    });
                 }
-            }
-        });
+            });
+        }
         ui.label(&self.notice);
         ui.separator();
     }
@@ -493,5 +523,37 @@ impl Studio {
                 ui.label("No matches. Check plug-in settings or clear the search.");
             }
         });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mastering_palette_routes_the_new_devices_to_the_chosen_track() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(440., 900.)).build_ui_state(
+        |ui, studio: &mut Studio| {
+            crate::kit::theme::install(ui.ctx());
+            studio.builtins(ui, 7);
+        },
+        Studio::default(),
+    );
+    h.run();
+    for id in [
+        "stem-eq",
+        "six-band",
+        "match-eq",
+        "clarity",
+        "spectral-balance",
+        "exciter",
+        "unlimiter",
+        "vintage-compressor",
+        "vintage-eq",
+        "vintage-limiter",
+        "vintage-tape",
+    ] {
+        let info = suhina_device_registry::info(id).unwrap();
+        h.get_by_label(&info.name).click();
+        h.run();
+        assert_eq!(h.state_mut().insert.take(), Some(("device.add", json!({"track":7,"id":id}))));
     }
 }

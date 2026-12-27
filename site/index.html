@@ -160,8 +160,8 @@
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
 <h3>Pressure Night theme &amp; Device SDK</h3>
-<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. Explore 34 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
-<div class="cap-meta">Beta 2 · 20 devices / Source · 34 devices</div>
+<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. Explore 45 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">Beta 2 · 20 devices / Source · 45 devices</div>
 </article>
 </div>
 <div class="measured">
@@ -209,6 +209,24 @@
 <div class="cap-meta">Source · Beta 2 has a sample-peak Limiter</div>
 </article>
 <article class="cap">
+<span class="cap-kicker">Six-Band Dynamics</span>
+<h3>Duck the bass from a kick</h3>
+<p>Choose what each detector hears independently of what it changes. Route the kick as a sidechain, narrow its trigger range and set up to 20 ms of lookahead.</p>
+<div class="cap-meta">Source · Six stereo-linked bands</div>
+</article>
+<article class="cap">
+<span class="cap-kicker">Match EQ &amp; Spectral Balance</span>
+<h3>Follow a reference</h3>
+<p>Match broad tonal balance from a reference playing on a second track, or steer five bands toward a target slope. Clarity helps with low-mid buildup.</p>
+<div class="cap-meta">Source · Adjustable response and range</div>
+</article>
+<article class="cap">
+<span class="cap-kicker">Harmonics &amp; vintage effects</span>
+<h3>Shape the attack and colour</h3>
+<p>Bring out surviving attacks with Unlimiter. Add saturation by band with Exciter, or try Vintage Tape, Compressor, EQ and Limiter on a bus.</p>
+<div class="cap-meta">Source · Compare at matched loudness</div>
+</article>
+<article class="cap">
 <span class="cap-kicker">Mastering review</span>
 <h3>Hear a proposal before you keep it</h3>
 <p>Codex or Claude Code can suggest settings from measurements of your mix. Compare both versions at matched loudness, try a blind test, then apply the change as one undo step.</p>
@@ -217,7 +235,7 @@
 </div>
 <div class="splitter" id="stems">
 <div><h3>Pull a finished recording apart</h3>
-<p>Turn one audio clip into <b>Drums, Bass, Other</b> and <b>Vocals</b> on their own aligned tracks. It runs on your processor, so the audio stays on your computer.</p>
+<p>Turn one audio clip into <b>Drums, Bass, Other</b> and <b>Vocals</b> on their own aligned tracks. Enable <b>Stem EQ &amp; Rebalance</b> to set each track’s level, lows, mids and highs. The split runs locally and the controls remain editable.</p>
 <p class="cap-meta">Source build · Not in the beta 2 download</p></div>
 <ol>
 <li><strong>Add the model once</strong>Download the <a href="https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx">supported HTDemucs file</a> (166 MB) and install it under <b>Options → Separation models…</b> Pressure One checks the file before using it.</li>
@@ -232,8 +250,8 @@
 <div class="table"><table aria-label="Mixing and mastering jobs in Pressure One, Ozone 12 and FabFilter">
 <thead><tr><th scope="col">Job</th><th scope="col">Pressure One</th><th scope="col"><a href="https://docs.izotope.com/ozone12/en/index-en.html">iZotope Ozone 12</a></th><th scope="col"><a href="https://www.fabfilter.com/products">FabFilter</a></th></tr></thead>
 <tbody>
-<tr><th scope="row">Tame a harsh resonance</th><td>EQ with Dynamic and Spectral bands. It cannot match the tone of a reference track.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamic-eq.html">Dynamic EQ</a>, or <a href="https://docs.izotope.com/ozone12/en/stabilizer.html">Stabilizer</a> to correct tone adaptively. <a href="https://docs.izotope.com/ozone12/en/match-eq.html">Match EQ</a> follows a reference.</td><td><a href="https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in">Pro-Q 4</a> has dynamic and spectral bands, plus EQ Match.</td></tr>
-<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. The source build adds one external sidechain with per-band detectors and Mid/Side gain. No linear-phase mode.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
+<tr><th scope="row">Tame a harsh resonance</th><td>Dynamic and Spectral EQ. In source, Match EQ follows a sidechain reference across five broad bands.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamic-eq.html">Dynamic EQ</a>, or <a href="https://docs.izotope.com/ozone12/en/stabilizer.html">Stabilizer</a> to correct tone adaptively. <a href="https://docs.izotope.com/ozone12/en/match-eq.html">Match EQ</a> follows a reference.</td><td><a href="https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in">Pro-Q 4</a> has dynamic and spectral bands, plus EQ Match.</td></tr>
+<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. Source also has Six-Band Dynamics with separate detector ranges and up to 20 ms lookahead. No linear-phase mode.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
 <tr><th scope="row">Adjust width and lows</th><td>Stereo Imager has three bands and Bass Mono. Bass Control turns down loud lows. Neither shows a live meter.</td><td><a href="https://docs.izotope.com/ozone12/en/imager.html">Imager</a> has up to four bands. <a href="https://docs.izotope.com/ozone12/en/bass-control.html">Bass Control</a> covers balance, punch, sustain and peaks.</td><td>No dedicated imager listed. Pro-Q 4 can EQ the sides, and Pro-MB can process mid or side only.</td></tr>
 <tr><th scope="row">Soften S sounds</th><td>De-Esser works in one band you tune by ear. It does not recognize speech.</td><td>No module named as a de-esser. <a href="https://docs.izotope.com/ozone12/en/spectral-shaper.html">Spectral Shaper</a> reduces problem frequencies.</td><td><a href="https://www.fabfilter.com/products/pro-ds-de-esser-plug-in">Pro-DS</a> has vocal detection, look-ahead and split-band processing.</td></tr>
 <tr><th scope="row">Limit the final level</th><td>True Peak Maximizer has one limiting method, with release and soft-clip controls.</td><td><a href="https://docs.izotope.com/ozone12/en/maximizer.html">Maximizer</a> offers several IRC modes, a True Peak option and gain learned from a LUFS target.</td><td><a href="https://www.fabfilter.com/products/pro-l-2-limiter-plug-in">Pro-L 2</a> has eight algorithms, true peak limiting, loudness metering and dithering.</td></tr>
@@ -296,7 +314,7 @@
 <li><strong>BreakLab &amp; AirLift</strong>Chop a loop into a 16-step pattern, change the speed of individual slices and add reverse swells or flutter.</li>
 <li><strong>Create &amp; Visuals</strong>Draft lyrics and styles, choose image or video settings from the Suno catalog and review the price before generation. Live generation still needs testing.</li>
 <li><strong>Playback review</strong>Check for overloads after stopping. Preview a phrase around a marker in a recorded set before making an edit.</li>
-<li><strong>Mastering checks</strong>Seven new effects, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
+<li><strong>Mastering checks</strong>Qualify the native mastering chain, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
 <li><strong>Agents, MCP &amp; threads</strong>Right-click a track, device, arrangement clip or automation lane to focus a prompt. Review its scope, choose a model and approve the task. Send reviewed text to a T3 Code thread or manage individual MCP connections.</li>
 <li><strong>Key, Camelot &amp; Pressure Night</strong>Pure-Rust Key + 24-key Camelot detection with tempo octave disambiguation, plus a grouped transport and light and dark themes.</li>
 </ul>

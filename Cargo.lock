@@ -6733,6 +6733,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-harmonics"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-imager"
 version = "0.0.1"
 dependencies = [
@@ -6844,6 +6852,7 @@ dependencies = [
  "suhina-device-dub-roll",
  "suhina-device-eq",
  "suhina-device-fm-synth",
+ "suhina-device-harmonics",
  "suhina-device-imager",
  "suhina-device-instrument",
  "suhina-device-lfo",
@@ -6859,9 +6868,13 @@ dependencies = [
  "suhina-device-sampler",
  "suhina-device-saturator",
  "suhina-device-sdk",
+ "suhina-device-six-band",
+ "suhina-device-spectral-master",
+ "suhina-device-stem-eq",
  "suhina-device-subtractive",
  "suhina-device-utility",
  "suhina-device-vintage-filter",
+ "suhina-device-vintage-master",
  "suhina-device-vinyl-distortion",
  "suhina-device-viola",
  "suhina-device-violin",
@@ -6910,6 +6923,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-six-band"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-spectral-master"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-stem-eq"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-subtractive"
 version = "0.0.1"
 dependencies = [
@@ -6928,6 +6965,14 @@ dependencies = [
 
 [[package]]
 name = "suhina-device-vintage-filter"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-vintage-master"
 version = "0.0.1"
 dependencies = [
  "suhina-device-api",

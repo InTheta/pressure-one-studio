@@ -152,3 +152,29 @@ fn separation_dialog_holds_shortcuts_and_discards_closed_jobs() {
     assert!(app.separation.models.is_empty());
     assert!(app.separation.worker.is_none());
 }
+
+#[test]
+fn stem_mix_is_optional_and_follows_model_order() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut state = Manager { target: Some((1, 7)), ..Default::default() };
+    state.set_models(vec![json!({"id":"local","name":"Local","installed":true,"usable":true,"stems":[{"name":"Bass"},{"name":"Voice"}]})],None);
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(380., 680.)).build_ui_state(
+        |ui, state: &mut Manager| {
+            crate::kit::theme::install(ui.ctx());
+            let _ = state.controls(ui);
+        },
+        state,
+    );
+    h.run();
+    assert!(h.state().split_params(7, json!("local")).get("stemMix").is_none());
+    h.get_by_label("Stem EQ & Rebalance: off").click();
+    h.run();
+    h.state_mut().mix.as_mut().unwrap()[1] = [-2.0, 1.0, 0.0, 3.0];
+    assert_eq!(h.state().split_params(7, json!("local"))["stemMix"], json!([0.0, 0.0, 0.0, 0.0, -2.0, 1.0, 0.0, 3.0]));
+    h.get_by_label("Reset stem mix").click();
+    h.run();
+    assert_eq!(h.state().mix.as_deref(), Some([[0.0; 4]; 2].as_slice()));
+    h.get_by_label("Stem EQ & Rebalance: on").click();
+    h.run();
+    assert!(h.state().mix.is_none());
+}

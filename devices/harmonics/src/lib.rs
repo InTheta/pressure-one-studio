@@ -74,6 +74,7 @@ pub struct Processor {
     params: ParamBank<5>,
     controls: [Smoother; 5],
     channels: [Channel; 2],
+    hold: u32,
     fast: f64,
     slow: f64,
 }
@@ -91,6 +92,7 @@ impl Processor {
             params,
             controls: [Smoother::new(0.0, Smoother::ramp_frames(0.005, rate)); 5],
             channels: std::array::from_fn(|_| Channel::new(rate)),
+            hold: 0,
             fast: 0.0,
             slow: 0.0,
         };
@@ -120,8 +122,17 @@ impl Processor {
     }
 
     fn onset_gain(&mut self, peak: f64, [boost, floor, attack, release, mix]: [f64; 5]) -> f64 {
-        self.fast = peak.max(approach(self.fast, peak, release));
-        self.slow = approach(self.slow, peak, if peak > self.slow { attack } else { release });
+        // Hold across a bass half-cycle. Both followers must see the same
+        // peak envelope or a sustained sine looks like a series of attacks.
+        if peak >= self.fast {
+            self.fast = peak;
+            self.hold = (0.012 * self.rate).ceil() as u32;
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            self.fast = approach(self.fast, peak, release);
+        }
+        self.slow = approach(self.slow, self.fast, if self.fast > self.slow { attack } else { release });
         let contrast = (self.fast - self.slow).max(0.0) / self.fast.max(floor);
         1.0 + mix * boost * contrast
     }
@@ -144,6 +155,7 @@ impl Device for Processor {
 
     fn reset(&mut self) {
         self.channels = std::array::from_fn(|_| Channel::new(self.rate));
+        self.hold = 0;
         self.fast = 0.0;
         self.slow = 0.0;
         self.update(true);

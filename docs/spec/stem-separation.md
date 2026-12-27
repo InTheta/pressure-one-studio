@@ -173,7 +173,7 @@ applying the result. Cancellation takes effect between windows, not during a sin
   `separation.removeModel { model }` deletes the installed copy. Both return the id under
   `model`. These settings changes are outside project history and unavailable to agents
   attached to the editor.
-- `separation.separate { clip, model, muteSource? }` uses the same stopped transport, source,
+- `separation.separate { clip, model, muteSource?, stemMix? }` uses the same stopped transport, source,
   float WAV storage, alignment and single undo step as `separation.splitBands`. The built-in
   id runs that split. An installed model creates one track per manifest stem in output order,
   named after the source and stem, with the stem color. The synchronous command returns
@@ -209,3 +209,16 @@ Queued jobs and remote job IDs, progress queries and cancellation commands remai
 - Separating while playing, on input or while recording.
 - RoFormer-family models: they cut windows differently and the widely used checkpoints carry no
   licence.
+
+
+## Stem EQ and Master Rebalance
+
+Both `separation.separate` and `separation.splitBands` accept optional `stemMix`.
+Omit it to leave the new tracks free of inserts. When supplied, provide four numbers
+per output in the order returned by `separation.models`. Each group is Level (−24 to
++12 dB), Low, Mid and High (each −12 to +12 dB). The three-band frequency split uses
+Low, Mid, High order. For example, `[-3,0,0,0, 0,0,0,0, 0,0,0,1]` trims the low track
+by 3 dB and adds 1 dB of high shelf on the high track. The list is checked before
+inference and file creation. Each output gets an editable [Stem EQ](../../devices/stem-eq/README.md).
+The output WAVs remain unchanged. Creating these inserts is part of the same undo step
+as the split. For real instrument separation a compatible model is still required.

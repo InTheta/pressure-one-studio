@@ -497,3 +497,58 @@ fn mastering_channels_survive_reopening_and_change_the_export() {
     );
     assert!(renders[2][dry.len()..].iter().all(|s| *s == 0.0));
 }
+
+#[test]
+fn mastering_suite_reopens_with_latency_and_identical_export() {
+    let mut project = one_track();
+    project.channels.push(Channel { role: ChannelRole::Master, ..Channel::new(ChannelId(100), "Main") });
+    let mut session = crate::support::toned(project);
+    let ids = [
+        "six-band",
+        "stem-eq",
+        "match-eq",
+        "clarity",
+        "spectral-balance",
+        "exciter",
+        "unlimiter",
+        "vintage-compressor",
+        "vintage-eq",
+        "vintage-tape",
+        "vintage-limiter",
+    ];
+    for id in ids {
+        session.execute("device.add", &json!({"track":"main","id":id})).unwrap();
+    }
+    for index in [0, 2] {
+        session
+            .execute("device.setKey", &json!({"track":"main","device":index,"source":"Bass","tap":"preFx"}))
+            .unwrap();
+    }
+    let latency = |s: &Session| {
+        suhina_engine::Renderer::build(
+            s.project(),
+            suhina_engine::RenderInputs::from_audio(&suhina_engine::AudioPool::new(), suhina_session::devices()),
+            SR,
+            suhina_engine::RenderOptions::PLAYING,
+        )
+        .unwrap()
+        .latency()
+    };
+    let base = latency(&session);
+    session.execute("device.setParam", &json!({"track":"main","device":0,"param":"lookahead","value":0.01})).unwrap();
+    assert_eq!(latency(&session), base + 480);
+    session.execute("device.setParam", &json!({"track":"main","device":1,"param":"mid","value":-3})).unwrap();
+    let render = |s: &mut Session| {
+        let path = temp_file("suite", "wav");
+        run(s, json!({"path":path.display().to_string()})).unwrap();
+        samples_of(&path)
+    };
+    let before = render(&mut session);
+    assert!(before.iter().all(|x| x.is_finite()) && before.iter().any(|x| x.abs() > 0.001));
+    let song = temp_file("suite", "suhina");
+    suhina_project_file::write_file(&song, session.project()).unwrap();
+    let mut restored = crate::support::toned(suhina_project_file::read_file(&song).unwrap());
+    assert_eq!(restored.project().main_channel().unwrap().devices, session.project().main_channel().unwrap().devices);
+    assert_eq!(latency(&restored), base + 480);
+    assert!(before == render(&mut restored));
+}

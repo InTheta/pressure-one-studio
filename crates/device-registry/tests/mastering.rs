@@ -124,3 +124,85 @@ fn multiband_key_routing_and_crossover_automation_do_not_allocate() {
     assert_eq!(measured.count_total, 0);
     assert!(audio.iter().all(|s| s.is_finite()));
 }
+
+#[test]
+fn mastering_suite_is_allocation_free_across_rates_and_extreme_controls() {
+    let context = ProcessContext::default();
+    for id in [
+        "six-band",
+        "stem-eq",
+        "match-eq",
+        "clarity",
+        "spectral-balance",
+        "exciter",
+        "unlimiter",
+        "vintage-compressor",
+        "vintage-eq",
+        "vintage-tape",
+        "vintage-limiter",
+    ] {
+        let mut d = create(id, 44100.0).unwrap();
+        let params = d.info().params.clone();
+        let key = conformance::test_signal(2048);
+        for rate in [44100.0, 48000.0, 96000.0] {
+            d.prepare(rate).unwrap();
+            let mut audio = key.clone();
+            let measured = allocation_counter::measure(|| {
+                for (i, p) in params.iter().enumerate() {
+                    d.set_param(i, p.max);
+                }
+                d.built();
+                d.reset();
+                for (block, reference) in audio.chunks_mut(254).zip(key.chunks(254)) {
+                    d.process_keyed(&context, reference, block);
+                    for (i, p) in params.iter().enumerate() {
+                        d.set_param(i, p.min);
+                    }
+                    d.process(&context, block);
+                }
+            });
+            assert_eq!(measured.count_total, 0, "{id} at {rate}");
+            assert!(audio.iter().all(|s| s.is_finite()), "{id} at {rate}");
+        }
+    }
+}
+
+#[test]
+fn vintage_limiter_settles_after_a_ceiling_change_and_reset_matches_fresh() {
+    use suhina_dsp::measurement::Meter;
+    let ctx = ProcessContext::default();
+    for rate in [44100u32, 48000, 96000] {
+        let mut d = create("vintage-limiter", f64::from(rate)).unwrap();
+        let ceiling = d.info().param_index("ceiling").unwrap();
+        let drive = d.info().param_index("drive").unwrap();
+        d.set_param(drive, 18.0);
+        d.reset();
+        let tone = [0.707_f32, 0.707, 0.707, 0.707, -0.707, -0.707, -0.707, -0.707].repeat(rate as usize / 4);
+        let mut audio = tone.clone();
+        d.process(&ctx, &mut audio);
+        for value in [-4.0, -1.0] {
+            d.set_param(ceiling, value);
+            audio.copy_from_slice(&tone);
+            for block in audio.chunks_mut(254) {
+                d.process(&ctx, block);
+            }
+            assert!(audio.iter().all(|s| s.is_finite()));
+            let mut meter = Meter::new(rate).unwrap();
+            meter.add(&audio[rate as usize..]).unwrap();
+            for peak in meter.finish().unwrap().true_peak {
+                let db = 20.0 * peak.log10();
+                assert!(db <= value + 0.1 && db > value - 3.0, "{db} dBTP at {rate} Hz, requested {value}");
+            }
+        }
+        let mut fresh = create("vintage-limiter", f64::from(rate)).unwrap();
+        fresh.set_param(drive, 18.0);
+        fresh.set_param(ceiling, -1.0);
+        fresh.reset();
+        d.reset();
+        audio.copy_from_slice(&tone);
+        let mut expected = tone;
+        fresh.process(&ctx, &mut expected);
+        d.process(&ctx, &mut audio);
+        assert!(audio == expected);
+    }
+}

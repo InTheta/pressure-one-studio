@@ -193,6 +193,7 @@ impl Processor {
             revision: parameters.applied.load(Ordering::SeqCst),
         };
         processor.sync_parameters(parameters);
+        processor.device.built();
         processor.device.reset();
         Ok(processor)
     }

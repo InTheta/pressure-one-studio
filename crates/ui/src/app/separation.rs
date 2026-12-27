@@ -35,6 +35,7 @@ pub(super) struct Manager {
     message: String,
     confirm: bool,
     keep: bool,
+    mix: Option<Vec<[f64; 4]>>,
     worker: Option<mpsc::Receiver<Outcome>>,
     cancel: Option<Arc<AtomicBool>>,
     progress: Arc<AtomicUsize>,
@@ -125,6 +126,7 @@ impl Manager {
             .or_else(|| models.iter().position(|m| m["id"] == BANDS))
             .unwrap_or_default();
         self.models = models;
+        self.mix = None;
         self.message.clear();
         self.confirm = false;
     }
@@ -178,6 +180,14 @@ impl Manager {
         choice
     }
 
+    fn split_params(&self, clip: u64, model: Value) -> Value {
+        let mut params = json!({"clip":clip,"model":model,"muteSource":!self.keep});
+        if let Some(rows) = &self.mix {
+            params["stemMix"] = json!(rows.iter().flatten().collect::<Vec<_>>());
+        }
+        params
+    }
+
     fn controls(&mut self, ui: &mut Ui) -> Option<Choice> {
         if self.worker.is_some() {
             line(ui, &self.message);
@@ -198,6 +208,7 @@ impl Manager {
                     (self.index + 1) % self.models.len()
                 };
                 self.message.clear();
+                self.mix = None;
                 self.preferred = self.models.get(self.index).and_then(|m| m["id"].as_str()).map(str::to_owned);
                 self.confirm = false;
             }
@@ -239,6 +250,44 @@ impl Manager {
             if reason.is_none() && self.target.is_some() && !self.confirm {
                 if button(ui, if self.keep { "Source after split: play" } else { "Source after split: mute" }, false) {
                     self.keep = !self.keep;
+                }
+                if let Some(stems) = model["stems"].as_array().filter(|s| !s.is_empty()) {
+                    let enabled = self.mix.is_some();
+                    if button(ui, if enabled { "Stem EQ & Rebalance: on" } else { "Stem EQ & Rebalance: off" }, enabled)
+                    {
+                        self.mix = (!enabled).then(|| vec![[0.0; 4]; stems.len()]);
+                    }
+                    if let Some(rows) = &mut self.mix {
+                        line(ui, "Set a starting mix in dB. Each track keeps its own editable Stem EQ.");
+                        for (i, (stem, row)) in stems.iter().zip(rows.iter_mut()).enumerate() {
+                            let name = stem["name"].as_str().unwrap_or("Stem");
+                            ui.push_id(("stem-mix", i), |ui| {
+                                egui::CollapsingHeader::new(format!("{} · {name}", i + 1)).default_open(i == 0).show(
+                                    ui,
+                                    |ui| {
+                                        ui.spacing_mut().slider_width =
+                                            (ui.available_width() - 145.0).clamp(45.0, 190.0);
+                                        for (value, (label, min)) in row.iter_mut().zip([
+                                            ("Level", -24.0),
+                                            ("Low", -12.0),
+                                            ("Mid", -12.0),
+                                            ("High", -12.0),
+                                        ]) {
+                                            ui.add(
+                                                egui::Slider::new(value, min..=12.0)
+                                                    .text(label)
+                                                    .suffix(" dB")
+                                                    .step_by(0.1),
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                        }
+                        if button(ui, "Reset stem mix", false) {
+                            rows.fill([0.0; 4]);
+                        }
+                    }
                 }
                 if button(ui, if bands { "Split frequency bands" } else { "Separate stems" }, true) {
                     return Some(Choice::Split);
@@ -353,7 +402,7 @@ impl App {
                     state.message = "Project changed. Select the clip again.".into();
                     return;
                 }
-                match session.prepare_separation(&json!({"clip":clip, "model":model, "muteSource":!state.keep})) {
+                match session.prepare_separation(&state.split_params(clip, model)) {
                     Ok(job) => {
                         state.message = "Separating audio locally…".into();
                         let cancel = Arc::new(AtomicBool::new(false));

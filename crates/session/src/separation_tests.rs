@@ -155,9 +155,28 @@ fn split_reconstructs_the_source_and_is_one_edit() {
             s.execute(COMMAND, &args).unwrap()
         } else {
             args["model"] = json!(BUILTIN);
+            for bad in [json!([1, 2, 3]), json!([0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 0, 0])] {
+                args["stemMix"] = bad;
+                assert!(s.execute("separation.separate", &args).is_err());
+                assert_eq!(s.project, project);
+                assert!(!s.can_undo());
+            }
+            args["stemMix"] = json!([-4, 2, 0, 0, 0, 0, -3, 0, 1, 0, 0, 4]);
             s.execute("separation.separate", &args).unwrap()
         };
         assert_eq!(s.project.tracks.len(), 4);
+        for (i, t) in s.project.tracks.iter().skip(1).enumerate() {
+            let devices = &s.project.channel(t.channel.unwrap()).unwrap().devices;
+            if channels == 1 {
+                assert!(devices.is_empty());
+            } else {
+                assert_eq!(devices.len(), 1);
+                assert_eq!(devices[0].kind, suhina_model::DeviceKind::Builtin("stem-eq".into()));
+                for (j, param) in devices[0].params.iter().enumerate() {
+                    assert_eq!(Some(param.value), args["stemMix"][4 * i + j].as_f64());
+                }
+            }
+        }
         assert_eq!(s.project.clip(original.id).unwrap().enabled, channels == 1);
         let mut sum = vec![0.0f32; samples.len()];
         let mut keys = Vec::new();

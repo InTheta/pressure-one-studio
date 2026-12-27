@@ -73,7 +73,7 @@ enum LayoutSource {
 }
 
 /// The built-in effects, instruments and MIDI effects, in the order a device browser lists them.
-pub const ENTRIES: [Entry; 34] = [
+pub const ENTRIES: [Entry; 45] = [
     Entry {
         info: &suhina_device_instrument::INFO,
         make: |rate| boxed(suhina_device_instrument::Instrument::with_rate(rate)),
@@ -221,6 +221,97 @@ pub const ENTRIES: [Entry; 34] = [
     Entry {
         info: &suhina_device_imager::INFO,
         make: |rate| boxed(suhina_device_imager::Imager::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_stem_eq::INFO,
+        make: |rate| boxed(suhina_device_stem_eq::StemEq::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_six_band::INFO,
+        make: |rate| boxed(suhina_device_six_band::SixBand::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::MATCH_EQ,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(suhina_device_spectral_master::Mode::Match, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::CLARITY,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(
+                suhina_device_spectral_master::Mode::Clarity,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::BALANCE,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(
+                suhina_device_spectral_master::Mode::Balance,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_harmonics::EXCITER,
+        make: |rate| boxed(suhina_device_harmonics::Processor::with_rate(suhina_device_harmonics::Mode::Exciter, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_harmonics::UNLIMITER,
+        make: |rate| {
+            boxed(suhina_device_harmonics::Processor::with_rate(suhina_device_harmonics::Mode::Unlimiter, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::COMPRESSOR,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(
+                suhina_device_vintage_master::Mode::Compressor,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::EQ,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Eq, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::LIMITER,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Limiter, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::TAPE,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Tape, rate))
+        },
         layout: LayoutSource::Generated,
         file: None,
     },
@@ -1638,6 +1729,11 @@ impl suhina_device_sdk::native_node::NativeNode for GraphEffect {
         Ok(())
     }
     fn parameter_range(&self, id: &str) -> Option<(f64, f64)> {
+        // Graph kernels have no path compensation. Do not advertise a control
+        // that can change the delay after the graph has checked the default.
+        if self.device.info().id == "six-band" && id == "lookahead" {
+            return None;
+        }
         self.device.info().params.iter().find(|p| p.id == id).map(|p| (p.min, p.max))
     }
     fn set_parameter(&mut self, id: &str, value: f64) {
@@ -1660,6 +1756,15 @@ impl suhina_device_sdk::native_node::NativeNode for GraphEffect {
 mod graph_kernel_tests {
     use super::*;
     use suhina_device_sdk::{Connection, DeviceGraph, DeviceRole, Node, NodeKind};
+    #[test]
+    fn graph_kernels_cannot_bind_lookahead() {
+        use suhina_device_sdk::native_node::NativeNode;
+        let kernel =
+            GraphEffect { device: create("six-band", 48000.0).unwrap(), context: Default::default(), rate: 48000.0 };
+        assert!(kernel.parameter_range("lookahead").is_none());
+        assert!(kernel.parameter_range("mix").is_some());
+    }
+
     #[test]
     fn stored_graph_resolves_registered_effect_and_rejects_unknown() {
         let mut graph = DeviceGraph::new("org.test.registry", "Registry", DeviceRole::Effect);
