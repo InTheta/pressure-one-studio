@@ -543,12 +543,38 @@ impl App {
             }
             "views" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
+                let at = Rect::from_center_size(
+                    Pos2::new(rect.left() + VIEW_WIDTH * 0.5, rect.center().y),
+                    Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
+                );
+                let on = self.mixer_open();
+                let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
+                    .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle mixer")
+                });
+                let face = crate::kit::element::BUTTON
+                    .attribute("kind", "view")
+                    .attr(crate::kit::element::Checked, on)
+                    .response(&response)
+                    .enter();
+                let ink = widgets::hover_face(ui, painter, at, &face, &response, on, 4.0);
+                let pen = egui::Stroke::new(1.4, ink);
+                for (x, y) in [(-6., -3.), (0., 3.), (6., -1.)] {
+                    let c = at.center() + Vec2::new(x, 0.);
+                    painter.line_segment([c - Vec2::new(0., 7.), c + Vec2::new(0., 7.)], pen);
+                    painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
+                }
+                if response.clicked() {
+                    self.mixer_visible = Some(!on);
+                }
                 // The view switch, the current view underlined. A clip dragged in the Arrangement
                 // view, or carried, switches the view when it hovers over the other view's button for
                 // a moment.
                 let carrying = self.carrying_clip(ui.ctx());
                 let pointer = ui.ctx().pointer_latest_pos();
-                let mut left = rect.left();
+                let gap = if self.settings.view.view_icons { VIEW_GAP } else { 12.0 };
+                let mut left = at.right() + gap;
                 let (shown_ink, other_ink) = (scope.color(), caption_ink());
                 let target = crate::kit::element::DROP_TARGET.attribute("kind", "area").look().color();
                 for (view, name) in [(View::Session, "Launcher"), (View::Arrangement, "Arrangement")] {
@@ -557,7 +583,7 @@ impl App {
                         .then(|| widgets::fitted(painter, name, theme::ui_font(theme::TEXT), color, 120.0));
                     let width = label.as_ref().map_or(VIEW_WIDTH, |g| g.size().x);
                     let at = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(width, rect.height()));
-                    left = at.right() + if label.is_some() { 12.0 } else { VIEW_GAP };
+                    left = at.right() + gap;
                     let response = widgets::button_area(ui, at, Id::unique(("view", name)), format!("{name} view"));
                     if response.clicked() {
                         self.shown = view;
@@ -594,31 +620,6 @@ impl App {
                     if self.shown == view {
                         *underline = Some(line);
                     }
-                }
-                let at = Rect::from_center_size(
-                    Pos2::new(left + VIEW_WIDTH * 0.5, rect.center().y),
-                    Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
-                );
-                let on = self.mixer_open();
-                let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
-                    .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle mixer")
-                });
-                let face = crate::kit::element::BUTTON
-                    .attribute("kind", "view")
-                    .attr(crate::kit::element::Checked, on)
-                    .response(&response)
-                    .enter();
-                let ink = widgets::hover_face(ui, painter, at, &face, &response, on, 4.0);
-                let pen = egui::Stroke::new(1.4, ink);
-                for (x, y) in [(-6., -3.), (0., 3.), (6., -1.)] {
-                    let c = at.center() + Vec2::new(x, 0.);
-                    painter.line_segment([c - Vec2::new(0., 7.), c + Vec2::new(0., 7.)], pen);
-                    painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
-                }
-                if response.clicked() {
-                    self.mixer_visible = Some(!on);
                 }
             }
             "agents" => {

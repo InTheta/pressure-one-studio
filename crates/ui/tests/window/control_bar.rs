@@ -25,6 +25,9 @@ fn check_view_switch(icons: bool) {
     harness.run();
     let launcher = harness.get_by_label("Launcher view").rect();
     let arrangement = harness.get_by_label("Arrangement view").rect();
+    let mixer = harness.get_by_label("Toggle mixer").rect();
+    assert!(mixer.right() < launcher.left() && launcher.right() < arrangement.left());
+    assert!(SIZE.0 - arrangement.right() <= 16.0, "the switch ends at {}", arrangement.right());
     for (name, rect) in [("Launcher", launcher), ("Arrangement", arrangement)] {
         let painted = harness.output().shapes.iter().any(|item| {
             matches!(&item.shape, egui::Shape::Text(t)
@@ -152,7 +155,7 @@ fn the_control_bar_shows_the_ram_usage_whether_or_not_an_engine_plays() {
 
 #[test]
 fn the_view_switch_is_the_last_control_at_the_right_with_the_cpu_and_ram_left_of_it() {
-    // With an engine attached, all four show: RAM, CPU, then the view switch at the edge.
+    // With an engine attached, RAM, CPU and mixer precede the view switch at the edge.
     let mut renderer = suhina_engine::Renderer::stopped(
         &demo_project(),
         &suhina_engine::AudioPool::new(),
@@ -174,7 +177,8 @@ fn the_view_switch_is_the_last_control_at_the_right_with_the_cpu_and_ram_left_of
     let switch_left = arrangement.left().min(session.left());
     let switch_right = arrangement.right().max(session.right());
     assert!(ram.right() <= cpu.left(), "RAM {ram:?} left of CPU {cpu:?}");
-    assert!(cpu.right() <= switch_left, "CPU {cpu:?} left of the view switch at {switch_left}");
+    let mixer = harness.get_by_label("Toggle mixer").rect();
+    assert!(cpu.right() <= mixer.left() && mixer.right() < switch_left);
     // The switch keeps its place at the right edge.
     assert!(SIZE.0 - switch_right <= 16.0, "the switch ends at {switch_right}");
 }
@@ -208,13 +212,14 @@ fn a_narrow_window_leaves_out_what_would_reach_the_position_readout() {
     let arrangement = harness.get_by_label("Arrangement view").rect();
     let session = harness.get_by_label("Launcher view").rect();
     let switch_left = arrangement.left().min(session.left());
-    assert!(switch_left > transport_end, "the switch at {switch_left} clears the position");
+    let mixer = harness.get_by_label("Toggle mixer").rect();
+    assert!(mixer.left() > transport_end && mixer.right() < switch_left);
     let cpu = harness.query_by_label_contains("CPU load").map(|n| n.rect());
     let ram = harness.query_by_label_contains("RAM usage").map(|n| n.rect());
     // The CPU still fits beside the switch; the RAM, further left, may not.
     assert!(cpu.is_some(), "the CPU load fits at 640 px");
     if let Some(cpu) = cpu {
-        assert!(cpu.left() >= transport_end && cpu.right() <= switch_left, "CPU at {cpu:?}");
+        assert!(cpu.left() >= transport_end && cpu.right() <= mixer.left(), "CPU at {cpu:?}");
     }
     if let Some(ram) = ram {
         assert!(ram.left() >= transport_end, "RAM at {ram:?}");
