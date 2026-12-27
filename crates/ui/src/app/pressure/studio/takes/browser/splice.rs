@@ -5,14 +5,33 @@
 use super::*;
 use std::{path::Path, sync::mpsc};
 
+// Check before any filesystem access, including environment-derived fallbacks.
+// Windows treats UNC shares and device namespaces as absolute paths too.
+fn local_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        path.is_absolute()
+            && matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    }
+    #[cfg(not(windows))]
+    path.is_absolute()
+}
+
 fn samples(root: &Path) -> Option<PathBuf> {
-    ["Samples", "sounds"].into_iter().map(|name| root.join(name)).find(|p| p.is_absolute() && p.is_dir())
+    if !local_path(root) {
+        return None;
+    }
+    ["Samples", "sounds"].into_iter().map(|name| root.join(name)).find(|p| p.is_dir())
 }
 
 // The desktop client keeps one local settings file per profile. Never guess which
 // account is active, or inspect account state, logs or the sample database.
 fn configured_root(profiles: &Path) -> Option<PathBuf> {
     use std::io::Read;
+    if !local_path(profiles) {
+        return None;
+    }
     let mut settings = None;
     for (i, entry) in std::fs::read_dir(profiles).ok()?.take(33).enumerate() {
         if i == 32 {
@@ -38,7 +57,7 @@ fn configured_root(profiles: &Path) -> Option<PathBuf> {
     let data: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let dir = data.get("splice_folder")?.as_str()?;
     let root = PathBuf::from(dir);
-    (root.is_absolute() && !(cfg!(windows) && dir.starts_with(['\\', '/']))).then_some(root)
+    local_path(&root).then_some(root)
 }
 
 fn splice_dir(home: &Path) -> Option<PathBuf> {
@@ -58,7 +77,8 @@ pub(super) fn default_splice_dir() -> Option<PathBuf> {
 }
 
 fn instrument_present(common: &Path) -> bool {
-    common.join("VST3/Splice/Splice INSTRUMENT.vst3/Contents/x86_64-win/Splice INSTRUMENT.vst3").is_file()
+    local_path(common)
+        && common.join("VST3/Splice/Splice INSTRUMENT.vst3/Contents/x86_64-win/Splice INSTRUMENT.vst3").is_file()
 }
 
 fn selection(path: PathBuf) -> Selection {
@@ -249,6 +269,50 @@ impl Studio {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(windows)]
+    #[test]
+    fn discovery_rejects_non_drive_paths_before_io() {
+        for path in [
+            r"\\server\share",
+            "//server/share",
+            r"\\?\UNC\server\share",
+            r"\\.\C:\folder",
+            r"C:relative",
+            r"\rooted",
+            "",
+        ] {
+            assert!(!local_path(Path::new(path)), "{path}");
+        }
+        assert!(local_path(Path::new(r"D:\Sample Packs")));
+        assert!(local_path(Path::new("C:/Splice")));
+    }
+
+    #[test]
+    fn relocated_library_resolves_both_sample_layouts() {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).unwrap();
+        let temp = std::env::temp_dir().join(format!("splice-moved-{:032x}", u128::from_le_bytes(bytes)));
+        let profile = temp.join("user-1");
+        fs::create_dir_all(&profile).unwrap();
+        let settings = profile.join("settings.json");
+        let moved = temp.join("Custom Library");
+        let discover = || configured_root(&temp).and_then(|root| samples(&root));
+        let mut json = json!({"splice_folder": moved}).to_string().into_bytes();
+        fs::write(&settings, &json).unwrap();
+        assert_eq!(discover(), None);
+        fs::create_dir_all(moved.join("sounds")).unwrap();
+        assert_eq!(discover(), Some(moved.join("sounds")));
+        fs::create_dir(moved.join("Samples")).unwrap();
+        assert_eq!(discover(), Some(moved.join("Samples")));
+        json.resize(65536, b' ');
+        fs::write(&settings, &json).unwrap();
+        assert_eq!(discover(), Some(moved.join("Samples")));
+        json.push(b' ');
+        fs::write(&settings, &json).unwrap();
+        assert_eq!(discover(), None);
+        fs::remove_dir_all(temp).unwrap();
+    }
 
     #[test]
     fn only_existing_sounds_directory_is_browsable() {
