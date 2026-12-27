@@ -24,12 +24,17 @@ fn rects_id() -> Id {
 
 /// A module's offset is relative to its existing responsive anchor, never a new layout.
 pub(super) fn place(ui: &Ui, module: &str, base: Rect) -> Rect {
+    place_between(ui, module, base, f32::NEG_INFINITY, f32::INFINITY)
+}
+
+/// Keep the editor's outline and hit area on the visible strip after a resize.
+pub(super) fn place_between(ui: &Ui, module: &str, base: Rect, low: f32, high: f32) -> Rect {
     let draft = ui.ctx().data(|d| d.get_temp::<EditDraft>(edit_id()));
     let offset = draft
         .as_ref()
         .map(|d| &d.skin)
         .map_or_else(|| skin::active_toolbar_offset(module), |s| s.toolbar_offsets.get(module).copied().unwrap_or(0));
-    let at = base.translate(Vec2::new(offset as f32, 0.0));
+    let at = base.translate(Vec2::new((offset as f32).clamp(low, high), 0.0));
     ui.ctx().data_mut(|d| {
         let rects = d.get_temp_mut_or_default::<Vec<(String, Rect, Rect)>>(rects_id());
         if let Some(item) = rects.iter_mut().find(|item| item.0 == module) {

@@ -116,6 +116,8 @@ fn picker(
     let (_, rect) = ui.allocate_space(size);
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let mut field = ui.new_child(egui::UiBuilder::new().id_salt(name).max_rect(rect).layout(layout));
+    // The combo's inner padding is part of the allocated row, even when the label is cut.
+    field.spacing_mut().button_padding = egui::vec2(6., 2.);
     let ui = &mut field;
     let combo = combo_box(
         ui,

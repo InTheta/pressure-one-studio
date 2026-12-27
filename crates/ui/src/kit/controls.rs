@@ -124,7 +124,7 @@ pub fn choice_inked(ui: &mut Ui, text: &str, on: bool, ink: Color32) -> Response
 /// list's view, a layout).
 pub fn choice_word(ui: &mut Ui, text: &str, name: &str, on: bool) -> Response {
     let width = widgets::text_width(ui, text, font()) + 2.0 * INSET;
-    let (_, rect) = ui.allocate_space(Vec2::new(width, HEIGHT));
+    let (_, rect) = ui.allocate_space(Vec2::new(width, HEIGHT.max(ui.spacing().interact_size.y)));
     choice_in(ui, rect, (text, name), on, None)
 }
 
@@ -143,7 +143,7 @@ fn choice_in(ui: &Ui, rect: Rect, (text, name): (&str, &str), on: bool, ink: Opt
 /// other value.
 pub fn check_box(ui: &mut Ui, text: &str, on: bool) -> Response {
     let width = 17.0 + widgets::text_width(ui, text, font()) + 4.0;
-    let (_, rect) = ui.allocate_space(Vec2::new(width, HEIGHT));
+    let (_, rect) = ui.allocate_space(Vec2::new(width, HEIGHT.max(ui.spacing().interact_size.y)));
     let id = ui.scope_id().with(("kit-check", text));
     widgets::check_box(ui, ui.painter(), rect, id, text, on)
 }

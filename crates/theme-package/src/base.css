@@ -76,21 +76,23 @@ separator[kind="row"] { color: var(--border); }
 
 /* A button: its fill, its text, its edge and the color of the ring it shows while it has the keys;
    dim words while it cannot be pressed. */
-button { background-color: var(--control-background); color: var(--text-primary); border-color: var(--border-strong); accent-color: var(--accent); }
+button { border-radius: 4px; background-color: var(--control-background); color: var(--text-primary); border-color: var(--border-strong); accent-color: var(--accent); }
 button:hover { background-color: var(--control-hoverBackground); }
 button:disabled { color: var(--text-hint); }
 /* A push button with words (Save, Cancel): rounded corners and no edge; the dialog's main action
    keeps a hairline edge in the accent. */
 button[kind="push"], button[kind="primary"], button[kind="secondary"] { border-radius: 4px; }
+button[kind="primary"], button[kind="push"][checked] { background-color: var(--accent); color: var(--text-inverse); }
+button[kind="primary"]:hover, button[kind="push"][checked]:hover { background-color: color-mix(in oklab, var(--accent), var(--text-primary) 14%); }
 button[kind="primary"] { border-width: 1px; border-color: var(--accent); }
 
 /* A toggle (mute, cue, a view's switch): off, a button like any other (dim words are for one
-   that cannot be pressed); lit, the chosen fill and the text on it. Solo is lit in the accent, arm
-   in the recording colors. The `toggle` element holds the same colors for a view that draws its
+   that cannot be pressed); lit, the accent and the text that reads on it, never a pale neutral that
+   looks like another button at rest. Solo is lit in the accent too, arm in the recording colors. The `toggle` element holds the same colors for a view that draws its
    switch itself. */
 toggle { color: var(--text-primary); }
-toggle[checked], button[kind="toggle"][checked] { background-color: var(--control-selectedBackground); color: var(--text-inverse); }
-toggle[checked]:hover, button[kind="toggle"][checked]:hover { background-color: color-mix(in srgb, var(--control-selectedBackground), white 20%); }
+toggle[checked], button[kind="toggle"][checked] { background-color: var(--accent); color: var(--text-inverse); }
+toggle[checked]:hover, button[kind="toggle"][checked]:hover { background-color: color-mix(in oklab, var(--accent), var(--text-primary) 14%); }
 toggle { background-color: var(--control-background); }
 toggle:hover { background-color: var(--control-hoverBackground); }
 button[kind="solo"] { color: var(--text-secondary); }
@@ -116,7 +118,8 @@ pan-center { color: var(--pan-center); }
 send { background-color: var(--control-background); }
 text-input, value, dropdown { border-color: var(--border); accent-color: var(--accent); }
 text-input:hover, value:hover, dropdown:hover { border-color: var(--border-strong); }
-dropdown { color: var(--text-value); }
+dropdown { color: var(--text-value); background-color: var(--control-background); border-radius: 4px; }
+dropdown:hover { background-color: var(--control-hoverBackground); border-color: var(--accent); }
 dropdown-arrow { color: var(--text-hint); }
 dropdown[kind="subtle"] { accent-color: var(--accent); }
 dropdown[kind="subtle"]:hover { background-color: var(--control-hoverBackground); }
@@ -165,11 +168,11 @@ button[kind="returns"] { color: var(--text-secondary); }
 /* The record button's dot, in the recording color at rest too. */
 button[kind="record"] icon[kind="record"] { color: var(--recording); }
 button[kind="metronome"] { color: var(--text-primary); }
-button[kind="metronome"][checked] { background-color: var(--control-activeBackground); color: var(--accent); }
+button[kind="metronome"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="monitor"] { color: var(--text-secondary); }
-button[kind="monitor"][checked] { background-color: var(--control-activeBackground); color: var(--text-primary); }
+button[kind="monitor"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="lanes"] { color: var(--text-secondary); }
-button[kind="lanes"][checked] { background-color: var(--control-activeBackground); color: var(--text-primary); }
+button[kind="lanes"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="envelope"] { background-color: transparent; color: var(--text-secondary); }
 button[kind="envelope"]:hover { background-color: color-mix(in srgb, var(--text-secondary) 18%, transparent); }
 button[kind="envelope"][checked] { background-color: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
@@ -328,8 +331,8 @@ playhead[kind="preview"] { color: var(--accent); }
 /* The browser's buttons: its filter chips (dim words, the chosen fill and its text when picked), a
    tag's tick box, the preview's play and stop, and the "…" of the tags that did not fit. */
 button[kind="chip"] { color: var(--browser-text-secondary); }
-button[kind="chip"][checked] { background-color: var(--control-selectedBackground); color: var(--text-inverse); }
-button[kind="tag-check"][checked] { background-color: var(--text-value); color: var(--window-background); }
+button[kind="chip"][checked] { background-color: var(--accent); color: var(--text-inverse); }
+button[kind="tag-check"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="preview"] { color: var(--browser-text-primary); }
 button[kind="preview"][checked] { color: var(--accent); }
 button[kind="more"] { background-color: transparent; }
@@ -399,14 +402,14 @@ fader-rail[kind="clip"] { background-color: var(--control-background); }
    entries of a list and its field, and the MIDI tools' tabs. */
 list-row[kind="menu"], button[kind="entry"] { background-color: transparent; color: var(--text-primary); }
 list-row[kind="menu"]:hover, button[kind="entry"]:hover { background-color: var(--control-hoverBackground); }
-list-row[kind="menu"][selected], button[kind="entry"][checked] { background-color: var(--control-selectedBackground); color: var(--text-inverse); }
+list-row[kind="menu"][selected], button[kind="entry"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 list-row[kind="menu"]:disabled, button[kind="entry"]:disabled { color: var(--text-hint); }
 dropdown[kind="panel"] { background-color: var(--control-background); color: var(--text-value); }
 dropdown[kind="panel"]:hover { background-color: var(--control-hoverBackground); }
 dropdown-arrow[kind="panel"] { color: var(--text-secondary); }
 editor-tab[kind="switch"] { background-color: var(--control-background); color: var(--text-secondary); }
 editor-tab[kind="switch"]:hover { background-color: var(--control-hoverBackground); }
-editor-tab[kind="switch"][checked] { background-color: var(--control-selectedBackground); color: var(--text-inverse); }
+editor-tab[kind="switch"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 editor-tab[kind="tab-notes"], editor-tab[kind="tab-transform"] { color: var(--text-hint); accent-color: var(--accent); }
 editor-tab[kind="tab-notes"]:hover, editor-tab[kind="tab-transform"]:hover { color: var(--text-secondary); }
 editor-tab[kind="tab-notes"][checked], editor-tab[kind="tab-transform"][checked] { color: var(--text-primary); }
@@ -545,9 +548,17 @@ button[kind="map"][checked] { color: var(--accent); }
 button[kind="map"]:hover { color: var(--text-primary); }
 button[kind="agent"] { color: var(--accent); }
 button[kind="agent"]:hover { color: var(--text-primary); }
-button[kind="play"][playing] { color: var(--accent); }
+button[kind="play"][playing] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="browser"] { color: var(--text-secondary); }
-button[kind="browser"][checked] { color: var(--text-primary); }
+button[kind="browser"][checked] { color: var(--accent); }
+/* The switch between the Launcher and the Arrangement, and the button that shows Pressure's
+   assistant: quiet until chosen, then the accent, in the same box. */
+button[kind="view"] { background-color: transparent; color: var(--text-secondary); }
+button[kind="view"]:hover { background-color: var(--control-hoverBackground); color: var(--text-primary); }
+button[kind="view"][checked], button[kind="assistant"][checked] { background-color: var(--accent); color: var(--text-inverse); }
+button[kind="assistant"] { background-color: color-mix(in oklab, var(--control-background), var(--accent) 18%); color: var(--text-primary); }
+button[kind="assistant"]:hover { background-color: color-mix(in oklab, var(--control-background), var(--accent) 32%); }
+button[kind="view"][checked]:hover, button[kind="assistant"][checked]:hover { background-color: color-mix(in oklab, var(--accent), var(--text-primary) 14%); color: var(--text-inverse); }
 
 /* Settings, the start page and the dialogs: Settings' edge and its pages' list, the start page's
    Recent and Templates tabs, a dialog's title row, the rows of a dialog's list, the Plug-in
@@ -581,15 +592,15 @@ theme-card[selected] { border-color: var(--accent); accent-color: var(--accent);
 tooltip { background-color: var(--control-activeBackground); border-color: var(--border-strong); accent-color: var(--accent); }
 
 /* The buttons of Settings and the dialogs: one that stands back (Remove), a tick box (its edge, a
-   step stronger under the pointer, and its mark), a part of a row of choices (`option`: the chosen
-   fill and its text; `preset`: the pressed fill) and a yes/no switch's track. */
+   step stronger under the pointer, and its mark), a part of a row of choices (`option`, `preset`)
+   and a yes/no switch's track: each lit in the accent. */
 button[kind="secondary"] { color: var(--text-secondary); border-width: 1px; }
 button[kind="check"] { border-color: var(--border); }
 button[kind="check"]:hover { border-color: var(--border-strong); }
-button[kind="check"][checked] { background-color: var(--text-value); }
+button[kind="check"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="option"] { color: var(--text-secondary); }
-button[kind="option"][checked] { background-color: var(--control-selectedBackground); color: var(--text-inverse); }
+button[kind="option"][checked] { background-color: var(--accent); color: var(--text-inverse); }
 button[kind="preset"] { color: var(--text-secondary); }
-button[kind="preset"][checked] { background-color: var(--control-activeBackground); color: inherit; }
-button[kind="preset"][checked]:hover { background-color: var(--control-hoverBackground); }
-button[kind="switch"][checked] { background-color: var(--text-value); color: var(--text-inverse); }
+button[kind="preset"][checked] { background-color: var(--accent); color: var(--text-inverse); }
+button[kind="preset"][checked]:hover { background-color: color-mix(in oklab, var(--accent), var(--text-primary) 14%); }
+button[kind="switch"][checked] { background-color: var(--accent); color: var(--text-inverse); }

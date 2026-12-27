@@ -1,26 +1,29 @@
-/* Pressure Night. Keep navigation, selection, playback and recording distinct. */
-@property --ground { syntax: "<color>"; initial-value: #11141B; label: "Background"; group: "Colors"; }
-@property --surface { syntax: "<color>"; initial-value: #1B202A; label: "Panels"; group: "Colors"; }
-@property --ink { syntax: "<color>"; initial-value: #F0F4FC; label: "Text"; group: "Colors"; }
-@property --tint { syntax: "<color>"; initial-value: #4DB8FF; label: "Accent"; group: "Colors"; }
-@property --highlight { syntax: "<color>"; initial-value: #B48EFF; label: "Selection"; group: "Colors"; }
-@property --mint { syntax: "<color>"; initial-value: #3CE6A8; label: "Playback"; group: "Colors"; }
+/* Pressure Night: Pressure One's own look. Graphite chrome, panels as quiet rounded cards on it,
+   and one vivid mint for what is on. Apricot marks what is selected, coral what records. */
+@property --ground { syntax: "<color>"; initial-value: #0F1211; label: "Background"; group: "Colors"; }
+@property --surface { syntax: "<color>"; initial-value: #1A1E1D; label: "Panels"; group: "Colors"; }
+@property --ink { syntax: "<color>"; initial-value: #EDF2EF; label: "Text"; group: "Colors"; }
+@property --tint { syntax: "<color>"; initial-value: #4FE0A6; label: "Accent"; group: "Colors"; }
+@property --highlight { syntax: "<color>"; initial-value: #FFAC76; label: "Selection"; group: "Colors"; }
+@property --mint { syntax: "<color>"; initial-value: #4FE0A6; label: "Playback"; group: "Colors"; }
 :root {
+  --pressure-transport: grouped;
+  --chrome: color-mix(in oklab, var(--ground), var(--surface) 45%);
   --window-background: var(--ground);
   --panel-background: var(--surface);
-  --panel-hoverBackground: color-mix(in oklab, var(--surface), var(--tint) 12%);
+  --panel-hoverBackground: color-mix(in oklab, var(--surface), var(--ink) 7%);
   --track-headerBackground: var(--surface);
-  --track-headerSelectedBackground: color-mix(in oklab, var(--surface), var(--highlight) 20%);
+  --track-headerSelectedBackground: color-mix(in oklab, var(--surface), var(--highlight) 16%);
   --track-mutedBackground: color-mix(in oklab, var(--ground), var(--surface) 40%);
-  --control-background: color-mix(in oklab, var(--surface), var(--ink) 7%);
-  --control-hoverBackground: color-mix(in oklab, var(--surface), var(--ink) 13%);
+  --control-background: color-mix(in oklab, var(--surface), var(--ink) 9%);
+  --control-hoverBackground: color-mix(in oklab, var(--surface), var(--ink) 17%);
   --control-activeBackground: color-mix(in oklab, var(--surface), var(--tint) 24%);
-  --control-playingBackground: color-mix(in oklab, var(--surface), var(--mint) 18%);
-  --control-selectedBackground: var(--tint);
-  --border: color-mix(in oklab, var(--surface), var(--ink) 15%);
-  --border-strong: color-mix(in oklab, var(--surface), var(--ink) 28%);
-  --grid-major: color-mix(in oklab, var(--ground), var(--ink) 18%);
-  --grid-minor: color-mix(in oklab, var(--ground), var(--ink) 9%);
+  --control-playingBackground: color-mix(in oklab, var(--surface), var(--mint) 24%);
+  --control-selectedBackground: color-mix(in oklab, var(--surface), var(--ink) 68%);
+  --border: color-mix(in oklab, var(--surface), var(--ink) 10%);
+  --border-strong: color-mix(in oklab, var(--surface), var(--ink) 26%);
+  --grid-major: color-mix(in oklab, var(--ground), var(--ink) 13%);
+  --grid-minor: color-mix(in oklab, var(--ground), var(--ink) 6%);
   --slot-empty: color-mix(in oklab, var(--surface), var(--ink) 18%);
   --pan-background: var(--ground);
   --pan-center: var(--text-hint);
@@ -29,23 +32,65 @@
   --selection: var(--highlight);
   --selection-background: color-mix(in oklab, var(--highlight), var(--ink) 30%);
   --text-primary: var(--ink);
-  --text-secondary: color-mix(in oklab, var(--ink), var(--surface) 20%);
-  --text-hint: color-mix(in oklab, var(--ink), var(--surface) 32%);
+  --text-secondary: color-mix(in oklab, var(--ink), var(--surface) 22%);
+  --text-hint: color-mix(in oklab, var(--ink), var(--surface) 28%);
   --text-value: var(--ink);
   --browser-text-primary: var(--ink);
   --browser-text-secondary: var(--text-secondary);
   --browser-text-hint: var(--text-hint);
-  --browser-text-value: var(--tint);
+  --browser-text-value: var(--ink);
   --text-inverse: var(--ground);
-  --text-onColorDark: #090C12;
+  --text-onColorDark: #0B0E0D;
   --text-onColorLight: #FFFFFF;
   --text-playing: var(--mint);
-  --recording: #FF6B7B;
-  --recording-background: color-mix(in oklab, var(--surface), var(--recording) 18%);
+  --recording: #FF6472;
+  --recording-background: color-mix(in oklab, var(--surface), var(--recording) 24%);
   --meter-normal: var(--mint);
-  --meter-hot: #FFBF47;
-  --browser-icon-midi: var(--mint);
-  --browser-icon-sample: var(--tint);
-  --browser-icon-instrument: var(--highlight);
-  --browser-icon-effect: var(--meter-hot);
+  --meter-hot: #FFC24D;
+  --clip-mutedBackground: #7F8784;
+  --clip-mutedSelectedBackground: #9BA3A0;
+  --track-headerMutedBackground: color-mix(in oklab, var(--surface), var(--ink) 14%);
+  --track-headerMutedSelectedBackground: color-mix(in oklab, var(--surface), var(--ink) 24%);
+  --browser-icon-midi: var(--highlight);
+  --browser-icon-sample: #6CC4F5;
+  --browser-icon-instrument: #C3A2FF;
+  --browser-icon-effect: var(--mint);
 }
+
+/* The shell: the bars are one surface with the window, and the three panels lie on it as cards
+   with the same gap on every side. The splitters use those gaps. */
+window, application-bar, menu-bar, project-tabs, toolbar, status-bar { background-color: var(--chrome); }
+application-bar, menu-bar, project-tabs, toolbar, status-bar,
+separator[kind="views-top"], separator[kind="views-bottom"] { border-color: transparent; }
+workspace-panel { border-width: 1px; border-color: var(--border); border-radius: 8px; }
+workspace-panel[kind="main"] { margin: 0 6px; background-color: var(--ground); }
+workspace-panel[kind="browser"] { margin: 0 0 0 6px; background-color: var(--surface); }
+window[browser="right"] workspace-panel[kind="browser"] { margin: 0 6px 0 0; }
+workspace-panel[kind="detail"] { margin: 6px 6px 0; background-color: var(--surface); }
+window[detail="beside"] workspace-panel[kind="detail"] { margin: 0 6px 0 0; }
+divider[kind="detail-splitter"] { background-color: transparent; }
+browser-fill[kind="splitter"] { background-color: transparent; }
+
+/* The toolbar: its fields and the transport are wells on the chrome. */
+toolbar { padding: 0 8px; }
+toolbar-module { border-radius: 5px; }
+toolbar-module[kind="tempo"], toolbar-module[kind="signature"], toolbar-module[kind="scale"],
+toolbar-module[kind="position"], toolbar-module[kind="performance"] { background-color: var(--ground); }
+toolbar-module[kind="transport"] { gap: 2px; }
+
+/* Every button is flat, with one radius; only its colors change with its state. */
+button { image: none; border-radius: 5px; }
+button[kind="switch"] { border-radius: 9px; }
+button[kind="check"], button[kind="tag-check"] { border-radius: 3px; }
+piano-tool, arrangement-tool, editor-tab, list-row, scene, project-tab, bar-item[kind="menu"] { border-radius: 5px; }
+dropdown, dropdown[kind="panel"] { background-color: var(--control-background); border-radius: 5px; }
+value, pan, send { border-radius: 4px; }
+
+/* What floats: a step above the panels, with a soft shadow rather than a heavy edge. */
+menu, popup, dialog { background-color: color-mix(in oklab, var(--surface), var(--ink) 4%); border-color: var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36); }
+tooltip { background-color: color-mix(in oklab, var(--surface), var(--ink) 10%); border-radius: 6px; }
+
+/* Clips read as objects on the grid. */
+arrangement { header-tint: 18; }
+clip { border-radius: 4px; }
+device-panel, device { border-radius: 6px; }

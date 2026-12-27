@@ -382,7 +382,14 @@ fn default_ui_font_is_manrope_and_previous_font_remains_available() {
 #[test]
 fn pressure_night_keeps_labels_and_transport_states_readable() {
     let (_, theme) = built_in_themes().into_iter().find(|(id, _)| *id == "pressure-night").unwrap();
+    check_pressure_contrast(&theme);
+    let (_, light) = built_in_variants().into_iter().find(|(id, _)| id == "pressure-night@light").unwrap();
+    check_pressure_contrast(&light);
+}
+
+fn check_pressure_contrast(theme: &Theme) {
     let c = |variable: &str| theme.color(variable);
+    assert!(contrast(c("text-inverse"), c("accent")) >= 4.5);
     for surface in [
         "window-background",
         "panel-background",
