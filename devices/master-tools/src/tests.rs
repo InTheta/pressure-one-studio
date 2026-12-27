@@ -114,3 +114,49 @@ fn default_gate_preserves_the_leading_edge_at_high_sample_rates() {
         assert_eq!(frame[1], 0.0);
     }
 }
+
+/// A loud right channel must drive both sides without shifting the stereo image.
+/// The inverted left copy is below every detector threshold. A per-channel detector
+/// would change the ratio, while a left-only detector would miss the loud side.
+#[test]
+fn stereo_link_preserves_balance_and_polarity_across_render_block_sizes() {
+    for mode in MODES {
+        let mut device = Processor::new(mode, 48000.0).unwrap();
+        let hz = match mode {
+            Mode::Bass => 50.0,
+            Mode::DeEsser => 6500.0,
+            Mode::Gate | Mode::Punch => 1000.0,
+        };
+        let mut input = vec![0.0; 24000];
+        for (i, frame) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let loud = (0.8 * (std::f64::consts::TAU * hz * i as f64 / 48000.0).sin()) as f32;
+            *frame = [-loud / 4096.0, loud];
+        }
+        let mut output = input.clone();
+        let ctx = ProcessContext::default();
+        device.process(&ctx, &mut output);
+        let mut peak = 0.0_f32;
+        for &[quiet, loud] in output.as_chunks::<2>().0 {
+            assert!((quiet * 4096.0 + loud).abs() < 1e-6, "unlinked {}", device.info().id);
+            peak = peak.max(loud.abs());
+        }
+        match mode {
+            Mode::Gate => assert!((peak - 0.8).abs() < 1e-5),
+            Mode::Punch => assert!(peak > 0.9),
+            Mode::Bass | Mode::DeEsser => {
+                let settled = output[12000..].iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+                assert!(settled < 0.65, "no reduction on {}", device.info().id);
+            }
+        }
+        device.reset();
+        for frame in input.as_chunks_mut::<2>().0 {
+            frame.swap(0, 1);
+        }
+        for block in input.chunks_mut(2 * 127) {
+            device.process(&ctx, block);
+        }
+        for (a, b) in input.as_chunks::<2>().0.iter().zip(output.as_chunks::<2>().0) {
+            assert_eq!(*a, [b[1], b[0]], "channel swap changed {}", device.info().id);
+        }
+    }
+}
