@@ -65,6 +65,14 @@ impl Editor {
         *self = next;
     }
 
+    fn has_audio_source(&self) -> bool {
+        if self.operation.is_empty() {
+            !self.custom && self.references.split(',').any(|id| !id.trim().is_empty())
+        } else {
+            matches!(self.operation.as_str(), "extend" | "cover" | "mashup") && !self.source.trim().is_empty()
+        }
+    }
+
     fn request(&self) -> Value {
         let mut settings = if self.settings.is_object() { self.settings.clone() } else { json!({}) };
         let mut request = json!({"provider":"suno","mode":if self.custom{"custom"}else{"simple"}});
@@ -87,6 +95,27 @@ impl Editor {
                 if !ids.is_empty() {
                     o.insert("reference_audio_ids".into(), json!(ids));
                 }
+            }
+        }
+        // Project the active form without erasing values parked by a mode change.
+        // Review, save and submit must agree even when the options card is folded.
+        if let Some(o) = settings.as_object_mut() {
+            if !self.has_audio_source()
+                && let Some(controls) = o.get_mut("controls").and_then(Value::as_object_mut)
+            {
+                controls.remove("audio_influence");
+                if controls.is_empty() {
+                    o.remove("controls");
+                }
+            }
+            if !o.get("duration").is_some_and(Value::is_number) {
+                o.remove("duration_guidance");
+                o.remove("duration_strict");
+            }
+            if matches!(self.operation.as_str(), "" | "extend")
+                && o.get("instrumental").and_then(Value::as_bool) == Some(true)
+            {
+                o.remove("lyrics");
             }
         }
         request["suno"] = settings;
@@ -338,6 +367,32 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parked_audio_and_timing_do_not_require_grants_or_make_an_empty_controls_object() {
+        let mut s = Studio::default();
+        s.jobs.account = json!({"features":["generate.custom","generate.simple"],"tools":["audio-create"]});
+        s.edit_draft(
+            &json!({"provider":"suno","mode":"custom","suno":{
+                "lyrics":"One","style":"warm","negative_style":"brass","title":"First",
+                "controls":{"audio_influence":0.8},"duration_strict":true,"duration_guidance":false
+            }}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            s.editor_request()["suno"],
+            json!({"lyrics":"One","style":"warm","negative_style":"brass","title":"First"})
+        );
+        assert!(s.unsupported().is_some());
+        s.jobs.editor.custom = false;
+        s.jobs.editor.settings["description"] = json!("Intro");
+        assert_eq!(s.editor_request()["suno"], json!({"description":"Intro"}));
+        assert!(s.unsupported().is_none());
+        s.jobs.editor.references = "first".into();
+        assert!(s.unsupported().is_some());
+        assert_eq!(s.editor_request()["suno"]["controls"], json!({"audio_influence":0.8}));
+    }
+
     #[test]
     fn cached_capabilities_block_unsupported_settings_without_blocking_local_edits() {
         let mut s = Studio::default();

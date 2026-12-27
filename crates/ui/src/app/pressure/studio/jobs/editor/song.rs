@@ -444,7 +444,10 @@ impl Editor {
             if instrumental {
                 flag(ui, v, "instrumental", "Instrumental");
             }
-            if v["instrumental"] == true && !v["lyrics"].is_string() {
+            if instrumental && v["instrumental"] == true {
+                if v["lyrics"].is_string() {
+                    ui.small("Lyrics kept locally. Turn off Instrumental to use them.");
+                }
                 return;
             }
             let height = if tall { f32::INFINITY } else { 150. };
@@ -525,7 +528,7 @@ impl Editor {
     }
 
     fn options_card(&mut self, ui: &mut Ui, f: &mut Form) {
-        let source = !self.operation.is_empty() || self.reference_count() > 0;
+        let source = self.has_audio_source();
         let granted = !f.account.is_object() || has(f.account, "features", "controls.advanced");
         let hit = section(ui, "More options", f.layout.open("options"), &[], |ui| {
             influences(ui, &mut self.settings, granted, source);

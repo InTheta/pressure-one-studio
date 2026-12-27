@@ -223,7 +223,13 @@ impl Studio {
             });
         }
         let advanced = (e.custom && e.settings.get("negative_style").is_some())
-            || e.settings["controls"].as_object().is_some_and(|o| o.keys().any(|name| name != "variety"));
+            || e.settings["controls"].as_object().is_some_and(|o| {
+                o.keys().any(|name| match name.as_str() {
+                    "variety" => false,
+                    "audio_influence" => e.has_audio_source(),
+                    _ => true,
+                })
+            });
         if advanced && !has(account, "features", "controls.advanced") {
             return Some("Advanced controls unavailable on this account.");
         }
