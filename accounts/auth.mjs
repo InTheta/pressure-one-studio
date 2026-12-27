@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { bearer, emailOTP } from "better-auth/plugins";
 
@@ -11,6 +12,7 @@ const routes = new Map([
 ]);
 
 export function accounts({ database, secret, deliver, limit }) {
+  const delivery = new AsyncLocalStorage();
   const auth = betterAuth({
     appName: "Pressure One", baseURL: origin, database, secret,
     logger: { disabled: true },
@@ -19,7 +21,12 @@ export function accounts({ database, secret, deliver, limit }) {
       bearer({ requireSignature: true }),
       emailOTP({
         otpLength: 8, expiresIn: 300, allowedAttempts: 5, storeOTP: "hashed",
-        sendVerificationOTP: ({ email, otp }) => deliver(email, otp),
+        async sendVerificationOTP({ email, otp }) {
+          // Better Auth can acknowledge the request even when its mail callback fails.
+          const result = delivery.getStore();
+          await deliver(email, otp);
+          result.accepted = true;
+        },
       }),
     ],
   });
@@ -39,11 +46,13 @@ export function accounts({ database, secret, deliver, limit }) {
       headers.authorization = "Bearer " + token;
       if (action === "logout") data = {};
     }
-    const response = await auth.handler(new Request(origin + "/api/auth" + route, {
+    const receipt = { accepted: false };
+    const response = await delivery.run(receipt, () => auth.handler(new Request(origin + "/api/auth" + route, {
       headers, method: data ? "POST" : "GET", body: JSON.stringify(data),
-    }));
+    })));
     if (response.status === 429) return { error: "limit" };
     if (!response.ok) return { error: response.status >= 500 ? "offline" : action === "verify" ? "code" : "invalid" };
+    if (action === "request" && !receipt.accepted) return { error: "offline" };
     if (action === "verify") {
       const signed = response.headers.get("set-auth-token");
       return signed ? { token: signed } : { error: "offline" };

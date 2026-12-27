@@ -142,7 +142,7 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{App, Session};
+    use crate::app::{App, ExportJob, Session};
 
     #[test]
     fn local_export_opens_without_identity_and_after_failure() {
@@ -155,5 +155,32 @@ mod tests {
             assert!(app.export_dialog.take().is_some());
             assert!(app.account.pending.is_none());
         }
+    }
+
+    #[test]
+    fn a_failed_session_check_still_writes_a_wave_file() {
+        let mut app = App::new();
+        app.set_session(Session::new(crate::demo::demo_project()), &[]);
+        app.account.apply(json!({"error":"unverified"}));
+        let dir = std::env::temp_dir().join(format!("pressure-offline-export-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("offline.wav");
+        app.start_export(ExportJob {
+            path: path.clone(),
+            format: None,
+            sample_rate: 48_000,
+            bit_depth: None,
+            normalize: false,
+            dither: None,
+            mp3_rate: None,
+            overwrite: false,
+        });
+        app.export.as_ref().unwrap().recv().unwrap().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert!(bytes.len() > 44);
+        assert!(app.account.pending.is_none());
     }
 }

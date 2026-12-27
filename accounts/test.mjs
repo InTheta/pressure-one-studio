@@ -52,3 +52,27 @@ test("HTTP boundary rejects browser requests and accepts only header credentials
   assert.equal(seen[0].request.token, "opaque");
   assert.ok(!("project" in seen[0].request));
 });
+
+test("one code cannot establish two concurrent desktop sessions", async () => {
+  let code;
+  const email = "producer@example.org";
+  const handle = accounts({
+    secret: randomBytes(32).toString("hex"),
+    deliver: async (_, otp) => { code = otp; },
+    limit: async () => true,
+  });
+  await handle({ action: "request", email });
+  const request = { action: "verify", email, code };
+  const results = await Promise.all([handle(request), handle(request)]);
+  assert.equal(results.filter(r => !!r.token).length, 1);
+});
+
+test("delivery failure returns no code and no session", async () => {
+  const handle = accounts({
+    secret: randomBytes(32).toString("hex"),
+    deliver: async () => { throw Error("mailer unavailable"); },
+    limit: async () => true,
+  });
+  const reply = await handle({ action: "request", email: "jam@example.org" });
+  assert.deepEqual(reply, { error: "offline" });
+});
