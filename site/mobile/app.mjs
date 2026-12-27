@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { timeline, waveform } from "./arrange.mjs";
 import { budget, trackLimit, inspect, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
@@ -18,6 +19,7 @@ function pause(reset = false) {
   if (playing) for (const { source } of playing) source.stop();
   playing = null;
   $("play").textContent = "Play";
+  $("play").classList.remove("running");
 }
 function lock(message = "") {
   generation++;
@@ -27,7 +29,8 @@ function lock(message = "") {
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
   previousLevels = savedControls = undefined;
-  edit(false);
+  view("edit");
+  arrangement.reset();
   $("now").textContent = $("summary").textContent = "";
   dirty = busy = false;
   $("tracks").replaceChildren();
@@ -39,6 +42,7 @@ function lock(message = "") {
   $("login").hidden = false;
   $("signin").reset();
   clearSettings();
+  $("compose").hidden = true;
   $("create").replaceChildren();
   const cleanup = releaseCreate;
   releaseCreate = undefined;
@@ -125,6 +129,7 @@ async function enter(epoch) {
   if (!createAvailable) return;
   import("/create.mjs").then(({ mount }) => {
     check(epoch);
+    $("compose").hidden = false;
     releaseCreate = mount($("create"), { run, api, say, check });
   }).catch(() => {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
@@ -323,16 +328,30 @@ function controls() {
 }
 function changed() {
   dirty = savedControls !== controls();
+  arrangement.sync();
   say(dirty ? "Unsaved changes" : "");
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
-function edit(open) {
-  $("desk").classList.toggle("editing", open);
-  $("edit").setAttribute("aria-expanded", String(open));
-  $("edit").textContent = open ? "Hide mixer" : "Edit mix";
+const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
+const arrangement = timeline({ position, duration, level, seek, check: () => check(generation),
+  toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
+function view(active) {
+  if (active === "arrange" && portraitPhone.matches) active = "edit";
+  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create"})) {
+    $(id).setAttribute("aria-pressed", String(active === id));
+    $(panel).hidden = active !== id;
+  }
+  if (active === "arrange") arrangement.paint();
+  if (active === "compose" && $("create").firstElementChild) $("create").firstElementChild.open = true;
 }
-$("edit").onclick = () => edit(!$("desk").classList.contains("editing"));
+for (const id of ["edit", "arrange", "compose"]) $(id).onclick = () => {
+  check(generation);
+  view(id);
+};
+portraitPhone.onchange = () => {
+  if (portraitPhone.matches && !$("arrangement").hidden) view("edit");
+};
 
 function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   const next = mix.tracks.map(decode);
@@ -340,7 +359,8 @@ function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   $("create").dispatchEvent(new Event("mixchange"));
   tracks = next;
   previousLevels = undefined;
-  edit(false);
+  view("edit");
+  arrangement.reset();
   slot = mix.slot;
   revision = mix.revision || "";
   $("title").value = mix.name;
@@ -351,20 +371,22 @@ function setMix(mix = { name: "Untitled mix", tracks: [] }) {
 function draw() {
   $("now").textContent = $("title").value || "Untitled mix";
   $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
-    rows.length ? "Open a cloud mix or start a new one." : "Choose New to add your first stems.";
+    rows.length ? "Open a cloud mix or start a new one." : "Add your first stems below.";
   $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
   $("balance").disabled = tracks.length < 2;
   $("undo").disabled = !previousLevels;
   $("seek").max = duration();
   $("save").disabled = !tracks.length || !$("title").value.trim();
   $("remove").disabled = slot === undefined;
-  $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
+  $("arrange").disabled = $("rewind").disabled = $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
   $("add").disabled = tracks.length >= trackLimit || bytesUsed() >= budget;
   $("space").textContent = tracks.length + " / 8 stems · " + (bytesUsed() / 1048576).toFixed(2) + " / 10 MiB";
   $("tracks").replaceChildren(...tracks.map((track, i) => {
     const card = document.createElement("article");
-    card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button>Mute</button><button>Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
+    card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button class="mute">Mute</button><button class="solo">Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
     card.querySelector("strong").textContent = track.name;
+    card.setAttribute("aria-label", track.name);
+    card.querySelector("input").setAttribute("aria-label", "Level for " + track.name);
     const [remove, mute, solo] = card.querySelectorAll("button");
     remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
@@ -384,17 +406,11 @@ function draw() {
       value.textContent = slider.value + "%";
       changed();
     };
-    const ctx = card.querySelector("canvas").getContext("2d");
-    ctx.fillStyle = i % 2 ? "#ffac76" : "#84d6be";
-    const samples = track.buffer.getChannelData(0);
-    const step = Math.max(1, Math.ceil(samples.length * duration() / track.buffer.duration / 140));
-    for (let j = 0; j < samples.length; j += step) {
-      let peak = 0;
-      for (let k = j; k < Math.min(j + step, samples.length); k++) peak = Math.max(peak, Math.abs(samples[k]));
-      ctx.fillRect(j / step * 4, 29 - peak * 29, 3, 2 + peak * 58);
-    }
+    waveform(card.querySelector("canvas"), track.buffer, i, duration());
     return card;
   }));
+  arrangement.reset(tracks);
+  refreshClock();
 }
 $("title").oninput = () => {
   check(generation);
@@ -402,7 +418,7 @@ $("title").oninput = () => {
   $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
   changed();
 };
-$("fresh").onclick = () => { if (discard()) run(() => { setMix(); edit(true); }); };
+$("fresh").onclick = () => { if (discard()) run(() => { setMix(); }); };
 $("open").onclick = () => {
   if (discard()) run(async epoch => {
     const mix = await api("load", { slot: Number($("projects").value) });
@@ -501,26 +517,39 @@ $("play").onclick = () => {
     await ready;
     check(epoch);
     if (document.hidden) return;
-    if (offset >= duration()) offset = 0;
-    const { nodes, when } = connect(audio, offset);
-    playing = nodes;
-    start = when - offset;
-    $("play").textContent = "Pause";
+    resumePlayback();
   });
 };
-$("seek").oninput = () => {
+function resumePlayback() {
+  if (offset >= duration()) offset = 0;
+  const { nodes, when } = connect(audio, offset);
+  playing = nodes;
+  start = when - offset;
+  $("play").textContent = "Pause";
+  $("play").classList.add("running");
+}
+function seek(seconds) {
   check(generation);
+  const resume = !!playing;
   pause();
-  offset = Number($("seek").value);
-};
+  offset = Math.min(duration(), Math.max(0, seconds));
+  if (resume && offset < duration()) resumePlayback();
+  arrangement.tick(true);
+  refreshClock();
+}
+$("rewind").onclick = () => seek(0);
+$("seek").oninput = () => seek(Number($("seek").value));
 const time = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
-setInterval(() => {
+function refreshClock() {
   if (!owner) return;
   if (expired()) return lock("Session ended.");
   if (playing && position() >= duration()) pause(true);
   $("seek").value = position();
-  $("clock").textContent = time(position()) + " / " + time(duration());
-}, 100);
+  const text = time(position()) + " / " + time(duration());
+  if ($("clock").textContent !== text) $("clock").textContent = text;
+  arrangement.tick(!!playing);
+}
+setInterval(refreshClock, 50);
 $("wav").onclick = () => run(async epoch => {
   pause();
   const offline = new OfflineAudioContext(2, Math.ceil(duration() * 48000), 48000);

@@ -130,7 +130,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
       assert.equal(await page.isVisible("#" + id), false, id);
     }
-    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space", "create"]) {
+    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space", "create", "laneLabels", "lanes", "ruler"]) {
       assert.equal(await page.textContent("#" + id), "", id);
     }
     for (const field of ["title", "name", "newEmail", "addressCode", "resetCode", "newPassword"]) {
@@ -147,26 +147,27 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#send");
   await page.waitForSelector("#desk");
   await page.waitForSelector("#settings[open]");
-  await page.click("#create > details > summary");
+  await page.click("#compose");
   await page.fill('#create [data-id="brief"]', "Private draft");
+  await page.click("#create .writer summary");
   await page.fill('#create [data-id="key"]', "fixture");
-  await page.click("#create > details > summary");
+  await page.click("#edit");
   await page.fill("#name", "Studio artist");
   await page.click("#profile button");
   await page.waitForSelector("text=Display name saved.");
   assert.match(await page.textContent("#account"), /Studio artist/);
   await page.click("#settings summary");
-  assert.equal(await page.isVisible("#editor"), false);
+  assert.equal(await page.isVisible("#editor"), true);
   await page.click("#fresh");
   await page.waitForSelector("#editor");
-  assert.equal(await page.getAttribute("#edit", "aria-expanded"), "true");
+  assert.equal(await page.getAttribute("#edit", "aria-pressed"), "true");
   await page.setInputFiles("#files", { name: track.name, mimeType: "audio/wav", buffer: wav });
   await page.waitForSelector("article");
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 700 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
-  assert.equal(await page.isVisible("#edit"), false);
+  assert.equal(await page.isVisible("#edit"), true);
   assert.equal(await page.isVisible("#editor"), true);
   assert.equal(await page.isDisabled("#balance"), true);
   assert.equal(await page.isDisabled("#copy"), true);
@@ -205,7 +206,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.selectOption("#projects", "1");
   await page.click("#open");
   await page.waitForSelector("#now:text-is('Phone mix (copy)')");
-  assert.equal(await page.isVisible("#editor"), false);
+  assert.equal(await page.isVisible("#editor"), true);
   assert.equal(await page.isEnabled("#play"), true);
   await page.click("#edit");
   assert.deepEqual(await levels(), ["50", "75"]);
@@ -369,5 +370,68 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.match(await page.textContent("#account"), /Studio artist/);
   await page.click("#open");
   await page.waitForSelector("#now:text-is('Phone mix')");
+  await page.click("#fresh");
+  await page.waitForSelector("#desk:enabled");
+  const stems = ["Kick", "Percussion", "Chords", "Atmosphere"].map((name, index) => {
+    const length = 48000 * (10 - index);
+    const samples = Float32Array.from({ length }, (_, i) =>
+      Math.sin(i * .027 * (index + 1)) * Math.exp(-(i % (13000 + index * 1700)) / (2200 + index * 1800)));
+    return { name: name + ".wav", mimeType: "audio/wav",
+      buffer: Buffer.from(encode({ sampleRate: 48000, length, getChannelData: () => samples })) };
+  });
+  await page.setInputFiles("#files", stems);
+  await page.waitForSelector("#tracks article:nth-child(4)");
+  await page.fill("#title", "Night Lines");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  await page.reload();
+  await page.selectOption("#projects", "2");
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Night Lines')");
+  const shot = async (width, height, label) => {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, label + ".png") });
+  };
+  await shot(390, 844, "phone-mixer");
+  assert.equal(await page.isVisible("#arrange"), false);
+  await page.setViewportSize({width: 844, height: 390});
+  await page.click("#arrange");
+  await page.waitForSelector("#stage");
+  const stage = await page.locator("#stage").boundingBox();
+  await page.touchscreen.tap(stage.x + stage.width * .4, stage.y + 42);
+  assert.ok(Math.abs(Number(await page.inputValue("#seek")) - 4) < .05);
+  await shot(568, 320, "compact-arrange");
+  assert.ok(await page.evaluate(() =>
+    document.querySelector("#save").getBoundingClientRect().right <=
+    document.querySelector("#earlier").getBoundingClientRect().left));
+  await shot(844, 390, "phone-arrange");
+  await page.click("#inward");
+  assert.equal(await page.textContent("#scale"), "2\u00d7");
+  await page.click("#later");
+  await page.click("#earlier");
+  await page.locator("#laneLabels .mute").first().click();
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.locator("#tracks .mute").first().getAttribute("aria-pressed"), "true");
+  await page.locator("#laneLabels .mute").first().click();
+  await page.waitForSelector("#desk:enabled");
+  await page.click("#outward");
+  await shot(820, 1180, "ipad-arrange");
+  await shot(1180, 820, "ipad-wide");
+  await page.click("#edit");
+  await shot(820, 1180, "ipad-mixer");
+  await page.click("#arrange");
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  await page.waitForFunction(() => parseFloat(document.querySelector("#needle").style.left) > 41);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForSelector("#editor");
+  assert.equal(await page.isVisible("#arrangement"), false);
+  assert.equal(await page.textContent("#play"), "Pause");
+  await page.click("#out");
+  await page.waitForSelector("text=Signed out.");
+  await locked();
+  assert.equal(await page.locator("#lanes canvas").count(), 0);
   assert.deepEqual(errors, []);
 });

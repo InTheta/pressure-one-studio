@@ -86,6 +86,7 @@ const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/create.mjs", ["create.mjs", "text/javascript"]],
   ["/create.css", ["create.css", "text/css"]],
+  ["/arrange.mjs", ["arrange.mjs", "text/javascript"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
   ["/wav.mjs", ["wav.mjs", "text/javascript"]],
   ["/sw.js", ["sw.js", "text/javascript"]],
