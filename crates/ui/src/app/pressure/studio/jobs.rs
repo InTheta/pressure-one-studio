@@ -12,6 +12,10 @@ mod panel;
 mod suno_qa;
 mod writing;
 
+fn visual(job: &Value) -> bool {
+    matches!(job["operation"].as_str(), Some("image" | "video"))
+}
+
 type Worker = (String, Receiver<Result<Value, String>>);
 #[derive(Default)]
 pub(super) struct Jobs {
@@ -119,10 +123,9 @@ impl Studio {
                 ("Audio upload", "Send this file to Suno only if you have permission to upload it. No song generation.")
             }
             ("suno", None, _) if join => ("Full song", "Suno lists this join as free. No new song is generated."),
-            ("suno", None, _) if p["operation"] == "video" => (
-                p["suno"]["model"].as_str().unwrap_or("Suno Video"),
-                "Request a quote to send the prompt to Suno without starting a render.",
-            ),
+            ("suno", None, _) if visual(p) => {
+                ("Suno Visuals", "Request a quote to send the prompt to Suno without starting a render.")
+            }
             ("suno", None, _) if structured => (
                 p["suno"]["model"].as_str().unwrap_or("Suno default"),
                 "One paid Suno request. Check current credit costs before confirming.",
@@ -194,8 +197,8 @@ impl Studio {
                 return Err(reason.into());
             }
             if command == "studio.generationConfirm" {
-                if j["operation"] == "video" && !j["video_credits"].is_number() {
-                    return Err("Request the video price first".into());
+                if visual(&j) && !j["video_credits"].is_number() {
+                    return Err("Request the visual price first".into());
                 }
                 if state != "draft" || j["review"] != p["review"] || p["accept_cost"] != j["paid"] {
                     return Err("Review the current draft and its credit impact".into());
@@ -259,14 +262,14 @@ impl Studio {
             "studio.generationWrite" => self.request_writing(p)?,
             "studio.generationQuote" => {
                 let j = self.match_job(p)?;
-                if j["operation"] != "video" || j["state"] != "draft" || !self.matches_editor(&j) {
-                    return Err("Review a video draft first".into());
+                if !visual(&j) || j["state"] != "draft" || !self.matches_editor(&j) {
+                    return Err("Review a visual draft first".into());
                 }
                 let mut request = with_op(&self.editor_request(), "generation_quote")?;
                 request["id"] = j["id"].clone();
                 self.jobs.send(request)?;
                 self.jobs.quoting = Some(j["id"].clone());
-                self.status = "Checking Suno video price…".into();
+                self.status = "Checking Suno Visuals price…".into();
             }
             "studio.generationDraft" => {
                 if self
@@ -486,11 +489,11 @@ impl Studio {
                 let id = self.jobs.quoting.take().ok_or("No pending quote")?;
                 let mut j = self.match_job(&json!({"id":id}))?;
                 if j["state"] != "draft"
-                    || j["operation"] != "video"
+                    || !visual(&j)
                     || !self.matches_editor(&j)
                     || !v["credits"].as_f64().is_some_and(|c| c >= 0.)
                 {
-                    return Err("Video draft changed or price unavailable".into());
+                    return Err("Visual draft changed or price unavailable".into());
                 }
                 j["video_credits"] = v["credits"].clone();
                 if v["model_label"].is_string() {
@@ -567,7 +570,7 @@ impl Studio {
                     self.receive(&v);
                 }
                 if op == "suno_video_models" {
-                    self.jobs.video_models = v["models"].clone();
+                    self.jobs.video_models = v.clone();
                 }
                 if matches!(op, "suno_status" | "suno_login") {
                     self.jobs.account = v.clone();

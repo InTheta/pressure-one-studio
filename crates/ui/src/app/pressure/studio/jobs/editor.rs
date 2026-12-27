@@ -7,6 +7,7 @@ mod influence;
 mod media;
 mod settings;
 mod song;
+mod visuals;
 
 /// Operations on one song that is already in the account.
 const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
@@ -20,6 +21,7 @@ pub(super) struct Editor {
     source_name: String,
     names: BTreeMap<String, (String, String)>,
     references: String,
+    visual_refs: String,
     advanced: bool,
     saved: BTreeMap<String, Editor>,
     spoken_prompt: bool,
@@ -70,7 +72,7 @@ impl Editor {
             request["operation"] = json!(self.operation);
             match self.operation.as_str() {
                 "upload" => request["upload_path"] = json!(self.source),
-                "speech" | "video" | "sounds" => (),
+                "speech" | "image" | "video" | "sounds" => (),
                 _ => request["audio_id"] = json!(self.source),
             }
         } else if let Some(o) = settings.as_object_mut() {
@@ -160,7 +162,8 @@ impl Studio {
                     json!({"description":p["prompt"].as_str().ok_or("Expected Suno settings")?})
                 };
                 let operation = p["operation"].as_str().filter(|op| *op != "create").unwrap_or_default();
-                if !matches!(operation, "" | "upload" | "speech" | "video" | "sounds") && !SOURCED.contains(&operation)
+                if !matches!(operation, "" | "upload" | "speech" | "image" | "video" | "sounds")
+                    && !SOURCED.contains(&operation)
                 {
                     return Err("Unknown Suno operation".into());
                 }
@@ -170,7 +173,8 @@ impl Studio {
                 if !operation.is_empty() && settings.get("reference_audio_ids").is_some() {
                     return Err("References are only available in Simple mode".into());
                 }
-                if matches!(operation, "upload" | "speech" | "video" | "sounds") && p["audio_id"].is_string() {
+                if matches!(operation, "upload" | "speech" | "image" | "video" | "sounds") && p["audio_id"].is_string()
+                {
                     return Err("Unexpected audio ID for this operation".into());
                 }
                 if operation != "upload" && p["upload_path"].is_string() {
@@ -251,6 +255,13 @@ impl Studio {
                         operation: operation.into(),
                         source,
                         spoken_prompt: operation == "speech" && settings["prompt"].is_string(),
+                        visual_refs: settings["reference_asset_ids"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         settings,
                         references,
                         advanced: previous.advanced,

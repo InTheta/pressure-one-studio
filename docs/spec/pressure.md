@@ -356,6 +356,18 @@ Nothing outside the form enters a request. A control the last account check did 
 disabled with the reason. The plan's name decides nothing. An account that was not checked
 blocks nothing here, and the worker still checks.
 
+**Visuals.** Image and Video keep separate prompts. **Browse models** asks Suno for the
+selected media type. The picker shows labels, and the request uses the model ID.
+Changing models resets model-specific options. Use existing Suno IDs for a start and
+optional end frame, reference images, or a video to continue. Choose only one of those
+sources. A model can require a song, allow it or omit it. Timing and lip sync need a song.
+The resolution limits the clip lengths. Standard speed appears only for a listed discount.
+There is no upload or take-count control here.
+
+Review a draft, then request its quote. This sends the prompt and options to Suno.
+Both media types need a price in `video_credits` and a new review token before cost
+acceptance, confirmation and submission. Editing the draft invalidates the review.
+
 **Sliders.** Weirdness, Style Influence and Audio Influence are fractions from 0 to 1, shown as
 percent. Variety is a whole step from 0 to 4. Each starts at Auto, which leaves it out of the
 request, and zero is a value of its own. Audio Influence needs a source or a reference song.
