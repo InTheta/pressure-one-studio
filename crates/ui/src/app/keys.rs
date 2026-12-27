@@ -13,6 +13,7 @@ impl App {
     pub(super) fn launch_keys(&mut self, ui: &Ui, actions: &mut Vec<Action>) {
         let dialog = self.project_dialog.is_some()
             || self.save_prompt.is_some()
+            || self.account.open
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()
             || self.ara_prompt.is_some()
@@ -119,6 +120,7 @@ impl App {
     pub(super) fn dialog_holds_actions(&self) -> bool {
         self.project_dialog.is_some()
             || self.save_prompt.is_some()
+            || self.account.open
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()
             || self.ara_prompt.is_some()

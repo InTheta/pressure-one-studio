@@ -21,6 +21,7 @@ impl Account {
     pub(super) fn show(&mut self) {
         self.open = true;
         if self.pending.is_none() {
+            self.session = false;
             self.start("status");
         }
     }
@@ -90,7 +91,7 @@ impl Account {
                 }
             }
         }
-        let mut open = true;
+        let mut open = !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new("Pressure One account").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.set_max_width(330.0);
             ui.label("Sign-in is optional. Save and export free, even offline.");
@@ -134,6 +135,7 @@ impl Account {
         if !self.open {
             self.code.clear();
             self.email.clear();
+            self.sent = false;
             self.pending = None;
         }
     }
