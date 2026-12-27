@@ -190,6 +190,39 @@ data** shows the rest. Icon buttons keep a name for screen readers and a tooltip
 Connection details and verified receipts stay folded. Connection problems, provider
 problems and every other task outcome are always spelled out.
 
+### Focus
+
+**Focus in Pressure One** limits the next task to one part of the project. It is in the
+right-click menus of a track (its header or strip), arrangement clips, a device's header, an
+automation lane (its painted range when the click falls in one) and an empty spot of a lane
+(the time selection there, else the track). **Focus on selection** in the prompt lists what is
+selected. Either opens the prompt in the F10 panel, whose **Prompt** and **Review** tabs keep
+the mix review one click away, or stays in Agents when that is open.
+
+The prompt shows the focus with what a task can change there and a **Remove focus** button.
+Setting or removing a focus clears the approval. Each thread keeps its own.
+
+| Focus | A task can change |
+| --- | --- |
+| Track | level, pan, mute, solo, name, devices, its clips on or off |
+| Main | its devices |
+| Built-in device | any of its parameters, on or off |
+| Plug-in or other device | on or off |
+| Clips | those clips on or off |
+| Time range | clips wholly inside it, on its tracks, on or off |
+| Automation lane | its points: add, move, delete. With a range, only points inside it |
+
+The request carries the target's ids. A device is named by its place and its own id, so another
+device in the same place is not mistaken for it. A focus whose target is gone or was replaced
+cannot be sent. The worker (`pressure-runtime/src/agents/focus.rs`) refuses commands outside the
+focus before they run and checks the device's id again before each edit. It reads every point of
+a lane back after an edit. Point edits are only possible with a lane focus. The tracks and clips
+of the project are still shared, to place the target. Playing and stopping stay possible.
+Workers say `focus_options: 1`. With an older one a focused request is not sent.
+
+Moving a point at a range's edge can bend the envelope up to the next point outside it. A device
+inside a device group, a launcher slot and a note selection cannot be focused.
+
 The live task composer offers presets and custom IDs with low, medium or high
 reasoning effort. Workers advertise cli_task_options version 1 for Codex and
 Claude Code and router_task_options version 1 for OpenRouter. Without the

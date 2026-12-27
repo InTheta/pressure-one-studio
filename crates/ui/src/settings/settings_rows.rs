@@ -1182,7 +1182,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Appearance,
         "Window",
         "View switch",
-        "Show Launcher and Arrangement as text or compact icons in the control bar",
+        "Show the Launcher, Arrangement and Pressure One workspace switches as text or compact icons",
         &["view_switch"],
         |cx, r| cx.choose(r, &[("Text", false), ("Icons", true)], |s| &mut s.view.view_icons),
     ),

@@ -50,6 +50,8 @@ pub(super) enum Action {
     Connection,
     Scope,
     Measure,
+    Focus,
+    ClearFocus,
 }
 
 impl Action {
@@ -76,6 +78,8 @@ impl Action {
             ),
             Self::Connection => ("Connection details", "Show or hide the editor's connection details"),
             Self::Scope => ("Task scope and data", "Show or hide what is shared and what a task may change"),
+            Self::Focus => ("Focus on selection", "Limit the next task to what is selected"),
+            Self::ClearFocus => ("Remove focus", "Remove the focus and work on the whole project"),
             Self::Measure => ("Measure again", "Discard these readings and measure again"),
         }
     }
@@ -128,7 +132,7 @@ impl Action {
                 line(1., 3., 8., 3.);
                 line(4.5, -0.5, 4.5, 6.5);
             }
-            Self::ClearDraft => {
+            Self::ClearDraft | Self::ClearFocus => {
                 line(-5., -5., 5., 5.);
                 line(-5., 5., 5., -5.);
             }
@@ -188,6 +192,12 @@ impl Action {
                 let pulse = [(-7.5, 0.), (-3.5, 0.), (-1., -5.5), (2., 5.5), (4., 0.), (7.5, 0.)];
                 painter.add(egui::Shape::line(pulse.map(|(x, y)| point(x, y)).to_vec(), stroke));
             }
+            Self::Focus => {
+                painter.circle_stroke(rect.center(), 5., stroke);
+                for (x, y) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+                    line(3. * x, 3. * y, 7.5 * x, 7.5 * y);
+                }
+            }
             Self::Connection => widgets::chevron(painter, rect.center(), open, ink),
             Self::Scope => {
                 painter.circle_stroke(rect.center(), 6.5, stroke);
@@ -199,6 +209,53 @@ impl Action {
         show_focus(ui, &response);
         response.on_hover_text(hint)
     }
+}
+
+/// A workspace's switch as an icon, named `name` and selected while `on`.
+pub(super) fn page_icon(ui: &mut Ui, name: &str, on: bool) -> egui::Response {
+    let (_, rect) = ui.allocate_space(egui::vec2(34., 26.));
+    let response = ui.interact(rect, ui.scope_id().with(("workspace", name)), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+    let el = BUTTON.attribute("kind", "entry").attr(Checked, on).response(&response).enter();
+    let painter = ui.painter();
+    let ink = widgets::hover_face(ui, painter, rect, &el, &response, on, 4.);
+    let stroke = egui::Stroke::new(1.6, ink);
+    let point = |x, y| rect.center() + egui::vec2(x, y);
+    let bar = |x: f32, y: f32, w: f32| {
+        painter.rect_filled(egui::Rect::from_min_size(point(x, y), egui::vec2(w, 3.)), 1., ink);
+    };
+    match name {
+        // Clips on their tracks.
+        "Arrangement" => {
+            bar(-8., -6., 8.);
+            bar(-3., -1.5, 11.);
+            bar(-8., 3., 6.);
+            bar(1., 3., 5.);
+        }
+        // A spark.
+        "Generation" => {
+            let star = (0..8).map(|i| {
+                let angle = i as f32 * std::f32::consts::FRAC_PI_4 - std::f32::consts::FRAC_PI_2;
+                let radius = if i % 2 == 0 { 7.5 } else { 2.6 };
+                point(radius * angle.cos(), radius * angle.sin())
+            });
+            painter.add(egui::Shape::closed_line(star.collect(), stroke));
+        }
+        // A speech bubble.
+        "Agents" => {
+            let bubble = [(-7., -6.), (7., -6.), (7., 3.), (0., 3.), (-3.5, 6.5), (-3.5, 3.), (-7., 3.)];
+            painter.add(egui::Shape::closed_line(bubble.map(|(x, y)| point(x, y)).to_vec(), stroke));
+        }
+        // Faders.
+        _ => {
+            for (x, y) in [(-6., 2.), (0., -3.), (6., 0.)] {
+                painter.line_segment([point(x, -7.), point(x, 7.)], egui::Stroke::new(1.2, ink));
+                painter.rect_filled(egui::Rect::from_center_size(point(x, y), egui::vec2(5., 3.5)), 1., ink);
+            }
+        }
+    }
+    drop(el);
+    response
 }
 
 #[derive(Default, Copy, Clone, PartialEq, Eq)]

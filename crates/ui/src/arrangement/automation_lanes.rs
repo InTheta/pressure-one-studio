@@ -3170,6 +3170,16 @@ fn lane(
                 picked_menu(ui, state, (track, key, param), actions);
             }
         }
+        // The painted range when the click fell in it, else the whole lane.
+        let mut target = key.params(track);
+        target["kind"] = json!("lane");
+        let painted = state.range.as_ref().filter(|r| r.track == track && &r.key == key);
+        if let Some(range) = painted.filter(|r| (r.start..=r.end).contains(&beat)) {
+            target["start"] = json!(range.start);
+            target["end"] = json!(range.end);
+        }
+        menu::separator(ui);
+        crate::interaction::menus::focus_entry(ui, target, actions);
         grid_menu(ui, state, actions);
     });
 
@@ -4341,6 +4351,9 @@ fn lane_header(
             state.set_lane_height(track, &param.key, LANE);
             ui.close();
         }
+        let mut target = param.key.params(track);
+        target["kind"] = json!("lane");
+        crate::interaction::menus::focus_entry(ui, target, actions);
         if top {
             return;
         }

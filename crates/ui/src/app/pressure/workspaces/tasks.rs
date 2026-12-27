@@ -180,8 +180,6 @@ impl Workspace {
         {
             return Err("Check the active project and agent connection.".into());
         }
-        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
-        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
         let random_id = || {
             let mut bytes = [0; 16];
             getrandom::fill(&mut bytes).map_err(|_| "Could not create a private task ID")?;
@@ -189,18 +187,7 @@ impl Workspace {
         };
         let key = random_id()?;
         let request = random_id()?;
-        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
-            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
-        let settings = if let Some(options) = &self.cli_options {
-            let model = options.model(provider)?;
-            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
-            payload["cli_options"] = json!({"model":model,"effort":effort});
-            format!("{} · {effort}", model_label(Some(model)))
-        } else if provider == "OpenRouter" {
-            format!("{ROUTER_DEFAULT} · default reasoning")
-        } else {
-            "CLI default · default reasoning".into()
-        };
+        let (payload, settings) = self.payload(s, target, provider, (&key, &request))?;
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
@@ -227,6 +214,38 @@ impl Workspace {
         });
         self.notice.clear();
         Ok(())
+    }
+
+    /// What the worker is sent, and the settings the receipt repeats. A focus that no longer
+    /// names what the user picked fails here, before anything is sent.
+    pub(super) fn payload(
+        &self,
+        s: &mut Session,
+        target: Target,
+        provider: &str,
+        (key, request): (&str, &str),
+    ) -> Result<(Value, String), String> {
+        let tab = target.0;
+        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
+        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
+        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
+            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
+        let mut settings = if let Some(options) = &self.cli_options {
+            let model = options.model(provider)?;
+            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
+            payload["cli_options"] = json!({"model":model,"effort":effort});
+            format!("{} · {effort}", model_label(Some(model)))
+        } else if provider == "OpenRouter" {
+            format!("{ROUTER_DEFAULT} · default reasoning")
+        } else {
+            "CLI default · default reasoning".into()
+        };
+        if let Some(focus) = &self.focus {
+            let label = focus.describe(s.project()).ok_or("The focus changed. Pick it again.")?;
+            payload["focus"] = focus.payload(&label);
+            settings.push_str(&format!(" · Focus {label}"));
+        }
+        Ok((payload, settings))
     }
 
     fn cancel_task(&mut self) {

@@ -92,7 +92,7 @@ const ROUTER: usize = 2;
 /// A signed-in worker that takes a model and an effort for every provider.
 fn worker() -> Value {
     json!({"Codex":"Connected","Claude Code":"Connected","OpenRouter":"Connected",
-        "cli_task_options":1,"router_task_options":1})
+        "cli_task_options":1,"router_task_options":1,"focus_options":1})
 }
 
 fn options(ui: &mut Ui, w: &mut Workspace, provider: &mut usize, status: &Value) {

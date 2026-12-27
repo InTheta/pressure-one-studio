@@ -11,7 +11,7 @@ use egui::{Role, WidgetInfo};
 /// Below this width the pickers take two rows.
 const ONE_ROW: f32 = 330.;
 /// Below this width the approval and the buttons take two rows.
-const ACTIONS_ROW: f32 = 230.;
+const ACTIONS_ROW: f32 = 264.;
 /// The height of an icon button.
 pub(in crate::app::pressure) const ICON_ROW: f32 = 26.;
 const REQUEST_LIMIT: usize = 1500;
@@ -31,6 +31,10 @@ impl Agent<'_> {
     }
     fn ready(&self) -> bool {
         connected(self.status, self.name())
+    }
+    /// An older worker would run the request on the whole project.
+    fn supports_focus(&self) -> bool {
+        self.status.is_some_and(|v| v["focus_options"] == 1)
     }
     fn supports_options(&self) -> bool {
         let capability = if self.name() == "OpenRouter" { "router_task_options" } else { "cli_task_options" };
@@ -248,8 +252,15 @@ impl Workspace {
         if !self.goal.trim().is_empty() || self.task.is_some() {
             return;
         }
+        let only = match &self.focus {
+            None => None,
+            Some(Focus::Track(track)) => Some(*track),
+            Some(_) => return,
+        };
         ui.horizontal_wrapped(|ui| {
-            let mut choices: Vec<_> = live_rows::tracks(s.project()).filter(|t| !t.mute && t.db > -149.).collect();
+            let mut choices: Vec<_> = live_rows::tracks(s.project())
+                .filter(|t| !t.mute && t.db > -149. && only.is_none_or(|track| t.id.0 == track))
+                .collect();
             if let Some(index) = choices.iter().position(|t| Some(t.id) == s.selected_track()) {
                 choices[..=index].rotate_right(1);
             }
@@ -278,6 +289,10 @@ impl Workspace {
             Some("Connect the selected provider first")
         } else if id.is_none() || s.comparing_mix() {
             Some("Return to the current project before editing")
+        } else if self.focus_stale(s) {
+            Some("Pick the focus again or remove it")
+        } else if self.focus.is_some() && !agent.supports_focus() {
+            Some("Update pressure-runtime to send a focus, or remove it")
         } else if let Some(error) = self.cli_options.as_ref().and_then(|o| o.model(agent.name()).err()) {
             Some(error)
         } else if stale {
@@ -299,6 +314,7 @@ impl Workspace {
         let submit = focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut run = false;
         card(ui, request_id, focused, |ui| {
+            self.focus_chip(ui, s);
             let request = text_area(
                 ui,
                 egui::TextEdit::multiline(&mut self.goal)
@@ -309,6 +325,9 @@ impl Workspace {
                     .hint_text("Lower Bass by 1 dB and leave other tracks unchanged"),
             );
             request.widget_info(|| WidgetInfo::labeled(Role::TextInput, ui.is_enabled(), "Live edit request"));
+            if std::mem::take(&mut self.grab_keys) {
+                request.request_focus();
+            }
             if request.changed() {
                 self.consent = false;
                 self.level_draft = None;
@@ -346,6 +365,7 @@ impl Workspace {
                     run = false;
                 }
                 dictate = Action::Dictate.draw(ui, true).clicked();
+                w.focus_picker(ui);
                 if counted {
                     note(ui, &format!("{count} / {REQUEST_LIMIT}"));
                 }
@@ -362,7 +382,8 @@ impl Workspace {
                 });
             }
             self.nudge = blocked.is_some() && (self.nudge || submit);
-            if let Some(reason) = blocked.filter(|_| self.nudge || s.comparing_mix()) {
+            let outdated = self.focus.is_some() && agent.ready() && !agent.supports_focus();
+            if let Some(reason) = blocked.filter(|_| self.nudge || s.comparing_mix() || outdated) {
                 ui.small(reason);
             }
             if dictate {
@@ -396,6 +417,11 @@ impl Workspace {
         ui.small(format!("Sends mix data to {name} · Uses plan or credits"));
         if self.scope {
             ui.small(task_scope(name));
+            if self.focus.is_some() {
+                ui.small(
+                    "A focus limits what can change. The project's tracks and clips are still shared to place it.",
+                );
+            }
         }
     }
 }

@@ -37,7 +37,7 @@ fn fixture() -> Fixture {
 
 fn verified() -> Value {
     json!({"project":7,"provider":"Codex","request_id":"public-id","ok":true,"status":"complete",
-            "message":"One edit", "actions":"Bass -3 dB to -4 dB", "receipts":[{"outcome":"verified"}]})
+        "message":"One edit", "actions":"Bass -3 dB to -4 dB", "receipts":[{"outcome":"verified"}]})
 }
 
 #[test]

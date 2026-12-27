@@ -69,4 +69,12 @@ pub(super) fn empty_lane_menu(
         actions.push(Action::new("clip.consolidate", json!({ "track": track.0, "start": s.start, "end": s.end })));
         ui.close();
     }
+    let target = match here {
+        Some(s) => {
+            let tracks: Vec<_> = s.tracks.iter().map(|t| t.0).collect();
+            json!({ "kind": "time", "tracks": tracks, "start": s.start, "end": s.end })
+        }
+        None => json!({ "kind": "track", "track": track.0 }),
+    };
+    crate::interaction::menus::focus_entry(ui, target, actions);
 }
