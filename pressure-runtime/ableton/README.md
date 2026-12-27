@@ -35,3 +35,24 @@ The package recommends None for both MIDI ports. Check for a conflicting
 legacy AbletonMCP selection. See [the official remote script guide](https://help.ableton.com/hc/en-us/articles/209072009-Installing-third-party-remote-scripts)
 and [bridge setup](https://pypi.org/project/ableton-studio-mcp/2.6.1/).
 The tests use synthetic snapshots only.
+
+## Choose a route for a Live project
+
+| What you want to keep | How to bring it into Pressure One |
+| --- | --- |
+| The sound of a Live instrument or rack | Export that track as a WAV in Live. Use the same start and end for all tracks, including effect tails. Load the files together in Pressure One and compare the first downbeat with the original. |
+| Editable notes | Export a MIDI clip. Recreate the sound with an installed instrument, or send its notes to Live as described below. |
+| A third-party effect or instrument | Scan the installed [VST3 plug-in](https://help.ableton.com/hc/en-us/articles/209071729-Using-VST-plug-ins-on-Windows) separately in each host. Check the preset and automation manually. A Live rack is not a VST3 file. |
+| A sample | Import a local audio file for which you have permission. Keep the original project and its media together. |
+
+### Play a Live instrument from Pressure One
+
+This routing recipe still needs a two-host playback check.
+
+1. Create a [virtual MIDI bus](https://help.ableton.com/hc/en-us/articles/209774225-Setting-up-a-virtual-MIDI-bus) and give it a distinct name.
+2. In Live, enable Track input for that port. On a MIDI track with the instrument, set MIDI From to the port and channel 1, then set Monitor to In. Leave output to that MIDI bus disabled to prevent feedback.
+3. In Pressure One, choose the same port and channel 1 under [MIDI To](../../docs/spec/midi-output.md). Play one short note. Check that the note stops when released. If both instruments sound, disable the local instrument.
+4. MIDI carries the performance. Record the instrument in Live and export a WAV for the mix, or use a separate audio loopback route. Keep input monitoring off on the return until you have checked the routing.
+
+MCP can coordinate commands in each application when both connections work.
+It does not transport a continuous audio signal or guarantee sample-accurate timing.
