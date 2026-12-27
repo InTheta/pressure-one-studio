@@ -1075,6 +1075,44 @@ fn the_audio_editor_takes_the_clips_own_color() {
     assert_eq!(shown(&harness), before, "back to the track's color");
 }
 
+/// With RGB waveforms on, the audio editor's waveform is colored by what is in the file; off, by the
+/// clip's color.
+#[test]
+fn the_audio_editors_waveform_is_colored_by_frequency_while_rgb_waveforms_are_on() {
+    let mut harness = opened_audio_editor();
+    let ctx = harness.ctx.clone();
+    let inks = |harness: &Harness<'static, App>| {
+        fn collect(shape: &egui::Shape, top: f32, inks: &mut std::collections::HashSet<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, top, inks)),
+                egui::Shape::Mesh(mesh) if mesh.vertices.len() > 200 => {
+                    inks.extend(mesh.vertices.iter().filter(|v| v.pos.y > top && v.color.a() == 255).map(|v| v.color));
+                }
+                _ => {}
+            }
+        }
+        // Under the arrangement.
+        let top = harness.get_by_label("Select Main").rect().bottom() + 30.0;
+        let mut inks = std::collections::HashSet::new();
+        harness.output().shapes.iter().for_each(|s| collect(&s.shape, top, &mut inks));
+        inks
+    };
+    let plain = inks(&harness);
+    let set = |harness: &mut Harness<'static, App>, on: bool| {
+        let mut settings = harness.state().settings().clone();
+        settings.view.rgb_waveforms = on;
+        harness.state_mut().set_settings(&ctx, settings);
+        harness.run();
+        harness.state_mut().finish_clip_bands(&ctx);
+        harness.run();
+    };
+    set(&mut harness, true);
+    let colored = inks(&harness);
+    assert!(!colored.is_empty() && colored != plain, "{colored:?}");
+    set(&mut harness, false);
+    assert_eq!(inks(&harness), plain);
+}
+
 /// The Transients button pins markers on the file's transients: one command, one undo step.
 #[test]
 fn the_transients_button_places_markers_in_one_step() {

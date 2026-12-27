@@ -92,6 +92,8 @@ pub struct Peaks {
     levels: Vec<Level>,
     /// The samples, for drawing closer than the finest level; shared with the audio pool.
     data: Option<Arc<AudioData>>,
+    /// Its frequency bands, once a worker has worked them out; shared by every copy.
+    bands: Arc<std::sync::OnceLock<bands::Bands>>,
 }
 
 /// Waveforms by the `file` string of the project's audio regions, as the audio pool keys them.
@@ -143,7 +145,7 @@ fn summarise(data: &AudioData) -> Peaks {
         }
         levels.push(Level { frames: to, buckets });
     }
-    Peaks { sample_rate: data.sample_rate, frames, lanes, levels, data: None }
+    Peaks { sample_rate: data.sample_rate, frames, lanes, levels, data: None, bands: Arc::default() }
 }
 
 /// Which lane of a file a column is read from.
@@ -246,6 +248,21 @@ impl Peaks {
     /// audio (the browser's cache): close up, they read the finest level.
     pub fn without_samples(&self) -> Self {
         Self { data: None, ..self.clone() }
+    }
+
+    /// What it is made of, once known.
+    pub fn bands(&self) -> Option<&bands::Bands> {
+        self.bands.get()
+    }
+
+    /// Whether its bands are still to be worked out, and can be.
+    pub fn lacks_bands(&self) -> bool {
+        self.data.is_some() && self.bands.get().is_none()
+    }
+
+    /// Keeps its bands, for this and every copy; the first given stay.
+    pub fn set_bands(&self, bands: bands::Bands) {
+        let _ = self.bands.set(bands);
     }
 
     /// Whether it can be drawn sample by sample.
@@ -430,6 +447,26 @@ pub fn paint(painter: &Painter, geometry: &Geometry, colors: Colors) {
             painter.add(Shape::line(points.to_vec(), Stroke::new(1.0, colors.rms)));
         },
     );
+}
+
+/// [`paint`] of `columns` of `peaks` on `ground`: by frequency while the window shows waveforms so
+/// and the file's bands are known, `strength` (0 to 1) of the way out of the ground; else in `plain`.
+pub fn paint_file(
+    painter: &Painter,
+    geometry: &Geometry,
+    (peaks, columns): (&Peaks, &[Column]),
+    ground: Color32,
+    strength: f32,
+    plain: Colors,
+) {
+    let Some(found) = peaks.bands().filter(|_| bands::shown(painter.ctx())) else {
+        return paint(painter, geometry, plain);
+    };
+    let rate = f64::from(peaks.sample_rate);
+    let inks =
+        bands::colors_on(ground.to_opaque()).map(|ink| crate::kit::motion::mix(ground.to_opaque(), ink, strength));
+    let squares = |column: &Column| found.between(column.from * rate, column.to * rate);
+    paint_colored(painter, geometry, bands::column_colors(columns, squares, |_| inks, plain.rms));
 }
 
 /// [`paint`] with the colors of each column of its own, by its x.

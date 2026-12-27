@@ -1307,9 +1307,11 @@ fn show_lanes(
     // the sliders under it.
     let top_line = corner.top() + if state.markers_hidden { 0.0 } else { 4.0 };
     // A named, shared resize control beside returns and waveform zoom.
-    let resize_x =
-        if state.headers_left && corner.width() >= 210.0 { corner.right() - 102.0 } else { corner.left() + 6.0 };
-    let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(96.0, 18.0)).intersect(corner);
+    // Narrow, the returns' button is a square like the switches, and all four share the line.
+    let compact = corner.width() < 260.0;
+    let resize_width = (corner.width() - 72.0).clamp(24.0, 96.0);
+    let resize_x = if state.headers_left { corner.right() - 6.0 - resize_width } else { corner.left() + 6.0 };
+    let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(resize_width, 18.0)).intersect(corner);
     let response = widgets::button_area(ui, resize, Id::unique("arrangement-resize-all"), "Resize all tracks");
     widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
     egui::Popup::menu(&response).show(|ui| {
@@ -1331,13 +1333,10 @@ fn show_lanes(
         if corner.contains_rect(button) && main_waveform::markers_button(ui, &painter, button, !state.markers_hidden) {
             state.markers_hidden = !state.markers_hidden;
         }
-        // RGB clip waveforms' beside it, where the returns' button leaves room.
+        // RGB clip waveforms' beside it.
         let away = if x < resize.left() { -(side + 2.0) } else { side + 2.0 };
         let button = button.translate(Vec2::new(away, 0.0));
-        if corner.contains_rect(button)
-            && (!has_returns || corner.width() >= 260.0)
-            && main_waveform::clips_button(ui, &painter, button, state.rgb_waveforms)
-        {
+        if corner.contains_rect(button) && main_waveform::clips_button(ui, &painter, button, state.rgb_waveforms) {
             state.rgb_waveforms = !state.rgb_waveforms;
         }
     }
@@ -1472,21 +1471,19 @@ fn show_lanes(
     if has_returns && focus.is_none() {
         let label = if state.returns_hidden { "Show returns" } else { "Hide returns" };
         let font = theme::ui_font(theme::TEXT_SMALL);
-        let width = widgets::text_width(ui, label, font.clone()) + 12.0;
+        let words = if compact { "R" } else { label };
+        let width = if compact { 18.0 } else { widgets::text_width(ui, label, font.clone()) + 12.0 };
         // On the corner's top line, the zoom under it.
         let x = if state.headers_left { corner.left() + 6.0 } else { corner.right() - 6.0 - width };
-        let button = Rect::from_min_size(
-            Pos2::new(x, if corner.width() < 210.0 { corner.top() + 24.0 } else { top_line }),
-            Vec2::new(width, 18.0),
-        )
-        .intersect(corner);
+        let button = Rect::from_min_size(Pos2::new(x, top_line), Vec2::new(width, 18.0)).intersect(corner);
         let response = widgets::button_area(ui, button, Id::unique("arrangement-returns-toggle"), label);
         let hover = widgets::hover(ui, &response);
         let el =
             crate::kit::element::BUTTON.id("returns-toggle").attribute("kind", "returns").response(&response).enter();
         let fill = el.hover_fade(hover, crate::kit::element::Look::background);
         widgets::button_surface(&painter, button, &el, &response, false, fill, 2.0);
-        widgets::text_in(&painter, button, Align2::CENTER_CENTER, label, font, el.color());
+        widgets::text_in(&painter, button, Align2::CENTER_CENTER, words, font, el.color());
+        let response = if compact { response.on_hover_text(label) } else { response };
         if response.clicked() {
             state.returns_hidden = !state.returns_hidden;
         }

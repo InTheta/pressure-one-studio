@@ -1,2 +1,3 @@
-- Audio clips' waveforms in the Arrangement colored by low, middle and high frequencies, switched on
-  over the track headers or in Settings ([spec](https://github.com/InTheta/suhina-daw/blob/99b1bbe8e3cc75e09ab61cbd97875eee6c186272/docs/spec/waveforms.md#frequency-colors)).
+- In Arrangement, see the sound of MIDI instruments under their notes and the frequency colors of
+  each track after effects. Recording takes, the audio editor and browser previews also show frequency
+  colors ([spec](https://github.com/InTheta/suhina-daw/blob/dc405c56a66831ffd36a0664c9345292f4b1a513/docs/spec/waveforms.md#frequency-colors)).

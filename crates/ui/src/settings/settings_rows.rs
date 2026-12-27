@@ -521,7 +521,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Arrangement,
         "View",
         "RGB waveforms",
-        "Audio clips' waveforms are colored by their low, middle and high frequencies",
+        "Clips and waveforms are colored by their low, middle and high frequencies",
         &["rgb_waveforms"],
         |cx, r| cx.on_off(r, |s| &mut s.view.rgb_waveforms),
     ),

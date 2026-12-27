@@ -3296,8 +3296,12 @@ fn preview_strip(
         let style = wave.style();
         let played = wave.color_or(tier.secondary);
         let ahead = style.as_ref().filter(|s| s.authored.border).map_or(tier.hint, |s| s.border);
-        crate::kit::waveform::paint(&clipped(done), &shape, crate::kit::waveform::Colors::from(played));
-        crate::kit::waveform::paint(&clipped(rest), &shape, crate::kit::waveform::Colors::from(ahead));
+        // By frequency, the part played at full strength and the rest fainter.
+        let ground = crate::kit::style_class::surface_or(crate::kit::element::app_fill("panel"));
+        let file = (peaks.as_ref(), columns.as_slice());
+        use crate::kit::waveform::{Colors, paint_file};
+        paint_file(&clipped(done), &shape, file, ground, 1.0, Colors::from(played));
+        paint_file(&clipped(rest), &shape, file, ground, 0.6, Colors::from(ahead));
     } else if let Some(notes) = &info.notes {
         let (low, high) = notes.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.2), h.max(n.2)));
         let span = f32::from(high.saturating_sub(low).max(1));

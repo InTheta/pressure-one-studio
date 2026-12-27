@@ -357,10 +357,9 @@ pub struct ArrangementViewState {
     pub toggle_envelope: Option<suhina_engine::model::ClipId>,
     pub waveform_appearance: crate::settings::view_settings::WaveformAppearance,
     pub audio_color_strength: u8,
-    /// Audio clips' waveforms are colored by frequency (Toggle RGB clip waveforms), once their
-    /// files' bands are known: those known so far, which the window gives.
+    /// Clips show their sound colored by frequency (Toggle RGB clip waveforms): as their track plays
+    /// it once [`Self::main_waveform`] has it, until then by what is in an audio clip's file.
     pub rgb_waveforms: bool,
-    pub waveform_bands: std::sync::Arc<crate::kit::waveform::bands::BandCache>,
     /// This frame's grid lines, as clips draw them through their bodies: (x, is a bar line).
     pub(crate) clip_grid: std::sync::Arc<Vec<(f32, bool)>>,
     pub header_color_strength: u8,
@@ -491,7 +490,6 @@ impl Default for ArrangementViewState {
             waveform_appearance: crate::settings::view_settings::WaveformAppearance::default(),
             audio_color_strength: 82,
             rgb_waveforms: false,
-            waveform_bands: std::sync::Arc::default(),
             clip_grid: std::sync::Arc::default(),
             header_color_strength: 82,
             header_buttons: crate::settings::view_settings::TrackButtons::default(),
@@ -1255,8 +1253,9 @@ pub(crate) struct ClipLook {
     pub(crate) waveform_zoom: f32,
     pub(crate) waveform_appearance: crate::settings::view_settings::WaveformAppearance,
     pub(crate) audio_color_strength: u8,
-    /// The files' frequency bands, while waveforms are colored by them.
-    pub(crate) waveform_bands: Option<std::sync::Arc<crate::kit::waveform::bands::BandCache>>,
+    /// Clips are colored by frequency, and what their tracks play, once it is rendered.
+    pub(crate) rgb: bool,
+    pub(crate) output: Option<std::sync::Arc<suhina_session::MainWaveform>>,
     /// The piano roll's time selection and the clip it is on ([`ArrangementViewState::editor_span`]).
     pub(crate) editor_span: Option<(ClipId, f64, f64)>,
     /// The time selection's span in beats, when it is over the clip's track and its whole row
@@ -1308,7 +1307,8 @@ impl ArrangementViewState {
             waveform_zoom: self.waveform_zoom,
             waveform_appearance: self.waveform_appearance,
             audio_color_strength: self.audio_color_strength,
-            waveform_bands: self.rgb_waveforms.then(|| std::sync::Arc::clone(&self.waveform_bands)),
+            rgb: self.rgb_waveforms,
+            output: self.main_waveform.shown.clone().filter(|_| self.rgb_waveforms),
             editor_span: self.editor_span,
             time_lit: None,
             parts: std::rc::Rc::clone(&self.clip_parts),
