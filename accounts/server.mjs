@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { mobile } from "./mobile.mjs";
 import { accounts } from "./auth.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
@@ -64,14 +65,38 @@ async function start() {
       });
     },
   });
-  accountServer(handle).listen(8789, "127.0.0.1");
+  accountServer(handle, db.collection("mobileProjects")).listen(8789, "127.0.0.1");
 }
 
-export function accountServer(handle) {
-  return createServer({ requestTimeout: 10000 }, async (req, res) => {
+const assets = new Map([
+  ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/app.mjs", ["app.mjs", "text/javascript"]],
+  ["/wav.mjs", ["wav.mjs", "text/javascript"]],
+  ["/sw.js", ["sw.js", "text/javascript"]],
+  ["/mobile.css", ["mobile.css", "text/css"]],
+  ["/app.webmanifest", ["app.webmanifest", "application/manifest+json"]],
+  ["/icon-192.png", ["icon-192.png", "image/png"]],
+  ["/icon-512.png", ["icon-512.png", "image/png"]],
+]);
+
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app") {
+  return createServer({ requestTimeout: 60000 }, async (req, res) => {
     res.setHeader("cache-control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'");
+    const asset = assets.get(req.url);
+    if (projects && asset && req.method === "GET") {
+      try {
+        const bytes = await readFile(new URL("../site/mobile/" + asset[0], import.meta.url));
+        return res.writeHead(200, { "content-type": asset[1] }).end(bytes);
+      } catch { return res.writeHead(404).end(); }
+    }
     res.setHeader("content-type", "application/json");
     const ip = req.headers["cf-connecting-ip"];
+    if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
+      return mobile(req, res, handle, projects, origin, ip).catch(() => res.writeHead(503).end("{}"));
+    }
     if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
         req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {
       return res.writeHead(400).end("{}");

@@ -30,7 +30,7 @@ export function accounts({ database, secret, deliver, limit }) {
       }),
     ],
   });
-  return async function handle({ action, email, code, token }, ip) {
+  return async function handle({ action, email, code, token }, ip, mobile = false) {
     const route = routes.get(action);
     if (!route) return { error: "invalid" };
     const headers = { "content-type": "application/json", origin };
@@ -59,6 +59,7 @@ export function accounts({ database, secret, deliver, limit }) {
     }
     if (action === "status") {
       const session = await response.json();
+      if (mobile && session?.user?.emailVerified && session.user.id) return { email: session.user.email, owner: session.user.id, expires: Date.parse(session.session.expiresAt) };
       return session?.user?.emailVerified ? { email: session.user.email } : { error: "expired" };
     }
     return { ok: true };

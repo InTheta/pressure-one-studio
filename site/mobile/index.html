@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101916">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Pressure One • Mobile</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="mobile.css">
+<script type="module" src="app.mjs"></script>
+<header><img src="icon-192.png" width="36" height="36" alt="">Pressure One <small>Mobile</small><button id="out" hidden>Sign out</button></header>
+<main>
+<p id="message" role="status"></p>
+<section id="login">
+<small>Private studio</small>
+<h1>Open your mixes</h1>
+<p>Sign in to work with your cloud projects. Mobile requires an internet connection.</p>
+<form id="signin">
+<label>Email address<input id="email" type="email" required autocomplete="email" placeholder="artist@example.com"></label>
+<label hidden id="challenge">Eight-digit code<input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
+<button class="primary" id="send">Email me a code</button><button type="reset" id="again" hidden>Start over</button>
+</form>
+</section>
+<fieldset id="desk" hidden>
+<small id="account"></small>
+<div class="row"><select aria-label="Cloud projects" id="projects"></select><button id="open">Open</button><button id="fresh">New</button></div>
+<input id="title" aria-label="Mix name" maxlength="80" value="Untitled mix" autocomplete="off">
+<div class="row"><button class="primary" id="play">Play</button><output id="clock"></output><button id="wav">Export WAV</button></div>
+<input type="range" min="0" step="0.01" value="0" id="seek" aria-label="Seek in seconds">
+<div id="tracks"></div>
+<button id="add">＋ Add stems</button>
+<input hidden type="file" id="files" accept=".wav,audio/wav" multiple>
+<p id="space"></p>
+<p>16-bit PCM WAV • 44.1 or 48 kHz • mono or stereo. All stems start together. Use audio you own.</p>
+<div class="row"><button id="save" class="primary">Save to cloud</button><button id="remove">Delete mix</button></div>
+<p>Save before leaving. Signing out, losing connection or leaving the page clears unsaved work.</p>
+</fieldset>
+<details><summary>Install on your phone</summary><p>In Safari, use Share → Add to Home Screen. In Chrome, open the menu and choose Install app or Add to Home screen.</p></details>
+</main>
+</html>
