@@ -73,7 +73,7 @@ impl App {
         };
         let candidates = self.toolbar_candidates(ui, &theme_skin, inside.height(), cpu.is_some(), ram.is_some());
         // A step fits when the end and the middle have room. The start may spill into the gap
-        // before the middle while it stays clear of it, and run under the middle once it has left
+        // before the middle while it stays clear of it, and yield individual controls once it has left
         // out all it can (the count-in and the metronome).
         let start_done = candidates.len().min(3).saturating_sub(1);
         let row = crate::kit::native_css::row::fitting_with(
@@ -124,6 +124,19 @@ impl App {
                             continue;
                         };
                         let Some(laid) = row.at(member, rect.min) else { continue };
+                        // Narrow layouts can let the start group spill behind the transport
+                        // or view switch. Drop the whole control, including its hit target.
+                        if id == "toolbar-start"
+                            && items.iter().enumerate().any(|(other, candidate)| {
+                                candidate.name == "toolbar-module"
+                                    && candidate.parent != Some(index)
+                                    && row.at(other, rect.min).is_some_and(|reserved| {
+                                        laid.left() < reserved.right() && reserved.left() < laid.right()
+                                    })
+                            })
+                        {
+                            continue;
+                        }
                         tempo_drawn |= module_id == "tempo";
                         let place = (module_id, laid, clip);
                         let state = (&mut hovered_switch, &mut underline);
