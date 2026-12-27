@@ -122,9 +122,10 @@ macro_rules! theme_tests {
 // sheet with other color values (catppuccin, high contrast, Suhina Light), and a variant is a set
 // of colors over its theme, so drawing them all repeated the same shapes in other colors and
 // flagged one change twenty times. Kept: a dark and a second palette on the plain sheet, a variant
-// (light), the glass material, and the three themes drawn from their own artwork.
+// (light), the glass material, Pressure Night’s custom sizing and the three artwork themes.
 theme_tests! {
     nord => "nord",
+    pressure_night => "pressure-night",
     suhina_blocks => "suhina-blocks",
     suhina_glass => "suhina-glass",
     suhina_meadow => "suhina-meadow",
