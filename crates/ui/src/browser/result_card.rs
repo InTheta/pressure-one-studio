@@ -56,11 +56,16 @@ pub(super) fn parts(view: BrowserView, rect: Rect, indent: f32) -> Parts {
             wave: None,
         };
     }
-    // Deep in the tree a narrow card keeps most of its width.
-    let room = (rect.width() - 2. * PAD - ART - 8. - 36.).max(0.);
-    let left = rect.left() + PAD + indent.min(rect.width() * 0.2).min(room);
-    let art = Rect::from_min_size(Pos2::new(left, rect.center().y - ART / 2.0), Vec2::splat(ART));
-    let (from, to) = (art.right() + 8.0, (rect.right() - PAD).max(art.right() + 8.0));
+    // Deep in the tree a narrow card keeps most of its width; narrow panes use a 24 pt thumbnail
+    // so filenames stay readable.
+    let narrow = rect.width() < 150.0;
+    let pad = if narrow { 4.0 } else { PAD };
+    let art_side = if narrow { 24.0 } else { ART };
+    let gap = if narrow { 6.0 } else { 8.0 };
+    let room = (rect.width() - 2.0 * pad - art_side - gap - 36.0).max(0.0);
+    let left = rect.left() + pad + indent.min(rect.width() * 0.2).min(room);
+    let art = Rect::from_min_size(Pos2::new(left, rect.center().y - art_side / 2.0), Vec2::splat(art_side));
+    let (from, to) = (art.right() + gap, (rect.right() - pad).max(art.right() + gap));
     let line = |top: f32, bottom: f32| {
         Rect::from_min_max(Pos2::new(from, rect.top() + top), Pos2::new(to, rect.top() + bottom))
     };

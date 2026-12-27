@@ -530,6 +530,8 @@ pub struct BrowserState {
     pub(crate) view: BrowserView,
     /// The keyboard moved the selection: the next frame scrolls it into the view.
     reveal: bool,
+    /// The row that currently holds egui keyboard focus, for Enter activation in `list_keys`.
+    pub focused_row: Option<usize>,
     layout: Option<results_layout::ResultsLayout>,
     /// The waveforms and pictures of the views that show them.
     visuals: visuals::Visuals,
@@ -607,6 +609,7 @@ impl Default for BrowserState {
             scroll: 0.0,
             view: BrowserView::List,
             reveal: false,
+            focused_row: None,
             layout: None,
             visuals: visuals::Visuals::default(),
             rows: Arc::default(),

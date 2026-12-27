@@ -293,6 +293,36 @@ fn changing_the_view_keeps_what_is_at_the_top() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn narrow_results_keep_accessible_names_and_keyboard_focus_navigates() {
+    let (settings, folder) = (temp("narrow-a11y-settings"), temp("narrow-a11y"));
+    library(&folder);
+    let mut harness = window(&settings, &folder, 200);
+    let long = "Shaker Loop 96bpm with a long descriptive name.wav";
+    let label = row(long);
+    // Open Dusk Drums so nested files appear at narrow width.
+    let dusk_rect = rect(&harness, "Dusk Drums");
+    press(&mut harness, dusk_rect.center());
+    for name in NAMES {
+        choose(&mut harness, name);
+        let card_rect = harness.get_by_label(&label).rect();
+        assert!(card_rect.right() <= 212.0 && card_rect.width() > 30.0, "{name}: {card_rect:?}");
+        // Focus the row via screen-reader focus and verify Enter/Arrow keys work.
+        harness.get_by_label(&label).focus();
+        harness.step();
+        assert!(harness.state().browser.focused_row.is_some(), "{name}: focusing a row sets focused_row");
+        assert!(harness.state().browser.list_focused, "{name}: focusing a row enables list keys");
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(selected(&harness), [long], "{name}: Enter activates focused row");
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        assert_ne!(selected(&harness), [long], "{name}: ArrowDown moves past focused row");
+    }
+    let _ = std::fs::remove_dir_all(&settings);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Renders the four views to `target/ui-snapshots/browser-views-*.png`, for looking at:
 /// `cargo test -p suhina-ui --test main browser_views -- --ignored`.
 #[test]

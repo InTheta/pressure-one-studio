@@ -610,6 +610,16 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
     if down || up {
         move_line(state, down);
     }
+    if let Some(index) = state.focused_row
+        && state.open_row_menu.is_none()
+        && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+    {
+        let rows = state.frame_rows();
+        if index < rows.len() {
+            click_row(state, &rows, index, Modifiers::NONE);
+        }
+        return;
+    }
     if let Some(key) = state.selected.last().map(|item| item.key.clone())
         && state.studio_source() == Some("suno")
         && state.studio.folders.contains_key(&key)
@@ -1227,6 +1237,7 @@ fn results_view(
     let mut drag: Option<usize> = None;
     let mut play: Option<usize> = None;
     let mut open_menu: Option<Id> = None;
+    state.focused_row = None;
     // Samples dragged over a folder row go into that folder when dropped (#943).
     let dragging_samples = state.drag.as_ref().is_some_and(|items| items.iter().any(|i| i.kind == ItemKind::Sample));
     let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -1237,7 +1248,7 @@ fn results_view(
         if shown.height() <= 0.0 {
             continue;
         }
-        let response = ui.interact(shown, row_id(row.node(), index), Sense::click_and_drag());
+        let response = ui.interact(shown, row_id(row.node(), index), Sense::click_and_drag() | Sense::FOCUSABLE);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Browser {}", row.item.name)));
         let selected = state.selected.iter().any(|s| s.key == row.item.key);
@@ -1266,6 +1277,19 @@ fn results_view(
             .then(|| result_card::parts(state.view, rect, row.depth as f32 * INDENT));
         let ground = card.map_or(shown, |card| card.ground.intersect(area));
         paint_faded_row(&painter, &row_style, ground, widgets::hover(ui, &response));
+        if response.gained_focus() {
+            state.list_focused = true;
+        }
+        if response.has_focus() {
+            state.focused_row = Some(index);
+            let round = if card.is_some() { result_card::ROUND } else { 0.0 };
+            painter.rect_stroke(
+                ground,
+                round,
+                Stroke::new(1.0, crate::kit::element::accent_ink()),
+                egui::StrokeKind::Inside,
+            );
+        }
         let item_tags = projects.file_library_mut().item_tags(&row.item.key);
         let dots = item_tags.len() as f32 * DOT_HIT;
         let previewable = matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
@@ -1278,9 +1302,20 @@ fn results_view(
             let style = BROWSER_PLAY.id("browser-play").response(&response).attr(Checked, playing).enter();
             if card.is_some() {
                 result_card::paint_play(&painter, button, playing, style.color_or(tier.primary));
+                if response.has_focus() {
+                    painter.circle_stroke(button.center(), 10.0, Stroke::new(1.0, crate::kit::element::accent_ink()));
+                }
             } else {
                 let ink = if response.hovered() { tier.primary } else { tier.secondary };
                 play_glyph(&painter, button.center(), playing, style.color_or(ink), 7.0);
+                if response.has_focus() {
+                    painter.rect_stroke(
+                        button,
+                        2.0,
+                        Stroke::new(1.0, crate::kit::element::accent_ink()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
             response.clicked()
         };
@@ -1291,7 +1326,12 @@ fn results_view(
             }
             card.name
         } else {
-            let mut x = rect.left() + 4.0 + row.depth as f32 * INDENT;
+            let indent = (row.depth as f32 * INDENT).min(if rect.width() < 160.0 {
+                (rect.width() * 0.16).max(0.0)
+            } else {
+                f32::MAX
+            });
+            let mut x = rect.left() + 4.0 + indent;
             let lead = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(10.0, rect.height()));
             if row.opens {
                 widgets::chevron(&painter, lead.center(), row.open, tier.hint);
@@ -1332,9 +1372,11 @@ fn results_view(
             let meta_width = if meta.is_empty() {
                 0.0
             } else {
-                widgets::text_width(ui, &meta, mono.clone()).min(area.width() * 0.4) + PAD
+                let needed = widgets::text_width(ui, &meta, mono.clone()).min(area.width() * 0.4) + PAD;
+                // Keep the filename legible on narrow panes before spending space on metadata.
+                if row.columns.is_some() || name_right - needed - x >= 44.0 { needed } else { 0.0 }
             };
-            if !meta.is_empty() {
+            if meta_width > 0.0 {
                 let meta_rect = Rect::from_min_max(
                     Pos2::new(rect.right() - meta_width, rect.top()),
                     rect.max - Vec2::new(PAD, 0.0),
@@ -1348,9 +1390,13 @@ fn results_view(
         };
         let color = row_style.color_or(if selected { tier.primary } else { tier.value });
         let galley = widgets::fitted(&painter, &row.item.name, font.clone(), color, (name.width() - dots).max(0.0));
+        let truncated = galley.elided;
         let name_pos = Pos2::new(name.left(), name.center().y - galley.size().y / 2.0);
         let name_end = name_pos.x + galley.size().x;
         widgets::paint_text(&painter, name_pos, galley, color);
+        if truncated {
+            let _ = response.clone().on_hover_text(&row.item.name);
+        }
         for (i, tag_id) in item_tags.iter().enumerate() {
             if let Some(tag) = tags.iter().find(|t| t.id == *tag_id) {
                 let center = tag_dot_center(name_end, i, name.center().y);
