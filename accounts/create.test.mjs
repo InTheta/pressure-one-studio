@@ -2,7 +2,14 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {draft} from "../site/mobile/create.mjs";
+import {draft, writingModels} from "../site/mobile/create.mjs";
+
+test("compare public text token rates without guessing missing prices", () => {
+  const row = {architecture:{input_modalities:["text"],output_modalities:["text"]},id:"fixture",pricing:{prompt:"0.000001",completion:"0.000002"}};
+  assert.deepEqual(writingModels([row,{...row,id:"free",pricing:{prompt:"0",completion:"0"}},
+    {...row,pricing:{}},{...row,architecture:{output_modalities:["image"]}}]),
+    [{id:"free",input:0,output:0},{id:"fixture",input:1,output:2}]);
+});
 
 test("only editable media fields survive the handoff", () => {
   const song = draft("song",{style:"garage", weirdness:"37", style_influence:90, max_mode:true, submit:true});

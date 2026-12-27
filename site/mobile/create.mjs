@@ -46,6 +46,20 @@ export function draft(mode, data) {
   return { provider:"suno", operation:"video", suno:fields };
 }
 
+export function writingModels(rows) {
+  const result = [];
+  for (const row of rows) {
+    const { id, architecture, pricing } = row || {};
+    if (typeof id !== "string" || !architecture?.input_modalities?.includes("text") ||
+        !architecture?.output_modalities?.includes("text")) continue;
+    const rates = [pricing?.prompt, pricing?.completion];
+    if (!rates.every(v => typeof v === "string" && v.trim() && Number.isFinite(Number(v)) && Number(v) >= 0)) continue;
+    const [input,output] = rates.map(v => Number(v)*1e6);
+    result.push({id,input,output});
+  }
+  return result.sort((a,b) => a.output-b.output || a.input-b.input || a.id.localeCompare(b.id));
+}
+
 export function mount(root, { run, check, say }) {
   const controller = new AbortController();
   root.innerHTML = `<details><summary>âœ¦ Create with an agent</summary>
@@ -55,6 +69,10 @@ export function mount(root, { run, check, say }) {
     <textarea hidden aria-label="Mix details to share" data-id="mix" maxlength="2000"></textarea>
     <label>Song context Â· review before sharing<textarea data-id="context" maxlength="6000" placeholder="Key, BPM, style, existing lyrics or a section to focus on"></textarea></label>
     <details open><summary>Writing model</summary>
+    <button data-id="prices">Compare writing costs</button>
+    <label hidden data-id="rates">USD per million input / output tokens · lowest output cost first
+      <select data-id="catalog"></select>
+    </label>
     <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
     <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
     <p>Fill sends the brief and context directly to OpenRouter. Text charges may apply. No audio is sent. Your key is cleared after use.</p>
@@ -120,6 +138,26 @@ export function mount(root, { run, check, say }) {
     for (const k of ["key","context","brief","mix"]) el(k).value = "";
     cache.clear(); render(); el("status").textContent = "";
   };
+  el("prices").onclick = () => run(async epoch => {
+    let models;
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/models", {
+        credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
+        signal:AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      });
+      if (!response.ok) throw Error();
+      models = writingModels((await response.json()).data);
+      if (!models.length) throw Error();
+    } catch { throw Error("Prices unavailable. Enter a model ID manually."); }
+    check(epoch);
+    const catalog = el("catalog");
+    catalog.replaceChildren(new Option("Select a text model",""));
+    const price = n => "$"+Number(n.toPrecision(5));
+    for (const {id,input,output} of models) catalog.add(new Option(id+" · "+price(input)+" / "+price(output),id));
+    catalog.onchange = () => { if (catalog.value) el("writer").value = catalog.value; };
+    el("writer").oninput = () => { catalog.value = ""; };
+    el("rates").hidden = false;
+  });
   el("fill").onclick = () => run(async epoch => {
     el("status").textContent = "";
     const model = el("writer").value.trim(), key = el("key").value.trim();
