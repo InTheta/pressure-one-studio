@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pressure One Writing"
+  short_description: "Draft original lyrics and production styles from session context"
+  default_prompt: "Use $pressure-writing to draft original lyrics or a production style for my selected section."

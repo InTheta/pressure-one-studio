@@ -437,7 +437,10 @@ impl Studio {
                 ("EQ", "eq", "Shape tone by frequency"),
                 ("Stereo width", "utility", "Adjust width and centre the bass"),
                 ("Multiband", "multiband", "Control dynamics by band"),
+                ("Vintage Filter", "vintage-filter", "Sweep a resonant four-pole low-pass with drive"),
+                ("Stereo Imager", "imager", "Set width by band and center low frequencies"),
                 ("Limiter", "limiter", "Catch peaks at the end of the chain"),
+                ("True Peak Maximizer", "maximizer", "Limit peaks with oversampled detection and lookahead"),
             ] {
                 let add = ui
                     .horizontal_wrapped(|ui| {
