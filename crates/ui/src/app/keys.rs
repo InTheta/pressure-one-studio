@@ -126,6 +126,7 @@ impl App {
             || self.unfreeze.is_some()
             || self.missing.open
             || self.audio_reset_shown
+            || self.separation.open
             || self.about_open
             || self.theme_import.is_some()
             || self.source_editor.is_some()

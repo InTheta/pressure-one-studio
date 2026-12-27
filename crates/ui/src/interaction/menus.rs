@@ -887,6 +887,12 @@ pub fn clip_edit_menu(
 /// An audio clip's **Reverse audio**: `clips`, the audio clips the menu acts on, play backwards,
 /// or forwards again when they are reversed, in one undo step.
 pub fn reverse_item(ui: &mut Ui, clips: &[ClipId], actions: &mut Vec<Action>) {
+    if let [clip] = clips
+        && menu::entry(ui, "Separate stems…", None, true).clicked()
+    {
+        actions.push(Action::new("menu.separateClip", json!({"clip": clip.0})));
+        ui.close();
+    }
     if menu::entry(ui, "Reverse audio", None, !clips.is_empty()).clicked() {
         let list: Vec<_> = clips.iter().map(|clip| json!({ "clip": clip.0 })).collect();
         actions.push(Action::new("clip.reverse", json!({ "clips": list })));

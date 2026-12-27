@@ -101,6 +101,7 @@ mod scales;
 mod selection;
 mod sends;
 mod separation;
+pub use separation::{SeparationJob, SeparationResult};
 pub mod shipped_scripts;
 mod soundmap;
 mod swing;
@@ -509,6 +510,7 @@ pub struct Session {
     defaulted: Vec<suhina_model::TrackId>,
     /// The library's root (`Documents/Suhina`, [ADR 0036]), where `device.savePreset` writes.
     library_base: Option<PathBuf>,
+    prepared_separation: Option<SeparationResult>,
 }
 
 /// Whether `track` records audio from an input: an audio track on a regular mixer strip (a return
@@ -591,6 +593,7 @@ impl Session {
             default_input: suhina_model::InputChannels::None,
             defaulted: Vec::new(),
             library_base: None,
+            prepared_separation: None,
         }
     }
 

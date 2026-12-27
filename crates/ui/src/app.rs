@@ -38,6 +38,7 @@ mod pressure;
 pub mod project_dialog;
 mod quick_add;
 mod running_copies;
+mod separation;
 mod source_editor;
 pub mod splash;
 pub mod start_panel;
@@ -824,6 +825,7 @@ pub struct App {
     save_worker: Option<SaveWorker>,
     /// Help › About Suhina is open.
     about_open: bool,
+    separation: separation::Manager,
     /// A theme package whose theme is here already, by its file and the theme's name, waiting
     /// for the answer: replace it or bring in a copy.
     theme_import: Option<(PathBuf, String)>,
@@ -1117,6 +1119,7 @@ impl App {
             export_gather: None,
             save_worker: None,
             about_open: false,
+            separation: Default::default(),
             theme_import: None,
             folder_move: None,
             theme_move: None,
@@ -3148,6 +3151,7 @@ impl App {
                 None => {}
             }
         }
+        self.separation_dialog(ui, window);
         if self.about_open {
             match project_dialog::show_about(ui, window) {
                 Some(AboutChoice::Copy) => {
@@ -3163,6 +3167,7 @@ impl App {
         let other_dialog = other_dialog
             || self.unsaved_prompt.is_some()
             || !self.recovery.is_empty()
+            || self.separation.open
             || self.about_open
             || self.theme_import.is_some()
             || self.folder_move.is_some()
@@ -3603,6 +3608,12 @@ impl App {
 
     /// Runs one command and shows its outcome in the status bar.
     pub fn run(&mut self, action: &Action) {
+        if action.id == "menu.separateClip" {
+            if let Some(id) = action.params["clip"].as_u64() {
+                self.open_separation(Some(id));
+            }
+            return;
+        }
         if action.id == "studio.browser.action" && self.studio_enabled() {
             if let Some(ctx) = self.frame_ctx.clone() {
                 match self.engineer.studio.create_from_browser(

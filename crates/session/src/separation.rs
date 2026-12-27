@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
@@ -80,41 +81,178 @@ pub(crate) fn remove_model(session: &mut Session, params: &Value) -> Result<Valu
     Ok(json!({"model": id}))
 }
 
-pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    let id = Args::new(params).text("model")?;
-    if id == BUILTIN {
-        return split_bands(session, params);
+/// Immutable input for an offline worker. Decoded audio is shared with the session.
+pub struct SeparationJob {
+    identity: u64,
+    project: Box<suhina_model::Project>,
+    source: Option<PathBuf>,
+    data: Arc<AudioData>,
+    name: String,
+    registry: Option<ModelRegistry>,
+    params: Value,
+}
+
+struct Output {
+    key: String,
+    title: String,
+    color: Option<suhina_model::Rgb>,
+    audio: AudioData,
+}
+
+/// Owns newly written files until the dispatcher accepts them.
+pub struct SeparationResult {
+    job: SeparationJob,
+    outputs: Vec<Output>,
+}
+
+impl Drop for SeparationResult {
+    fn drop(&mut self) {
+        for output in &self.outputs {
+            let _ = std::fs::remove_file(&output.key);
+        }
     }
-    let model = session.models_registry()?.model(id).map_err(|e| e.to_string())?;
-    let labels: Vec<_> = model
-        .manifest
-        .stems
-        .iter()
-        .map(|stem| {
-            let color = crate::clip_color::parse_color(&json!({"color": stem.color}), "color")?;
-            Ok::<_, CommandError>((stem.name.as_str(), color))
+}
+
+impl Session {
+    /// Snapshot the target before handing work to a thread.
+    pub fn prepare_separation(&self, params: &Value) -> Result<SeparationJob, CommandError> {
+        let session = self;
+        let model = Args::new(params).text("model")?;
+        Args::new(params).opt_bool("mute_source")?;
+
+        if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
+            return Err("stop playback and recording before separating audio".into());
+        }
+        let p = session.project();
+        let (track, lane, index) = named_arrangement_clip(p, params)?.ok_or("give an arrangement clip")?;
+        freeze_lock::refuse(p, track, "clips")?;
+        let at = ClipAt::Arrangement(lane, index);
+        let clip = clip_at(p, at).cloned().ok_or("the clip is missing")?;
+        let content = p.content(clip.content).ok_or("the clip's content is missing")?;
+        let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
+            return Err("separation needs a single audio lane".into());
+        };
+        let name = if content.name.trim().is_empty() { p.shown_track_name(track) } else { content.name.clone() };
+
+        let data = session.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;
+
+        Ok(SeparationJob {
+            identity: self.identity,
+            project: Box::new(p.clone()),
+            source: self.source.clone(),
+            data: Arc::clone(data),
+            name,
+            params: params.clone(),
+            registry: if model == BUILTIN { None } else { Some(self.models_registry()?) },
         })
-        .collect::<Result<_, _>>()?;
-    // InstalledModel selects OnnxBackend for time-domain graphs and rechecks the files.
-    split(session, params, &labels, |_, _| model.backend().map_err(|e| e.to_string().into()))
+    }
+
+    /// Reenter the normal command dispatcher for one undoable edit.
+    pub fn finish_separation(&mut self, result: SeparationResult) -> Result<Value, CommandError> {
+        let params = result.job.params.clone();
+        self.prepared_separation = Some(result);
+        let outcome = self.execute("separation.separate", &params);
+        self.prepared_separation = None;
+        outcome
+    }
+}
+
+impl SeparationJob {
+    /// Validate and load the model, run inference and write WAV files off the UI thread.
+    pub fn render(
+        self,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<SeparationResult, CommandError> {
+        let data = &self.data;
+        let id = Args::new(&self.params).text("model")?;
+        let model = self.registry.as_ref().map(|r| r.model(id)).transpose().map_err(|e| e.to_string())?;
+        let labels = if let Some(model) = &model {
+            model
+                .manifest
+                .stems
+                .iter()
+                .map(|stem| {
+                    let color = crate::clip_color::parse_color(&json!({"color": stem.color}), "color")?;
+                    Ok::<_, CommandError>((stem.name.as_str(), color))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            BANDS.map(|name| (name, None)).to_vec()
+        };
+        let channels = usize::from(data.channels);
+        let rate = data.sample_rate;
+        if !(1..=2).contains(&channels) || !data.samples.len().is_multiple_of(channels) {
+            return Err("expected whole mono or stereo frames".into());
+        }
+        if data.frames() > suhina_separation::MAX_SOURCE_SECONDS.saturating_mul(rate as usize)
+            || data.samples.len().saturating_mul(labels.len()) > suhina_separation::MAX_STEM_SAMPLES
+        {
+            return Err("the source is too long to separate".into());
+        }
+        let mut backend: Box<dyn Backend> = match &model {
+            Some(model) => model.backend().map_err(|e| e.to_string())?,
+            None => Box::new(
+                BandSplitter::new(rate, channels, 16384, 8192, Weighting::Hann, &[250.0, 2500.0])
+                    .map_err(|e| e.to_string())?,
+            ),
+        };
+        if backend.shape().stems != labels.len() {
+            return Err("the backend's stem count differs from its labels".into());
+        }
+        let source = Audio::from_interleaved(rate, channels, &data.samples).map_err(|e| e.to_string())?;
+        let stems = separate(&source, backend.as_mut(), cancel, &mut |p| progress(p.done, p.total))
+            .map_err(|e| e.to_string())?;
+        drop(source);
+
+        let folder = self
+            .source
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_owned)
+            .unwrap_or_else(|| std::env::temp_dir().join("Suhina"))
+            .join("Separated");
+
+        std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the separation folder: {e}"))?;
+        let mut result = SeparationResult { job: self, outputs: Vec::new() };
+        let name = &result.job.name;
+        for (index, (&(label, color), stem)) in labels.iter().zip(stems.stems).enumerate() {
+            let title = format!("{name} · {label}");
+            let prefix = if color.is_some() { format!("{} - {}", sanitized(name), index + 1) } else { sanitized(name) };
+            let path = free_path(&folder, &format!("{prefix} - {}", sanitized(label)))?;
+            let key = absolute(&path).to_str().ok_or("the stem path is not valid UTF-8")?.to_owned();
+
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("separation canceled".into());
+            }
+            let audio = AudioData { sample_rate: rate, channels: channels as u16, samples: stem.interleaved() };
+            write_stem(&key, &audio)?;
+            result.outputs.push(Output { key, title, color, audio });
+        }
+        Ok(result)
+    }
 }
 
 pub(crate) fn split_bands(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    split(session, params, &BANDS.map(|name| (name, None)), |rate, channels| {
-        BandSplitter::new(rate, channels, 16384, 8192, Weighting::Hann, &[250.0, 2500.0])
-            .map(|backend| Box::new(backend) as Box<dyn Backend>)
-            .map_err(|e| e.to_string().into())
-    })
+    let mut args = params.clone();
+    let map = args.as_object_mut().ok_or("expected clip parameters")?;
+    map.insert("model".into(), json!(BUILTIN));
+    separate_clip(session, &args)
 }
 
-/// A backend provides only the window processor. Source resolution, timing, files and
-/// history are independent of the number of stems and the backend's internal rate.
-fn split(
-    session: &mut Session,
-    params: &Value,
-    labels: &[(&str, Option<suhina_model::Rgb>)],
-    backend: impl FnOnce(u32, usize) -> Result<Box<dyn Backend>, CommandError>,
-) -> Result<Value, CommandError> {
+pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    let mut result = match session.prepared_separation.take() {
+        Some(result) => result,
+        None => session.prepare_separation(params)?.render(&AtomicBool::new(false), &mut |_, _| {})?,
+    };
+    let job = &result.job;
+    if session.identity != job.identity
+        || session.source != job.source
+        || session.project != *job.project
+        || params != &job.params
+    {
+        return Err("project changed during separation; select the clip again".into());
+    }
     let mute = Args::new(params).opt_bool("mute_source")?.unwrap_or(true);
     if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
         return Err("stop playback and recording before separating audio".into());
@@ -128,60 +266,36 @@ fn split(
     let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
         return Err("separation needs a single audio lane".into());
     };
-    let name = if content.name.trim().is_empty() { p.shown_track_name(track) } else { content.name.clone() };
+
     let length = content.length;
     let data = session.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;
-    let channels = usize::from(data.channels);
-    let rate = data.sample_rate;
-    if !(1..=2).contains(&channels) || !data.samples.len().is_multiple_of(channels) {
-        return Err("expected whole mono or stereo frames".into());
-    }
-    if data.frames() > suhina_separation::MAX_SOURCE_SECONDS.saturating_mul(rate as usize)
-        || data.samples.len().saturating_mul(labels.len()) > suhina_separation::MAX_STEM_SAMPLES
-    {
-        return Err("the source is too long to separate".into());
-    }
-    let mut backend = backend(rate, channels)?;
-    if backend.shape().stems != labels.len() {
-        return Err("the backend's stem count differs from its labels".into());
-    }
-    let source = Audio::from_interleaved(rate, channels, &data.samples).map_err(|e| e.to_string())?;
-    let stems = separate(&source, backend.as_mut(), &AtomicBool::new(false), &mut |_| {}).map_err(|e| e.to_string())?;
-    drop(source);
 
-    let folder = session
-        .source()
-        .and_then(Path::parent)
-        .map(Path::to_owned)
-        .unwrap_or_else(|| std::env::temp_dir().join("Suhina"))
-        .join("Separated");
+    if !Arc::ptr_eq(data, &job.data) || result.outputs.iter().any(|out| session.audio().files.contains_key(&out.key)) {
+        return Err("audio changed during separation".into());
+    }
     let mut after = track;
     let mut tracks = Vec::new();
     let mut clips = Vec::new();
-    let mut outputs = Vec::new();
+
     let p = &mut session.project;
     if mute {
         clip_mut(p, at).ok_or("the source clip is missing")?.enabled = false;
     }
-    // Resolve all fallible project edits before writing. Session::execute rolls back
-    // the project on error. Pool entries are installed only after every file succeeds.
-    for (index, (&(label, color), stem)) in labels.iter().zip(stems.stems).enumerate() {
-        let title = format!("{name} · {label}");
-        let prefix = if color.is_some() { format!("{} - {}", sanitized(&name), index + 1) } else { sanitized(&name) };
-        let path = free_path(&folder, &format!("{prefix} - {}", sanitized(label)))?;
-        let key = absolute(&path).to_str().ok_or("the stem path is not valid UTF-8")?.to_owned();
-        if session.audio.pool.files.contains_key(&key) {
-            return Err("a stem file is already in use by this project".into());
-        }
+
+    for output in &result.outputs {
+        let Output { key, title, color, audio: stem } = output;
+        let color = *color;
+        let rate = stem.sample_rate;
+        let channels = stem.channels;
         let region = AudioRegion {
             file: key.clone(),
             absolute_file: Some(key.clone()),
             sample_rate: Some(rate),
-            channels: Some(channels as u16),
+            channels: Some(channels),
             duration_seconds: Some(stem.frames() as f64 / f64::from(rate)),
             stream: None,
         };
-        after = insert_track(p, TrackKind::Audio, &title, Some(after), None)?;
+        after = insert_track(p, TrackKind::Audio, title, Some(after), None)?;
         if color.is_some() {
             p.track_mut(after).ok_or("the new track is missing")?.color = color;
         }
@@ -189,7 +303,7 @@ fn split(
             ContentId(p.contents.iter().map(|c| c.id.0).max().unwrap_or(0).checked_add(1).ok_or("too many clips")?);
         p.contents.push(ClipContent {
             id,
-            name: title,
+            name: title.clone(),
             length,
             linked: false,
             scale: None,
@@ -214,19 +328,9 @@ fn split(
             .ok_or("the new track has no lane")?
             .clips
             .push(copy);
-        outputs.push((key, AudioData { sample_rate: rate, channels: channels as u16, samples: stem.interleaved() }));
     }
-    std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the separation folder: {e}"))?;
-    for (i, (key, data)) in outputs.iter().enumerate() {
-        if let Err(error) = write_stem(key, data) {
-            for (written, _) in outputs.iter().take(i) {
-                let _ = std::fs::remove_file(written);
-            }
-            return Err(error);
-        }
-    }
-    for (key, data) in outputs {
-        session.add_audio(key, data);
+    for output in result.outputs.drain(..) {
+        session.add_audio(output.key, output.audio);
     }
     Ok(json!({ "tracks": tracks, "clips": clips }))
 }
@@ -265,6 +369,47 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn separation_worker_rejects_stale_audio_edits_and_other_tabs() {
+        let project = ProjectBuilder::new()
+            .audio_track(1, "Source")
+            .audio(1, "Test", 1.0, AudioRegion::new("in.wav"))
+            .clip(1, Clip::new(ContentId(1), 0.0, 1.0))
+            .build();
+        let args = json!({"clip": project.arrangement.lanes[0].clips[0].id.0, "model": BUILTIN});
+        let path = std::env::temp_dir().join(format!("separation-worker-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let dir = TempDir(path);
+        let mut s = Session::new(project.clone());
+        s.source = Some(dir.0.join("test.suhina"));
+        let data = || AudioData { sample_rate: 48000, channels: 1, samples: vec![0.25; 64] };
+        s.add_audio("in.wav".into(), data());
+        let render = |s: &Session| {
+            let job = s.prepare_separation(&args).unwrap();
+            std::thread::spawn(move || job.render(&AtomicBool::new(false), &mut |_, _| {})).join().unwrap().unwrap()
+        };
+        assert!(s.prepare_separation(&args).unwrap().render(&AtomicBool::new(true), &mut |_, _| {}).is_err());
+        let mut other = Session::new(project);
+        other.source = s.source.clone();
+        other.set_audio(s.audio().clone());
+        assert!(other.finish_separation(render(&s)).is_err());
+        assert!(!other.can_undo());
+        let result = render(&s);
+        s.add_audio("in.wav".into(), data());
+        assert!(s.finish_separation(result).is_err());
+        let result = render(&s);
+        s.project.tracks[0].name = "Edited".into();
+        assert!(s.finish_separation(result).is_err());
+        assert!(!s.can_undo());
+        assert_eq!(std::fs::read_dir(dir.0.join("Separated")).unwrap().count(), 0);
+        let result = render(&s);
+        s.finish_separation(result).unwrap();
+        assert_eq!(s.project.tracks.len(), 4);
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.project.tracks.len(), 1);
+        assert!(!s.can_undo());
     }
 
     #[test]

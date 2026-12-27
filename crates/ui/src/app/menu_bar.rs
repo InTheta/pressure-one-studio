@@ -118,7 +118,13 @@ impl App {
             Menu { title: "Edit", entries: edit },
             Menu { title: "View", entries: view },
             Menu { title: "Projects", entries: projects },
-            Menu { title: "Options", entries: vec![item("settings.open", "Settings").into()] },
+            Menu {
+                title: "Options",
+                entries: vec![
+                    item("settings.open", "Settings").into(),
+                    item("menu.separationModels", "Separation models…").into(),
+                ],
+            },
             Menu {
                 title: "Help",
                 entries: vec![
@@ -189,6 +195,7 @@ impl App {
                     actions.push(Action::new("project.close", json!({ "project": active.0 })));
                 }
             }
+            "menu.separationModels" => self.open_separation(None),
             "settings.open" => self.settings_open = true,
             "menu.checkUpdates" => self.updates.open_dialog(),
             "help.about" => self.about_open = true,
