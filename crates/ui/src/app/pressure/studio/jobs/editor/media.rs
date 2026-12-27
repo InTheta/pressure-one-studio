@@ -158,44 +158,4 @@ impl Editor {
             }
         }
     }
-
-    pub(super) fn video(&mut self, ui: &mut Ui, models: &Value) -> bool {
-        let v = &mut self.settings;
-        field(ui, v, "prompt", "Scene, movement and camera", 4);
-        field(ui, v, "song_id", "Song ID · optional soundtrack", 1);
-        if v["song_id"].is_string() || v.get("song_start_s").is_some() {
-            number(ui, v, "song_start_s", "Song start (s)", 0., 86400., 0.1);
-        }
-        number(ui, v, "duration_s", "Duration (s)", 1., 360., 0.1);
-        options(ui, v, "aspect", "Aspect ratio", &["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]);
-        if v["song_id"].is_string() || v.get("lip_sync").is_some() {
-            optional_flag(ui, v, "lip_sync", "Lip sync");
-        }
-        let refresh = action(ui, if models.is_array() { "Refresh models" } else { "Browse video models" }, None);
-        let rows = models.as_array().map_or(&[][..], Vec::as_slice);
-        ui.horizontal_wrapped(|ui| {
-            for model in rows {
-                if let (Some(label), Some(id)) = (model["label"].as_str(), model["id"].as_str())
-                    && chip(ui, label, label, v["model"] == id).clicked()
-                    && let Some(o) = v.as_object_mut()
-                {
-                    o.remove("resolution");
-                    if o.get("model").is_some_and(|m| m == id) {
-                        o.remove("model");
-                    } else {
-                        o.insert("model".into(), json!(id));
-                    }
-                }
-            }
-        });
-        if let Some(row) = rows.iter().find(|row| row["id"] == v["model"]) {
-            let sizes: Vec<_> = row["resolutions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            options(ui, v, "resolution", "Resolution", &sizes);
-        } else {
-            field(ui, v, "model", "Video model · blank uses Suno default", 1);
-            field(ui, v, "resolution", "Resolution", 1);
-        }
-        options(ui, v, "speed", "Speed", &["standard", "turbo"]);
-        refresh
-    }
 }

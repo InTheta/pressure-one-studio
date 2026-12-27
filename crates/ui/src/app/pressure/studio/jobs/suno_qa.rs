@@ -212,3 +212,26 @@ fn video_price_invalidates_pre_quote_consent_and_second_song_preserves_the_first
     studio.change_job("studio.generationConfirm", &approval).unwrap();
     assert!(!studio.jobs.busy());
 }
+
+#[test]
+fn image_quote_binds_approval_to_the_price_and_exact_draft() {
+    let mut studio = project();
+    let request = edit(
+        &mut studio,
+        &json!({"provider":"suno","operation":"image",
+        "suno":{"prompt":"Rain","model":"still","aspect":"1:1"}}),
+    );
+    assert!(request.get("audio_id").is_none());
+    let job = review(&mut studio, &request);
+    let mut consent = json!({"id":job["id"],"review":job["review"],"accept_cost":true});
+    assert!(studio.change_job("studio.generationConfirm", &consent).is_err());
+    studio.jobs.quoting = Some(job["id"].clone());
+    studio.finish_job("generation_quote", json!({"ok":true,"credits":12,"model_label":"Still"})).unwrap();
+    assert!(studio.change_job("studio.generationConfirm", &consent).is_err());
+    let quoted = studio.generation_snapshot()["job"].clone();
+    assert_eq!(quoted["video_credits"], 12);
+    assert_eq!(quoted["model"], "Still");
+    consent["review"] = quoted["review"].clone();
+    studio.change_job("studio.generationConfirm", &consent).unwrap();
+    assert!(!studio.jobs.busy());
+}

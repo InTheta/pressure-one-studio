@@ -264,6 +264,9 @@ impl Studio {
             && let Some(settings) = job["suno"].as_object()
         {
             for (key, value) in settings {
+                if key == "model" && visual(job) {
+                    continue;
+                }
                 let label = key.replace('_', " ");
                 if let Some(name) = job["names"][key.as_str()].as_str() {
                     ui.small(format!("{} · {name}", label.trim_end_matches(" ids").trim_end_matches(" id")))
@@ -305,10 +308,10 @@ impl Studio {
         }
         match state {
             "draft" => {
-                if job["operation"] == "video" && !job["video_credits"].is_number() {
+                if visual(job) && !job["video_credits"].is_number() {
                     if action(
                         ui,
-                        "Request video quote",
+                        if job["operation"] == "image" { "Request image quote" } else { "Request video quote" },
                         approval.or((!same_request).then_some("Review a fresh draft first")),
                     ) {
                         self.confirmed = false;
@@ -322,8 +325,7 @@ impl Studio {
                     }
                 }
                 let reason = approval
-                    .or((job["operation"] == "video" && !job["video_credits"].is_number())
-                        .then_some("Request the video price first"))
+                    .or((visual(job) && !job["video_credits"].is_number()).then_some("Request the visual price first"))
                     .or((!same_request || !job["review"].is_string()).then_some("Review a fresh draft first"))
                     .or((paid && !self.confirmed).then_some("Accept the cost for this request first"));
                 if action(ui, "Confirm draft", reason) {
@@ -374,17 +376,18 @@ impl Studio {
             }
             "submitted" | "ready" => {
                 if let Some(video) = job["video_id"].as_str() {
-                    ui.label(format!("Video · {video}"));
+                    let kind = if job["operation"] == "image" { "Image" } else { "Video" };
+                    ui.label(format!("{kind} · {video}"));
                     if let Some(asset) = job["asset_id"].as_str() {
                         ui.label(format!("Asset · {asset}"));
                     }
                     if let Some(url) = job["suno_url"].as_str() {
                         ui.label(url);
-                        if action(ui, "Copy video link", None) {
+                        if action(ui, if kind == "Image" { "Copy image link" } else { "Copy video link" }, None) {
                             ui.ctx().copy_text(url.to_owned());
                         }
                     } else {
-                        ui.small("Check status for the finished video.");
+                        ui.small("Check status for the finished visual.");
                     }
                 } else if job["group_id"].is_string() && job["audio_id"].is_string() {
                     if action(ui, "Find split stems", wait) {

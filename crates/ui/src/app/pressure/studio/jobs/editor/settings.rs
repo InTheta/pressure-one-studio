@@ -204,6 +204,7 @@ impl Studio {
         let (tool, feature) = match e.operation.as_str() {
             "upload" => ("audio-upload-create", ""),
             "full_song" => ("audio-full-song", "generate.extend"),
+            "image" => ("image-create", ""),
             "video" => ("video-create", ""),
             "speech" => ("speech-create", ""),
             "sounds" => ("sounds-create", ""),
@@ -226,7 +227,7 @@ impl Studio {
         if advanced && !has(account, "features", "controls.advanced") {
             return Some("Advanced controls unavailable on this account.");
         }
-        if e.operation != "video"
+        if !matches!(e.operation.as_str(), "video" | "image")
             && let Some(model) = e.settings["model"].as_str()
             && account["allowed_models"].is_array()
             && !has(account, "allowed_models", model)
@@ -249,6 +250,7 @@ impl Studio {
         let Jobs { editor, account, picker, layout, writing, insight, request, browse, video_models, .. } =
             &mut self.jobs;
         let page = match editor.operation.as_str() {
+            "image" => "video",
             page @ ("speech" | "sounds" | "video") => page,
             _ => "",
         };
@@ -277,10 +279,8 @@ impl Studio {
             }
             "sounds" => editor.sounds(ui, project),
             "speech" => editor.speech(ui, &mut f),
-            "video" => {
-                if editor.video(ui, video_models) {
-                    f.library(json!({"action":"video_models"}));
-                }
+            "image" | "video" => {
+                pick = editor.visuals(ui, video_models, &mut f);
             }
             _ => pick = editor.song_page(ui, &mut f),
         });

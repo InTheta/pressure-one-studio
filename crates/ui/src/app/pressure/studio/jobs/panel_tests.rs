@@ -400,3 +400,36 @@ fn preparation_shows_the_source_without_paid_consent() {
     assert!(h.query_by_label("Accept one paid request").is_none());
     assert!(!h.get_by_label("Confirm draft").accesskit_node().is_disabled());
 }
+
+#[test]
+fn visual_forms_use_only_catalog_choices_and_keep_prompts_separate() {
+    let mut h = panel(Value::Null);
+    h.state_mut().jobs.current = None;
+    h.state_mut().edit_draft(&json!({"provider":"suno","operation":"video","suno":{"prompt":"Rain"}}), false).unwrap();
+    h.state_mut().jobs.video_models = json!({"defaults":{"text_to_video":"movie","text_to_image":"still"},"models":[
+        {"id":"movie","label":"Motion","media_type":"video","tasks":["text_to_video","image_to_video"],
+         "durations":[5,10],"resolutions":["low","high"],"default_resolution":"low",
+         "max_duration_by_resolution":{"high":5},"audio":"not_supported"},
+        {"id":"still","label":"Still","media_type":"image","tasks":["text_to_image"],"aspects":["1:1"]}
+    ]});
+    h.run();
+    assert!(h.query_by_label("Speed · turbo").is_none());
+    h.get_by_label("Clip length · 10s").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"]["duration_s"], 10);
+    h.get_by_label("Resolution · high").click();
+    h.run();
+    assert!(h.query_by_label("Clip length · 10s").is_none());
+    let video = h.state().editor_request();
+    assert_eq!(video["suno"], json!({"prompt":"Rain","resolution":"high"}));
+    h.get_by_label("Visuals: Image").click();
+    h.run();
+    h.get_by_label("Aspect ratio · 1:1").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"aspect":"1:1"}));
+    assert!(h.query_by_label("Start frame").is_none());
+    h.get_by_label("Visuals: Video").click();
+    h.run();
+    assert_eq!(h.state().editor_request(), video);
+    assert!(!h.state().jobs.busy());
+}
