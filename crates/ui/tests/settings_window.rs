@@ -660,6 +660,28 @@ fn liquid_sliders_change_independent_saved_strengths_without_restarting() {
 }
 
 #[test]
+fn repeated_agent_labels_have_independent_buttons() {
+    let mut h = short_window();
+    let mut settings = h.state().settings().clone();
+    let first = format!("agent.exe:{}", "a".repeat(64));
+    let second = format!("agent.exe:{}b", "a".repeat(63));
+    settings.trusted_launchers = vec![first.clone(), second];
+    settings.mcp_write_folders = vec!["project".into(), "project".into()];
+    let ctx = h.ctx.clone();
+    h.state_mut().set_settings(&ctx, settings);
+    h.get_by_label("Settings page: Agents and updates").click();
+    h.run();
+    let label = "Forget agent.exe · aaaaaaaaaa";
+    assert_eq!(h.get_all_by_label(label).count(), 2);
+    h.get_all_by_label(label).nth(1).unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label(label).nth(1).unwrap().click();
+    h.run();
+    assert_eq!(h.state().settings().trusted_launchers, [first]);
+    assert_eq!(h.get_all_by_label("Remove MCP write folder project").count(), 2);
+}
+
+#[test]
 fn forgetting_one_launcher_disconnects_only_that_app() {
     let mut h = short_window();
     let mut settings = h.state().settings().clone();

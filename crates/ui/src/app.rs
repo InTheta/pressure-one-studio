@@ -5026,7 +5026,7 @@ impl App {
                     self.prepare_channels();
                     if let Some((dock, layout)) = session_view::dock(&self.view, inner) {
                         inner.max.y = dock.top();
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(dock), |ui| {
+                        ui.scope_builder(egui::UiBuilder::new().id_salt("arrangement-mixer").max_rect(dock), |ui| {
                             ui.shrink_clip_rect(dock);
                             session_view::show_layout(ui, grid, &[], &mut self.view, &mut actions, layout);
                         });

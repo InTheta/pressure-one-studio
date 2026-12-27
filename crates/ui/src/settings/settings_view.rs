@@ -665,7 +665,9 @@ impl Cx<'_> {
                 theme::ui_font(theme::TEXT_SMALL),
                 ink().name,
             );
-            if widgets::button(self.ui, self.painter, button, "Forget", &format!("Forget {name}")) {
+            let id = Id::unique(("settings-launcher", key, index));
+            let label = format!("Forget {name}");
+            if widgets::button_with_id(self.ui, self.painter, button, id, "Forget", &label, false).clicked() {
                 remove = Some(index);
             }
         }
@@ -693,7 +695,9 @@ impl Cx<'_> {
                 theme::ui_font(theme::TEXT_SMALL),
                 ink().name,
             );
-            if widgets::button(self.ui, self.painter, button, "Remove", &format!("Remove MCP write folder {folder}")) {
+            let id = Id::unique(("settings-folder", folder, index));
+            let label = format!("Remove MCP write folder {folder}");
+            if widgets::button_with_id(self.ui, self.painter, button, id, "Remove", &label, false).clicked() {
                 remove = Some(index);
             }
         }

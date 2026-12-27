@@ -128,6 +128,12 @@ fn describe(name: &str, level: &Level) -> String {
     format!("{name} level: {value}{clipped}")
 }
 
+/// A source can appear in a header, a docked strip and the transport.
+/// Scope interactions to the containing UI while keeping the audio target unchanged.
+pub(crate) fn widget_id(ui: &Ui, source: Source) -> Id {
+    ui.make_persistent_id(("meter", source))
+}
+
 /// Draws a meter of `level` in `rect`: standing up (bars bottom to top, the clip light on top)
 /// when `rect` is taller than wide, lying down (left to right, the light on the right)
 /// otherwise. A click on it turns the clip light off.
@@ -143,7 +149,7 @@ pub fn show(
     if rect.width() <= 0.0 || rect.height() <= 0.0 || !rect.intersects(painter.clip_rect()) {
         return;
     }
-    let id = Id::unique(("meter", source));
+    let id = widget_id(ui, source);
     let response = ui.interact(rect.intersect(painter.clip_rect()), id, Sense::click());
     let el = super::element::METER.response(&response).enter();
     // A surrounding CSS gradient has a transparent background-color. The empty
