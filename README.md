@@ -36,6 +36,17 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
+## Pressure One and Ableton Live 12 Standard
+
+Both support launching clips and arranging on a timeline. [Live](https://www.ableton.com/en/live-manual/12/live-concepts/) edits its native Sets. Pressure One imports supported parts of a Set and saves a separate project. Render tracks that depend on Live devices before moving them. Pressure One also exposes agent controls through MCP.
+
+| Windows benchmark | Pressure One | Ableton Live 12 Standard |
+| --- | --- | --- |
+| Main executable, decimal MB | 118.24 (build `452386e9`) | 151.39 (12.4.17) |
+| Import a Live Set and export 11 seconds of WAV | 3.60 s median (beta 2 CLI) | No matched timing |
+
+One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading per application excludes companion programs and libraries. The earlier beta 2 export test used one warm-up and five fresh processes (2.69–6.91 s). Each produced identical 48 kHz stereo float32 WAV bytes. Background load varied. [Full comparison and test limits](https://www.pressureone.app/#bench). No comparative speed, memory or latency result.
+
 ## Why Pressure One
 
 **Keep the session editable.** Ask an agent to cut a vocal or automate a filter. Inspect the resulting clips and envelopes, adjust them by hand or undo the change. You control the scope of each task.
