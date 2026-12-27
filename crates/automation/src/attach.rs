@@ -217,61 +217,6 @@ mod studio_tests {
         assert!(received.try_recv().is_err());
         assert!(shared.connections().is_empty());
     }
-
-    #[test]
-    fn stale_approval_cannot_revive_one_of_two_same_name_clients() {
-        let (job_sender, jobs) = mpsc::channel();
-        let (events_tx, events) = mpsc::channel();
-        let (enabled, access) = watch::channel(true);
-        let wake = Arc::new(Notify::new());
-        let signal = wake.clone();
-        let app = AppEndpoints {
-            runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
-            shared: Arc::new(Shared {
-                connections: Mutex::new(HashMap::new()),
-                events: events_tx,
-                wake: Arc::new(move || signal.notify_one()),
-            }),
-            jobs,
-            job_sender,
-            pending: Default::default(),
-            events,
-            opens: mpsc::channel().1,
-            enabled,
-        };
-        // With the runtime paused between calls, cleanup cannot race the late answer.
-        let _clients = [1, 2].map(|id| {
-            app.runtime.block_on(async {
-                let (mut client, server) = tokio::io::duplex(65536);
-                let session = tokio::spawn(serve_agent(
-                    id,
-                    Box::new(server),
-                    app.job_sender.clone(),
-                    app.shared.clone(),
-                    access.clone(),
-                ));
-                let hello = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{
-                "protocolVersion":"2025-06-18","clientInfo":{"name":"same","version":"1"},"capabilities":{}}});
-                client.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
-                client.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
-                tokio::select! {
-                    () = wake.notified() => {}
-                    result = session => panic!("session ended before approval: {result:?}"),
-                }
-                assert!(matches!(app.events.try_recv(), Ok(AppEvent::Ask { connection, .. }) if connection == id));
-                app.answer(id, true);
-                client
-            })
-        });
-        assert_eq!(app.connected().len(), 2);
-        app.disconnect(1);
-        app.answer(1, true);
-        assert_eq!(app.connected().iter().map(|row| row.0).collect::<Vec<_>>(), vec![2]);
-        app.answer(2, false);
-        app.answer(2, true);
-        assert!(app.connected().is_empty());
-    }
-
     #[test]
     fn reapproval_only_authorizes_fresh_jobs_on_the_same_connection() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -323,6 +268,112 @@ mod studio_tests {
             assert!(job(target));
             assert_eq!(runtime.block_on(work).unwrap().ok(), (desktop && enabled && !revoke).then_some(42));
         }
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    fn fixture() -> (AppEndpoints, watch::Receiver<bool>, Arc<Notify>) {
+        let (job_sender, jobs) = mpsc::channel();
+        let (events_tx, events) = mpsc::channel();
+        let (enabled, access) = watch::channel(true);
+        let wake = Arc::new(Notify::new());
+        let signal = wake.clone();
+        let app = AppEndpoints {
+            runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
+            shared: Arc::new(Shared {
+                connections: Mutex::new(HashMap::new()),
+                events: events_tx,
+                wake: Arc::new(move || signal.notify_one()),
+            }),
+            jobs,
+            job_sender,
+            pending: Default::default(),
+            events,
+            opens: mpsc::channel().1,
+            enabled,
+        };
+        (app, access, wake)
+    }
+
+    async fn connect_client(
+        app: &AppEndpoints,
+        access: &watch::Receiver<bool>,
+        wake: &Notify,
+        id: u64,
+    ) -> (tokio::io::DuplexStream, Arc<Notify>, tokio::task::JoinHandle<()>) {
+        struct Eof(Arc<Notify>);
+        impl tokio::io::AsyncRead for Eof {
+            fn poll_read(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                self.0.notify_one();
+                std::task::Poll::Ready(Ok(()))
+            }
+        }
+        let (mut client, server) = tokio::io::duplex(65536);
+        let eof = Arc::new(Notify::new());
+        let (read, write) = tokio::io::split(server);
+        let server = tokio::io::join(read.chain(Eof(eof.clone())), write);
+        let mut session =
+            tokio::spawn(serve_agent(id, Box::new(server), app.job_sender.clone(), app.shared.clone(), access.clone()));
+        let hello = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{
+                "protocolVersion":"2025-06-18","clientInfo":{"name":"same","version":"1"},"capabilities":{}}});
+        client.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+        client.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
+        tokio::select! {
+            () = wake.notified() => {}
+            result = &mut session => panic!("session ended before approval: {result:?}"),
+        }
+        assert!(matches!(app.events.try_recv(), Ok(AppEvent::Ask { connection, .. }) if connection == id));
+        app.answer(id, true);
+        (client, eof, session)
+    }
+
+    #[test]
+    fn reconnect_does_not_accumulate_clients_with_outstanding_jobs() {
+        let (app, access, wake) = fixture();
+        app.runtime.block_on(async {
+            let mut projects = Projects::new();
+            let mut current = connect_client(&app, &access, &wake, 1).await;
+            for id in 2..=9 {
+                let (mut client, eof, session) = current;
+                let request = json!({"jsonrpc":"2.0","method":"tools/call","id":2,"params":{
+                    "name":"command_run","arguments":{"id":"project.list","params":{}}}});
+                client.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+                wake.notified().await;
+                let mut job = app.jobs.try_recv().unwrap();
+                // The replacement is ready before the old transport reports EOF.
+                current = connect_client(&app, &access, &wake, id).await;
+                assert_eq!(app.connected().len(), 2);
+                drop(client);
+                eof.notified().await;
+                assert_eq!(app.connected(), vec![(id, "same".into())]);
+                session.await.unwrap();
+                wake.notified().await;
+                assert_eq!(app.take_events(), vec![AppEvent::Gone { connection: id - 1 }]);
+                assert_eq!(app.shared.connections().len(), 1);
+                assert!(job(&mut projects));
+            }
+        });
+    }
+
+    #[test]
+    fn stale_approval_cannot_revive_one_of_two_same_name_clients() {
+        let (app, access, wake) = fixture();
+        // With the runtime paused between calls, cleanup cannot race the late answer.
+        let _clients = [1, 2].map(|id| app.runtime.block_on(connect_client(&app, &access, &wake, id)));
+        assert_eq!(app.connected().len(), 2);
+        app.disconnect(1);
+        app.answer(1, true);
+        assert_eq!(app.connected().iter().map(|row| row.0).collect::<Vec<_>>(), vec![2]);
+        app.answer(2, false);
+        app.answer(2, true);
+        assert!(app.connected().is_empty());
     }
 }
 
@@ -964,6 +1015,32 @@ fn names_are_never_proof_of_identity() {
     assert_eq!(agent_identity("", Some(("codex.exe".into(), true))), ("Codex".into(), true));
 }
 
+// rmcp drains outstanding responses after EOF. A closed local bridge must lose
+// approval immediately, even when a job is still waiting for the next frame.
+struct AgentReader<R> {
+    input: R,
+    consent: watch::Sender<Consent>,
+    end: Arc<Notify>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for AgentReader<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        let before = buf.remaining();
+        let result = std::pin::Pin::new(&mut self.input).poll_read(cx, buf);
+        if let std::task::Poll::Ready(status) = &result
+            && (status.is_err() || (before != 0 && buf.remaining() == before))
+        {
+            let _ = self.consent.send(Consent::Denied);
+            self.end.notify_one();
+        }
+        result
+    }
+}
+
 /// One agent's connection: MCP over `stream`, its tool calls waiting for the person's answer.
 async fn serve_agent(
     id: u64,
@@ -978,12 +1055,14 @@ async fn serve_agent(
     let desktop = Arc::new(AtomicBool::new(false));
     let host = AppHost { desktop: desktop.clone(), jobs, wake: Arc::clone(&shared.wake), consent };
     let server = SuhinaMcp::attached(host);
+    let (input, output) = tokio::io::split(stream);
+    let input = AgentReader { input, consent: consent_tx.clone(), end: end.clone() };
     // A disable/enable cycle invalidates all handshakes from the old listener.
     // No connection record exists yet for set_enabled to disconnect.
     let running = tokio::select! {
         biased;
         _ = enabled.changed() => return,
-        running = server.serve(tokio::io::split(stream)) => match running {
+        running = server.serve((input, output)) => match running {
             Ok(running) => running,
             Err(_) => return,
         },
@@ -1003,7 +1082,7 @@ async fn serve_agent(
     {
         let mut connections = shared.connections();
         // Close the race between initialization and registration with set_enabled.
-        if enabled.has_changed().unwrap_or(true) || !*enabled.borrow() {
+        if enabled.has_changed().unwrap_or(true) || !*enabled.borrow() || *consent_tx.borrow() == Consent::Denied {
             return;
         }
         connections.insert(
