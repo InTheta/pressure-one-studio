@@ -21,6 +21,11 @@ impl App {
         self.poll_demo();
         let Some(target) = self.studio_target() else { return };
         let running = self.session().and_then(Session::player).is_some_and(|p| p.monitor().running());
+        if self.studio_enabled()
+            && let Some(session) = self.projects.active().and_then(|id| self.projects.get(id))
+        {
+            self.engineer.workspace.review.observe(target, session);
+        }
         let owner = (target, self.workspace_label(), running);
         if self.engineer.health.owner != Some(owner) {
             self.engineer.health.owner = Some(owner);

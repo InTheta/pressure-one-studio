@@ -1045,6 +1045,9 @@ impl Engineer {
             self.providers(ui);
         }
         let provider = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
+        if self.studio_enabled {
+            applied |= self.workspace.review_session(ui, s);
+        }
         self.health.draw(ui);
         let again = !s.comparing_mix() && self.waiting.is_none() && !self.frames.is_empty();
         let mut measure = false;
@@ -1063,6 +1066,9 @@ impl Engineer {
             }
         } else {
             ui.label(format!("Main sample peak  {:.1} dBFS", self.peak));
+            if self.peak >= 0. && !master::blocked(s) {
+                ui.small("Possible clipping. Trim the mix, replay the loudest passage and check delivery true peak.");
+            }
         }
         if measure {
             self.reset_capture(key);
@@ -1071,7 +1077,7 @@ impl Engineer {
             ui.label(&self.note);
         }
         if self.rows.is_empty() {
-            return false;
+            return applied;
         }
         ui.separator();
         if self.waiting.is_some() {
@@ -1090,7 +1096,7 @@ impl Engineer {
                 self.mix_request(ui, provider);
             });
             let count = self.rows.iter().filter(|r| r.delta != 0.).count();
-            applied = self.compare_controls(ui, s, count);
+            applied |= self.compare_controls(ui, s, count);
             ui.small("Drag dB to adjust. Ctrl+Z undoes the group.");
         }
         ui.separator();

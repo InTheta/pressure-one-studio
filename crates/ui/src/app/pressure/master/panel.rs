@@ -89,7 +89,7 @@ impl Master {
             if !self.blind
                 && let Some(source) = data.sources.last()
             {
-                delivery::show(ui, source, data.rate, data.delivery_channels, pair);
+                delivery::show(ui, source, data.rate, data.delivery_channels, pair, !blocked(s) && !self.playing());
                 if data.render.is_some() && self.prepared != Some((s.studio_identity(), s.change_count())) {
                     self.draft = draft::Draft::default();
                     ui.small("The project changed. Prepare a new draft before uploading.");

@@ -38,7 +38,7 @@ struct Preflight {
     format_ok: bool,
 }
 
-pub(super) fn show(ui: &mut Ui, source: &Value, rate: u32, channels: u16, pair: bool) {
+pub(super) fn show(ui: &mut Ui, source: &Value, rate: u32, channels: u16, pair: bool, suggest: bool) {
     ui.separator();
     note(ui, if pair { "Delivery preflight · B (aligned)" } else { "Delivery preflight · WAV" });
     let id = ui.make_persistent_id("delivery-target");
@@ -66,6 +66,11 @@ pub(super) fn show(ui: &mut Ui, source: &Value, rate: u32, channels: u16, pair: 
             None => "True peak · Warn: unavailable",
         },
     );
+    if suggest && report.peak_ok == Some(false) {
+        note(ui, &format!("Lower the limiter ceiling to {peak:.1} dBTP or below, then export and measure again."));
+    } else if suggest && report.delta.is_some_and(|db| db.abs() > 1.) {
+        note(ui, "Compare at matched loudness before adjusting gain. Recheck true peak after any boost.");
+    }
     let delta = report.delta.map_or_else(|| "Warn: unavailable".into(), |db| format!("{db:+.1} dB"));
     note(ui, &format!("Integrated · {delta}"));
     let layout = if channels == 2 { "stereo" } else { "mono" };

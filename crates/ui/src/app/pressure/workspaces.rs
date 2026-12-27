@@ -16,7 +16,9 @@ pub(crate) mod focus;
 mod latency;
 mod live_rows;
 mod preview;
+mod recorded_set;
 mod remote;
+mod session_review;
 mod t3;
 mod tasks;
 mod threads;
@@ -90,6 +92,7 @@ const EFFORT_FACES: [&str; 3] = ["Low effort", "Medium effort", "High effort"];
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
+    review: session_review::Review,
     beats: beats::Panel,
     calibration: calibration::Reading,
     latency: Option<latency::Proposal>,
