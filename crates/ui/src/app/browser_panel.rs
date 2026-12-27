@@ -80,11 +80,15 @@ impl App {
         }
         self.prepare_explorer(ui.ctx());
         let mut inside = inside;
+        // First: an open Splice panel may turn the Browser to a folder.
+        self.sync_splice();
         if self.browser.studio_source() == Some("collections") && self.engineer.studio_enabled {
             let studio = &mut self.engineer.studio;
             let staged = studio.has_staged_files();
             let height = if staged {
                 236.0
+            } else if studio.splice_open() {
+                if inside.width() < 300. { 206. } else { 168. }
             } else if inside.width() < 255. {
                 62.
             } else {

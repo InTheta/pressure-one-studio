@@ -5,6 +5,9 @@
 use super::*;
 use std::{path::Path, sync::mpsc};
 
+mod panel;
+pub(super) use panel::Panel;
+
 // Check before any filesystem access, including environment-derived fallbacks.
 // Windows treats UNC shares and device namespaces as absolute paths too.
 fn local_path(path: &Path) -> bool {
