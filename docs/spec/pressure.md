@@ -358,12 +358,16 @@ Press Shift+Left or Shift+Right to seek in a sample preview.
 
 ## Splice in the browser
 
-Choose **Browser → Collections → Splice…** to add a local samples folder. Search, preview,
-waveforms and drag use the ordinary Browser. Choose a folder manually if detection fails.
-On Windows the panel can open detected Splice apps, browse existing Create exports and
-offer a scan for INSTRUMENT. Adding a scanned plug-in creates a new track. Splice handles
-catalogue search, licensing and downloads. See [Splice setup](../../pressure-runtime/splice.md).
-
+**Splice** is a place in the Browser's sidebar, under Studio. The first time, **Add samples to
+Browser** lists the downloaded samples as an ordinary folder; from then on the place opens on
+them, with search, preview, waveforms and drag. **Choose folder…** uses another folder and is
+kept in the settings (`splice_folder`). On Windows, macOS and Linux it looks for the folder in
+the desktop app's preferences, the usual places and other drives, and an empty one does not
+hide one with samples. The buttons over the samples open detected Splice apps, browse Create
+exports, scan for INSTRUMENT and Bridge, and add a scanned plug-in on a new track. **What to
+install** lists each part, whether it was found, and its official page, as the setup guide does.
+Splice handles catalogue search, licensing and downloads.
+See [Splice setup](../../pressure-runtime/splice.md).
 ## Suno in the browser
 
 Takes, Collections, Suno and Lyria are places in the normal browser. Suno

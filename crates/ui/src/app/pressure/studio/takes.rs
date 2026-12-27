@@ -8,6 +8,7 @@ use super::*;
 mod browser;
 mod placement;
 mod remote;
+pub(in crate::app::pressure) use browser::Checklist;
 pub(super) use browser::Library;
 
 const MAX_STEMS: usize = 16;

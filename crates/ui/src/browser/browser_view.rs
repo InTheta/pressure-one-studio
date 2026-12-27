@@ -777,6 +777,11 @@ fn entry_row(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     // A kind of the library is chosen while no place is: the whole of it shows.
     let chosen = match &target {
+        // Splice shows its samples as the ordinary folder they are.
+        Target::Place(Place::Studio("splice")) if state.studio.splice.is_some() => match &state.place {
+            Some(Place::Folder(folder)) => state.studio.splice.as_ref() == Some(folder),
+            place => matches!(place, Some(Place::Studio("splice"))),
+        },
         Target::Place(place) => state.place.as_ref() == Some(place),
         Target::Category(category) => state.place.is_none() && state.category == *category,
     };
@@ -811,7 +816,7 @@ fn entry_row(
         }
     }
     // The place chosen shows a × that clears it; a second click on the place keeps it.
-    if chosen && rect.intersects(area) {
+    if chosen && state.place.as_ref() == Some(&place) && rect.intersects(area) {
         let clear = Rect::from_min_size(Pos2::new(rect.right() - ROW, rect.top()), Vec2::splat(ROW));
         let cleared = widgets::button_area(
             ui,
@@ -875,9 +880,13 @@ fn sidebar_view(
     state.drop_pill = None;
     if state.studio.enabled {
         title(&mut y, "Studio");
-        for (source, label) in
-            [("takes", "Takes"), ("collections", "Collections"), ("suno", "Suno"), ("lyria", "Lyria")]
-        {
+        for (source, label) in [
+            ("takes", "Takes"),
+            ("collections", "Collections"),
+            ("splice", "Splice"),
+            ("suno", "Suno"),
+            ("lyria", "Lyria"),
+        ] {
             entry_row(ui, &painter, area, &mut y, state, tier, Target::Place(Place::Studio(source)), label, None);
         }
     }

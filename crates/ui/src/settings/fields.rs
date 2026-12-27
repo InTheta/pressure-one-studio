@@ -213,6 +213,7 @@ pub(super) const FIELDS: &[Field] = &[
     text!("templates_folder", templates_folder),
     text!("nam_models_folder", nam_models_folder),
     text!("irs_folder", irs_folder),
+    text!("splice_folder", splice_folder),
     text!("themes_folder", themes_folder),
     switch!("browser", browser_open),
     choice!("browser_side", browser_side, { Side::Left => "left", Side::Right => "right" }),

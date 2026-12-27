@@ -4,7 +4,17 @@
 use super::*;
 use crate::app::App;
 
-const STEPS: [&str; 4] = ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Review your first draft"];
+const STEPS: [&str; 5] =
+    ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples", "Review your first draft"];
+const SPLICE: usize = 3;
+
+const CODEX: &str = "https://developers.openai.com/codex/cli";
+const CLAUDE: &str = "https://code.claude.com/docs/en/setup";
+const OPENROUTER: &str = "https://openrouter.ai/settings/keys";
+const T3: &str = "https://t3.codes/download";
+const SUNO: &str = "https://suno.com/mcp";
+/// The worker asks Codex for a server of this name.
+const SUNO_ADD: &str = "codex mcp add suno --url https://api.suno.com/mcp";
 
 #[derive(Default)]
 pub(super) struct Guide {
@@ -15,12 +25,37 @@ pub(super) struct Guide {
     suno: Option<Value>,
     copied: Option<bool>,
     example_copied: bool,
+    /// The command copied last.
+    command: Option<&'static str>,
+    splice: super::super::studio::Checklist,
+    open_splice: bool,
 }
 
 fn click(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let response = button_if(ui, label, enabled);
     show_focus(ui, &response);
     response.clicked()
+}
+
+/// A button that opens an official page, and only when it is pressed.
+fn link(ui: &mut Ui, label: &str, url: &str) {
+    let response = button_if(ui, label, true).on_hover_text(url);
+    show_focus(ui, &response);
+    if response.clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+    }
+}
+
+/// The command that asks for an OpenRouter key, for the shell people have on this system.
+fn key_command() -> String {
+    let name = if cfg!(windows) { "pressure-runtime.exe" } else { "pressure-runtime" };
+    let worker = std::env::current_exe().map(|exe| exe.with_file_name(name));
+    let worker = worker.map_or_else(|_| name.to_owned(), |path| path.display().to_string());
+    if cfg!(windows) {
+        format!("& '{}' key", worker.replace('\'', "''"))
+    } else {
+        format!("'{}' key", worker.replace('\'', r"'\''"))
+    }
 }
 
 impl Guide {
@@ -77,14 +112,33 @@ impl Guide {
         self.receive(op, reply);
     }
 
+    /// A command to paste into a terminal, with its Copy button.
+    fn command(&mut self, ui: &mut Ui, label: &'static str, text: &str) {
+        ui.add(egui::Label::new(egui::RichText::new(text).monospace().small()).wrap());
+        if click(ui, label, true) {
+            ui.ctx().copy_text(text.to_owned());
+            self.command = Some(label);
+        }
+        if self.command == Some(label) {
+            ui.small("Copied. Paste it into a terminal.");
+        }
+    }
+
     fn writers(&mut self, ui: &mut Ui) {
         ui.label("One writer is enough. Recording, editing and export work offline.");
-        for (name, setup) in [
-            ("Codex", "Install the Codex CLI and run codex login."),
-            ("Claude Code", "Install Claude Code and run claude auth login with your Claude account."),
+        for (name, setup, get, url) in [
+            ("Codex", "Install the Codex CLI and run codex login.", "Get Codex", CODEX),
+            (
+                "Claude Code",
+                "Install Claude Code and run claude auth login with your Claude account.",
+                "Get Claude Code",
+                CLAUDE,
+            ),
             (
                 "OpenRouter",
-                "Run pressure-runtime key from the app folder. Enter your key only in the secure prompt. Requests can cost credits.",
+                "Create a key, run the command below and paste the key only into its hidden prompt. Requests can cost credits.",
+                "Get an OpenRouter key",
+                OPENROUTER,
             ),
         ] {
             ui.strong(name);
@@ -97,6 +151,10 @@ impl Guide {
                 });
             } else {
                 ui.label(setup);
+                link(ui, get, url);
+                if name == "OpenRouter" {
+                    self.command(ui, "Copy key command", &key_command());
+                }
                 if self.writers.is_some() {
                     ui.small("Sign-in or configuration unverified.");
                 }
@@ -110,12 +168,13 @@ impl Guide {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, access: bool) {
+    fn body(&mut self, ui: &mut Ui, access: bool, splice: &[BrowserItem]) {
         match self.step {
             0 => self.writers(ui),
             1 => {
                 ui.label("Optional. Install the T3 Code command and open a thread. In Generation, choose Draft from one brief, then T3 Code and enter the thread ID.");
                 ui.label("Review before sending. The thread uses its own model, permissions and plan. Paste its JSON reply into the draft form and check it locally.");
+                link(ui, "Get T3 Code", T3);
                 ui.separator();
                 ui.strong("Optional editor access");
                 ui.label(if access {
@@ -138,7 +197,15 @@ impl Guide {
                 }
             }
             2 => {
-                ui.label("Add the Suno MCP server to Codex first. Suno uses its own account, even if another writer drafts your lyrics.");
+                ui.label(
+                    "Suno works through the Codex CLI and its own account, even if another writer drafts your lyrics.",
+                );
+                ui.label("1. Install Codex. 2. Add Suno to it. 3. Sign in to Suno.");
+                ui.horizontal_wrapped(|ui| {
+                    link(ui, "Get Codex", CODEX);
+                    link(ui, "About Suno MCP", SUNO);
+                });
+                self.command(ui, "Copy Suno command", SUNO_ADD);
                 ui.label("Checking reads plan and credit information. Signing in opens the browser. Neither generates music.");
                 ui.horizontal_wrapped(|ui| {
                     if click(ui, "Check Suno plan", self.pending.is_none()) {
@@ -153,6 +220,15 @@ impl Guide {
                         v["message"].as_str().unwrap_or("Suno unavailable. Check the worker and Codex installation."),
                     );
                 }
+            }
+            SPLICE => {
+                self.splice.draw(ui, splice);
+                ui.horizontal_wrapped(|ui| {
+                    self.open_splice = click(ui, "Open Splice in Browser", true);
+                    if click(ui, "Check Splice again", true) {
+                        self.splice.again();
+                    }
+                });
             }
             _ => {
                 ui.label("Open Generation and try this in Draft from one brief.");
@@ -188,6 +264,8 @@ impl App {
             return;
         }
         let arrangement = self.engineer.workspace.view == View::Arrangement;
+        let guide = &self.engineer.workspace.guide;
+        let splice = if guide.open && guide.step == SPLICE { self.splice_plugins() } else { Vec::new() };
         let g = &mut self.engineer.workspace.guide;
         let mut finish = false;
         let mut draft = false;
@@ -229,7 +307,7 @@ impl App {
                         .max_height((room.height() - 185.).clamp(52., 340.))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
-                            g.body(ui, self.settings.agents);
+                            g.body(ui, self.settings.agents, &splice);
                         });
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
@@ -256,16 +334,25 @@ impl App {
                 finish = true;
             }
         }
+        let show_splice = std::mem::take(&mut g.open_splice);
+        finish |= show_splice;
         if finish {
             g.open = false;
             g.step = 0;
             g.copied = None;
             g.example_copied = false;
+            g.command = None;
+            g.splice.again();
             g.suno = None;
             g.writers = None;
             if !self.settings.studio_guide_seen {
                 self.settings.studio_guide_seen = true;
                 self.settings_changed = true;
+            }
+            if show_splice {
+                self.engineer.workspace.view = View::Arrangement;
+                self.set_browser_open(true);
+                self.browser.place = Some(crate::browser::Place::Studio("splice"));
             }
             if draft {
                 self.engineer.studio.reveal_brief = true;
@@ -319,7 +406,7 @@ mod tests {
         h.run();
         h.get_by_label("Set up agents").click();
         h.run();
-        for label in ["Choose a writer", "Use a T3 Code thread", "Connect Suno"] {
+        for label in ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples"] {
             h.get_by_label(label);
             assert!(h.get_by_label("Next").rect().right() <= 290.);
             h.get_by_label("Next").click();
@@ -346,6 +433,45 @@ mod tests {
         h.run();
         assert!(h.query_by_label("Previous account").is_none());
         h.get_by_label("Suno unavailable. Check the worker and Codex installation.");
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+    }
+
+    #[test]
+    fn setup_links_and_commands_act_only_when_pressed() {
+        let mut h = app(740.);
+        h.state_mut().engineer.workspace.guide.open = true;
+        h.run();
+        let sent = |h: &Harness<'_, App>| {
+            let mut out = Vec::new();
+            for command in &h.output().platform_output.commands {
+                match command {
+                    egui::OutputCommand::OpenUrl(open) => out.push(open.url.clone()),
+                    egui::OutputCommand::CopyText(text) => out.push(text.clone()),
+                    _ => {}
+                }
+            }
+            out
+        };
+        let key = key_command();
+        assert!(key.ends_with(" key") && key.contains("pressure-runtime"));
+        for (step, label, wanted) in [
+            (0, "Get Codex", CODEX),
+            (0, "Get Claude Code", CLAUDE),
+            (0, "Get an OpenRouter key", OPENROUTER),
+            (0, "Copy key command", key.as_str()),
+            (1, "Get T3 Code", T3),
+            (2, "About Suno MCP", SUNO),
+            (2, "Copy Suno command", SUNO_ADD),
+        ] {
+            h.state_mut().engineer.workspace.guide.step = step;
+            h.run();
+            assert!(sent(&h).is_empty(), "{label} waits to be pressed");
+            h.get_by_label(label).scroll_to_me();
+            h.run();
+            h.get_by_label(label).click();
+            h.step();
+            assert_eq!(sent(&h), [wanted], "{label}");
+        }
         assert!(h.state().engineer.workspace.guide.pending.is_none());
     }
 

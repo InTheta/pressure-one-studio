@@ -5,6 +5,7 @@
 use super::*;
 use crate::App;
 mod splice;
+pub(in crate::app::pressure) use splice::Checklist;
 
 #[derive(Default)]
 pub(in crate::app::pressure::studio) struct Library {
@@ -198,16 +199,8 @@ impl Studio {
     }
 
     pub(in crate::app) fn load_buttons(&mut self, ui: &mut Ui) {
-        if self.splice_open() {
-            return self.splice_panel(ui);
-        }
         ui.horizontal_wrapped(|ui| {
             self.file_buttons(ui);
-            let r = button(ui, "Splice…").on_hover_text("Downloaded samples, apps and plug-ins from Splice");
-            show_focus(ui, &r);
-            if r.clicked() {
-                self.library.panel = Some(splice::Panel::open(ui.ctx()));
-            }
         });
     }
 

@@ -413,7 +413,8 @@ impl App {
             }
         }
         state.switch_source();
-        let shown = state.studio_source();
+        // Splice has a panel and a folder, no rows from the library worker.
+        let shown = state.studio_source().filter(|source| *source != "splice");
         let changed = e.shown != shown;
         e.shown = shown;
         if shown != Some("suno") {
@@ -509,7 +510,7 @@ impl App {
     }
 
     pub(in crate::app) fn finish_explorer(&mut self, ctx: &Context) {
-        let Some(source) = self.browser.studio_source() else { return };
+        let Some(source) = self.browser.studio_source().filter(|source| *source != "splice") else { return };
         if self.engineer.explorer.shown != Some(source) {
             ctx.request_repaint();
             return;

@@ -98,7 +98,7 @@ The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes 
 
 You can open, edit and export local projects without a Pressure One account. Export remains free offline. The [optional email account](accounts/README.md) is in source and awaits service activation. Connected services still use their own sign-in.
 
-- [Splice](pressure-runtime/splice.md) — In the source build, open **Browser → Collections → Splice…** to search, preview and drag downloaded samples into a project. Choose a folder manually or use the detected Windows installation. Catalogue search, downloads and licensing stay in Splice.
+- [Splice](pressure-runtime/splice.md) — In the source build, open **Browser → Splice** to search, preview and drag downloaded samples into a project. It looks in the usual places on Windows, macOS and Linux, or you choose the folder, and it lists what to install. Catalogue search, downloads and licensing stay in Splice.
 - [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.
 
 ### Next on the roadmap

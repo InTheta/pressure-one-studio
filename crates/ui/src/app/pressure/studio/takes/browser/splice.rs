@@ -5,8 +5,11 @@
 use super::*;
 use std::{path::Path, sync::mpsc};
 
+mod find;
 mod panel;
+mod setup;
 pub(super) use panel::Panel;
+pub(in crate::app::pressure) use setup::Checklist;
 
 // Check before any filesystem access, including environment-derived fallbacks.
 // Windows treats UNC shares and device namespaces as absolute paths too.

@@ -422,6 +422,8 @@ pub(crate) struct StudioRows {
     pub notes: HashMap<String, SongNote>,
     /// The selected song's details show over the list.
     pub details: bool,
+    /// The folder the Splice place opens, once the Browser lists it.
+    pub splice: Option<PathBuf>,
     pub focus: Option<BrowserItem>,
     pub saved: HashMap<Option<&'static str>, SourcePosition>,
 }

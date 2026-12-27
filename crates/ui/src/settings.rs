@@ -510,6 +510,8 @@ pub struct Settings {
     /// ([docs/spec/nam-amp-and-cab.md]); empty for the defaults the app gives.
     pub nam_models_folder: String,
     pub irs_folder: String,
+    /// The folder of samples the Browser's Splice place shows; empty until one is added or chosen.
+    pub splice_folder: String,
     /// Where themes are kept; empty for `themes` in Suhina's data folder. `SUHINA_THEMES` wins
     /// over it.
     pub themes_folder: String,
@@ -665,6 +667,7 @@ impl Default for Settings {
             themes_folder: String::new(),
             data_folder: String::new(),
             irs_folder: String::new(),
+            splice_folder: String::new(),
             browser_open: true,
             browser_side: Side::Left,
             browser_width: BROWSER_WIDTH,

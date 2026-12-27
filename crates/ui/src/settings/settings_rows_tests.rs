@@ -6,7 +6,7 @@ use crate::settings::Settings;
 
 /// Kept in `settings.json` but changed outside the Settings window: the browser, the map window
 /// and the plug-in manager's table as they were left.
-const NOT_IN_THE_WINDOW: [&str; 16] = [
+const NOT_IN_THE_WINDOW: [&str; 18] = [
     "saved_colors",
     "color_window_rect",
     // The piano roll toolbar's Highlight switches it.
@@ -26,6 +26,10 @@ const NOT_IN_THE_WINDOW: [&str; 16] = [
     "plugin_manager_columns",
     "plugin_manager_hidden",
     "plugin_manager_owned_first",
+    // The Browser's Splice place chooses it.
+    "splice_folder",
+    // The setup guide sets it once it was closed.
+    "studio_guide_seen",
 ];
 
 fn saved_keys() -> Vec<String> {

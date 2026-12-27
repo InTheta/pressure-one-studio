@@ -16,6 +16,7 @@ mod jobs;
 mod takes;
 mod waves;
 pub(in crate::app) use context::Context;
+pub(super) use takes::Checklist;
 use takes::{Take, TakeFile};
 
 type TakeImport = (Vec<BrowserItem>, Vec<(u64, SystemTime)>);
