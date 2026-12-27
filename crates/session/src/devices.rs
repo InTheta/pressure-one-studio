@@ -132,7 +132,9 @@ pub(crate) fn load_sample(session: &mut Session, params: &Value) -> Result<Value
         let target = device_path(&channel.devices, params, "device")?;
         let device = device_at(&channel.devices, &target).ok_or("device is missing")?;
         let sdk = device.kind == DeviceKind::Sd && device.sample_file().is_some();
-        if !sdk && !matches!(&device.kind, DeviceKind::Builtin(id) if matches!(id.as_str(), "sampler" | "instrument")) {
+        if !sdk
+            && !matches!(&device.kind, DeviceKind::Builtin(id) if matches!(id.as_str(), "sampler" | "breaklab" | "instrument"))
+        {
             return Err("loadSample needs a Sampler, Instrument or an SDK graph with a sample binding".into());
         }
         if !sdk {
@@ -180,6 +182,11 @@ pub(crate) fn load_sample(session: &mut Session, params: &Value) -> Result<Value
     let fallback = session.player().map_or(session.project().transport.tempo_bpm, |p| p.monitor().tempo_bpm());
     let channel = device_channel(session, params)?;
     let device = device_at_mut(&mut channel.devices, &target).ok_or("device is missing")?;
+    if matches!(&device.kind, DeviceKind::Builtin(id) if id == "breaklab") {
+        device.set_sample_file(&path.display().to_string());
+        device.clear_sample_edits();
+        return Ok(json!({"device":path_value(&target),"path":path.display().to_string(),"frames":audio.frames()}));
+    }
     let bpm = load_sampler_sample(device, &path, &audio, fallback);
     Ok(json!({
         "device": path_value(&target),
@@ -210,8 +217,8 @@ pub(crate) fn set_sample_slices(session: &mut Session, params: &Value) -> Result
     let channel = device_channel(session, params)?;
     let path = device_path(&channel.devices, params, "device")?;
     let device = device_at_mut(&mut channel.devices, &path).ok_or("device is missing")?;
-    if !matches!(&device.kind, DeviceKind::Builtin(id) if id == "sampler") {
-        return Err("slice editing needs a Sampler instrument".into());
+    if !matches!(&device.kind, DeviceKind::Builtin(id) if matches!(id.as_str(),"sampler" | "breaklab")) {
+        return Err("slice editing needs a Sampler or BreakLab instrument".into());
     }
     device.set_sample_slices(&points)?;
     if let Some(edits) = device.sample_edit_data().and_then(suhina_device_api::sample_edits::SampleEdits::decode) {
@@ -236,20 +243,19 @@ pub(crate) fn edit_sample_slice(session: &mut Session, params: &Value) -> Result
     };
     let channel = device_channel(session, params)?;
     let path = device_path(&channel.devices, params, "device")?;
-    // A slice edit switches playback to Slices (`mode` 2): a `mode` a macro maps keeps the
-    // macro's value, so the edit is refused unless the mode already is Slices.
-    if device_at(&channel.devices, &path).is_some_and(|d| {
-        matches!(&d.kind, DeviceKind::Builtin(id) if id == "sampler")
-            && d.params.iter().find(|p| p.id == "mode").is_none_or(|p| p.value != 2.)
-    }) {
-        crate::macros::refuse_direct_write(&channel.devices, &path, &["mode"], "device.editSampleSlice")?;
+    // Sampler and BreakLab have different selectors for slice playback.
+    let stored = device_at(&channel.devices, &path).ok_or("device is missing")?;
+    let (selector, slices, default_method) = match &stored.kind {
+        DeviceKind::Builtin(id) if id == "sampler" => ("mode", 2., 0.),
+        DeviceKind::Builtin(id) if id == "breaklab" => ("playback", 3., 2.),
+        _ => return Err("slice editing needs a Sampler or BreakLab instrument".into()),
+    };
+    if stored.params.iter().find(|p| p.id == selector).is_none_or(|p| p.value != slices) {
+        crate::macros::refuse_direct_write(&channel.devices, &path, &[selector], "device.editSampleSlice")?;
     }
     let device = device_at_mut(&mut channel.devices, &path).ok_or("device is missing")?;
-    if !matches!(&device.kind, DeviceKind::Builtin(id) if id == "sampler") {
-        return Err("slice editing needs a Sampler instrument".into());
-    }
     let value = |id: &str, default| device.params.iter().find(|p| p.id == id).map_or(default, |p| p.value);
-    let method = value("slice_by", 0.) as u8;
+    let method = value("slice_by", default_method) as u8;
     let trim = (value("start", 0.), value("end", 1.));
     let existing = match device.sample_edit_data() {
         Some(bytes) => SampleEdits::decode(bytes).ok_or("unsupported or malformed source corrections")?,
@@ -303,10 +309,10 @@ pub(crate) fn edit_sample_slice(session: &mut Session, params: &Value) -> Result
     }
     let edits = SampleEdits::new(pins, suppressed)?;
     device.set_sample_edit_data(edits.encode())?;
-    if let Some(mode) = device.params.iter_mut().find(|p| p.id == "mode") {
-        mode.value = 2.;
+    if let Some(mode) = device.params.iter_mut().find(|p| p.id == selector) {
+        mode.value = slices;
     } else {
-        device.params.push(DeviceParam::new("mode", 2.));
+        device.params.push(DeviceParam::new(selector, slices));
     }
     Ok(json!({"pins":edits.pins(), "suppressed":edits.suppressed()}))
 }

@@ -1184,7 +1184,7 @@ impl App {
                 };
                 for (path, device) in suhina_engine::model::walk_devices(&channel.devices) {
                     if device.sample_file().is_none()
-                        && !matches!(&device.kind, suhina_engine::model::DeviceKind::Builtin(id) if matches!(id.as_str(), "sampler" | "instrument"))
+                        && !matches!(&device.kind, suhina_engine::model::DeviceKind::Builtin(id) if matches!(id.as_str(), "sampler" | "breaklab" | "instrument"))
                     {
                         continue;
                     }

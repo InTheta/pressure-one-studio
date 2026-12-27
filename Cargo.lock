@@ -6614,6 +6614,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-airlift"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-api"
 version = "0.0.1"
 
@@ -6622,6 +6630,15 @@ name = "suhina-device-auto-pan"
 version = "0.0.1"
 dependencies = [
  "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
+name = "suhina-device-breaklab"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-device-sdk",
  "suhina-dsp",
 ]
 
@@ -6768,8 +6785,10 @@ dependencies = [
  "hound",
  "nam-rs",
  "serde_json",
+ "suhina-device-airlift",
  "suhina-device-api",
  "suhina-device-auto-pan",
+ "suhina-device-breaklab",
  "suhina-device-compressor",
  "suhina-device-delay",
  "suhina-device-dj-eq",

@@ -384,7 +384,8 @@ fn sample_waveform(
         Rect::from_min_max(bounds.min + Vec2::new(6., 4.), bounds.max - Vec2::new(6., 4.))
     };
     let value = |id: &str| parameters.iter().find(|p| p.id == id).map_or(0., |p| p.value) as f32;
-    let edit_loop = value("mode") == 0. && value("playback") == 2.;
+    let breaklab = parameters.iter().any(|p| p.id == "step_01") && parameters.iter().any(|p| p.id == "roll_01");
+    let edit_loop = !breaklab && value("mode") == 0. && value("playback") == 2.;
     let active_start = f64::from(value(if edit_loop { "loop_start" } else { "start" }));
     let active_end = f64::from(value(if edit_loop { "loop_end" } else { "end" }));
     // Where a boundary can be moved to, kept off the edges: the values here are rounded to f32.
@@ -416,13 +417,18 @@ fn sample_waveform(
             points.dedup();
             Arc::from(points)
         });
-    let correction_mode = value("mode") == 2.;
+    let correction_mode = value("mode") == 2. || (breaklab && slicing);
     let edits = ui
         .ctx()
         .data(|d| d.get_temp::<Arc<suhina_device_api::sample_edits::SampleEdits>>(source_id.with("slice-edits")));
     let params: Vec<_> = suhina_device_sdk::sample_instrument::PARAMS
         .iter()
-        .map(|p| parameters.iter().find(|v| v.id == p.id).map_or(p.default, |v| v.value))
+        .map(|p| {
+            if breaklab && p.id == "mode" {
+                return 0.;
+            }
+            parameters.iter().find(|v| v.id == p.id).map_or(p.default, |v| v.value)
+        })
         .collect();
     let mut automatic_points = Vec::new();
     if slicing && let Some(source) = &source {
