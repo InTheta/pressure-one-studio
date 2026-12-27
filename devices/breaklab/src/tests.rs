@@ -458,3 +458,17 @@ fn groove_anchors_pitch_and_live_roll_override() {
         assert_eq!(s.readouts().unwrap()[0], 4.);
     }
 }
+
+#[test]
+fn releasing_a_waveform_preview_never_cuts_a_replacement_performance_key() {
+    let mut s = sample();
+    s.set_param(Sensitivity as usize, 1.);
+    for key in 60..=63 {
+        assert!(SampleSource::audition_slice(&mut s, usize::from(key - 36), 1., 120.));
+        assert!(s.voice.audition && !s.voice.pattern);
+        play(&mut s, key);
+        SampleSource::release_slice(&mut s);
+        assert!(s.voice.active && s.voice.pattern && !s.voice.audition);
+        assert!(render(&mut s, 100).iter().any(|v| *v != 0.));
+    }
+}

@@ -4211,3 +4211,95 @@ fn a_mapped_sample_marker_sends_nothing_and_unmaps() {
     assert_eq!(unmap.len(), 1, "{:?}", harness.state());
     assert_eq!(unmap[0].params["param"], "start");
 }
+
+#[test]
+fn breaklab_waveform_audition_reaches_only_the_clicked_slice_and_releases_it() {
+    use suhina_engine::model::{Channel, ChannelId, ContentKinds, Project, Track};
+    use suhina_session::{Player, Session};
+    let panel = suhina_device_registry::panel("breaklab").unwrap();
+    let parameters: Vec<_> = panel
+        .parameters
+        .iter()
+        .map(|p| GraphParameter::new(p, if p.id == "sensitivity" { 1. } else { p.default }))
+        .collect();
+    for index in 23..=28 {
+        let mut setup = Session::new(Project {
+            tracks: vec![Track {
+                content: ContentKinds { notes: true, audio: false },
+                channel: Some(ChannelId(1)),
+                ..Track::new(TrackId(1), "Slices")
+            }],
+            channels: vec![Channel::new(ChannelId(1), "Slices")],
+            ..Project::default()
+        });
+        setup.execute("device.add", &json!({"track":1,"id":"breaklab"})).unwrap();
+        setup.execute("device.setParam", &json!({"track":1,"device":0,"param":"sensitivity","value":1.})).unwrap();
+        let mut project = setup.project().clone();
+        project.channels[0].devices[0].set_sample_file("fixture.wav");
+        // Silence everywhere except the requested slice. A pattern starts at slice one.
+        let mut samples = vec![0.; 32 * 4096];
+        samples[index * 4096..(index + 1) * 4096].fill(0.5);
+        let source = Arc::new(suhina_engine::AudioData { sample_rate: 48000, channels: 1, samples });
+        let mut pool = suhina_engine::AudioPool::default();
+        pool.files.insert("fixture.wav".into(), source.clone());
+        let mut renderer = suhina_engine::Renderer::stopped(&project, &pool, 48000, suhina_session::devices()).unwrap();
+        let mut session = Session::new(project);
+        session.set_audio(pool);
+        session.attach_player(Player::new(renderer.controller(), None));
+        let ctx = egui::Context::default();
+        ctx.data_mut(|data| data.insert_temp(sample_source_id(TrackId(1), 0), source));
+        let pos = Pos2::new(6. + (index as f32 + 0.5) * 24., 40.);
+        let mut actions = Vec::new();
+        for (time, press) in [(0., None), (0.05, Some(true)), (0.1, Some(false)), (0.4, None)] {
+            let mut events = vec![egui::Event::PointerMoved(pos)];
+            if let Some(pressed) = press {
+                events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+            }
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 160.))),
+                    ..Default::default()
+                },
+                |ui| {
+                    crate::kit::theme::install(ui.ctx());
+                    let _frame = crate::kit::native_css::frame(ui);
+                    finish_sample_audition(ui.ctx(), None, &mut actions);
+                    sample_waveform(
+                        ui,
+                        Rect::from_min_size(Pos2::ZERO, Vec2::new(780., 110.)),
+                        &parameters,
+                        TrackId(1),
+                        &crate::detail::detail_view::DeviceAt(vec![0]),
+                        0,
+                        &[],
+                        json!(0),
+                        &mut actions,
+                        false,
+                        None,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+        }
+        assert_eq!(actions.iter().map(|a| a.id).collect::<Vec<_>>(), ["preview.sliceOn", "preview.sliceOff"]);
+        assert_eq!(actions[0].params["slice"], index);
+        assert_eq!(actions[0].params["token"], actions[1].params["token"]);
+        session.execute(actions[0].id, &actions[0].params).unwrap();
+        let mut block = [0.; 1024];
+        renderer.process(&mut block);
+        assert!(block[800].abs() > 0.01, "slice {} was silent", index + 1);
+        session.execute("preview.sliceOff", &json!({"track":1,"token":999999})).unwrap();
+        renderer.process(&mut block);
+        assert!(block[800].abs() > 0.01);
+        session.execute(actions[1].id, &actions[1].params).unwrap();
+        renderer.process(&mut block);
+        assert!(block[800..].iter().all(|v| v.abs() < 1e-5));
+    }
+}

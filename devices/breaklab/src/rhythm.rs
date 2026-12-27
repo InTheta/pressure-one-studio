@@ -139,6 +139,7 @@ impl BreakLab {
         self.voice = Voice {
             active: true,
             one_shot: true,
+            audition: true,
             velocity: f64::from(velocity.min(1.)),
             lo: lo.round(),
             hi: hi.round(),

@@ -99,6 +99,16 @@ impl Voice {
     }
 }
 impl SampleSource for BreakLab {
+    fn audition_slice(&mut self, index: usize, velocity: f32, tempo: f64) -> bool {
+        self.set_context(&ProcessContext { tempo, ..Default::default() });
+        BreakLab::audition_slice(self, index, velocity)
+    }
+    fn release_slice(&mut self) {
+        if self.voice.audition {
+            self.stop();
+        }
+    }
+
     fn load_sample_edits(&mut self, edits: Option<Arc<SampleEdits>>) {
         self.source.edits = edits
     }

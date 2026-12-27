@@ -1210,6 +1210,34 @@ impl Controller {
         self.preview.send(crate::preview::PreviewCommand::Release { key })
     }
 
+    /// Start a slice on a specific instrument without synthesizing a performance note.
+    pub fn preview_slice(
+        &mut self,
+        track: TrackId,
+        path: &[usize],
+        index: usize,
+        velocity: f32,
+        tempo: f64,
+        token: u64,
+    ) -> Result<(), crate::ControlError> {
+        let mut target = crate::preview::SliceTarget {
+            track,
+            path: [0; 1 + 2 * suhina_model::MAX_DEVICE_GROUP_DEPTH],
+            len: path.len(),
+            token,
+        };
+        let Some(dst) = target.path.get_mut(..path.len()) else {
+            return Err(crate::ControlError::NeedsGraph("slice path"));
+        };
+        dst.copy_from_slice(path);
+        self.preview.send(crate::preview::PreviewCommand::Slice { target, index, velocity, tempo })
+    }
+
+    /// Ignore a delayed timer for a previous preview.
+    pub fn release_slice(&mut self, track: TrackId, token: u64) -> Result<(), crate::ControlError> {
+        self.preview.send(crate::preview::PreviewCommand::ReleaseSlice { track, token })
+    }
+
     /// A fallback instrument for [`crate::preview_notes`]: the device factory's preview
     /// instrument, made at the renderer's rate.
     pub fn preview_instrument(&self) -> Option<Box<dyn suhina_device_api::Device>> {

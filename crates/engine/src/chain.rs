@@ -520,6 +520,24 @@ impl Chain {
         crate::group::visit_readouts(&self.slots, &self.positions, crate::meters::READOUT_PATH, visit);
     }
 
+    /// Follow the stored device path, skipping disabled slots just as the graph builder does.
+    pub(crate) fn preview_source(&mut self, path: &[usize]) -> Option<&mut dyn suhina_device_api::SampleSource> {
+        let (&first, mut rest) = path.split_first()?;
+        let index = self.slot_of(first)?;
+        let mut slot = self.slots.get_mut(index)?;
+        while let [branch, position, tail @ ..] = rest {
+            let DeviceSlot::Group(group) = slot else { return None };
+            let run = group.branch_or_return_mut(*branch)?;
+            let index = run.positions.iter().position(|p| p == position)?;
+            slot = run.slots.get_mut(index)?;
+            rest = tail;
+        }
+        match slot {
+            DeviceSlot::Device(device) if rest.is_empty() => device.samples(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn sample_positions(&self) -> Option<(usize, [Option<f32>; 32])> {
         self.slots.iter().zip(&self.positions).find_map(|(slot, &position)| match slot {
             DeviceSlot::Device(device) => {

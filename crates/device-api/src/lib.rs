@@ -755,6 +755,14 @@ pub const MAX_LIVE_RESPONSE: usize = 1280;
 /// corrections off the audio thread, and reads where its voices are. Only a sample instrument
 /// implements it ([`Device::samples`]), so every other device carries none of it (#764 › 9).
 pub trait SampleSource {
+    /// Start an indexed waveform preview on the audio thread, independently of MIDI.
+    fn audition_slice(&mut self, index: usize, velocity: f32, tempo: f64) -> bool {
+        let _ = (index, velocity, tempo);
+        false
+    }
+    /// End only the waveform voice, never a note that has since replaced it.
+    fn release_slice(&mut self) {}
+
     /// Current normalized sample read position, when a sample voice is active.
     fn sample_position(&self) -> Option<f32> {
         None

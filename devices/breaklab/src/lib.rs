@@ -42,6 +42,7 @@ struct Voice {
     age: f64,
     pattern: bool,
     one_shot: bool,
+    audition: bool,
     looping: bool,
 }
 

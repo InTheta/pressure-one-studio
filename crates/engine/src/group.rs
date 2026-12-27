@@ -299,7 +299,7 @@ fn sends_of(branch: &suhina_model::Branch, sample_rate: u32) -> [Smoothed; suhin
 pub(crate) struct BranchRun {
     pub(crate) slots: Vec<DeviceSlot>,
     /// Each slot's device in the stored branch: one that cannot run has no slot.
-    positions: Vec<usize>,
+    pub(crate) positions: Vec<usize>,
     /// Each slot's watch key ([`crate::spectrum::device_key`] of its path on the channel), for
     /// the analyser of a device inside the group.
     keys: Vec<usize>,
@@ -906,7 +906,7 @@ impl GroupSlot {
 
     /// The running pad (or ordinary group branch) or shared return at `branch`: a drum kit's
     /// returns are addressed as `MAX_DRUM_PADS + return_index`, as in device paths.
-    fn branch_or_return_mut(&mut self, branch: usize) -> Option<&mut BranchRun> {
+    pub(crate) fn branch_or_return_mut(&mut self, branch: usize) -> Option<&mut BranchRun> {
         if branch < suhina_model::MAX_DRUM_PADS {
             self.branches.get_mut(branch)
         } else {

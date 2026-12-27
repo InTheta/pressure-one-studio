@@ -201,6 +201,20 @@ fn remember_keyboard_owner(response: &egui::Response) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Audition {
+    Key(u8),
+    Slice(u64),
+}
+impl Audition {
+    fn release(self, track: TrackId) -> Action {
+        match self {
+            Self::Key(key) => Action::new("preview.noteOff", json!({"track":track.0,"key":key})),
+            Self::Slice(token) => Action::new("preview.sliceOff", json!({"track":track.0,"token":token})),
+        }
+    }
+}
+
 pub(crate) fn finish_sample_audition(
     ctx: &egui::Context,
     project: Option<suhina_session::ProjectId>,
@@ -214,14 +228,14 @@ pub(crate) fn finish_sample_audition(
     });
     if changed_project {
         // Switching project closes the old player; never release a note on the new one.
-        ctx.data_mut(|data| data.remove::<(TrackId, u8, f64)>(id));
+        ctx.data_mut(|data| data.remove::<(TrackId, Audition, f64)>(id));
         return;
     }
-    if let Some((track, key, until)) = ctx.data(|d| d.get_temp::<(TrackId, u8, f64)>(id)) {
+    if let Some((track, key, until)) = ctx.data(|d| d.get_temp::<(TrackId, Audition, f64)>(id)) {
         let now = ctx.input(|i| i.time);
         if now >= until {
-            actions.push(Action::new("preview.noteOff", json!({"track":track.0,"key":key})));
-            ctx.data_mut(|d| d.remove::<(TrackId, u8, f64)>(id));
+            actions.push(key.release(track));
+            ctx.data_mut(|d| d.remove::<(TrackId, Audition, f64)>(id));
         } else {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64((until - now).min(0.25)));
         }
@@ -328,12 +342,12 @@ fn clock(seconds: f64) -> String {
 }
 
 /// Plays a slice's note for a moment, as a click on the slice does.
-fn audition(ui: &egui::Ui, actions: &mut Vec<Action>, track: TrackId, key: u8) {
+fn audition(ui: &egui::Ui, actions: &mut Vec<Action>, track: TrackId, key: Audition, on: Action) {
     let id = egui::Id::unique("sample-audition");
-    if let Some((track, key, _)) = ui.ctx().data(|d| d.get_temp::<(TrackId, u8, f64)>(id)) {
-        actions.push(Action::new("preview.noteOff", json!({"track":track.0,"key":key})));
+    if let Some((track, key, _)) = ui.ctx().data(|d| d.get_temp::<(TrackId, Audition, f64)>(id)) {
+        actions.push(key.release(track));
     }
-    actions.push(Action::new("preview.noteOn", json!({"track":track.0,"key":key,"velocity":100})));
+    actions.push(on);
     let until = ui.input(|i| i.time) + 0.25;
     ui.ctx().data_mut(|d| d.insert_temp(id, (track, key, until)));
 }
@@ -529,12 +543,19 @@ fn sample_waveform(
         manual_points.iter().filter(|point| **point > active_start && **point <= selection_start).count();
     let selected_key =
         (value("root") as usize).checked_add(selected_index).filter(|key| *key <= 127).map(|key| key as u8);
-    // A click on a slice picks it and plays it.
-    if slicing
-        && response.clicked()
-        && let Some(key) = selected_key
-    {
-        audition(ui, actions, track, key);
+    if slicing && response.clicked() {
+        if breaklab {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let token = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let on = Action::new(
+                "preview.sliceOn",
+                json!({"track":track.0,"device":address,"slice":selected_index,"token":token,"velocity":100}),
+            );
+            audition(ui, actions, track, Audition::Slice(token), on);
+        } else if let Some(key) = selected_key {
+            let on = Action::new("preview.noteOn", json!({"track":track.0,"key":key,"velocity":100}));
+            audition(ui, actions, track, Audition::Key(key), on);
+        }
     }
     let hovered = ui.input(|i| i.pointer.hover_pos()).filter(|p| field.intersect(visible).contains(*p));
     if let Some(pointer) = hovered {
@@ -570,7 +591,9 @@ fn sample_waveform(
     ui.ctx().data_mut(|d| d.insert_temp(pan_id, panning));
     response.context_menu(|ui| {
         if slicing {
-            if let Some(key) = selected_key {
+            if breaklab && selected_key.is_none_or(|key| (60..=63).contains(&key)) {
+                menu::heading(ui, &format!("Slice {}", selected_index + 1));
+            } else if let Some(key) = selected_key {
                 let name = crate::interaction::key_name::key_name(key);
                 menu::heading(ui, &format!("Slice {} · {name} (MIDI {key})", selected_index + 1));
             }

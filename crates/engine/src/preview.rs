@@ -51,8 +51,32 @@ pub struct PreviewNotes {
     pub length: u64,
 }
 
+/// Fixed-size address so receiving or retiring a preview cannot free path storage.
+#[derive(Clone, Copy)]
+pub(crate) struct SliceTarget {
+    pub track: TrackId,
+    pub path: [usize; 1 + 2 * suhina_model::MAX_DEVICE_GROUP_DEPTH],
+    pub len: usize,
+    pub token: u64,
+}
+impl SliceTarget {
+    fn source(self, chains: &mut [Chain]) -> Option<&mut dyn suhina_device_api::SampleSource> {
+        chains.iter_mut().find(|c| c.track == self.track)?.preview_source(self.path.get(..self.len)?)
+    }
+}
+
 /// What the controller asks the preview voice to do.
 pub(crate) enum PreviewCommand {
+    Slice {
+        target: SliceTarget,
+        index: usize,
+        velocity: f32,
+        tempo: f64,
+    },
+    ReleaseSlice {
+        track: TrackId,
+        token: u64,
+    },
     Sample {
         data: Arc<AudioData>,
         from: f64,
@@ -200,6 +224,7 @@ pub(crate) struct Preview {
     /// A command taken but not applied because the retired queue had no room for what it
     /// replaces.
     waiting: Option<PreviewCommand>,
+    slice: Option<SliceTarget>,
     sample: Option<SamplePlay>,
     notes: Option<NotesPlay>,
     /// The last fallback instrument, fading out.
@@ -232,6 +257,7 @@ impl Preview {
             while commands.pop().is_ok() {}
         }
         self.waiting = None;
+        self.slice = None;
         self.sample = None;
         self.notes = None;
         self.tail = None;
@@ -243,6 +269,7 @@ impl Preview {
             commands: None,
             retired: None,
             waiting: None,
+            slice: None,
             sample: None,
             notes: None,
             tail: None,
@@ -264,7 +291,7 @@ impl Preview {
     }
 
     pub(crate) fn playing(&self) -> bool {
-        self.sample.is_some() || self.notes.is_some()
+        self.slice.is_some() || self.sample.is_some() || self.notes.is_some()
     }
 
     /// Applies the commands that have arrived. A command waits while the retired queue has no
@@ -301,6 +328,19 @@ impl Preview {
                 continue;
             }
             match command {
+                PreviewCommand::Slice { target, index, velocity, tempo } => {
+                    self.stop(chains, 0);
+                    if target.source(chains).is_some_and(|s| s.audition_slice(index, velocity, tempo)) {
+                        self.slice = Some(target);
+                        self.monitor.started.fetch_add(1, Ordering::Relaxed);
+                        self.monitor.playing.store(true, Ordering::Relaxed);
+                    }
+                }
+                PreviewCommand::ReleaseSlice { track, token } => {
+                    if self.slice.is_some_and(|s| s.track == track && s.token == token) {
+                        self.stop(chains, 0);
+                    }
+                }
                 PreviewCommand::Sample { data, from, gain } => {
                     self.stop(chains, 0);
                     let rate = f64::from(data.sample_rate.max(1));
@@ -417,6 +457,9 @@ impl Preview {
     /// Stops whatever plays, releasing its held notes at `frame` of the block, and sends it
     /// back. Only called when the retired queue has room for [`RETIRED_AT_ONCE`].
     fn stop(&mut self, chains: &mut [Chain], frame: usize) {
+        if let Some(source) = self.slice.take().and_then(|s| s.source(chains)) {
+            source.release_slice();
+        }
         if let Some(sample) = self.sample.take()
             && let Some(retired) = self.retired.as_mut()
         {
