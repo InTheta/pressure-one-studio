@@ -63,6 +63,8 @@ One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading pe
 
 The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
+- **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
+- **[Pressure One Mobile](accounts/MOBILE.md) (deployment pending).** Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Cloud mixes support up to eight 16-bit PCM WAV stems and 10 MiB total per mix. Native desktop sessions, plug-ins and automation stay on desktop.
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **Appearance.** Choose Pressure Night for a darker workspace. The editor keeps the existing theme by default.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
