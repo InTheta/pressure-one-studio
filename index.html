@@ -160,8 +160,8 @@
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
 <h3>Pressure Night theme &amp; Device SDK</h3>
-<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. Explore 34 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
-<div class="cap-meta">Beta 2 · 20 devices / Source · 34 devices</div>
+<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. Explore 45 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">Beta 2 · 20 devices / Source · 45 devices</div>
 </article>
 </div>
 <div class="measured">
@@ -188,7 +188,7 @@
 <span class="cap-kicker">Compressor &amp; Multiband</span>
 <h3>Hold the peaks, lift the quiet parts</h3>
 <p>Key the Compressor from a kick to make room in the bass. Multiband splits the sound three ways, with separate upward and downward stages in every band.</p>
-<div class="cap-meta">Beta 2 · Multiband sidechain is planned</div>
+<div class="cap-meta">Beta 2 · External Multiband sidechain in source</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">Stereo Imager &amp; Bass Control</span>
@@ -209,6 +209,24 @@
 <div class="cap-meta">Source · Beta 2 has a sample-peak Limiter</div>
 </article>
 <article class="cap">
+<span class="cap-kicker">Six-Band Dynamics</span>
+<h3>Duck the bass from a kick</h3>
+<p>Choose what each detector hears independently of what it changes. Route the kick as a sidechain, narrow its trigger range and set up to 20 ms of lookahead.</p>
+<div class="cap-meta">Source · Six stereo-linked bands</div>
+</article>
+<article class="cap">
+<span class="cap-kicker">Match EQ &amp; Spectral Balance</span>
+<h3>Follow a reference</h3>
+<p>Match broad tonal balance from a reference playing on a second track, or steer five bands toward a target slope. Clarity helps with low-mid buildup.</p>
+<div class="cap-meta">Source · Adjustable response and range</div>
+</article>
+<article class="cap">
+<span class="cap-kicker">Harmonics &amp; vintage effects</span>
+<h3>Shape the attack and colour</h3>
+<p>Bring out surviving attacks with Unlimiter. Add saturation by band with Exciter, or try Vintage Tape, Compressor, EQ and Limiter on a bus.</p>
+<div class="cap-meta">Source · Compare at matched loudness</div>
+</article>
+<article class="cap">
 <span class="cap-kicker">Mastering review</span>
 <h3>Hear a proposal before you keep it</h3>
 <p>Codex or Claude Code can suggest settings from measurements of your mix. Compare both versions at matched loudness, try a blind test, then apply the change as one undo step.</p>
@@ -217,7 +235,7 @@
 </div>
 <div class="splitter" id="stems">
 <div><h3>Pull a finished recording apart</h3>
-<p>Turn one audio clip into <b>Drums, Bass, Other</b> and <b>Vocals</b> on their own aligned tracks. It runs on your processor, so the audio stays on your computer.</p>
+<p>Turn one audio clip into <b>Drums, Bass, Other</b> and <b>Vocals</b> on their own aligned tracks. Enable <b>Stem EQ &amp; Rebalance</b> to set each track’s level, lows, mids and highs. The split runs locally and the controls remain editable.</p>
 <p class="cap-meta">Source build · Not in the beta 2 download</p></div>
 <ol>
 <li><strong>Add the model once</strong>Download the <a href="https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx">supported HTDemucs file</a> (166 MB) and install it under <b>Options → Separation models…</b> Pressure One checks the file before using it.</li>
@@ -232,8 +250,8 @@
 <div class="table"><table aria-label="Mixing and mastering jobs in Pressure One, Ozone 12 and FabFilter">
 <thead><tr><th scope="col">Job</th><th scope="col">Pressure One</th><th scope="col"><a href="https://docs.izotope.com/ozone12/en/index-en.html">iZotope Ozone 12</a></th><th scope="col"><a href="https://www.fabfilter.com/products">FabFilter</a></th></tr></thead>
 <tbody>
-<tr><th scope="row">Tame a harsh resonance</th><td>EQ with Dynamic and Spectral bands. It cannot match the tone of a reference track.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamic-eq.html">Dynamic EQ</a>, or <a href="https://docs.izotope.com/ozone12/en/stabilizer.html">Stabilizer</a> to correct tone adaptively. <a href="https://docs.izotope.com/ozone12/en/match-eq.html">Match EQ</a> follows a reference.</td><td><a href="https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in">Pro-Q 4</a> has dynamic and spectral bands, plus EQ Match.</td></tr>
-<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. No linear-phase mode or sidechain yet.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
+<tr><th scope="row">Tame a harsh resonance</th><td>Dynamic and Spectral EQ. In source, Match EQ follows a sidechain reference across five broad bands.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamic-eq.html">Dynamic EQ</a>, or <a href="https://docs.izotope.com/ozone12/en/stabilizer.html">Stabilizer</a> to correct tone adaptively. <a href="https://docs.izotope.com/ozone12/en/match-eq.html">Match EQ</a> follows a reference.</td><td><a href="https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in">Pro-Q 4</a> has dynamic and spectral bands, plus EQ Match.</td></tr>
+<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. Source also has Six-Band Dynamics with separate detector ranges and up to 20 ms lookahead. No linear-phase mode.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
 <tr><th scope="row">Adjust width and lows</th><td>Stereo Imager has three bands and Bass Mono. Bass Control turns down loud lows. Neither shows a live meter.</td><td><a href="https://docs.izotope.com/ozone12/en/imager.html">Imager</a> has up to four bands. <a href="https://docs.izotope.com/ozone12/en/bass-control.html">Bass Control</a> covers balance, punch, sustain and peaks.</td><td>No dedicated imager listed. Pro-Q 4 can EQ the sides, and Pro-MB can process mid or side only.</td></tr>
 <tr><th scope="row">Soften S sounds</th><td>De-Esser works in one band you tune by ear. It does not recognize speech.</td><td>No module named as a de-esser. <a href="https://docs.izotope.com/ozone12/en/spectral-shaper.html">Spectral Shaper</a> reduces problem frequencies.</td><td><a href="https://www.fabfilter.com/products/pro-ds-de-esser-plug-in">Pro-DS</a> has vocal detection, look-ahead and split-band processing.</td></tr>
 <tr><th scope="row">Limit the final level</th><td>True Peak Maximizer has one limiting method, with release and soft-clip controls.</td><td><a href="https://docs.izotope.com/ozone12/en/maximizer.html">Maximizer</a> offers several IRC modes, a True Peak option and gain learned from a LUFS target.</td><td><a href="https://www.fabfilter.com/products/pro-l-2-limiter-plug-in">Pro-L 2</a> has eight algorithms, true peak limiting, loudness metering and dithering.</td></tr>
@@ -267,7 +285,7 @@
 <tr><th scope="row">Built-in assistant</th><td>Choose Codex, Claude Code or OpenRouter in the Agents panel. Approve each editing task.</td><td>No built-in chat editor identified in Live 12 Standard. <a href="https://claude.com/connectors/ableton-knowledge">Ableton Knowledge</a> searches documentation.</td><td>Ask <a href="https://support.splice.com/en/articles/17907403-how-do-i-use-rheo-in-create">Rheo</a> by voice or text to lower the bass or add delay to a vocal.</td><td>Use <a href="https://help.suno.com/en/articles/13670529">Chat</a> to arrange sections, generate clips or design effects.</td></tr>
 <tr><th scope="row">Control the session from an AI client</th><td>Connect an external MCP client to the editor’s built-in server to inspect and edit the open project.</td><td><a href="https://github.com/hidingwill/AbletonBridge">AbletonBridge</a> by hidingwill connects Claude to Live through a community MCP server and Remote Script on Windows and macOS.</td><td><a href="https://claude.com/connectors/splice">Splice MCP</a> finds sounds and builds stacks. Control of an open Create project is undocumented.</td><td><a href="https://suno.com/mcp">Suno MCP</a> creates and remixes songs in your library. Control of an open Studio timeline is undocumented.</td></tr>
 <tr><th scope="row">Target a specific part</th><td>Right-click a track, device, clip or automation lane. Focus restricts edits to the target. Clip and range edits toggle clips on or off. Moving an automation point at a range edge can change the curve just outside it.</td><td>AbletonBridge exposes track, clip, device and automation tools. The external client chooses which tools to call.</td><td>Rheo shows the selected tracks, clips, sections, effects or pads above the prompt.</td><td>Studio 2.1 suggests <a href="https://suno.com/blog/studio-2-1">Actions</a> based on the current timeline selection.</td></tr>
-<tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, search your library and import available audio or stems.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
+<tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, browse your songs and import available audio or stems. The source build can preview cached or already unlocked MP3s.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
 <tr><th scope="row">Find Splice samples</th><td>Audition WAVs already synced to a local folder. Catalog search and licensing stay in Splice.</td><td>Live 12.3+ includes <a href="https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ">Splice search, preview and licensing</a>. Search with Sound recommends samples from your audio.</td><td>Ask Rheo to search the catalog. Create matches samples to the project’s key and tempo.</td><td>No integrated Splice catalog documented. Import your licensed audio files.</td></tr>
 <tr><th scope="row">Move a project into Live</th><td>Export tracks as WAV. Pressure One reads supported parts of a Live Set but cannot save one. The Windows listener check does not transfer audio.</td><td>Open the original <code>.als</code> Set. Use Collect All and Save to gather referenced samples.</td><td><a href="https://support.splice.com/en/articles/17907968-how-do-i-export-my-create-project-to-ableton-live">Export a Live Set</a> with clips, MIDI and automation on a paid plan. Requires Live 12+, or 12.2+ for Create’s new Auto Filter.</td><td><a href="https://help.suno.com/en/articles/13925249">Export WAV stems</a> from Studio and import them into Live.</td></tr>
 <tr><th scope="row">Split a recording</th><td>Split by frequency offline, or supply a compatible local ONNX model to separate sources. No weights bundled.</td><td><a href='https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ'>Native separation requires Suite 12.3+</a>. Standard can mix imported stems.</td><td><a href='https://support.splice.com/en/articles/18233829-how-does-create-use-ai'>Stem Separation</a> isolates vocals, drums, bass and melodic parts.</td><td>Split a clip into aligned tracks with Advanced Split or extract an instrument.</td></tr>
@@ -296,7 +314,7 @@
 <li><strong>BreakLab &amp; AirLift</strong>Chop a loop into a 16-step pattern, change the speed of individual slices and add reverse swells or flutter.</li>
 <li><strong>Create &amp; Visuals</strong>Draft lyrics and styles, choose image or video settings from the Suno catalog and review the price before generation. Live generation still needs testing.</li>
 <li><strong>Playback review</strong>Check for overloads after stopping. Preview a phrase around a marker in a recorded set before making an edit.</li>
-<li><strong>Mastering checks</strong>Seven new effects, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
+<li><strong>Mastering checks</strong>Qualify the native mastering chain, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
 <li><strong>Agents, MCP &amp; threads</strong>Right-click a track, device, arrangement clip or automation lane to focus a prompt. Review its scope, choose a model and approve the task. Send reviewed text to a T3 Code thread or manage individual MCP connections.</li>
 <li><strong>Key, Camelot &amp; Pressure Night</strong>Pure-Rust Key + 24-key Camelot detection with tempo octave disambiguation, plus a grouped transport and light and dark themes.</li>
 </ul>
@@ -305,7 +323,7 @@
 <div><h3 id="roadmap-title">On the roadmap</h3><p>What still needs building or testing before release.</p></div>
 <ul>
 <li><strong>Mastering devices</strong>Check exports against independent true-peak meters and measure device CPU use at several buffer sizes.</li>
-<li><strong>Mobile device testing</strong>Try the <a href="https://mobile.pressureone.app/">mobile beta</a> with an email code. Physical phone and tablet checks for playback, saving and export are still underway. Desktop export stays free offline.</li>
+<li><strong>Mobile device testing</strong>Try the <a href="https://mobile.pressureone.app/">mobile beta</a> with an email code. Import downloaded MP3s or 16-bit and 24-bit PCM WAVs. Each mix allows eight tracks, 10 MiB and six minutes of audio in total. Physical device checks are pending. Desktop export stays free offline.</li>
 <li><strong>Signed Linux and macOS installers</strong>Test the new packaging scripts on native hosts, verify signatures and notarize the Mac package.</li>
 <li><strong>Release checks</strong>Test a licensed four-source model, inspect clip colors at different scales and verify a private SoundCloud upload with approved audio.</li>
 </ul>
