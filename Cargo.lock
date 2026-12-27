@@ -7090,6 +7090,7 @@ dependencies = [
  "suhina-mp3",
  "suhina-plugins",
  "suhina-project-file",
+ "suhina-separation",
  "suhina-soundmap",
  "suhina-stretch",
  "suhina-test-support",

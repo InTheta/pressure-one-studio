@@ -5,14 +5,50 @@
 
 use super::*;
 
-pub(super) static COMMANDS: &[CommandSpec] = &[CommandSpec {
-    id: "separation.splitBands",
-    label: "Split an arrangement audio clip into Low, Mid and High frequency bands offline",
-    params: &[
-        param("clip", ParamType::Clip, "Arrangement audio clip id or unique name"),
-        optional("mute_source", ParamType::Bool, "Disable the source clip after splitting (default true)"),
-    ],
-    kind: CommandKind::EDIT,
-    run: crate::separation::split_bands,
-    policy: Policy::DEFAULT,
-}];
+const MODEL: Param = param("model", ParamType::Text, "Model id from separation.models");
+const SOURCE: Param = param("clip", ParamType::Clip, "Arrangement audio clip id or unique name");
+const MUTE: Param = optional("mute_source", ParamType::Bool, "Disable the source clip after splitting (default true)");
+const INSTALL: Policy = Policy { agents: Agents::NotWhenAttached(Agents::SETTINGS), ..Policy::UNHEARD };
+
+pub(super) static COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        id: "separation.models",
+        label: "List separation models, their stems, licenses and availability",
+        params: &[],
+        kind: CommandKind::READ,
+        run: crate::separation::models,
+        policy: Policy::UNHEARD,
+    },
+    CommandSpec {
+        id: "separation.addModel",
+        label: "Install a local separation model from its manifest",
+        params: &[param("path", ParamType::Path(PathKind::File), "Local model manifest")],
+        kind: CommandKind::on(Target::Project, Effect::Change),
+        run: crate::separation::add_model,
+        policy: INSTALL,
+    },
+    CommandSpec {
+        id: "separation.removeModel",
+        label: "Remove an installed separation model and its files",
+        params: &[MODEL],
+        kind: CommandKind::on(Target::Project, Effect::Change),
+        run: crate::separation::remove_model,
+        policy: INSTALL,
+    },
+    CommandSpec {
+        id: "separation.separate",
+        label: "Separate an arrangement audio clip into stems offline",
+        params: &[SOURCE, MODEL, MUTE],
+        kind: CommandKind::EDIT,
+        run: crate::separation::separate_clip,
+        policy: Policy::DEFAULT,
+    },
+    CommandSpec {
+        id: "separation.splitBands",
+        label: "Split an arrangement audio clip into Low, Mid and High frequency bands offline",
+        params: &[SOURCE, MUTE],
+        kind: CommandKind::EDIT,
+        run: crate::separation::split_bands,
+        policy: Policy::DEFAULT,
+    },
+];
