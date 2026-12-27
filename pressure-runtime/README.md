@@ -6,14 +6,21 @@ The Studio switcher appears when the worker is beside the desktop executable or 
 The regular editor and F10 remain available. Studio does not serialize provider data into projects.
 
 Build the editor, CLI, plug-in host and Lua runner from the same checkout. Build pressure-runtime with its own locked manifest.
-Package pressure-runtime.exe and suhina-cli.exe alongside the desktop executable. The folder determines the local MCP endpoint.
-The Studio launcher sets PRESSURE_REAL_APPDATA to the user's normal profile before selecting the Studio data folder.
+Package pressure-runtime and suhina-cli alongside the desktop executable. Both names end in .exe on Windows. The folder determines the local MCP endpoint.
+On Windows the Studio launcher sets PRESSURE_REAL_APPDATA to the user's normal profile before selecting the Studio data folder.
+
+On Linux, install pkg-config and the OpenSSL and D-Bus development packages before building
+(for example, libssl-dev and libdbus-1-dev on Debian). On Linux and macOS the worker runs codex
+and claude directly. It searches absolute PATH entries first, then ~/.local/bin, ~/.npm-global/bin,
+/usr/local/bin, /opt/homebrew/bin, /usr/bin and /bin.
 
 ## Interfaces
 
 * With no arguments the worker accepts one JSON request on stdin. Output is one JSON object.
 * The sources subcommand serves read-only Suno queries, unlocked downloads, local inventory and local draft creation over MCP stdio.
-* The key subcommand stores the OpenRouter key under StudioLab/openrouter in Windows Credential Manager.
+* The key subcommand saves the OpenRouter key in Windows Credential Manager (StudioLab/openrouter),
+  macOS Keychain or Linux Secret Service. If the store is unavailable or empty, set OPENROUTER_API_KEY
+  in the worker environment. On Windows this variable retains precedence over the saved key.
 * The session subcommand serves a single task. A frozen review has only current_mix.
   Live tasks expose studio_context and studio_command. The editor must have agent access enabled.
   On Windows, Allow this task and Run issue a random single-use key for the selected project.

@@ -142,12 +142,17 @@ impl BeatSource {
         let a = frame((center - 24.).min(source_end - 48.).max(source_start));
         let b =
             frame(source_end).min(a.saturating_add((48. * rate) as usize)).min(a.saturating_add(12_000_000 / channels));
-        let estimate =
-            self.data.samples.get(a * channels..b * channels).and_then(|s| pulse(s, channels, rate, self.tempo));
+        let source = self.data.samples.get(a * channels..b * channels).unwrap_or_default();
+        let estimate = pulse(source, channels, rate, self.tempo);
+        let key = suhina_media::key::detect_interleaved(source, self.data.sample_rate, channels);
         let peak = hits.iter().filter_map(|h| h["peak"].as_f64()).fold(0., f64::max);
         let pickup = hits.iter().find(|h| h["before"] == true && h["peak"].as_f64().is_some_and(|p| p >= peak * 0.2));
         Ok(json!({"clip":self.clip,"project_bpm":self.tempo,"around":around,"lookback":lookback,"sample_rate":rate,
             "source_bpm":estimate.map(|e|e.0),"pulse_score":estimate.map(|e|e.1),"can_correct":self.eligible,
+            "tempo_confidence":estimate.map_or(0., |e| e.1.clamp(0.,1.)),
+            "half_bpm":estimate.map(|e|e.0/2.),"double_bpm":estimate.map(|e|e.0*2.),
+            "key":key.as_ref().map(|k| &k.name),"camelot":key.as_ref().map(|k| k.camelot),
+            "key_confidence":key.as_ref().map_or(0., |k| k.confidence),
             "pickup":pickup,"transients":hits}))
     }
 }
@@ -207,8 +212,14 @@ fn pulse(samples: &[f32], channels: usize, rate: f64, project: f64) -> Option<(f
     let mut best = (0., 0., 0.);
     for i in 600..=2100 {
         let bpm = f64::from(i) / 10.;
-        let quality = score(60. * hz / bpm, &mut correlation);
-        let rank = quality / (1. + 0.32 * (bpm / project).log2().abs());
+        let period = 60. * hz / bpm;
+        let quality = score(period, &mut correlation);
+        // Longer lags also agree at half speed. Prefer a common pulse when both
+        // fit, but require direct support so a slow beat is not doubled on that basis.
+        let lag = period as usize;
+        let direct = correlation(lag).max(correlation(lag + 1));
+        let prior = 0.75 + 0.25 * suhina_media::tempo::preference(bpm);
+        let rank = (0.75 * quality + 0.25 * direct) * prior / (1. + 0.08 * (bpm / project).log2().abs());
         if rank > best.0 {
             best = (rank, bpm, quality);
         }
@@ -243,6 +254,75 @@ mod tests {
             assert_eq!(pulse(&s, 2, 8000., bpm - 1.).unwrap().0, bpm);
         }
     }
+    fn train(bpm: f64) -> Vec<f32> {
+        let mut samples = vec![0.; 8000 * 20];
+        for n in 0..50 {
+            let start = (f64::from(n) * 480000. / bpm).round() as usize;
+            if let Some(click) = samples.get_mut(start..start + 80) {
+                click.fill(0.8);
+            }
+        }
+        samples
+    }
+
+    #[test]
+    fn octave_choices_follow_the_pulse_even_when_project_tempo_disagrees() {
+        for (bpm, project) in [(128., 64.), (140., 70.), (64., 128.), (70., 140.)] {
+            assert_eq!(pulse(&train(bpm), 1, 8000., project).unwrap().0, bpm);
+        }
+    }
+
+    #[test]
+    fn beat_grid_response_includes_source_key_and_tempo() {
+        let mut samples = train(128.);
+        for (i, x) in samples.iter_mut().enumerate() {
+            for hz in [261.626, 329.628, 391.995] {
+                *x += 0.05 * (std::f64::consts::TAU * hz * i as f64 / 8000.).sin() as f32;
+            }
+        }
+        let mut source = BeatSource {
+            data: Arc::new(AudioData { sample_rate: 8000, channels: 1, samples }),
+            clip: 7,
+            start: 0.,
+            end: 40.,
+            offset: 0.,
+            mapping: Mapping::Linear { per_beat: 0.5, rate: 1. },
+            tempo: 120.,
+            eligible: true,
+        };
+        let result = source.analyse(4., 2.).unwrap();
+        for field in [
+            "clip",
+            "project_bpm",
+            "around",
+            "lookback",
+            "sample_rate",
+            "source_bpm",
+            "pulse_score",
+            "can_correct",
+            "pickup",
+            "transients",
+        ] {
+            assert!(result.get(field).is_some(), "{field}");
+        }
+        assert_eq!(result["source_bpm"], 128.);
+        assert_eq!(result["half_bpm"], 64.);
+        assert_eq!(result["double_bpm"], 256.);
+        assert_eq!(result["key"], "C major");
+        assert_eq!(result["camelot"], "8B");
+        for field in ["tempo_confidence", "key_confidence"] {
+            let confidence = result[field].as_f64().unwrap();
+            assert!(confidence > 0. && confidence <= 1.);
+        }
+        Arc::make_mut(&mut source.data).samples.fill(0.);
+        let silent = source.analyse(4., 2.).unwrap();
+        for field in ["source_bpm", "pulse_score", "half_bpm", "double_bpm", "key", "camelot"] {
+            assert_eq!(silent.get(field), Some(&Value::Null));
+        }
+        assert_eq!(silent["tempo_confidence"], 0.);
+        assert_eq!(silent["key_confidence"], 0.);
+    }
+
     #[test]
     fn no_tempo_for_silence_or_one_hit() {
         let mut s = vec![0.; 80000];

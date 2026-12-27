@@ -123,7 +123,7 @@ impl Session {
         let project = self.scope["project"].as_u64().ok_or("Missing project")?;
         if self.peer.is_none() {
             self.progress("Awaiting approval");
-            let mut c = command(&env::current_exe()?.with_file_name("suhina-cli.exe"));
+            let mut c = command(&sibling_cli(&env::current_exe()?));
             c.args(["mcp", "--attach"]);
             let mut peer = Peer::new(c)?;
             if let Some(key) = self.scope["task_key"].as_str().filter(|_| cfg!(windows)) {

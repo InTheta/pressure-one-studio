@@ -23,6 +23,12 @@ const CONFIDENCE: f64 = 0.3;
 const PREFERRED: f64 = 120.0;
 const SPREAD: f64 = 0.6;
 
+/// Relative preference among similarly supported pulse rates, centered on 120 BPM.
+pub fn preference(bpm: f64) -> f64 {
+    let octaves = (bpm / PREFERRED).log2() / SPREAD;
+    (-0.5 * octaves * octaves).exp()
+}
+
 /// The tempo of a loop, or `None` when the file is not one (not a whole number of bars at a
 /// tempo between 60 and 200 BPM) or its beat does not stand out.
 pub fn detect(data: &AudioData) -> Option<f64> {
@@ -101,10 +107,6 @@ pub fn detect(data: &AudioData) -> Option<f64> {
     // Every multiple of the beat correlates as well as the beat on an even loop, so among the
     // candidates the one nearest a usual tempo is preferred: a weight falling off by octaves
     // from 120 BPM.
-    let preference = |bpm: f64| {
-        let octaves = (bpm / PREFERRED).log2() / SPREAD;
-        (-0.5 * octaves * octaves).exp()
-    };
     let (best, score) = candidates
         .iter()
         .map(|bpm| (*bpm, peak(lag_of(*bpm))))
@@ -146,6 +148,8 @@ mod tests {
 
     #[test]
     fn a_click_loop_gives_its_tempo() {
+        assert_eq!(detect(&clicks(128., 4)), Some(128.));
+        assert_eq!(detect(&clicks(140., 4)), Some(140.));
         assert_eq!(detect(&clicks(120.0, 2)), Some(120.0));
         assert_eq!(detect(&clicks(125.0, 4)), Some(125.0));
         assert_eq!(detect(&clicks(87.0, 2)), Some(87.0));

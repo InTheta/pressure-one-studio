@@ -5,9 +5,11 @@
 mod agents;
 mod benchmark;
 mod library;
+mod platform;
 mod recover;
 mod rpc;
 mod writing;
+use platform::{binary, sibling_cli};
 use serde_json::{Value as V, json};
 use std::{
     env, fs,
@@ -19,49 +21,34 @@ use std::{
 use uuid::Uuid;
 type R<T> = Result<T, Box<dyn std::error::Error>>;
 fn home() -> R<PathBuf> {
-    Ok(PathBuf::from(env::var_os("USERPROFILE").or_else(|| env::var_os("HOME")).ok_or("No user folder")?)
-        .join("Music/Pressure"))
+    Ok(platform::user_home().ok_or("No user folder")?.join("Music/Pressure"))
 }
 fn entry() -> R<keyring::Entry> {
-    Ok(keyring::Entry::new_with_target("StudioLab/openrouter", "StudioLab", "openrouter")?)
+    #[cfg(windows)]
+    let result = keyring::Entry::new_with_target("StudioLab/openrouter", "StudioLab", "openrouter");
+    #[cfg(not(windows))]
+    let result = keyring::Entry::new("StudioLab", "openrouter");
+    result.map_err(|_| "Credential store unavailable. Set OPENROUTER_API_KEY.".into())
+}
+fn valid_key(value: String) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic())).then(|| value.to_owned())
+}
+fn resolve_key(stored: impl FnOnce() -> R<Vec<u8>>, variable: Option<String>, env_first: bool) -> R<String> {
+    let variable = variable.and_then(valid_key);
+    if env_first && let Some(value) = variable {
+        return Ok(value);
+    }
+    stored()
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(valid_key)
+        .or(variable)
+        .ok_or_else(|| "No usable OpenRouter key. Run pressure-runtime key or set OPENROUTER_API_KEY.".into())
 }
 fn key() -> R<String> {
-    let k = env::var("OPENROUTER_API_KEY")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| String::from_utf8(entry().ok()?.get_secret().ok()?).ok())
-        .ok_or("Set the OpenRouter key first.")?;
-    if k.trim().is_empty() {
-        return Err("Missing key".into());
-    }
-    Ok(k.trim().into())
-}
-fn binary(name: &str) -> R<PathBuf> {
-    if name == "Codex"
-        && let Some(root) = env::var_os("APPDATA")
-    {
-        let dir = PathBuf::from(root).join("npm/node_modules/@openai/codex/node_modules/@openai");
-        for package in ["codex-win32-x64", "codex-win32-arm64"] {
-            if let Ok(items) = fs::read_dir(dir.join(package).join("vendor")) {
-                for item in items.flatten() {
-                    let p = item.path().join("bin/codex.exe");
-                    if p.is_file() {
-                        return Ok(p);
-                    }
-                }
-            }
-        }
-    }
-    let file = match name {
-        "Codex" => "codex.exe",
-        "Claude Code" => "claude.exe",
-        _ => return Err("Unknown provider".into()),
-    };
-    env::split_paths(&env::var_os("PATH").unwrap_or_default())
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join(file))
-        .find(|p| p.is_file())
-        .ok_or_else(|| "CLI not found".into())
+    // Preserve the Windows launcher's explicit environment override.
+    resolve_key(|| Ok(entry()?.get_secret()?), env::var("OPENROUTER_API_KEY").ok(), cfg!(windows))
 }
 fn command(path: &Path) -> Command {
     let mut c = Command::new(path);
@@ -183,6 +170,7 @@ fn main() -> R<()> {
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("benchmark")) {
         return benchmark::run();
     }
+    #[cfg(windows)]
     if let Some(real) = env::var_os("PRESSURE_REAL_APPDATA") {
         // Start a clean worker with the normal provider profile. The DAW keeps its own settings.
         let code = Command::new(env::current_exe()?)
@@ -204,7 +192,12 @@ fn main() -> R<()> {
             if k.trim().is_empty() || !k.trim().bytes().all(|b| b.is_ascii_graphic()) {
                 return Err("Invalid key".into());
             }
-            entry()?.set_secret(k.trim().as_bytes())?;
+            entry()?
+                .set_secret(k.trim().as_bytes())
+                .map_err(|_| "Could not save OpenRouter key. Set OPENROUTER_API_KEY.")?;
+            #[cfg(not(windows))]
+            println!("Saved to the system credential store.");
+            #[cfg(windows)]
             println!("Saved to Windows Credential Manager.");
             Ok(())
         }
