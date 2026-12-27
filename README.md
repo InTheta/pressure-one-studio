@@ -42,12 +42,13 @@ Both support launching clips and arranging on a timeline. [Live](https://www.abl
 
 | Task | Pressure One desktop | Live 12 Standard |
 | --- | --- | --- |
-| Ask an AI to edit a track | In-app agent or external MCP client, with per-task approval | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
-| Add Suno audio | Retrieve audio and stems through the helper, then import files | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) generates directly into Live 12+ on Mac only, with Premier and credits |
+| Built-in assistant | Choose Codex, Claude Code or OpenRouter and approve each task | No built-in editing assistant identified. [Ableton Knowledge](https://claude.com/connectors/ableton-knowledge) searches product documentation |
+| External AI control | Attach an MCP client to the editor’s built-in server | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
+| Add Suno audio | Retrieve audio and stems through the helper, then import files | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) uploads the project to Suno and places generated clips in Live 12+ on Mac only, with Premier and credits |
 | Find Splice samples | Browse locally synced WAVs | [Integrated catalog and Search with Sound](https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ) from Live 12.3 |
 | Separate stems | Frequency split or a compatible user-supplied ONNX model | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
 
-[Compare the same tasks with Splice Create and Suno Studio](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
+[Compare the same tasks with Splice Create (beta) and Suno Studio 2.1](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
 
 | Windows benchmark | Pressure One | Ableton Live 12 Standard |
 | --- | --- | --- |
