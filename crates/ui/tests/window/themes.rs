@@ -363,10 +363,18 @@ fn a_variant_swatch_in_settings_uses_that_variant_and_new_variant_makes_one() {
     harness.run();
     assert_eq!(live("accent"), egui::Color32::from_rgb(0xAB, 0xCD, 0xEF));
     assert_eq!(harness.state_mut().take_changed_settings().map(|s| s.theme), Some("ink@dim".into()));
-    // The theme in use shows its swatches on its large card and on its card in the list; both work.
-    let own: Vec<_> = harness.get_all_by_label("Variant: Default").collect();
-    assert_eq!(own.len(), 2, "the large card's swatch and the list card's");
-    own[0].click();
+    // Other themes have a Default too. Check each Ink card's own swatch row.
+    let [large, _listed] = ["Theme in use: Ink", "Theme: Ink"].map(|label| {
+        let card = harness.get_by_label(label).rect();
+        let mut defaults = harness.get_all_by_label("Variant: Default").filter(move |node| {
+            let rect = node.rect();
+            (rect.top() - card.bottom()).abs() < 1.0 && card.x_range().contains(rect.center().x)
+        });
+        let swatch = defaults.next().unwrap_or_else(|| panic!("{label}: missing default swatch"));
+        assert!(defaults.next().is_none(), "{label}: duplicate default swatch");
+        swatch
+    });
+    large.click();
     harness.run();
     assert_eq!(live("accent"), egui::Color32::from_rgb(0x12, 0x34, 0x56));
     // The + after the swatches opens the editor on a new variant from the values in use; Cancel
