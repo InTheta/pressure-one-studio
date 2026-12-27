@@ -4,9 +4,15 @@ This is a cloud-only stem mixer for mobile browsers. The [mobile beta](https://m
 
 ## Using the mixer
 
-Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original WAV bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
+Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original audio bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
 
-Each account has eight fixed project slots. A project holds up to eight aligned 16-bit mono or stereo PCM WAVs at 44.1 or 48 kHz, 10 MiB total before base64 encoding. This is about 54 seconds of stereo material at 48 kHz across all tracks. Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
+Use **Add stems** to select downloaded audio you have permission to use, including Suno exports and licensed Splice samples. There is no provider sign-in, URL importer, library sync or automatic download. Create drafts do not generate audio.
+
+Each account has eight fixed project slots. A mix holds up to eight aligned mono or stereo files at 44.1 or 48 kHz. Choose 16/24-bit PCM WAV or MPEG-1 Layer III MP3. MP3 playback requires browser decoding support. The app checks frame boundaries and skips ID3 tags for playback. Encoder padding can affect alignment. Use WAV for precise loops.
+
+The mix limit is 10 MiB before base64 encoding and six minutes summed across tracks, including MP3 padding. At 48 kHz, 16-bit stereo WAV uses the byte budget in about 54 seconds. A three-minute 128 kbps MP3 uses about 2.75 MiB. Long mixes and WAV export need more memory on the device.
+
+Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
 Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets can show Arrange in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Moving and trimming clips are not supported.
 
@@ -33,5 +39,7 @@ Follow the account service setup in [README.md](README.md). Ship both the accoun
 ## Local qualification
 
 Run npm ci --ignore-scripts in accounts. Run node --test test.mjs mobile.test.mjs google.test.mjs create.test.mjs. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
+
+Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
 
 The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow at three widths, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.

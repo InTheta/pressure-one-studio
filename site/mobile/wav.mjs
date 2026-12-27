@@ -2,27 +2,62 @@
 export const budget = 10 * 1024 * 1024;
 export const trackLimit = 8;
 
-// Only uncompressed PCM. Never ask a decoder to expand an untrusted compressed stream.
+// Bound expansion before decoding. Accept only complete MPEG-1 Layer III
+// frames at a stable sample rate, optionally wrapped in ID3 tags.
+export const secondsLimit = 360;
+export function inspectAudio(bytes) {
+  if (bytes[0] === 82) return inspect(bytes);
+  let start = 0, end = bytes.length;
+  if (bytes[0] === 73 && bytes[1] === 68 && bytes[2] === 51) {
+    if (end < 10 || ![2, 3, 4].includes(bytes[3])) throw Error();
+    for (const n of bytes.subarray(6, 10)) {
+      if (n > 127) throw Error();
+      start = start * 128 + n;
+    }
+    start += bytes[3] === 4 && (bytes[5] & 16) ? 20 : 10;
+  }
+  if (end >= 128 && bytes[end-128] === 84 && bytes[end-127] === 65 && bytes[end-126] === 71)
+    end -= 128;
+  const rates = [44100, 48000], kbps = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
+  let frames = 0, rate;
+  for (let i = start; i < end;) {
+    const flags = bytes[i+2], bitrate = kbps[flags >> 4], hz = rates[(flags >> 2) & 3];
+    if (bytes[i] !== 255 || (bytes[i+1] & 254) !== 250 || !bitrate || !hz ||
+        (rate && rate !== hz)) throw Error();
+    rate = hz;
+    i += Math.floor(144000 * bitrate / hz) + ((flags >> 1) & 1);
+    frames += 1152;
+    if (i > end || frames > secondsLimit * hz) throw Error();
+  }
+  if (frames < 2304) throw Error();
+  return { mp3: true, frames, rate, start, end };
+}
+
 export function inspect(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u32 = i => view.getUint32(i, true);
   const u16 = i => view.getUint16(i, true);
   const tag = i => String.fromCharCode(...bytes.subarray(i, i + 4));
   if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || u32(4) + 8 !== bytes.length) throw Error();
-  let channels, rate;
+  let channels, rate, stride;
   for (let i = 12; i + 8 <= bytes.length;) {
     const size = u32(i + 4), start = i + 8;
     if (start + size > bytes.length) throw Error();
     if (tag(i) === "fmt ") {
       channels = u16(start + 2);
       rate = u32(start + 4);
-      if (size < 16 || u16(start) !== 1 || ![1, 2].includes(channels) ||
-          ![44100, 48000].includes(rate) || u16(start + 14) !== 16 ||
-          u16(start + 12) !== 2 * channels || u32(start + 8) !== rate * channels * 2) throw Error();
+      stride = u16(start + 14) / 8;
+      const pcm = u16(start) === 1 || (u16(start) === 65534 && size >= 40 &&
+        u16(start + 16) === 22 && u16(start + 18) === stride * 8 &&
+        u32(start + 24) === 1 && u32(start + 28) === 0x00100000 &&
+        u32(start + 32) === 0xaa000080 && u32(start + 36) === 0x719b3800);
+      if (size < 16 || !pcm || ![1, 2].includes(channels) ||
+          ![44100, 48000].includes(rate) || ![2, 3].includes(stride) ||
+          u16(start + 12) !== stride * channels || u32(start + 8) !== rate * channels * stride) throw Error();
     }
     if (tag(i) === "data") {
-      if (!channels || !size || size % (channels * 2)) throw Error();
-      return { channels, rate, start, frames: size / (channels * 2), view };
+      if (!channels || !size || size % (channels * stride)) throw Error();
+      return { channels, rate, start, stride, frames: size / (channels * stride), view };
     }
     i = start + size + (size & 1);
   }

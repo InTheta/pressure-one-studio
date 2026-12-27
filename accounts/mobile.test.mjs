@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -13,7 +13,7 @@ import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { accounts } from "./auth.mjs";
 import { accountServer } from "./server.mjs";
 import { validate } from "./mobile.mjs";
-import { inspect, encode, budget } from "../site/mobile/wav.mjs";
+import { inspectAudio, inspect, encode, budget } from "../site/mobile/wav.mjs";
 
 const wav = Buffer.from(encode({ sampleRate: 48000, length: 480000,
   getChannelData: () => new Float32Array(480000).fill(0.125) }));
@@ -28,6 +28,22 @@ test("PCM round trip, malformed input and quota", () => {
   assert.throws(() => inspect(wav.subarray(0, 50)));
   assert.throws(() => project(Array(9).fill(track)));
   assert.throws(() => project(Array(Math.ceil(budget / wav.length)).fill(track)));
+});
+
+test("MP3 frame boundaries, metadata, rate changes and combined duration", () => {
+  const frame = Buffer.alloc(96);
+  frame.set([255, 251, 20, 0]); // 32 kbps, 48 kHz
+  const pair = Buffer.concat([frame, frame]);
+  const tag = Buffer.from([73,68,51,4,0,0,0,0,0,0]);
+  assert.equal(inspectAudio(Buffer.concat([tag, pair])).frames, 2304);
+  assert.throws(() => inspectAudio(pair.subarray(1)));
+  assert.throws(() => inspectAudio(pair.subarray(0, -1)));
+  tag[9] = 128;
+  assert.throws(() => inspectAudio(Buffer.concat([tag, pair])));
+  const long = { ...track, audio: Buffer.concat(Array(8000).fill(frame)).toString("base64") };
+  assert.throws(() => validate({ name: "Too long", tracks: [long, long] }));
+  pair[98] = 16;
+  assert.throws(() => inspectAudio(Buffer.concat([pair, Buffer.alloc(8)])));
 });
 
 async function port() {
@@ -377,6 +393,53 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#now:text-is('Phone mix')");
   await page.click("#fresh");
   await page.waitForSelector("#desk:enabled");
+  if (process.env.FFMPEG) {
+    const fixtures = [];
+    for (const [name, codec, seconds, hz] of [
+      ["Export.mp3", "libmp3lame", 180, 44100], ["Sample.wav", "pcm_s24le", 1, 48000],
+    ]) {
+      const path = join(dbpath, name);
+      execFileSync(process.env.FFMPEG, ["-v", "error", "-f", "lavfi", "-i",
+        "sine=frequency=440:duration=" + seconds + ":sample_rate=" + hz,
+        "-ac", "2", "-c:a", codec, path], { windowsHide: true });
+      fixtures.push({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "audio/wav",
+        buffer: await readFile(path) });
+    }
+    await page.setInputFiles("#files", [fixtures[1], { ...fixtures[0], buffer: fixtures[0].buffer.subarray(0, -1) }]);
+    await page.waitForSelector("#message:has-text('complete MP3')");
+    assert.equal(await page.locator("#tracks article").count(), 0);
+    await page.setInputFiles("#files", fixtures);
+    await page.waitForSelector("#tracks article:nth-child(2)");
+    await page.fill("#title", "Codec test");
+    await page.click("#save");
+    await page.waitForSelector("text=Saved to your cloud.");
+    await page.click("#fresh");
+    await page.waitForSelector("#desk:enabled");
+    await page.selectOption("#projects", { label: "Codec test" });
+    await page.click("#open");
+    await page.waitForSelector("#tracks article:nth-child(2)");
+    assert.deepEqual(await page.locator("article strong").allTextContents(), ["Export.mp3", "Sample.wav"]);
+    await page.locator("#seek").fill("120");
+    await page.click("#play");
+    await page.waitForFunction(() => Number(document.querySelector("#seek").value) > 120.2);
+    await page.click("#play");
+    const exported = page.waitForEvent("download");
+    await page.click("#wav");
+    const chunks = [];
+    for await (const chunk of await (await exported).createReadStream()) chunks.push(chunk);
+    const rendered = inspect(Buffer.concat(chunks));
+    assert.ok(Math.abs(rendered.frames / 48000 - 180) < .1);
+    const peak = second => {
+      let max = 0;
+      for (let i = second * 48000; i < second * 48000 + 4800; i++)
+        max = Math.max(max, Math.abs(rendered.view.getInt16(44 + 4 * i, true)));
+      return max;
+    };
+    assert.ok(peak(120) > 2000);
+    assert.ok(peak(0) > 4500);
+    await page.click("#fresh");
+    await page.waitForSelector("#desk:enabled");
+  }
   const stems = ["Kick", "Percussion", "Chords", "Atmosphere"].map((name, index) => {
     const length = 48000 * (10 - index);
     const samples = Float32Array.from({ length }, (_, i) =>
@@ -390,7 +453,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
   await page.reload();
-  await page.selectOption("#projects", "2");
+  await page.selectOption("#projects", { label: "Night Lines" });
   await page.click("#open");
   await page.waitForSelector("#now:text-is('Night Lines')");
   const shot = async (width, height, label) => {

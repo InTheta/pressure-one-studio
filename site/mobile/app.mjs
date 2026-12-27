@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { timeline, waveform } from "./arrange.mjs";
-import { budget, trackLimit, inspect, encode } from "./wav.mjs";
+import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
 const say = message => {
@@ -300,15 +300,38 @@ document.onvisibilitychange = () => {
   }
 };
 
-function decode(track) {
-  const bytes = Uint8Array.from(atob(track.audio), c => c.charCodeAt(0));
-  const { channels, rate, frames, view, start } = inspect(bytes);
-  const buffer = new AudioBuffer({ length: frames, numberOfChannels: channels, sampleRate: rate });
-  for (let c = 0; c < channels; c++) {
-    const samples = buffer.getChannelData(c);
-    for (let i = 0; i < frames; i++) samples[i] = view.getInt16(start + 2 * (i * channels + c), true) / 32768;
+async function decode(track, seconds, bytes) {
+  if (!bytes) {
+    const raw = atob(track.audio);
+    bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   }
-  return { ...track, buffer, size: bytes.length };
+  let info;
+  try { info = inspectAudio(bytes); }
+  catch { throw Error("Choose a complete MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz, up to six minutes."); }
+  const { channels, rate, frames, view, start, stride } = info;
+  const length = frames / rate;
+  if (seconds + length > secondsLimit) throw Error("Use at most six minutes across all stems.");
+  let buffer;
+  if (info.mp3) {
+    // Pass only verified frame ranges, never embedded artwork or other metadata.
+    try {
+      const decoder = new OfflineAudioContext(2, 1, rate);
+      buffer = await decoder.decodeAudioData(bytes.slice(start, info.end).buffer);
+      if (buffer.length > frames || buffer.numberOfChannels > 2) throw Error();
+    } catch { throw Error("Cannot decode this MP3. Try a PCM WAV instead."); }
+  } else {
+    buffer = new AudioBuffer({ length: frames, numberOfChannels: channels, sampleRate: rate });
+    for (let c = 0; c < channels; c++) {
+      const samples = buffer.getChannelData(c);
+      for (let i = 0; i < frames; i++) {
+        const pos = start + stride * (i * channels + c);
+        samples[i] = stride === 2 ? view.getInt16(pos, true) / 32768 :
+          (view.getInt16(pos + 1, true) * 256 + view.getUint8(pos)) / 8388608;
+      }
+    }
+  }
+  return { ...track, buffer, size: bytes.length, seconds: length };
 }
 function level(track) {
   return track.mute || (!track.solo && tracks.some(t => t.solo)) ? 0 : track.gain;
@@ -358,8 +381,7 @@ portraitPhone.onchange = () => {
   if (portraitPhone.matches && !$("arrangement").hidden) view("edit");
 };
 
-function setMix(mix = { name: "Untitled mix", tracks: [] }) {
-  const next = mix.tracks.map(decode);
+function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
   $("create").dispatchEvent(new Event("mixchange"));
   tracks = next;
@@ -428,7 +450,15 @@ $("open").onclick = () => {
   if (discard()) run(async epoch => {
     const mix = await api("load", { slot: Number($("projects").value) });
     check(epoch);
-    setMix(mix);
+    const next = [];
+    let seconds = 0;
+    for (const track of mix.tracks) {
+      const decoded = await decode(track, seconds);
+      check(epoch);
+      next.push(decoded);
+      seconds += decoded.seconds;
+    }
+    setMix(mix, next);
   });
 };
 $("balance").onclick = () => run(() => {
@@ -469,7 +499,7 @@ function save(copy) {
     const title = $("title").value.trim();
     const name = copy ? title.slice(0, 73) + " (copy)" : title;
     const result = await api("save", { slot: target, revision: copy ? "" : revision, name,
-      tracks: tracks.map(({ buffer, size, ...track }) => track) });
+      tracks: tracks.map(({ buffer, size, seconds, ...track }) => track) });
     check(epoch);
     $("title").value = name;
     revision = result.revision;
@@ -498,14 +528,17 @@ $("files").onchange = () => {
     if (tracks.length + files.length > trackLimit || files.reduce((n, f) => n + f.size, bytesUsed()) > budget)
       throw Error("Use up to eight stems and 10 MiB per mix.");
     const additions = [];
+    let seconds = tracks.reduce((sum, t) => sum + t.seconds, 0);
     for (const file of files) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       check(epoch);
-      try { inspect(bytes); } catch { throw Error("Choose a 16-bit PCM WAV at 44.1 or 48 kHz."); }
       let audio = "";
       for (let i = 0; i < bytes.length; i += 24576)
         audio += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-      additions.push(decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }));
+      const decoded = await decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }, seconds, bytes);
+      check(epoch);
+      additions.push(decoded);
+      seconds += decoded.seconds;
     }
     pause(true);
     previousLevels = savedControls = undefined;
