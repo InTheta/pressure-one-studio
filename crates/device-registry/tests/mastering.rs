@@ -93,7 +93,7 @@ fn maximizer_links_both_channels_on_inter_sample_peaks() {
         device.set_param(1, -2.0);
         device.reset();
         let mut audio = vec![0.0; 32768];
-        for (i, frame) in audio.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in audio.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = if i % 4 < 2 { 1.0 } else { -1.0 } * std::f32::consts::FRAC_1_SQRT_2;
             frame.copy_from_slice(&[s, -0.25 * s]);
         }
