@@ -37,8 +37,11 @@ pub(super) fn show_focus(ui: &Ui, response: &egui::Response) {
 pub(super) enum Action {
     Add,
     Refresh,
+    RefreshProvider,
+    ClearDraft,
     Search,
     Link,
+    Dictate,
 }
 
 impl Action {
@@ -48,8 +51,11 @@ impl Action {
         let (label, hint) = match self {
             Self::Add => ("Add to arrangement", "Add to arrangement, one new track per file, warp off"),
             Self::Refresh => ("Refresh", "Refresh local takes"),
+            Self::RefreshProvider => ("Refresh provider status", "Refresh provider status"),
+            Self::ClearDraft => ("Clear draft", "Clear draft"),
             Self::Search => ("Search", "Search Suno songs"),
             Self::Link => ("Link file", "Show or hide the local audio file path"),
+            Self::Dictate => ("Dictate prompt", "Focus prompt for Windows voice typing (Win+H) or dictation"),
         };
         let id = ui.scope_id().with(("source-action", label));
         let (_, rect) = ui.allocate_space(egui::vec2(Self::WIDTH, 26.));
@@ -71,7 +77,11 @@ impl Action {
                 line(1., 3., 8., 3.);
                 line(4.5, -0.5, 4.5, 6.5);
             }
-            Self::Refresh => {
+            Self::ClearDraft => {
+                line(-5., -5., 5., 5.);
+                line(-5., 5., 5., -5.);
+            }
+            Self::Refresh | Self::RefreshProvider => {
                 let arc = (0..=24)
                     .map(|i| {
                         let angle = i as f32 * 0.22;
@@ -92,6 +102,19 @@ impl Action {
                     painter.add(egui::Shape::line(points.map(|(x, y)| point(sign * x, sign * y)).to_vec(), stroke));
                 }
                 line(-2., 2., 2., -2.);
+            }
+            Self::Dictate => {
+                let capsule = egui::Rect::from_center_size(point(0., -3.5), egui::vec2(5., 9.));
+                painter.rect_stroke(capsule, 2.5, stroke, egui::StrokeKind::Middle);
+                let cradle = (0..=12)
+                    .map(|i| {
+                        let angle = i as f32 * std::f32::consts::PI / 12.;
+                        point(5.5 * angle.cos(), -1.5 + 5.5 * angle.sin())
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(cradle, stroke));
+                line(0., 4., 0., 7.);
+                line(-3., 7., 3., 7.);
             }
         }
         drop(el);

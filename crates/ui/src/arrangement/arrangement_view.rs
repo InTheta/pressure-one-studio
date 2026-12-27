@@ -52,6 +52,7 @@ pub(crate) use clip::muted_clip_gray;
 mod header;
 mod header_layout;
 mod lane_menu;
+pub(crate) mod main_waveform;
 mod markers_loop;
 pub(crate) mod ruler;
 mod state;
@@ -143,6 +144,9 @@ const MARKER: Vec2 = Vec2::new(9.0, 6.0);
 /// The row of arrangement markers under the ruler, and the widest a marker's name tag gets.
 const MARKER_ROW: f32 = 16.0;
 const MARKER_TAG_MAX: f32 = 120.0;
+/// The section markers the ruler's menu offers: a name and its color's index in the palette.
+const SECTIONS: [(&str, u8); 7] =
+    [("Intro", 2), ("Verse", 4), ("Build", 1), ("Drop", 7), ("Chorus", 5), ("Break", 3), ("Outro", 11)];
 /// The loop brace row under the ruler, the brace's bar in it, and how near an end of the brace
 /// the pointer grabs that end.
 const LOOP_ROW: f32 = 14.0;
@@ -592,8 +596,12 @@ fn show_lanes(
     let ruler = Rect::from_min_size(time.min, Vec2::new(time.width(), RULER));
     let loop_row =
         Rect::from_min_size(Pos2::new(time.left(), ruler.bottom() + 1.0), Vec2::new(time.width(), loop_row_height()));
-    let marker_row =
-        Rect::from_min_size(Pos2::new(time.left(), loop_row.bottom() + 1.0), Vec2::new(time.width(), MARKER_ROW));
+    // Hidden, it has no height and the loop row closes the top of the view.
+    let marker_row = if state.markers_hidden {
+        Rect::from_min_size(loop_row.left_bottom(), Vec2::new(time.width(), 0.0))
+    } else {
+        Rect::from_min_size(Pos2::new(time.left(), loop_row.bottom() + 1.0), Vec2::new(time.width(), MARKER_ROW))
+    };
     // Return tracks and the main track are fixed rows along the bottom.
     let has_returns = timeline.lanes.iter().any(|l| l.kind == ColumnKind::Return);
     let returns: Vec<&Lane> = timeline
@@ -621,7 +629,10 @@ fn show_lanes(
     let fixed_height =
         returns.iter().map(|l| state.return_height(l.track) + 1.0 + state.below(l.track, timeline)).sum::<f32>()
             + if main_volume_db.is_some() {
-                state.main_height + 1.0 + state.automation.height(TrackId::MAIN, &timeline.automation)
+                state.main_height
+                    + 1.0
+                    + state.main_waveform.height()
+                    + state.automation.height(TrackId::MAIN, &timeline.automation)
             } else {
                 0.0
             };
@@ -1146,9 +1157,21 @@ fn show_lanes(
         }
     }
     // A right-click on the ruler or the marker row offers a marker there.
-    let row_response = ui.interact(marker_row, Id::unique("arrangement-marker-row"), Sense::click());
-    row_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Markers"));
-    for response in [&ruler_response, &row_response].into_iter().chain(handles.iter()) {
+    let row_response = (!state.markers_hidden).then(|| {
+        let response = ui.interact(marker_row, Id::unique("arrangement-marker-row"), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Markers"));
+        response
+    });
+    // A double-click on an empty part of the row adds one there and opens its name.
+    if let Some(response) = &row_response
+        && response.double_clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let beat = beat_at(pointer.x, ui.input(|i| i.modifiers.alt), state);
+        state.marker_added = Some(beat);
+        actions.push(Action::new("marker.add", json!({ "beat": beat })));
+    }
+    for response in [&ruler_response].into_iter().chain(row_response.iter()).chain(handles.iter()) {
         if response.secondary_clicked()
             && let Some(pointer) = response.interact_pointer_pos()
         {
@@ -1173,7 +1196,25 @@ fn show_lanes(
                 }
             }
             if menu::entry(ui, "Add marker here", None, true).clicked() {
+                state.markers_hidden = false;
                 actions.push(Action::new("marker.add", json!({ "beat": state.marker_menu_beat })));
+                ui.close();
+            }
+            menu::submenu(ui, "Add section marker", false, |ui| {
+                for (name, color) in SECTIONS {
+                    if menu::entry(ui, name, None, true).clicked() {
+                        state.markers_hidden = false;
+                        let params = json!({ "beat": state.marker_menu_beat, "name": name, "color": color });
+                        actions.push(Action::new("marker.add", params));
+                        ui.close();
+                    }
+                }
+            });
+            if let Some((start, end)) = state.time_selection.as_ref().map(|s| (s.start, s.end))
+                && menu::entry(ui, "Add marker region from the selection", None, true).clicked()
+            {
+                state.markers_hidden = false;
+                actions.push(Action::new("marker.add", json!({ "beat": start, "length": end - start })));
                 ui.close();
             }
             // The time signature from the bar line nearest the click (#1259, #1264): the song's
@@ -1205,7 +1246,9 @@ fn show_lanes(
         });
     }
     loop_brace(ui, timeline, state, actions, loop_row, &x_of);
-    marker_flags(ui, timeline, state, actions, marker_row, &x_of);
+    if !state.markers_hidden {
+        marker_flags(ui, timeline, state, actions, marker_row, &x_of);
+    }
     // Back to arrangement, while tracks play launched clips instead of their arrangement
     // clips: it returns every track to its arrangement clips and the lanes light up again.
     // Its icon sits at the ruler's right end, above the tracks it sends back.
@@ -1246,11 +1289,23 @@ fn show_lanes(
             state.headers_left = !state.headers_left;
             ui.close();
         }
+        // The two switches' buttons again, for a header column too narrow for them.
+        if menu::toggle(ui, "Timeline markers", !state.markers_hidden).clicked() {
+            state.markers_hidden = !state.markers_hidden;
+            ui.close();
+        }
+        if menu::toggle(ui, "Main RGB waveform", state.main_waveform.open).clicked() {
+            state.main_waveform.open = !state.main_waveform.open;
+            ui.close();
+        }
     });
+    // Without the marker row the corner is that much lower, and its top line moves up to clear
+    // the sliders under it.
+    let top_line = corner.top() + if state.markers_hidden { 0.0 } else { 4.0 };
     // A named, shared resize control beside returns and waveform zoom.
     let resize_x =
         if state.headers_left && corner.width() >= 210.0 { corner.right() - 102.0 } else { corner.left() + 6.0 };
-    let resize = Rect::from_min_size(Pos2::new(resize_x, corner.top() + 4.0), Vec2::new(96.0, 18.0)).intersect(corner);
+    let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(96.0, 18.0)).intersect(corner);
     let response = widgets::button_area(ui, resize, Id::unique("arrangement-resize-all"), "Resize all tracks");
     widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
     egui::Popup::menu(&response).show(|ui| {
@@ -1264,6 +1319,15 @@ fn show_lanes(
             }
         }
     });
+    // The marker row's switch, beside it.
+    {
+        let side = 18.0;
+        let x = if resize_x > corner.left() + 6.0 { resize.left() - 2.0 - side } else { resize.right() + 2.0 };
+        let button = Rect::from_min_size(Pos2::new(x, resize.top()), Vec2::splat(side));
+        if corner.contains_rect(button) && main_waveform::markers_button(ui, &painter, button, !state.markers_hidden) {
+            state.markers_hidden = !state.markers_hidden;
+        }
+    }
     // The waveform zoom, on the corner's lower line: a waveform mark, a slider and its value.
     // Right draws audio clips' waveforms larger, the sound unchanged; a click puts the handle
     // there, the wheel steps it, a double-click puts it back to ×1.
@@ -1399,7 +1463,7 @@ fn show_lanes(
         // On the corner's top line, the zoom under it.
         let x = if state.headers_left { corner.left() + 6.0 } else { corner.right() - 6.0 - width };
         let button = Rect::from_min_size(
-            Pos2::new(x, corner.top() + if corner.width() < 210.0 { 24.0 } else { 4.0 }),
+            Pos2::new(x, if corner.width() < 210.0 { corner.top() + 24.0 } else { top_line }),
             Vec2::new(width, 18.0),
         )
         .intersect(corner);
@@ -2074,7 +2138,8 @@ fn show_lanes(
     if let Some(db) = main_volume_db {
         // Main's lanes under its row, as a track's (#687): the row sits above them.
         let main_lanes = state.automation.height(TrackId::MAIN, &timeline.automation);
-        let y = fixed.bottom() - main_lanes - state.main_height;
+        let waveform_height = state.main_waveform.height();
+        let y = fixed.bottom() - main_lanes - waveform_height - state.main_height;
         let header = Rect::from_x_y_ranges(headers, egui::Rangef::new(y, y + state.main_height));
         // A click on Main's header selects it, so the detail area shows its devices (#687); a
         // double-click also opens a hidden detail area on them, as a track's header does (#1800).
@@ -2201,12 +2266,33 @@ fn show_lanes(
             &mut state.automation,
             &timeline.automation,
         );
+        // Main's waveform: its switch beside the envelope button where the name leaves room, and
+        // its lane under the row.
+        let switch = button.translate(Vec2::new(-button.width() - 3.0, 0.0));
+        let name_end = inner.left() + widgets::text_width(ui, "Main", theme::ui_font(theme::TEXT));
+        if switch.left() >= name_end + 2.0
+            && main_waveform::waveform_button(ui, &fixed_painter, switch.intersect(fixed), state.main_waveform.open)
+        {
+            state.main_waveform.open = !state.main_waveform.open;
+        }
+        if waveform_height > 0.0 {
+            let row = egui::Rangef::new(header.bottom() + 1.0, header.bottom() + waveform_height);
+            let markers = if state.markers_hidden { &[][..] } else { &timeline.markers[..] };
+            let lane = main_waveform::LanePlace {
+                time: Rect::from_x_y_ranges(time.x_range(), row),
+                header: Rect::from_x_y_ranges(headers, row),
+                scroll_x: state.scroll.x,
+                beat_width: state.beat_width,
+            };
+            main_waveform::lane(ui, &fixed_painter, &lane, &state.main_waveform, markers);
+            fixed_painter.hline(area.x_range(), header.bottom() + 0.5, theme::hairline(row_line));
+        }
         let fixed_geometry = automation::Geometry { visible: fixed, ..geometry };
         let lanes = automation::TrackLanes {
             track: TrackId::MAIN,
             name: "Main",
             color: MAIN_COLOR,
-            top: header.bottom() + 1.0,
+            top: header.bottom() + 1.0 + waveform_height,
         };
         automation::show(
             ui,

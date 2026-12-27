@@ -14,6 +14,8 @@
 //! (`docs/spec/export.md`) › Formats).
 
 pub mod info;
+pub mod key;
+pub use key::{KeyEstimate, Mode, PitchClass, detect_key};
 pub mod midi;
 pub mod stems;
 pub mod tempo;

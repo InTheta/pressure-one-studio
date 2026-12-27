@@ -946,7 +946,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "clip.beatGrid",
-        label: "Review attacks near an arrangement beat in a non-looping audio clip. Returns source BPM, pickup and transients with file frames, song beats and suggested split positions 12 ms before attacks. Source tempo can be null. Use a drum stem for tempo",
+        label: "Review attacks near an arrangement beat in a non-looping audio clip. Returns source BPM, pickup and transients with file frames, song beats and suggested split positions 12 ms before attacks. Includes source key, Camelot code, half and double BPM and confidence scores from 0 to 1. Missing estimates are null with zero confidence. Use a drum stem for tempo",
         params: &[
             CLIP_TRACK,
             CLIP,

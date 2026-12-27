@@ -977,6 +977,30 @@ fn markers_are_read_in_beat_order_and_left_out_when_there_are_none() {
     assert!(to_json(&project).contains(r#""markers""#));
 }
 
+/// A marker's region and color come back from the file; a plain marker is written with neither, so
+/// a project from before they existed is saved as it was.
+#[test]
+fn marker_regions_and_colors_round_trip_and_plain_markers_stay_as_they_were() {
+    let mut project = Project::default();
+    project.arrangement.insert_marker(Marker::new(0.0, "Intro"));
+    let plain: Value = serde_json::from_str(&to_json(&project)).unwrap();
+    assert_eq!(plain["project"]["arrangement"]["markers"], json!([{ "beat": 0.0, "name": "Intro" }]));
+    assert_eq!(to_json(&from_json(&to_json(&project)).unwrap()), to_json(&project));
+
+    project.arrangement.insert_marker(Marker { length: 32.0, color: Some(7), ..Marker::new(64.0, "Drop") });
+    let read = from_json(&to_json(&project)).unwrap();
+    let drop = &read.arrangement.markers[1];
+    assert_eq!((drop.beat, drop.length, drop.name.as_str(), drop.color), (64.0, 32.0, "Drop", Some(7)));
+    assert_eq!(to_json(&read), to_json(&project));
+
+    for bad in [r#""length": -1"#, r#""length": "long""#, r#""color": 256"#, r#""color": -1"#, r##""color": "#fff""##] {
+        let text = format!(
+            r#"{{ "format": "suhina", "version": 1, "project": {{ "arrangement": {{ "markers": [ {{ "beat": 1, {bad} }} ] }} }} }}"#
+        );
+        assert!(from_json(&text).is_err(), "{bad}");
+    }
+}
+
 /// A project without tempo or time-signature changes is written as it was before they existed,
 /// and a file from before then reads with none.
 #[test]

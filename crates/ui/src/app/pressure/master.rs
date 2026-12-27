@@ -17,6 +17,7 @@ use player::Player;
 
 type Audio = Vec<[f32; 2]>;
 struct Analysis {
+    delivery_channels: u16,
     rate: u32,
     sources: Vec<Value>,
     trace: Vec<Vec<Option<f64>>>,
@@ -34,7 +35,7 @@ impl Analysis {
     }
 }
 
-fn decode(path: &Path) -> Result<(Audio, u32), String> {
+fn decode(path: &Path) -> Result<(Audio, u32, u16), String> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav"))
         || !path.metadata().is_ok_and(|m| m.is_file() && m.len() <= 400_000_000)
     {
@@ -45,7 +46,7 @@ fn decode(path: &Path) -> Result<(Audio, u32), String> {
         return Err("Choose a nonempty mono or stereo WAV with finite samples".into());
     }
     let frames = data.samples.chunks_exact(usize::from(data.channels)).map(|f| [f[0], f[f.len() - 1]]).collect();
-    Ok((frames, data.sample_rate))
+    Ok((frames, data.sample_rate, data.channels))
 }
 
 fn levels(path: &Path, a: &Audio, rate: u32, trace: &mut Vec<Option<f64>>) -> Result<Value, String> {
@@ -68,10 +69,11 @@ fn matching(sources: &[Value]) -> Result<[f64; 2], String> {
 }
 
 fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
-    let (mut a, rate) = decode(&paths[0])?;
+    let (mut a, rate, channels) = decode(&paths[0])?;
     let mut trace = vec![Vec::new(), Vec::new()];
     if paths.len() == 1 {
         return Ok(Analysis {
+            delivery_channels: channels,
             rate,
             sources: vec![levels(&paths[0], &a, rate, &mut trace[0])?],
             trace,
@@ -81,7 +83,7 @@ fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
             seconds: a.len() as f64 / f64::from(rate),
         });
     }
-    let (mut b, other) = decode(&paths[1])?;
+    let (mut b, other, delivery_channels) = decode(&paths[1])?;
     if rate != other {
         return Err("Use two WAVs with the same sample rate".into());
     }
@@ -97,6 +99,7 @@ fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
     let sources = vec![levels(&paths[0], &a, rate, &mut trace[0])?, levels(&paths[1], &b, rate, &mut trace[1])?];
     let gain = matching(&sources)?;
     Ok(Analysis {
+        delivery_channels,
         rate,
         sources,
         trace,
@@ -323,6 +326,7 @@ mod tests {
     fn monitoring_state_cannot_reveal_blind_sources_or_change_project_audio() {
         let frames = Arc::new(vec![[0., 0.]; 48000]);
         let a = Analysis {
+            delivery_channels: 2,
             rate: 48000,
             delay: 42,
             gain: [-3., -2.],

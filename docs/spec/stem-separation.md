@@ -2,32 +2,46 @@
 description: How stem separation behaves: an audio clip split offline into stems by a model the user supplies, the chunking, resampling and channels around the model, the test backend, limits, and what lands in the project
 read_when: stem separation, separate stems, vocals drums bass other, separation crate, separation model, model manifest, inference backend, tract, ort, ONNX, overlap-add, chunking, window weighting, band splitter, test backend
 type: spec
-status: planned
-last_verified: 2026-11-23
+status: draft
+last_verified: 2026-12-27
 covers:
   - crates/separation/**
+  - crates/session/src/separation.rs
+  - crates/session/src/commands/separation.rs
 ---
 
 # Stem separation
 
 An audio clip is split offline into its stems (vocals, drums, bass, other, or a two-stem split),
-and the result lands as a group of new audio tracks that behave like any other audio. The user
+and the result lands as new audio tracks that behave like any other audio. The user
 chooses which model runs; each model states what stems it gives, where it came from and under what
 licence.
 
 - **Sources:** own design, from issue [#146](https://github.com/suhina-daw/suhina-daw/issues/146)
   and the research posted on it (public papers, the models' own repositories and licence
   statements). No other program was observed for it.
-- **Status:** planned, built in steps (#146 lists them). Parts marked **(implemented)** exist in
-  `crates/separation`; everything else is **(planned)**. Nothing a user can do changes yet: there
-  is no command, no model and no menu item.
+- **Status:** frequency splitting, model management and time-domain ONNX inference are implemented.
+  The background queue and clip context menu are planned.
+
+## Offline frequency split (implemented)
+
+With playback and recording stopped, `separation.splitBands` takes an arrangement audio
+clip by `clip` (id or unique name). It runs the weight-free band splitter at the source rate
+with 250 Hz and 2500 Hz crossovers, 16384-frame Hann windows and an 8192-frame hop.
+This synchronous session command splits the complete source so the three clips can keep
+the original offset, loop, warp settings, fades and arrangement timing. It creates Low, Mid
+and High audio tracks after the source track and returns their `tracks` and `clips` ids.
+It disables only the selected clip unless `mute_source` is false. One undo restores the
+previous arrangement. Float WAV files in `Separated` beside the project (in temporary
+storage for an unsaved project) remain available for redo. Collect temporary files with
+the project to keep them permanently. No weights or network access are involved.
 
 ## Naming
 
 This feature is *stem separation*; what it gives are *separated stems*. A *Stems file* is something
 else (`.stem.mp4`, [`stems-format.md`](stems-format.md)), and nothing here is called one.
 
-## Models and their licences (planned)
+## Models and their licences (implemented)
 
 No widely used separation model is published under terms that allow both its code and its weights
 to be shipped with a GPL-3.0 program: the weights are either for research only, under a
@@ -36,12 +50,12 @@ non-commercial (#146 › The licence question). Therefore:
 
 - Suhina ships no weights and downloads none. A user adds a model from a file they have
   (`separation.addModel`); it is kept in `<settings>/models/<id>/`.
-- A model is described by a **manifest**, data and not code: id, name, architecture (which backend
+- A model is described by a **manifest** (`ModelManifest`), data and not code: id, name, architecture (which backend
   runs it), its stems (id, name, color), sample rate, channels, window, hop and weighting, each
   file with its SHA-256 and size, the rights holder's licence with its source URL and the date it
   was checked, the training data, and any credit it requires.
-- A model whose licence is missing or not compatible with GPL-3.0 is listed with the reason and
-  cannot run. A file whose SHA-256 differs from its manifest is refused by name, and nothing is
+- `ModelRegistry` rejects missing licences and licences outside its allowlist. Broken
+  installations stay visible with the reason they cannot run. A file whose SHA-256 differs from its manifest is refused by name, and nothing is
   written.
 - Weights Suhina may ship one day are trained on permissively licensed or self-made audio; that is
   its own issue.
@@ -97,7 +111,7 @@ the stems add up to the source as the model's rate can hold it.
   44.1 kHz and four stems. No stem is complete before the last window, so nothing is written until
   the run ends.
 
-### Backends (implemented: the interface and the test backend)
+### Backends (implemented)
 
 A backend runs a model on one window: it states the model's shape and turns `[channel][frame]`
 samples into `[stem][channel][frame]` samples. Windows are independent; the same window always
@@ -110,11 +124,10 @@ nothing usable.
   low-pass, each next one the difference of two neighbouring low-passes, the last the input minus
   the highest. Its stems add up to its input by construction, so the pipeline's own error can be
   measured, and it runs the whole pipeline in `cargo test`.
-- **The first real backend (planned).** An ONNX runtime behind a cargo feature, as `asio` is
-  gated: `tract` (pure Rust) first, `ort` if a real model does not load or is too slow. The models
-  that run today have no STFT in their graphs, so the STFT, its inverse and the masking for a given
-  architecture are written in this crate, beside the chunking. An ADR records the runtime, how a
-  model is delivered and checked, and where the separated audio lives.
+- **Time-domain ONNX (implemented).** The default `onnx` feature uses `tract-onnx` on CPU.
+  `OnnxBackend` accepts input `[1, channels, window]` and output `[1, stems, channels, window]`
+  or `[1, stems × channels, window]`. Installation checks metadata and files. Graph loading can
+  still fail when separation starts. Spectrogram masking is unsupported.
 
 ### Progress and cancel (implemented in the crate; the job is planned)
 
@@ -133,23 +146,25 @@ cores, a model kept loaded between jobs) belongs to the session (planned).
   minutes long, and whose stems fit 2³⁰ samples at both rates. Everything is checked before any
   work starts.
 
-## In the project (planned)
+## Session commands (implemented)
 
-- **Output on disk.** Each stem is written as a WAV file, since a clip plays decoded audio found by
-  its file path and an in-memory clip would not survive saving, reopening or relinking. Whether the
-  files go beside the project or into the settings folder is the ADR's call; the missing-files flow
-  ([`missing-files.md`](missing-files.md)) is the safety net either way.
-- **Placement** as Stems files are placed: a group named after the source clip, one audio track per
-  stem named and colored from the manifest, each clip at the source clip's position, and the
-  source clip left where it is. One undo step removes the whole group.
-- **Commands**, the same from the window, the CLI and MCP:
-  - `separation.models`: every model with its stems, licence, source, whether it is installed and
-    why it is unavailable;
-  - `separation.addModel { path }`, `separation.removeModel { model }`;
-  - `separation.separate { clip, model, stems? }`: starts a job and returns its id;
-  - `separation.status { job? }`, `separation.cancel { job }`.
-- **Window:** a clip context-menu item, a model picker and progress. Expect minutes per song on a
-  desktop CPU, and say so.
+- `separation.models` returns a `models` array with the built-in `band-splitter` first, then
+  installed models by id. Entries give id, name, stems, license, installed and usable flags,
+  and a reason when unavailable.
+- `separation.addModel { path }` installs a local manifest and its listed files.
+  `separation.removeModel { model }` deletes the installed copy. Both return the id under
+  `model`. These settings changes are outside project history and unavailable to agents
+  attached to the editor.
+- `separation.separate { clip, model, mute_source? }` uses the same stopped transport, source,
+  float WAV storage, alignment and single undo step as `separation.splitBands`. The built-in
+  id runs that split. An installed model creates one track per manifest stem in output order,
+  named after the source and stem, with the stem color. The synchronous command returns
+  `tracks` and `clips` arrays. It disables the original clip unless `mute_source` is false.
+
+## Planned
+
+An asynchronous background job queue with progress and cancellation, a clip context-menu
+action and a model picker. There are no session job ids, status or cancel commands yet.
 
 ## Tests
 
@@ -165,10 +180,9 @@ cores, a model kept loaded between jobs) belongs to the session (planned).
 - **(implemented)** Hostile input: every shape out of bounds, sources that cannot be separated,
   sources over the limits, a failing backend and one that gives NaN; progress from 0 to the window
   count, and cancel at the first, a middle and the last window.
-- **(planned)** Hostile manifests (missing files, a SHA-256 mismatch, an unknown architecture, a
-  stem list that does not match the model's output count); the job (progress, cancel, one undo
-  step, two jobs at once refused, a project closed mid-run); a real model behind `#[ignore]` and an
-  environment variable that names its file.
+- **(implemented)** Manifest, license, hash and registry checks, ONNX tests with self-authored
+  graphs, session model management, stem placement, float WAVs and undo/redo.
+- **(planned)** Concurrent job requests, cancellation and closing a project mid-run.
 
 ## Not in v1
 

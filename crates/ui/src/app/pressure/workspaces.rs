@@ -3,19 +3,22 @@
 //! Full Studio workspaces. All project edits use the session command surface.
 use super::*;
 use crate::kit::{
-    controls::{button, button_if, check_box, choice_word},
-    widgets::text_input,
+    controls::{button, button_if, check_box, choice_word, note},
+    widgets::{combo_box, text_area, text_input},
 };
 use suhina_engine::model::TrackId;
 
 mod beats;
+mod bridge;
 mod calibration;
 mod latency;
 mod live_rows;
 mod preview;
 mod remote;
 mod tasks;
+mod threads;
 use tasks::{Receipt, Task};
+use threads::Threads;
 type Target = (u32, u64);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,6 +29,58 @@ enum View {
     Agents,
     Mastering,
 }
+
+#[derive(Default, Clone)]
+struct TaskOptions {
+    preset: Option<&'static str>,
+    custom: String,
+    effort: usize,
+}
+
+const ROUTER_DEFAULT: &str = "openai/gpt-5-mini";
+
+fn presets(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "OpenRouter" => &[ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"],
+        "Claude Code" => &["", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"],
+        _ => &["", "gpt-5.4", "gpt-5.4-mini", "o3-mini"],
+    }
+}
+
+fn model_label(model: Option<&str>) -> &str {
+    match model {
+        None => "Custom…",
+        Some("") => "CLI default",
+        Some(id) => id,
+    }
+}
+
+impl TaskOptions {
+    fn model(&self, provider: &str) -> Result<&str, &'static str> {
+        let model = self.preset.unwrap_or(&self.custom);
+        let router = provider == "OpenRouter";
+        if model.is_empty() && (router || self.preset.is_none()) {
+            return Err("Enter a model ID.");
+        }
+        if model.len() > 96 {
+            return Err("Use at most 96 characters.");
+        }
+        if model.starts_with('-')
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b) || (router && b"/:".contains(&b)))
+        {
+            return Err(if router {
+                "Use letters, digits or . _ - / : without a leading dash."
+            } else {
+                "Use letters, digits or . _ - without a leading dash."
+            });
+        }
+        Ok(model)
+    }
+}
+
+const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
@@ -38,6 +93,11 @@ pub(in crate::app) struct Workspace {
     pub(in crate::app) create_height: f32,
     open_create: bool,
     goal: String,
+    threads: Threads,
+    external: bool,
+    copied: Option<(f64, bool)>,
+    dictating: bool,
+    cli_options: Option<TaskOptions>,
     level_draft: Option<(u32, String, f64)>,
     access: bool,
     pending_connections: usize,
@@ -92,16 +152,25 @@ impl Workspace {
         } else if self.pending_connections > 0 {
             ui.small("Waiting for connection approval in the editor");
         } else {
-            ui.small(format!("Editor ready · {} MCP clients · External host status unknown", self.clients));
+            let plural = if self.clients == 1 { "" } else { "s" };
+            ui.small(format!("Editor ready · {} MCP client{plural}", self.clients));
         }
-        if button_if(ui, "Check local MCP", self.access && self.probe.is_none() && self.task.is_none() && id.is_some())
-            .on_hover_text("Read this tab and local takes once. No provider call or edits.")
-            .on_disabled_hover_text(if !self.access {
-                "Enable AI agents in Settings to check this project"
-            } else {
-                "Wait for the current check or task to finish"
-            })
-            .clicked()
+        if self.external {
+            self.copy_config(ui);
+        }
+        let probe = button_if(
+            ui,
+            "Check local MCP",
+            self.access && self.probe.is_none() && self.task.is_none() && id.is_some(),
+        )
+        .on_hover_text("Read this tab and local takes once. No provider call or edits.")
+        .on_disabled_hover_text(if !self.access {
+            "Enable AI agents in Settings to check this project"
+        } else {
+            "Wait for the current check or task to finish"
+        });
+        show_focus(ui, &probe);
+        if probe.clicked()
             && let Ok(info) = s.execute("project.info", &json!({}))
         {
             let mut bytes = [0; 16];
@@ -144,6 +213,91 @@ impl Workspace {
         })
     }
 
+    pub(super) fn reset_cli_options(&mut self) {
+        self.cli_options = None;
+        self.consent = false;
+    }
+
+    fn task_options(&mut self, ui: &mut Ui, name: &str, supported: bool) {
+        if !supported {
+            if self.cli_options.is_some() {
+                self.reset_cli_options();
+            }
+            if name == "OpenRouter" {
+                ui.small("Live edits · openai/gpt-5-mini · default reasoning");
+            }
+            return;
+        }
+        let models = presets(name);
+        let options = self.cli_options.get_or_insert_with(|| {
+            self.consent = false;
+            TaskOptions { preset: models.first().copied(), ..Default::default() }
+        });
+        let stacked = ui.available_width() < 260.;
+        if stacked {
+            note(ui, "Live model");
+        }
+        ui.horizontal(|ui| {
+            if !stacked {
+                note(ui, "Live model");
+            }
+            let shown = model_label(options.preset);
+            let combo = combo_box(
+                ui,
+                egui::ComboBox::from_id_salt(("live-model", name))
+                    .width(ui.available_width())
+                    .selected_text(shown)
+                    .truncate(),
+                |ui| {
+                    for preset in models.iter().copied().map(Some).chain([None]) {
+                        let item = crate::kit::menu::item(ui, model_label(preset), options.preset == preset);
+                        show_focus(ui, &item);
+                        if item.clicked() {
+                            ui.close();
+                            if options.preset != preset {
+                                options.preset = preset;
+                                self.consent = false;
+                            }
+                        }
+                    }
+                },
+            )
+            .response;
+            combo.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), format!("Live model {shown}"))
+            });
+            show_focus(ui, &combo);
+            combo.on_hover_text(format!("{shown} · Availability and cost depend on your account."));
+        });
+        if options.preset.is_none() {
+            let field = text_input(
+                ui,
+                egui::TextEdit::singleline(&mut options.custom)
+                    .desired_width(ui.available_width())
+                    .hint_text("Custom model ID"),
+            );
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Custom model ID"));
+            show_focus(ui, &field);
+            if field.changed() {
+                self.consent = false;
+            }
+        }
+        if let Err(error) = options.model(name) {
+            ui.label(error);
+        }
+        ui.horizontal_wrapped(|ui| {
+            note(ui, "Live reasoning");
+            for (i, label) in EFFORTS.iter().enumerate() {
+                let choice = choice_word(ui, label, &format!("Live reasoning {label}"), options.effort == i);
+                show_focus(ui, &choice);
+                if choice.clicked() && options.effort != i {
+                    options.effort = i;
+                    self.consent = false;
+                }
+            }
+        });
+    }
+
     fn draft_level(&mut self, track: u32, name: String, db: f64) {
         self.level_draft = Some((track, name, db));
         self.goal = format!(
@@ -154,7 +308,19 @@ impl Workspace {
 
     fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, name: &str, ready: bool) {
         section_heading(ui, "Edit with an agent");
-        ui.small("Write a request or start with a track below. Nothing runs until you approve.");
+        let mut dictate = false;
+        ui.horizontal_wrapped(|ui| {
+            note(ui, &format!("{} / 1500", self.goal.chars().count()));
+            dictate = studio::Action::Dictate.draw(ui, true).clicked();
+            if !self.goal.is_empty() && self.task.is_none() {
+                let clear = studio::Action::ClearDraft.draw(ui, true);
+                if clear.clicked() {
+                    self.level_draft = None;
+                    self.goal.clear();
+                    self.consent = false;
+                }
+            }
+        });
         if self.goal.trim().is_empty() && self.task.is_none() {
             ui.horizontal_wrapped(|ui| {
                 let mut choices: Vec<_> = live_rows::tracks(s.project()).filter(|t| !t.mute && t.db > -149.).collect();
@@ -174,18 +340,27 @@ impl Workspace {
                 }
             });
         }
-        if text_input(
+        let request = text_area(
             ui,
             egui::TextEdit::multiline(&mut self.goal)
                 .desired_width(ui.available_width())
-                .desired_rows(6)
+                .desired_rows(3)
                 .char_limit(1500)
-                .hint_text("Lower bass by 1 dB, pan hats slightly right and add EQ to Main."),
-        )
-        .changed()
-        {
+                .hint_text("Lower Bass by 1 dB. Verify the fader and leave other tracks unchanged."),
+        );
+        request.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Live edit request"));
+        if dictate {
+            request.request_focus();
+            self.dictating = true;
+        }
+        show_focus(ui, &request);
+        if request.changed() {
             self.consent = false;
             self.level_draft = None;
+            self.dictating = false;
+        }
+        if self.dictating {
+            ui.small("Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak");
         }
         let stale = !self.draft_current(s);
         if let Some((id, track, db)) = &self.level_draft {
@@ -194,17 +369,15 @@ impl Workspace {
                 self.consent = false;
                 ui.label("The track changed. Clear this draft and pick the track again.");
             }
-            if self.task.is_none() && button(ui, "Clear draft").clicked() {
-                self.level_draft = None;
-                self.goal.clear();
-                self.consent = false;
-            }
         }
+        note(ui, "12 edits max · scoped")
+            .on_hover_text("Only this project. Cancel stops future edits and keeps completed ones.");
         ui.small(format!(
-            "{name} receives the request, track and device names, levels and clip timing. Uses your plan or credits."
+            "{name} receives your request, track and device names, levels and clip timing. Uses plan or credits."
         ));
-        ui.small("Up to 12 edits. Cancelling stops future edits and keeps completed ones.");
-        if check_box(ui, "Allow this task", self.consent).clicked() {
+        let consent = check_box(ui, "Allow this task", self.consent);
+        show_focus(ui, &consent);
+        if consent.clicked() {
             self.consent = !self.consent;
         }
         let reason = if self.task.is_some() || self.probe.is_some() {
@@ -215,6 +388,8 @@ impl Workspace {
             Some("Connect the selected provider first")
         } else if id.is_none() || s.comparing_mix() {
             Some("Return to the current project before editing")
+        } else if let Some(error) = self.cli_options.as_ref().and_then(|o| o.model(name).err()) {
+            Some(error)
         } else if stale {
             Some("Review the changed track first")
         } else if self.goal.trim().is_empty() {
@@ -374,6 +549,10 @@ impl crate::app::App {
     }
 
     pub(in crate::app) fn studio_navigation(&mut self, ui: &mut Ui, project: &str, timing: &str) {
+        let projects = &self.projects;
+        self.engineer.workspace.threads.retain(|(tab, identity)| {
+            projects.get(suhina_session::ProjectId(tab)).is_some_and(|s| s.studio_identity() == identity)
+        });
         self.engineer.navigation(ui, project, timing);
         self.show_beat_grid(ui);
         if std::mem::take(&mut self.engineer.workspace.open_create) {
@@ -399,22 +578,26 @@ impl crate::app::App {
             }
         }
         let mut selected = None;
-        egui::Panel::top("studio-projects").exact_size(34.).show(ui, |ui| {
+        egui::Panel::top("studio-projects").min_size(42.).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
             egui::ScrollArea::horizontal().id_salt("studio-project-scroll").show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    for id in self.projects.ids() {
-                        let name = self.projects.name(id).unwrap_or("Untitled");
-                        let active = Some(id) == self.projects.active();
-                        let label = format!("Tab {} · {name}", id.0);
-                        let response =
-                            choice_word(ui, &label, &label, active).on_hover_text("Switch project (Ctrl+Tab)");
-                        show_focus(ui, &response);
-                        if response.clicked() && !active {
-                            selected = Some(id);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 26.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        for id in self.projects.ids() {
+                            let name = self.projects.name(id).unwrap_or("Untitled");
+                            let active = Some(id) == self.projects.active();
+                            let label = format!("Tab {} · {name}", id.0);
+                            let response =
+                                choice_word(ui, &label, &label, active).on_hover_text("Switch project (Ctrl+Tab)");
+                            show_focus(ui, &response);
+                            if response.clicked() && !active {
+                                selected = Some(id);
+                            }
                         }
-                    }
-                });
+                    },
+                );
             });
         });
         if let Some(id) = selected {
@@ -492,7 +675,7 @@ impl Engineer {
             return;
         }
         let task_row = self.workspace.task.is_some() && ui.available_width() < 810.;
-        egui::Panel::top("studio-nav").exact_size(if task_row { 64. } else { 34. }).show(ui, |ui| {
+        egui::Panel::top("studio-nav").min_size(if task_row { 72. } else { 42. }).show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
             egui::ScrollArea::horizontal().id_salt("studio-tabs").show(ui, |ui| {
                 ui.allocate_ui_with_layout(
@@ -549,16 +732,18 @@ impl Engineer {
                                 self.open_workspace(ui.ctx(), page);
                             }
                         }
-                        if self.workspace.view == View::Arrangement
-                            && choice_word(ui, "Beat grid", "Beat grid", self.workspace.beats.open)
-                                .on_hover_text("Review attacks before splitting stems")
-                                .clicked()
-                        {
-                            self.workspace.beats.open ^= true;
+                        if self.workspace.view == View::Arrangement {
+                            let grid = choice_word(ui, "Beat grid", "Beat grid", self.workspace.beats.open)
+                                .on_hover_text("Review attacks before splitting stems");
+                            show_focus(ui, &grid);
+                            if grid.clicked() {
+                                self.workspace.beats.open ^= true;
+                            }
                         }
                         let label = if self.demo.busy() { "Preparing…" } else { "2 min demo" };
                         let entry = button_if(ui, label, !self.demo.busy())
                             .on_hover_text("Open Night Signal in a new tab · six local stems · no sign-in");
+                        show_focus(ui, &entry);
                         if entry.clicked() {
                             self.demo.requested = true;
                         }
@@ -644,16 +829,22 @@ impl Engineer {
             }
             (View::Agents, 0) => {
                 section_heading(ui, "Agent connection");
+                self.workspace.mode_bar(ui);
                 self.workspace.connection_panel(ui, s, id);
-                let before = self.provider;
-                self.providers(ui);
-                if before != self.provider {
-                    self.workspace.consent = false;
+                if self.workspace.external {
+                    ui.separator();
+                    self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+                    return;
                 }
+                self.thread_bar(ui);
+                ui.add_enabled_ui(self.workspace.task.is_none(), |ui| self.providers(ui));
                 let name = PROVIDERS.get(self.provider).copied().unwrap_or("Codex");
                 let ready =
                     self.status.as_ref().is_some_and(|v| v[name].as_str().is_some_and(|t| t.starts_with("Connected")));
+                let capability = if name == "OpenRouter" { "router_task_options" } else { "cli_task_options" };
+                let supported = self.status.as_ref().is_some_and(|v| v[capability] == 1);
                 let w = &mut self.workspace;
+                ui.add_enabled_ui(w.task.is_none(), |ui| w.task_options(ui, name, supported));
                 w.control(ui, s, id, name, ready);
             }
             (View::Agents, 1) => {
@@ -702,7 +893,10 @@ impl Engineer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
 
     #[test]
     fn track_shortcuts_only_draft_and_reset_permission() {
@@ -786,6 +980,153 @@ mod tests {
     }
 
     #[test]
+    fn router_presets_custom_ids_and_legacy_worker() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 350.)).build_ui_state(
+            |ui, w: &mut Workspace| w.task_options(ui, "OpenRouter", w.access),
+            Workspace { access: true, ..Default::default() },
+        );
+        h.run();
+        h.state_mut().consent = true;
+        h.get_by_label("Live model openai/gpt-5-mini").click();
+        h.run();
+        h.get_by_label("anthropic/claude-sonnet-4.6").click();
+        h.run();
+        assert!(!h.state().consent);
+        assert_eq!(h.state().cli_options.as_ref().unwrap().model("OpenRouter"), Ok("anthropic/claude-sonnet-4.6"));
+        h.state_mut().consent = true;
+        h.get_by_label("Live reasoning medium").click();
+        h.run();
+        assert!(!h.state().consent);
+        assert_eq!(h.state().cli_options.as_ref().unwrap().effort, 1);
+        h.get_by_label("Live model anthropic/claude-sonnet-4.6").click();
+        h.run();
+        h.get_by_label("Custom…").click();
+        h.run();
+        h.state_mut().consent = true;
+        h.get_by_label("Custom model ID").focus();
+        h.run();
+        h.get_by_label("Custom model ID").type_text("vendor/model:free");
+        h.run();
+        assert!(!h.state().consent);
+        let options = h.state().cli_options.as_ref().unwrap();
+        assert_eq!(options.model("OpenRouter"), Ok("vendor/model:free"));
+        assert!(options.model("Codex").is_err());
+        h.state_mut().access = false;
+        h.run();
+        assert!(h.state().cli_options.is_none());
+    }
+
+    #[test]
+    fn invalid_model_blocks_run_inline_and_keeps_consent_at_narrow_widths() {
+        for scale in [1., 1.25, 1.5] {
+            for width in [242., 310.] {
+                let w = Workspace {
+                    access: true,
+                    consent: true,
+                    goal: "Check faders".into(),
+                    cli_options: Some(TaskOptions { custom: "-flag".into(), ..Default::default() }),
+                    ..Default::default()
+                };
+                let mut h = Harness::builder()
+                    .allow_missing_glyphs()
+                    .with_pixels_per_point(scale)
+                    .with_size(egui::vec2(width, 640.))
+                    .build_ui_state(
+                        |ui, (w, s): &mut (Workspace, Session)| {
+                            w.task_options(ui, "OpenRouter", true);
+                            w.control(ui, s, Some(1), "OpenRouter", true);
+                        },
+                        (w, Session::new(suhina_session::blank_project())),
+                    );
+                h.run();
+                assert!(h.state().0.consent && h.state().0.notice.is_empty());
+                assert!(h.get_by_label("Run with OpenRouter").accesskit_node().is_disabled());
+                h.get_by_label("Use letters, digits or . _ - / : without a leading dash.");
+                for label in [
+                    "Live model Custom…",
+                    "Custom model ID",
+                    "Live reasoning high",
+                    "Clear draft",
+                    "Allow this task",
+                    "Run with OpenRouter",
+                ] {
+                    assert!(h.get_by_label(label).rect().right() <= width + 1., "{scale} {width} {label}");
+                }
+                if width < 260. {
+                    assert!(
+                        h.get_by_label("Live model").rect().bottom()
+                            <= h.get_by_label("Live model Custom…").rect().top()
+                    );
+                }
+                h.state_mut().0.cli_options.as_mut().unwrap().custom = "vendor/model:free".into();
+                h.run();
+                assert!(!h.get_by_label("Run with OpenRouter").accesskit_node().is_disabled());
+            }
+        }
+    }
+
+    #[test]
+    fn changing_cli_effort_revokes_approval_and_switching_provider_clears_options() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 280.)).build_ui_state(
+            |ui, e: &mut Engineer| {
+                e.providers(ui);
+                e.workspace.task_options(ui, PROVIDERS[e.provider], true);
+            },
+            Engineer { status: Some(json!({"Codex":"Connected","Claude Code":"Connected"})), ..Default::default() },
+        );
+        h.run();
+        let refresh = h.get_by_label("Refresh provider status");
+        assert!(refresh.rect().width() >= 24. && refresh.rect().height() >= 20.);
+        refresh.focus();
+        h.run();
+        h.state_mut().workspace.consent = true;
+        h.get_by_label("Live reasoning high").click();
+        h.run();
+        assert!(!h.state().workspace.consent);
+        assert_eq!(h.state().workspace.cli_options.as_ref().unwrap().effort, 2);
+        h.state_mut().workspace.consent = true;
+        h.get_by_label("Claude Code").click();
+        h.run();
+        assert_eq!(h.state().provider, 1);
+        assert!(!h.state().workspace.consent);
+        let options = h.state().workspace.cli_options.as_ref().unwrap();
+        assert_eq!(options.effort, 0);
+        assert_eq!(options.preset, Some(""));
+    }
+
+    #[test]
+    fn scrolling_navigation_and_projects_have_separate_rows_at_fractional_scale() {
+        use crate::app::{App, OpenAs};
+        for scale in [1., 1.25, 1.5] {
+            let mut app = App::new();
+            let first = app.open_project(Session::new(suhina_session::blank_project()), &[], OpenAs::NewTab).unwrap();
+            for _ in 0..4 {
+                app.open_project(Session::new(suhina_session::blank_project()), &[], OpenAs::NewTab).unwrap();
+            }
+            let label = format!("Tab {} · {}", first.0, app.projects.name(first).unwrap());
+            app.engineer.studio_enabled = true;
+            app.engineer.workspace.view = View::Agents;
+            let mut h = Harness::builder()
+                .allow_missing_glyphs()
+                .with_pixels_per_point(scale)
+                .with_size(egui::vec2(310., 240.))
+                .build_ui_state(
+                    |ui, app: &mut App| {
+                        app.studio_navigation(ui, "Test", "120 BPM");
+                        ui.label("Workspace body");
+                    },
+                    app,
+                );
+            h.run();
+            let nav = h.get_by_label("Agents").rect();
+            let tab = h.get_by_label(&label).rect();
+            assert!(nav.height() >= 19. && tab.height() >= 19.);
+            assert!(nav.bottom() + 8. <= tab.top(), "{scale} {nav:?} {tab:?}");
+            assert!(tab.bottom() + 8. <= h.get_by_label("Workspace body").rect().top());
+        }
+    }
+
+    #[test]
     fn switch_projects_without_leaving_the_current_workspace() {
         use crate::app::{App, OpenAs};
         let mut app = App::new();
@@ -846,5 +1187,140 @@ mod tests {
         assert!(!engineer.consume_task("old", Some((7, 100)), 4));
         engineer.workspace.probe = None;
         assert!(!engineer.consume_task("old", Some((7, 100)), 4));
+    }
+
+    #[test]
+    fn copied_mcp_config_is_valid_json_with_and_without_the_cli() {
+        for (cli, command) in
+            [(Some(r#"C:\Pressure "One"\suhina-cli.exe"#), r#"C:\Pressure "One"\suhina-cli.exe"#), (None, "suhina-cli")]
+        {
+            let config: Value = serde_json::from_str(&bridge::mcp_config(cli)).unwrap();
+            assert_eq!(config["mcpServers"]["pressure_live"]["command"], command);
+            assert_eq!(config["mcpServers"]["pressure_live"]["args"], json!(["mcp", "--attach"]));
+        }
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 400.)).build_ui_state(
+            |ui, (w, s): &mut (Workspace, Session)| {
+                w.mode_bar(ui);
+                w.connection_panel(ui, s, Some(3));
+            },
+            (
+                Workspace { access: true, clients: 2, ..Default::default() },
+                Session::new(suhina_session::blank_project()),
+            ),
+        );
+        h.run();
+        h.get_by_label("Editor ready · 2 MCP clients");
+        assert!(h.query_by_label("Copy MCP config").is_none());
+        h.state_mut().0.consent = true;
+        h.get_by_label("External MCP").click();
+        h.run();
+        assert!(!h.state().0.consent);
+        h.get_by_label("Copy MCP config").click();
+        let mut copied = None;
+        for _ in 0..4 {
+            h.step();
+            for command in &h.output().platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    copied = Some(text.clone());
+                }
+            }
+        }
+        let config: Value = serde_json::from_str(&copied.unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["pressure_live"]["args"], json!(["mcp", "--attach"]));
+        h.get_by_label("Copied");
+    }
+
+    #[test]
+    fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(310., 400.))
+            .build_ui_state(|ui, e: &mut Engineer| e.thread_bar(ui), Engineer::default());
+        h.run();
+        let w = &mut h.state_mut().workspace;
+        w.current = Some((1, 10));
+        w.goal = "Lower Bass".into();
+        w.consent = true;
+        w.cli_options = Some(TaskOptions { preset: Some("gpt-5.4"), effort: 2, ..Default::default() });
+        h.run();
+        h.get_by_label("+ Idea").click();
+        h.run();
+        let e = h.state_mut();
+        assert!(e.workspace.goal.is_empty() && !e.workspace.consent);
+        assert_eq!(e.workspace.threads.active(Some((1, 10))), 1);
+        e.workspace.goal = "Try a drop".into();
+        e.workspace.consent = true;
+        e.provider = 2;
+        e.workspace.cli_options = Some(TaskOptions { preset: Some(ROUTER_DEFAULT), ..Default::default() });
+        h.get_by_label("Rename").click();
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run();
+        h.get_by_label("Thread name").type_text("Drop");
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        h.get_by_label("Thread Drop");
+        h.get_by_label("Thread Arrangement").click();
+        h.run();
+        let e = h.state();
+        assert_eq!((e.workspace.goal.as_str(), e.provider, e.workspace.consent), ("Lower Bass", 0, false));
+        let options = e.workspace.cli_options.as_ref().unwrap();
+        assert_eq!((options.preset, options.effort), (Some("gpt-5.4"), 2));
+        h.get_by_label("Thread Drop").click();
+        h.run();
+        let e = h.state();
+        assert_eq!((e.workspace.goal.as_str(), e.provider), ("Try a drop", 2));
+        assert_eq!(e.workspace.cli_options.as_ref().unwrap().preset, Some(ROUTER_DEFAULT));
+    }
+
+    #[test]
+    fn projects_keep_their_own_threads_until_they_close() {
+        let mut e = Engineer::default();
+        let (one, two) = (Some((1, 10)), Some((2, 20)));
+        e.check_task_target(one, true);
+        e.workspace.goal = "First".into();
+        e.new_thread();
+        e.workspace.goal = "Second".into();
+        e.workspace.consent = true;
+        e.check_task_target(two, true);
+        assert!(e.workspace.goal.is_empty() && !e.workspace.consent);
+        assert_eq!(e.workspace.threads.active(two), 0);
+        e.workspace.goal = "Other song".into();
+        e.workspace.consent = true;
+        e.check_task_target(one, true);
+        assert_eq!(e.workspace.goal, "Second");
+        assert!(!e.workspace.consent);
+        e.open_thread(0);
+        assert_eq!(e.workspace.goal, "First");
+        // A new session in the same tab is another song.
+        e.check_task_target(Some((1, 11)), true);
+        assert!(e.workspace.goal.is_empty());
+        e.workspace.threads.retain(|target| target != (2, 20));
+        e.check_task_target(two, true);
+        assert!(e.workspace.goal.is_empty());
+        e.check_task_target(one, true);
+        assert_eq!(e.workspace.goal, "First");
+    }
+
+    #[test]
+    fn dictate_button_focuses_the_request_and_shows_the_shortcut() {
+        const HINT: &str = "Prompt focused — press Win+H (Windows) or your OS dictation shortcut to speak";
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 640.)).build_ui_state(
+            |ui, (w, s): &mut (Workspace, Session)| w.control(ui, s, Some(1), "Codex", true),
+            (Workspace::default(), Session::new(suhina_session::blank_project())),
+        );
+        h.run();
+        assert!(h.query_by_label(HINT).is_none());
+        let button = h.get_by_label("Dictate prompt");
+        assert_eq!(button.rect().size(), egui::vec2(30., 26.));
+        button.click();
+        h.run();
+        assert!(h.get_by_label("Live edit request").is_focused());
+        h.get_by_label(HINT);
+        h.get_by_label("Live edit request").type_text("Lower Bass");
+        h.run();
+        assert_eq!(h.state().0.goal, "Lower Bass");
+        assert!(h.query_by_label(HINT).is_none());
     }
 }

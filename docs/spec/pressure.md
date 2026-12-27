@@ -167,10 +167,29 @@ device.read, device.setParam and device.setEnabled. The workspace and provider s
 stay outside the project format. The companion pressure-runtime is a separate Cargo
 workspace and runs on worker threads. Its source MCP server cannot authorize spending.
 
+In Agents, **External MCP** shows the active tab, its connection state and **Copy MCP config**.
+The button copies a `pressure_live` server entry for the `suhina-cli` beside the app, or
+`suhina-cli` on PATH when it is not there. Task history covers tasks started in the app. Calls
+from external clients are not listed.
+**In-app prompt** keeps threads for each open project. Each thread has its own draft, provider,
+model, reasoning level and task history. Threads stay in memory until the project closes.
+Switching threads or projects clears task approval. **Dictate prompt** focuses the request for the
+system's own dictation. The app records no speech.
+
 Live control checks project.list, project.info, the active ID and source before each
 operation. Native connection decisions still apply. Track names, mixer data and clip
 positions may be shared, never source paths or audio. Each task allows up to twelve
 bounded edits. The receipt records successful commands. Partial edits remain undoable.
+
+The live task composer offers presets and custom IDs with low, medium or high
+reasoning effort. Workers advertise cli_task_options version 1 for Codex and
+Claude Code and router_task_options version 1 for OpenRouter. Without the
+matching capability, the composer sends no overrides. CLI default sends a
+blank model ID. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
+also include slashes and colons. Presets do not guarantee account access.
+Switching providers resets both options. Changes revoke approval. Task history
+shows the requested model and effort, not proof of provider fulfillment.
+Mix and mastering reviews retain their own defaults.
 
 ### Playback responsiveness
 

@@ -16,6 +16,7 @@ pub mod closing_dialog;
 mod color_window;
 mod control_bar;
 mod detail_area;
+mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
@@ -523,6 +524,8 @@ pub struct App {
     /// The project whose view state is in the fields below; others are in `stashes`.
     shown_project: Option<ProjectId>,
     stashes: HashMap<ProjectId, Stash>,
+    /// The live input was told how to wake the window for a mapped MIDI note.
+    launch_notes_wake: bool,
     /// A dropped file waiting for the user to choose a new tab or replace.
     open_prompt: Option<PathBuf>,
     /// A zipped project waiting for the person to say where to unpack it.
@@ -623,6 +626,7 @@ pub struct App {
     scan: Option<RunningScan>,
     rendering_ara: Option<RenderingAra>,
     ara_cache: ara_cache::Cache,
+    main_waveform: main_waveform::Worker,
     /// Which keys run which action, and whether that changed and should be saved.
     keymap: Keymap,
     keymap_changed: bool,
@@ -977,6 +981,7 @@ impl App {
             background: background::Background::default(),
             shown_project: None,
             stashes: HashMap::new(),
+            launch_notes_wake: false,
             open_prompt: None,
             zip_prompt: None,
             unsaved_prompt: None,
@@ -1029,6 +1034,7 @@ impl App {
             scan: None,
             rendering_ara: None,
             ara_cache: ara_cache::Cache::default(),
+            main_waveform: main_waveform::Worker::default(),
             keymap: Keymap::default(),
             keymap_changed: false,
             detail_showing: detail_view::Showing::Devices,
@@ -4258,6 +4264,7 @@ impl App {
         self.poll_scan(ui.ctx());
         self.poll_ara_render(ui.ctx());
         self.poll_ara_cache(ui.ctx());
+        self.poll_main_waveform(ui.ctx());
         self.frame_trace.mark("plug-in scan");
         self.poll_export(ui.ctx());
         self.frame_trace.mark("export");
@@ -4292,6 +4299,7 @@ impl App {
         if !device_keyboard {
             self.launch_keys(ui, &mut actions);
         }
+        self.launch_notes(ui.ctx());
         // A menu bar item chosen while a dialog asks something is passed over, as its key is.
         let queued = std::mem::take(&mut self.queued);
         let menu_items = std::mem::take(&mut self.queued_menu_items);

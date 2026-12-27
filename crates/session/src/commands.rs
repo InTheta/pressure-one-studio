@@ -40,6 +40,7 @@ mod returns;
 mod sample_replace;
 mod scene;
 mod selection;
+mod separation;
 mod slot_block;
 mod surface;
 pub(crate) mod take;
@@ -734,6 +735,7 @@ static NAMESPACES: &[&[CommandSpec]] = &[
     mapping::COMMANDS,
     scene::COMMANDS,
     selection::COMMANDS,
+    separation::COMMANDS,
     surface::COMMANDS,
     view::COMMANDS,
     device::COMMANDS,
@@ -1345,7 +1347,11 @@ fn markers(session: &mut Session, _: &Value) -> Result<Value, CommandError> {
         markers
             .entries()
             .enumerate()
-            .map(|(index, (id, m))| json!({ "index": index, "id": id.0, "beat": m.beat, "name": m.name }))
+            .map(|(index, (id, m))| {
+                json!({
+                    "index": index, "id": id.0, "beat": m.beat, "length": m.length, "name": m.name, "color": m.color,
+                })
+            })
             .collect(),
     ))
 }
