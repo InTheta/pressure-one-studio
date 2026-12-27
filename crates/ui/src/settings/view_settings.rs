@@ -230,8 +230,8 @@ pub struct ViewSettings {
     /// Which buttons the Arrangement's track headers show.
     pub track_buttons: TrackButtons,
     pub waveform: WaveformAppearance,
-    /// The Arrangement's audio clips draw their waveforms colored by frequency, over the color
-    /// `waveform` gives (its Toggle RGB clip waveforms button).
+    /// Clips and waveforms are colored by frequency, over the color `waveform` gives (the
+    /// Arrangement's Toggle RGB clip waveforms button).
     pub rgb_waveforms: bool,
     /// The audio editor's waveform in the theme's `clip-waveform` color; off, in the clip's
     /// color (its own, else its track's), as the Arrangement colors the clip.

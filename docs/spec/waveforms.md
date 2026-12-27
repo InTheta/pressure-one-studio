@@ -82,27 +82,33 @@ The RMS of several buckets is the root of their mean square, weighted by frames.
 ## Frequency colors
 
 With **Settings › Arrangement › View › RGB waveforms** on (off by default), or the **Toggle RGB clip
-waveforms** button over the track headers, the Arrangement's audio clips draw each column in the color
-of what sounds there: red below 250 Hz, green up to 2.5 kHz, blue above, the bands and colors of
-[Main's waveform](arrangement-editing.md#mains-waveform). The shape, gain and fades are as above; only
-the color changes, and only on Arrangement clips.
+waveforms** button over the track headers, waveforms are drawn in the color of what sounds in each
+column: red below 250 Hz, green up to 2.5 kHz, blue above, the bands and colors of
+[Main's waveform](arrangement-editing.md#mains-waveform). The colors are mixed by the squares of the
+bands' levels, the middle counted 1.4 times and the treble 2.2 times as loud, as music falls toward
+the treble.
 
-- **Bands.** Each file is split once by two Linkwitz-Riley crossovers into the mean square of each
-  band, left and right together, over the same stretches as its peaks (`LEVELS`). A column reads the
-  coarsest stretch that fits it, or the finest around it close up. The colors are mixed by those
-  squares, the middle counted 1.4 times and the treble 2.2 times as loud, as music falls toward the
-  treble.
-- **On the clip.** The body, name bar and selection color are left as they are. Each band's color
-  moves toward the ink that reads on the body under it, the selection's fill included, until it stands
-  out from it. A muted clip's colors step back into its body, and those under ARA notes dim. Silence
-  takes the plain ink.
-- **When.** The bands are worked out on a thread of their own, one file after another, while the
-  Arrangement shows them; until a file's are ready its clips keep the ink of **Waveform and note
-  color**. They are kept by the decoded audio itself for as long as it is loaded, so a trim, a gain
-  change or another tab costs nothing. Turned off, the thread stops.
+- **Arrangement clips** take the colors of what their track plays there, after its instrument and
+  effects (the clip's transpose, gain and warping included) and before its fader, mute and solo. An
+  audio clip keeps the shape of its file, so an edit is as exact as before. **A MIDI clip** shows the
+  sound its instrument makes under its notes; one whose track plays nothing shows its notes alone.
+  The render is Main's waveform's, which gives each track as well: once the project has been left alone
+  for 0.4 seconds, on a worker, and from the start of the song on the first time, so clips take their
+  colors as it goes. A clip moved or trimmed since keeps the sound it had there until the next.
+- **Until then**, and for a clip its track plays silently or a take lane's, an audio clip takes the
+  colors of its file: each is split once by two Linkwitz-Riley crossovers into the mean square of each
+  band, over the same stretches as its peaks (`LEVELS`), on a worker, and kept with them. A 10-minute
+  file at 44.1 kHz needs about 1.4 MB.
+- **On the clip** they are drawn on a dark plate tinted by the clip's color, so they show at their full
+  strength on a clip of any color. The name bar, the leading edge and a rim keep the clip's color, or
+  the selection's. Notes, fades and the gain envelope take an ink that reads on the plate. A muted
+  clip's colors step back, and those under ARA notes dim.
+- **A take being recorded** is colored as it comes in, by the recording thread.
+- **The audio editor, the browser's preview and the sample map's tooltip** take the colors of the
+  file, moved toward the ink that reads on their background until they stand out; in the browser the
+  part not played yet is fainter.
 
-A file's bands describe the file, before the clip's gain, transpose and the track's devices. A 10-minute
-file at 44.1 kHz needs about 1.4 MB for them.
+Nothing of this runs on the audio thread, or at all while it is off.
 
 ## Where
 

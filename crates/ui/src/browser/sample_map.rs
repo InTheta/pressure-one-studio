@@ -1011,7 +1011,9 @@ fn map_area(ui: &mut Ui, rect: Rect, view: &mut MapView, content: &Content<'_>, 
                     crate::kit::waveform::steady_columns(rect.left(), count, 0.0, seconds / count.max(1) as f64, 1.0);
                 let shape =
                     crate::kit::waveform::geometry(peaks, rect, &columns, crate::kit::waveform::scale(ui.ctx()));
-                crate::kit::waveform::paint(ui.painter(), &shape, crate::kit::waveform::Colors::from(tier.secondary));
+                let ground = ui.visuals().window_fill();
+                let plain = crate::kit::waveform::Colors::from(tier.secondary);
+                crate::kit::waveform::paint_file(ui.painter(), &shape, (peaks, &columns), ground, 1.0, plain);
             }
         });
     }

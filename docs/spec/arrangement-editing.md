@@ -948,7 +948,8 @@ audio thread, once the project has been left alone for 0.4 seconds; an edit whil
 and one that is not heard (a marker) renders nothing. Until the new one is there the last is drawn
 faint. It waits while an export runs or a take records. A project's plug-ins are started once more for
 each render, in host processes of their own, with the state they last gave; what could not start is
-said in the lane header's tooltip.
+said in the lane header's tooltip. The clips' [frequency colors](waveforms.md#frequency-colors) come
+from the same render, which also runs while only they are shown.
 
 The peaks are 64 a beat, evenly in beats, so they line up with the clips through tempo changes (fewer
 in a project whose peaks would pass about a million).
@@ -1436,8 +1437,8 @@ The choice and custom RGB color persist in application settings and update exist
 immediately, including while Settings is open. Clip names retain their own
 automatic contrast. Waveforms under ARA note overlays are
 dimmed from the chosen waveform color as before. No audio or project data changes.
-**RGB waveforms**, beside it, colors audio clips' waveforms by frequency instead and leaves MIDI
-previews and ARA notes the chosen ink ([waveforms](waveforms.md#frequency-colors)).
+**RGB waveforms**, beside it, colors clips by frequency instead, MIDI clips by the sound their
+instrument makes ([waveforms](waveforms.md#frequency-colors)).
 
 Audio clip color strength and Track header color strength are independent 0–100 percent
 sliders in Arrangement settings. Both start at 82 percent, matching the existing MIDI clip

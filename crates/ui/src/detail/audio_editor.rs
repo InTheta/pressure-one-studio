@@ -1811,7 +1811,8 @@ fn show_one(
         grid_lines(&painter, wave, clip.bar_beats, &x_of, over_file, step, panel);
     }
     let ink = waveform_ink(env.theme_waveform, clip.color, panel);
-    waveform::paint(&painter.with_clip_rect(wave), &shape, waveform::Colors::from(ink));
+    let plain = waveform::Colors::from(ink);
+    waveform::paint_file(&painter.with_clip_rect(wave), &shape, (peaks, &columns), panel, 1.0, plain);
 
     // The time selection: tinted over the waveform, its edges drawn, and a bar along the ruler's
     // lower edge, as in the piano roll.

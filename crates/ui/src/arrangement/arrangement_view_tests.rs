@@ -739,6 +739,7 @@ fn a_take_still_recording_has_no_lanes_under_its_track() {
     let state = ArrangementViewState::default();
     let before = state.below(track, &timeline);
     let pass = |finished| suhina_session::LiveTake {
+        bands: Vec::new(),
         track,
         start: 0.0,
         end: 4.0,

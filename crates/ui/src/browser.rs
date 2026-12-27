@@ -1449,6 +1449,11 @@ impl BrowserState {
         }
     }
 
+    /// The waveforms of the files whose audio is held now: what the preview and the sample map show.
+    pub(crate) fn waveforms(&self) -> impl Iterator<Item = &Arc<Peaks>> {
+        self.info.values().filter_map(|info| info.peaks.as_ref())
+    }
+
     /// Asks for `path`'s waveform (decoding it in the background), for the sample map's hover;
     /// `None` until it is read.
     pub fn waveform(&mut self, path: &Path) -> Option<Arc<Peaks>> {

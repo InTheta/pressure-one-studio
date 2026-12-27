@@ -1256,17 +1256,17 @@
       "page": "Arrangement",
       "section": "View",
       "name": "RGB waveforms",
-      "note": "Color audio clips' waveforms by their low, middle and high frequencies.",
+      "note": "Color clips and waveforms by their low, middle and high frequencies.",
       "keys": [
         "rgb_waveforms"
       ],
-      "sourceFingerprint": "e2e98aba389489c1e115d2be11eed1b4257bad1d13d54717601cb385eac6433f",
+      "sourceFingerprint": "cd982fb06dc006488bbe1692b25488877dd4a27c4169956f3e5be2c4c988f75a",
       "helpStatus": "reviewed",
-      "description": "Draws each part of an Arrangement audio clip's waveform in the color of what sounds there: red below 250 Hz, green up to 2.5 kHz and blue above, mixed by how loud each is. The colors adjust so they read on the clip or selection color under them, which stay as they are. They describe the audio file, before the clip's transpose and the track's devices. Until a file has been analyzed in the background its clips keep the Waveform and note color. MIDI previews, ARA notes and the audio editor are unchanged, and so are the sound and the project. The three-bar button over the track headers is the same setting.",
+      "description": "Draws each part of a waveform in the color of what sounds there: red below 250 Hz, green up to 2.5 kHz and blue above, mixed by how loud each is. Arrangement clips take the colors of what their track plays, its instrument and effects included, and a MIDI clip shows that sound under its notes. The clip's name bar and rim keep its color or the selection's. The sound is rendered in the background after each change, which starts the project's plug-ins a second time; until it is there, an audio clip takes the colors of its file. Takes being recorded, the audio editor, the browser's preview and the sample map are colored by the file. The sound and the project do not change. The three-bar button over the track headers is the same setting.",
       "options": [
         {
           "name": "On",
-          "description": "Color audio clips' waveforms by frequency."
+          "description": "Color clips and waveforms by frequency."
         },
         {
           "name": "Off",

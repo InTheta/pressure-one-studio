@@ -4,16 +4,13 @@
 //! What a waveform is made of: how loud a file's low, middle and high frequencies are along it,
 //! and the colors that say so (`docs/spec/waveforms.md` › Frequency colors).
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
 
 use egui::Color32;
-use suhina_dsp::crossover::LinkwitzRiley;
 use suhina_engine::AudioData;
-use suhina_session::MAIN_WAVEFORM_CROSSOVERS;
+use suhina_session::{BandPeak, BandSplit};
 
-use super::{LEVELS, MAX_LANES, Peaks};
+use super::{Column, LEVELS, MAX_LANES};
 use crate::kit::{motion, theme};
 
 /// The colors of the low, middle and high bands. They say what the sound is made of, as a track's
@@ -39,14 +36,10 @@ impl Bands {
     /// belongs on a worker.
     pub fn of(data: &AudioData, cancel: &AtomicBool) -> Option<Self> {
         let channels = usize::from(data.channels.max(1));
-        let rate = f64::from(data.sample_rate);
         if data.sample_rate == 0 {
             return Some(Self::default());
         }
-        // Below half the rate, for a file too slow to hold the high band.
-        let at = |frequency: f64| LinkwitzRiley::new(rate, frequency.min(rate * 0.45));
-        let (low, high) = MAIN_WAVEFORM_CROSSOVERS;
-        let mut splits = [(at(low), at(high)); MAX_LANES];
+        let mut splits = [BandSplit::new(data.sample_rate); MAX_LANES];
         let mut finest = Vec::with_capacity(data.samples.len() / channels / LEVELS[0] + 1);
         for chunk in data.samples.chunks(LEVELS[0] * channels) {
             if cancel.load(Ordering::Relaxed) {
@@ -55,11 +48,8 @@ impl Bands {
             let mut sums = [0.0f64; 3];
             let mut count = 0u32;
             for frame in chunk.chunks_exact(channels) {
-                for (sample, (low, high)) in frame.iter().zip(&mut splits) {
-                    let sample = if sample.is_finite() { f64::from(*sample) } else { 0.0 };
-                    let (bass, rest) = low.split(sample);
-                    let (mid, treble) = high.split(rest);
-                    for (sum, band) in sums.iter_mut().zip([bass, mid, treble]) {
+                for (sample, split) in frame.iter().zip(&mut splits) {
+                    for (sum, band) in sums.iter_mut().zip(split.split(*sample)) {
                         *sum += band * band;
                     }
                     count += 1;
@@ -114,11 +104,15 @@ pub fn mix(squares: [f32; 3], colors: [Color32; 3]) -> Option<Color32> {
     if !(all.is_finite() && all > 0.0) {
         return None;
     }
-    let channel = |at: usize| {
-        let sum: f32 = shares.iter().zip(&colors).map(|(share, color)| share * f32::from(color.to_array()[at])).sum();
-        (sum / all).round() as u8
+    let mean = |of: &dyn Fn(Color32) -> u8| {
+        shares.iter().zip(colors).map(|(share, color)| share * f32::from(of(color))).sum::<f32>() / all
     };
-    Some(Color32::from_rgb(channel(0), channel(1), channel(2)))
+    let mixed = [0, 1, 2].map(|at| mean(&|color| color.to_array()[at]));
+    let brightest = |color: Color32| color.to_array().into_iter().take(3).max().unwrap_or(0);
+    // As bright as the colors it is made of: an even mix of them is a gray darker than any.
+    let lift = mean(&brightest) / mixed.into_iter().fold(1.0, f32::max);
+    let [r, g, b] = mixed.map(|value| (value * lift).round().clamp(0.0, 255.0) as u8);
+    Some(Color32::from_rgb(r, g, b))
 }
 
 /// The bands' colors as they read on `body`: each moved toward the body's own ink until it stands
@@ -136,37 +130,51 @@ pub fn colors_on(body: Color32) -> [Color32; 3] {
     })
 }
 
-/// The bands of decoded files, by the audio itself: the same name can be another file in another
-/// project, and a file decoded again is new audio.
-#[derive(Debug, Clone, Default)]
-pub struct BandCache {
-    /// By the audio's address, which the weak reference keeps from being used again.
-    files: HashMap<usize, (Weak<AudioData>, Arc<Bands>)>,
+/// The squares [`mix`] takes, of a stretch of rendered sound.
+pub fn squares(peak: BandPeak) -> [f32; 3] {
+    [peak.low, peak.mid, peak.high].map(|level| level.max(0.0).powi(2))
 }
 
-impl BandCache {
-    fn key(data: &Arc<AudioData>) -> usize {
-        Arc::as_ptr(data) as usize
-    }
+/// What a frequency-colored waveform is drawn on inside a clip whose body is `body`: nearly black,
+/// tinted by it, so the bands show at their full strength on a clip of any color. `lit` for the
+/// selection's fill, which stays easier to tell.
+pub fn plate(body: Color32, lit: bool) -> Color32 {
+    motion::mix(body, Color32::from_rgb(12, 12, 14), if lit { 0.72 } else { 0.86 })
+}
 
-    /// The bands of the file `peaks` were made from, once they are known.
-    pub fn of(&self, peaks: &Peaks) -> Option<&Bands> {
-        self.files.get(&Self::key(peaks.data()?)).map(|(_, bands)| bands.as_ref())
+/// The colors of `columns`, by what sounds in each (`squares`), in `inks`; `silent` where nothing
+/// does.
+pub fn column_colors(
+    columns: &[Column],
+    squares: impl Fn(&Column) -> [f32; 3],
+    inks: impl Fn(&Column) -> [Color32; 3],
+    silent: Color32,
+) -> impl Fn(f32) -> super::Colors {
+    let first = columns.first().map_or(0.0, |column| column.x);
+    let colors: Vec<super::Colors> = columns
+        .iter()
+        .map(|column| super::Colors::from(mix(squares(column), inks(column)).unwrap_or(silent)))
+        .collect();
+    // Columns are a point apart.
+    move |x| {
+        let at = (x - first).max(0.0).round() as usize;
+        colors.get(at.min(colors.len().saturating_sub(1))).copied().unwrap_or(super::Colors::from(silent))
     }
+}
 
-    pub fn holds(&self, data: &Arc<AudioData>) -> bool {
-        self.files.contains_key(&Self::key(data))
-    }
+/// Whether waveforms outside the Arrangement's clips are colored by frequency in this window.
+pub fn shown(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(egui::Id::unique("waveform-frequencies"))).unwrap_or(false)
+}
 
-    /// Keeps the bands of `data`, and lets go of those whose audio is gone.
-    pub fn insert(&mut self, data: &Arc<AudioData>, bands: Bands) {
-        self.files.retain(|_, (audio, _)| audio.strong_count() > 0);
-        self.files.insert(Self::key(data), (Arc::downgrade(data), Arc::new(bands)));
-    }
+pub fn show(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("waveform-frequencies"), on));
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::kit::waveform::peaks;
 
@@ -201,6 +209,8 @@ mod tests {
         assert_eq!(bands.between(1e9, 2e9), [0.0; 3]);
         assert_eq!(bands.between(f64::NAN, 1.0), [0.0; 3]);
         assert_eq!(mix([0.0; 3], COLORS), None);
+        let even = mix([1.0, 1.0 / 1.96, 1.0 / 4.84], COLORS).unwrap().to_array();
+        assert!(even.into_iter().take(3).max() >= Some(230), "as bright as its parts: {even:?}");
     }
 
     fn brightest(color: Color32) -> usize {
@@ -248,17 +258,13 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_follows_the_audio_not_its_name() {
-        let audio = |level| Arc::new(AudioData { sample_rate: RATE, channels: 1, samples: vec![level; 600] });
-        let (first, second) = (audio(0.1), audio(0.2));
-        let mut cache = BandCache::default();
-        cache.insert(&first, Bands::default());
-        assert!(cache.of(&peaks(&first)).is_some());
-        assert!(cache.of(&peaks(&second)).is_none());
-        assert!(cache.of(&peaks(&first).without_samples()).is_none());
-        // Audio let go of is forgotten as the next comes in.
-        drop(first);
-        cache.insert(&second, Bands::default());
-        assert_eq!(cache.files.len(), 1);
+    fn the_bands_go_with_the_peaks_whoever_holds_them() {
+        let data = Arc::new(AudioData { sample_rate: RATE, channels: 1, samples: sine(80.0, 9_600) });
+        let whole = peaks(&data);
+        // A copy let go of its samples before the bands are worked out has them too.
+        let kept = whole.without_samples();
+        assert!(kept.bands().is_none() && whole.lacks_bands() && !kept.lacks_bands(), "only samples can give them");
+        whole.set_bands(Bands::of(&data, &AtomicBool::new(false)).unwrap());
+        assert!(whole.bands().is_some() && kept.bands() == whole.bands() && !whole.lacks_bands());
     }
 }

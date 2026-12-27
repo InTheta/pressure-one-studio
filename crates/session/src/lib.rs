@@ -143,7 +143,9 @@ pub use library::{
     Category, Found, PreparedSearch, UserPreset, file_info, library_commands, prepare_search, search_items,
     user_preset, user_presets,
 };
-pub use main_waveform::{BandPeak, MAIN_WAVEFORM_CROSSOVERS, MainWaveform, MainWaveformJob, MainWaveformStamp};
+pub use main_waveform::{
+    BandPeak, BandSplit, ClipSound, MAIN_WAVEFORM_CROSSOVERS, MainWaveform, MainWaveformJob, MainWaveformStamp,
+};
 pub use mapping::{MAX_MAPPINGS, mapped_command, target_exists};
 pub use metronome_sounds::{MetronomeState, library_folder as metronome_folder};
 pub use midi::{

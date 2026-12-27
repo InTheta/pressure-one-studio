@@ -449,6 +449,75 @@ fn clip_waveforms_are_switched_to_frequency_colors_and_back() {
     assert!(!harness.state().session().unwrap().can_undo());
 }
 
+/// A MIDI clip shows what its instrument plays, colored by frequency, under its notes; without an
+/// instrument, or with the colors off, its notes alone.
+#[test]
+fn a_midi_clip_shows_the_sound_its_instrument_makes() {
+    let mut project = demo_project();
+    project.arrangement.lanes.truncate(2);
+    let mut session = Session::new(project);
+    let drums = session.project().tracks[0].id.0;
+    session.execute("device.add", &json!({ "track": drums, "id": "subtractive" })).unwrap();
+    let mut app = App::new();
+    app.set_session(session, &[]);
+    let mut harness = window(app);
+    harness.get_by_label("Arrangement view").click();
+    harness.run();
+    let (played, silent) = ("Clip Beat A on Drums at bar 1", "Clip Root on Bass at bar 9");
+    assert!(waveform_inks(&harness, played).is_empty(), "notes alone");
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().finish_main_waveform(&ctx);
+    harness.run();
+    assert!(!waveform_inks(&harness, played).is_empty());
+    assert!(waveform_inks(&harness, silent).is_empty(), "a track with no instrument plays nothing");
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    assert!(waveform_inks(&harness, played).is_empty());
+}
+
+/// The switches over the track headers stay in reach, clear of each other, at every width of the
+/// header column and on either side.
+#[test]
+fn the_corners_switches_show_at_every_header_width() {
+    for left in [false, true] {
+        let mut harness = arrangement_app();
+        if harness.state().arrangement().headers_left != left {
+            harness.get_by_label("Ruler").click();
+            let mut settings = harness.state().settings().clone();
+            settings.track_headers =
+                Some(if left { suhina_ui::settings::Side::Left } else { suhina_ui::settings::Side::Right });
+            let ctx = harness.ctx.clone();
+            harness.state_mut().set_settings(&ctx, settings);
+            harness.run();
+        }
+        // From the widest to the narrowest the column goes.
+        for _ in 0..6 {
+            let names = ["Hide returns", "Resize all tracks", "Toggle timeline markers", "Toggle RGB clip waveforms"];
+            let rects = names.map(|name| harness.get_by_label(name).rect());
+            for (i, a) in rects.iter().enumerate() {
+                assert!(a.width() >= 18.0, "{} at {}", names[i], harness.state().arrangement().header_width);
+                for (j, b) in rects.iter().enumerate().skip(i + 1) {
+                    let width = harness.state().arrangement().header_width;
+                    assert!(!a.shrink(0.1).intersects(*b), "{} over {} at {width}", names[i], names[j]);
+                }
+            }
+            let ruler = harness.get_by_label("Ruler").rect();
+            let edge = egui::pos2(if left { ruler.left() } else { ruler.right() }, ruler.bottom() + 40.0);
+            let to = edge + egui::vec2(if left { -40.0 } else { 40.0 }, 0.0);
+            harness.hover_at(edge);
+            harness.run();
+            harness.drag_at(edge);
+            harness.hover_at(to);
+            harness.run();
+            harness.drop_at(to);
+            harness.run();
+        }
+        assert_eq!(harness.state().arrangement().header_width, 160.0);
+    }
+}
+
 /// The demo project in the Arrangement with a loop from beat 4 to beat 12, and a click on its
 /// brace at beat 8 (8 points a beat by default).
 fn arrangement_with_a_clicked_loop_brace() -> Harness<'static, App> {

@@ -790,6 +790,9 @@ impl RenderOptions {
     pub const STOPPED: Self = Self { stopped: true, source: None };
 }
 
+/// The longest block [`Renderer::track_sounds`] keeps whole.
+pub const MAX_TRACK_SOUND_FRAMES: usize = chain::MAX_BLOCK;
+
 /// Frames over which the step a new graph makes is eased away (about 1.5 ms at 44.1 kHz).
 pub(crate) const DECLICK_FRAMES: usize = 64;
 /// How far the new graph's first frame may be from where the old graph's sound was heading
@@ -1084,6 +1087,25 @@ impl Renderer {
     /// render ([`RenderOptions::source`]) stops below the main channel, so its devices add nothing.
     pub fn latency(&self) -> u32 {
         self.graph.latency
+    }
+
+    /// Keeps every track's sound after its devices and before its fader from here on, for
+    /// [`Renderer::track_sounds`]: one render then gives each track as well as the mix. Allocates:
+    /// for an offline render, before its first block.
+    pub fn keep_track_sounds(&mut self) {
+        for chain in self.graph.chains.iter_mut().filter(|c| c.track != TrackId::MAIN) {
+            chain.want_tap(suhina_model::TapPoint::PostFx);
+        }
+    }
+
+    /// What each track played in the block last rendered (at most [`MAX_TRACK_SOUND_FRAMES`]
+    /// frames), interleaved stereo, after its devices and before its fader, mute and solo; and how
+    /// many frames late that is. Empty until [`Renderer::keep_track_sounds`]. A muted track without
+    /// devices is not in the graph, so it is not here.
+    pub fn track_sounds(&self, frames: usize) -> impl Iterator<Item = (TrackId, u32, &[f32])> {
+        self.graph.chains.iter().filter(|c| c.track != TrackId::MAIN).map(move |c| {
+            (c.track, c.input_latency.saturating_add(c.latency), c.tap(suhina_model::TapPoint::PostFx, frames))
+        })
     }
 
     /// Length of the arrangement including release tails, in frames.

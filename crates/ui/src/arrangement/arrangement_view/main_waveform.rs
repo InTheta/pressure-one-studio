@@ -23,6 +23,8 @@ pub struct MainWaveformLane {
     /// What `shown` was rendered from, and the state of the project it is current for.
     pub(crate) source: Option<Arc<MainWaveformJob>>,
     pub(crate) stamp: Option<MainWaveformStamp>,
+    /// The tracks were rendered too, for the clips.
+    pub(crate) has_tracks: bool,
     /// `shown` is what the project sounds like now.
     pub(crate) current: bool,
     pub(crate) error: Option<String>,
@@ -53,8 +55,7 @@ impl MainWaveformLane {
 
 /// The color of a stretch of sound: its bands' colors mixed by their levels, at full brightness.
 fn band_color(peak: BandPeak) -> Color32 {
-    let squares = [peak.low, peak.mid, peak.high].map(|level| level.max(0.0).powi(2));
-    let Some(mixed) = bands::mix(squares, bands::COLORS) else { return bands::COLORS[1] };
+    let Some(mixed) = bands::mix(bands::squares(peak), bands::COLORS) else { return bands::COLORS[1] };
     let [r, g, b, _] = mixed.to_array();
     let most = f32::from(r.max(g).max(b)).max(1.0);
     let part = |value: u8| (f32::from(value) / most * 255.0).round() as u8;
@@ -180,7 +181,7 @@ pub(super) fn waveform_button(ui: &Ui, painter: &egui::Painter, rect: Rect, on: 
 
 /// The switch of RGB waveforms on audio clips; whether it was clicked.
 pub(super) fn clips_button(ui: &Ui, painter: &egui::Painter, rect: Rect, on: bool) -> bool {
-    let help = "audio clips' low, middle and high frequencies in red, green and blue";
+    let help = "clips' low, middle and high frequencies in red, green and blue";
     let (clicked, ink) = switch(ui, painter, rect, on, "clip-rgb", "Toggle RGB clip waveforms", help);
     // A bar a band, over the line they stand on.
     let c = rect.center();
@@ -251,11 +252,7 @@ mod tests {
     #[test]
     fn the_mesh_draws_only_where_there_is_sound() {
         let loud = BandPeak { low: 0.5, mid: 0.0, high: 0.0, full: 0.5 };
-        let waveform = MainWaveform {
-            peaks_per_beat: 1.0,
-            peaks: vec![BandPeak::default(), loud, BandPeak::default()],
-            notices: Vec::new(),
-        };
+        let waveform = MainWaveform::new(1.0, vec![BandPeak::default(), loud, BandPeak::default()], Vec::new());
         let time = Rect::from_min_size(Pos2::ZERO, Vec2::new(40.0, 48.0));
         let place = LanePlace { time, header: time, scroll_x: 0.0, beat_width: 8.0 };
         let mesh = waveform_mesh(&waveform, &place, 1.0, 1.0);
