@@ -78,6 +78,10 @@ These effects are built in. Use them on any track or on Main, automate them, or 
 | [Stereo Imager](docs/spec/mastering-dsp.md) | Set width in three bands and fold the lows to mono | Source |
 | [Bass Control, De-Esser, Stereo Gate and Transient Shaper](devices/master-tools/README.md) | Steady the lows, soften S sounds, quiet the gaps and sharpen drums | Source |
 
+**Work on the centre or the sides.** The four source-build tools in the last row have a Channels selector. Try De-Esser in Mid to soften a centred vocal while preserving the side signal, or Bass Control in Side to steady wide lows. Stereo remains the default. [How the detector works](devices/master-tools/README.md)
+
+**Build a chain with the native Rust effects.** For a vocal that gets sharp only on loud words, put De-Esser on the vocal track. On Main, use Stereo Imager to narrow the low band, then place True Peak Maximizer last. Start with Character at zero and lower Threshold while listening to the kick. If it loses its attack, back off and compare at matched loudness. [See the signal path, tests and limits](docs/spec/mastering-dsp.md#building-a-native-master).
+
 **Try a master.** In Mastering, stage the built-in chain or ask Codex or Claude Code for a proposal. The agent sees measurements and settings, not your audio. Compare both versions at matched loudness, use the blind test, then apply the change as one undo step. [How the review works](docs/spec/pressure.md#review-a-mastering-proposal).
 
 ### Split a recording into stems

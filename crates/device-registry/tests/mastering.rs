@@ -83,3 +83,27 @@ fn mastering_automation_and_processing_allocate_nothing() {
         assert!(signal.iter().all(|sample| sample.is_finite()));
     }
 }
+
+#[test]
+fn maximizer_links_both_channels_on_inter_sample_peaks() {
+    // A quarter-rate sine starting at 45 degrees has a peak sqrt(2) times
+    // its sample peak. Measure the steady-state amplitude without the detector.
+    for rate in [44100.0, 48000.0, 96000.0] {
+        let mut device = create("maximizer", rate).unwrap();
+        device.set_param(1, -2.0);
+        device.reset();
+        let mut audio = vec![0.0; 32768];
+        for (i, frame) in audio.chunks_exact_mut(2).enumerate() {
+            let s = if i % 4 < 2 { 1.0 } else { -1.0 } * std::f32::consts::FRAC_1_SQRT_2;
+            frame.copy_from_slice(&[s, -0.25 * s]);
+        }
+        for block in audio.chunks_mut(254) {
+            device.process(&ProcessContext::default(), block);
+        }
+        for [l, r] in audio[24576..].as_chunks::<2>().0 {
+            let db = 20.0 * (l.abs() * std::f32::consts::SQRT_2).log10();
+            assert!((-2.1..=-1.95).contains(&db), "{rate} Hz, reconstructed peak {db} dB");
+            assert!((r + 0.25 * l).abs() < 1e-6, "stereo balance shifted at {rate} Hz");
+        }
+    }
+}

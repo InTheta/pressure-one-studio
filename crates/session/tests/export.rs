@@ -462,3 +462,38 @@ fn mastering_inserts_round_trip_automation_and_compensate_the_export() {
     }
     assert!(wet == export(&mut crate::support::toned(restored)), "reopened render changed");
 }
+
+#[test]
+fn mastering_channels_survive_reopening_and_change_the_export() {
+    let mut session = crate::support::toned(one_track());
+    session.execute("device.add", &json!({"track":"Bass","id":"transient-shaper"})).unwrap();
+    let render = |session: &mut Session| {
+        let path = temp_file("channels", "wav");
+        run(session, json!({"path":path.display().to_string()})).unwrap();
+        samples_of(&path)
+    };
+    let mut renders = Vec::new();
+    for channels in [0, 1, 2] {
+        session
+            .execute("device.setParam", &json!({"track":"Bass","device":0,"param":"channels","value":channels}))
+            .unwrap();
+        let song = temp_file("channels", "suhina");
+        suhina_project_file::write_file(&song, session.project()).unwrap();
+        let restored = suhina_project_file::read_file(&song).unwrap();
+        let before = render(&mut session);
+        assert!(before == render(&mut crate::support::toned(restored)), "mode {channels} changed on reload");
+        renders.push(before);
+    }
+    // The implicit tone is centred. Mid and Stereo shape it equally, Side leaves it alone.
+    assert!(renders[0] == renders[1]);
+    assert!(renders[1] != renders[2]);
+    // As with the maximizer, allow only the extra silent effect tail.
+    let dry = render(&mut crate::support::toned(one_track()));
+    assert!(
+        renders[2].starts_with(&dry),
+        "first difference {:?}, lengths {:?}",
+        renders[2].iter().zip(&dry).position(|(a, b)| a != b),
+        (renders[2].len(), dry.len())
+    );
+    assert!(renders[2][dry.len()..].iter().all(|s| *s == 0.0));
+}

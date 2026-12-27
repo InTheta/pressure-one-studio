@@ -50,6 +50,56 @@ Project files store the device IDs, settings and automation lanes. Playback and 
 use the same registry factories. Preparing at a new sample rate preserves knob values
 and clears the filter and delay state.
 
+## Building a native master
+
+Open the audio effects browser and add only the stages the mix needs. The following
+chain uses built-in Rust devices. It works without a commercial plug-in or an agent.
+
+| Where | What to try | What to check |
+| --- | --- | --- |
+| Vocal track | Tune [De-Esser](../../devices/master-tools/README.md) to the consonants and increase Range gradually. | S sounds soften while vowels retain their brightness. |
+| Drum bus | Use Transient Shaper to adjust attack separately from body. | Compare the snare attack and the space between hits. Compensate for extra peak level. |
+| Main, first | Use a [dynamic EQ band](eq.md) for occasional resonance or [Multiband](multiband.md) for broader changes in level. | Listen to the same loud and quiet passages with the effect bypassed. |
+| Main, next | Start Stereo Imager at unity. Narrow Low Width or enable Bass Mono for a moving low end. | Fold the output to mono and check the bass and lead remain audible. |
+| Main, last | Set the True Peak Maximizer ceiling, then lower Threshold for more drive. Increase Character for more soft clipping. | Compare transients at matched loudness and measure the exported file again after encoding. |
+
+The original Limiter controls sample peaks. True Peak Maximizer also estimates peaks
+between samples. A listening comparison made with Limiter cannot qualify Maximizer.
+The three-band imager and maximizer are independent inserts. Adding either to a
+project does not replace an existing chain.
+
+### Reproducing the checks
+
+Run these commands at the repository root with the locked dependencies.
+
+```sh
+cargo test --locked -p suhina-dsp imager::
+cargo test --locked -p suhina-dsp maximizer::
+cargo test --locked -p suhina-device-master-tools -p suhina-device-vintage-filter
+cargo test --locked -p suhina-device-registry --test mastering
+cargo test --locked -p suhina-session --test main export::mastering_
+```
+
+- The [processor tests](../../crates/dsp/src/maximizer_tests.rs) measure a synthetic
+  inter-sample peak with a separate meter, check quiet signals and impulse timing,
+  and exercise soft clipping and non-finite inputs.
+- The [registry tests](../../crates/device-registry/tests/mastering.rs) drive the same
+  device factories used by the editor. A quarter-rate sine has samples at −3.01 dBFS
+  and reaches 0 dB between them. With a −2 dBTP ceiling, the test checks the settled
+  peak and the quieter channel's inverted 1:4 amplitude ratio at 44.1, 48 and 96 kHz.
+  A separate check counts allocations while changing parameters and processing audio.
+- The [export test](../../crates/session/tests/export.rs) checks the 78-frame delay at
+  48 kHz, aligns the quiet render against dry audio, then saves and reopens automation.
+  Removing either lane must change the render. Keeping both must reproduce it exactly.
+  A second test sets Transient Shaper Channels through `device.setParam`, saves
+  each mode and compares the reopened WAV render to the original. A centred test
+  tone should sound identical in Stereo and Mid and pass unchanged in Side.
+
+These fixtures check specific signals and settings. They cannot establish perceived
+quality against Ozone or FabFilter. For a listening comparison, keep the same premaster
+and upstream effects, swap one stage at a time, align the renders, match playback
+loudness and hide the labels. Record the exact processors, versions and settings.
+
 ## 3-Band M/S Stereo Imager (`imager`)
 
 ### Parameters (`ImagerParams`)
