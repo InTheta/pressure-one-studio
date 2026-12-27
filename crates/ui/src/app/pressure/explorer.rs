@@ -8,6 +8,7 @@ use crate::App;
 use crate::browser::{BrowserState, Place, ResultsMode, Row, StudioRows};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use std::collections::{HashMap, HashSet};
+mod manage;
 
 #[derive(Default)]
 pub(in crate::app) struct Explorer {
@@ -17,6 +18,7 @@ pub(in crate::app) struct Explorer {
     revision: u64,
     awaiting: Option<Value>,
     remote: Remote,
+    manage: manage::Panel,
     search_at: Option<Instant>,
     files: HashMap<String, (String, String)>,
     selection: Vec<String>,
@@ -287,6 +289,16 @@ impl App {
     }
 
     pub(in crate::app) fn placement_panel(&mut self, ui: &mut egui::Ui, area: egui::Rect, inside: &mut egui::Rect) {
+        if self.engineer.studio_enabled && self.browser.studio_source() == Some("suno") {
+            let selected = self
+                .browser
+                .selected
+                .first()
+                .filter(|_| self.browser.selected.len() == 1)
+                .and_then(|item| Some((self.browser.studio.songs.get(&item.key)?.as_str(), item.name.as_str())));
+            self.engineer.explorer.manage.show(ui, area, inside, selected);
+            return;
+        }
         if !self.engineer.studio_enabled
             || !matches!(self.browser.studio_source(), Some("takes" | "lyria" | "collections"))
             || self.engineer.studio.has_staged_files()
