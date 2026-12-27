@@ -244,6 +244,67 @@ fn the_selection_list_works_from_the_keyboard_beside_the_project_and_in_agents()
     }
 }
 
+/// A list wider than the panel it opened from still belongs to it: its keys are not the project's.
+#[test]
+fn a_long_name_keeps_the_keys_of_the_selection_list_at_every_width() {
+    let long = "WIDE MASTER VOCAL DOUBLE ".repeat(8);
+    let long = long.trim();
+    for width in [480., 640., 800., 1280.] {
+        let mut app = demo();
+        let (track, eq, _) = bass(&mut app);
+        app.projects.execute("track.rename", &json!({"track":track,"name":long})).unwrap();
+        app.shown = crate::app::View::Arrangement;
+        app.arrangement.selected_tracks = vec![TrackId(track)];
+        app.arrangement.track_focus = true;
+        app.selected_device = crate::detail::detail_view::DeviceAt::parse(&json!(eq)).map(|at| (TrackId(track), at));
+        app.engineer.workspace.beside = true;
+        let tracks = app.session().unwrap().project().tracks.len();
+        let mut h = window(app, (width, 800.));
+        toggle(&h.ctx);
+        h.run_steps(6);
+        let press = |h: &mut Harness<'static, App>, key| {
+            h.key_press(key);
+            h.run_steps(4);
+        };
+        let device = format!("{long} › EQ");
+        h.get_by_label("Focus on selection").focus();
+        h.run_steps(3);
+        press(&mut h, egui::Key::Enter);
+        // Every key here would act on the project: Delete takes the selected track away.
+        let on = |h: &Harness<'static, App>, label: &str| h.query_all_by_label(label).any(|n| n.is_focused());
+        let edits = h.state().session().unwrap().change_count();
+        assert!(on(&h, &device), "{width}: the list has the keys");
+        let rect = h.get_by_label(&device).rect();
+        assert!(rect.left() >= 0. && rect.right() <= width, "{width}: {rect:?}");
+        for (key, label) in [
+            (egui::Key::Delete, device.as_str()),
+            (egui::Key::ArrowDown, long),
+            (egui::Key::Delete, long),
+            (egui::Key::ArrowDown, device.as_str()),
+            (egui::Key::End, long),
+            (egui::Key::Home, device.as_str()),
+        ] {
+            press(&mut h, key);
+            assert!(on(&h, label), "{width}: {key:?} stays in the list");
+        }
+        press(&mut h, egui::Key::Escape);
+        assert!(h.get_by_label("Focus on selection").is_focused(), "{width}: back on the button");
+        press(&mut h, egui::Key::Delete);
+        press(&mut h, egui::Key::Enter);
+        press(&mut h, egui::Key::Enter);
+        assert!(matches!(h.state().engineer.workspace.focus, Some(Focus::Device { .. })), "{width}");
+        assert!(h.get_by_label("Live edit request").is_focused(), "{width}: ready to type");
+        let session = h.state().session().unwrap();
+        assert_eq!((session.change_count(), session.project().tracks.len()), (edits, tracks), "{width}: untouched");
+
+        // With the panel closed the same key is the project's again.
+        toggle(&h.ctx);
+        h.run_steps(4);
+        press(&mut h, egui::Key::Delete);
+        assert_eq!(h.state().session().unwrap().project().tracks.len(), tracks - 1, "{width}");
+    }
+}
+
 #[test]
 fn a_mouse_pick_from_the_selection_list_still_works() {
     let mut app = demo();

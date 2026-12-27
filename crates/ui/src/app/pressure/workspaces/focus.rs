@@ -35,6 +35,19 @@ pub(in crate::app) enum Focus {
     },
 }
 
+/// The widest name in the selection list. A longer one is cut in its middle.
+const LIST_NAME: f32 = 280.;
+
+fn list_key() -> egui::Id {
+    egui::Id::unique("focus-list-item")
+}
+
+/// Whether `id` is the item of the selection list that has the keys. The list can reach past the
+/// panel it was opened from, so where an item is does not say whose keys they are.
+pub(in crate::app::pressure) fn list_holds(ctx: &Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<egui::Id>(list_key())) == Some(id)
+}
+
 const GONE: &str = "That part of the project is no longer there";
 
 fn channel(project: &Project, track: u32) -> Option<&Channel> {
@@ -254,8 +267,14 @@ impl Workspace {
             let mut to = ui.data_mut(|d| d.remove_temp::<bool>(opened)).map(|_| 0);
             let last = self.selected_parts.len().saturating_sub(1);
             let mut items = Vec::new();
+            let font = crate::kit::theme::ui_font(crate::kit::theme::TEXT);
+            let room = LIST_NAME.min(ui.ctx().content_rect().width() - 80.).max(1.);
             for (index, (label, params)) in self.selected_parts.iter().enumerate() {
-                let item = crate::kit::menu::item(ui, label, false);
+                let (face, cut) = crate::kit::table::middle_cut(ui.painter(), label, &font, room);
+                let mut item = crate::kit::menu::Entry::new(&face).chosen(false).named(label).show(ui);
+                if cut {
+                    item = item.on_hover_text(label);
+                }
                 show_focus(ui, &item);
                 if item.has_focus() {
                     let keys = egui::EventFilter { vertical_arrows: true, ..Default::default() };
@@ -284,7 +303,12 @@ impl Workspace {
             // Only another control that has them means they left the list.
             if let Some(focused) = ui.memory(|m| m.focused()) {
                 let inside = items.iter().any(|item| item.id == focused);
-                ui.data_mut(|d| d.insert_temp(within, inside));
+                ui.data_mut(|d| {
+                    d.insert_temp(within, inside);
+                    if inside {
+                        d.insert_temp(list_key(), focused);
+                    }
+                });
             }
         });
         let open = shown.is_some();
