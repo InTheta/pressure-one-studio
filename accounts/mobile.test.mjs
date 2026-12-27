@@ -120,31 +120,89 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.goto(origin);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const email = "phone@example.org";
+  const locked = async () => {
+    for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
+      assert.equal(await page.isVisible("#" + id), false, id);
+    }
+    for (const id of ["now", "summary", "projects", "tracks"]) {
+      assert.equal(await page.textContent("#" + id), "", id);
+    }
+    assert.equal(await page.inputValue("#title"), "");
+  };
+  await page.waitForSelector("#send:enabled");
+  await locked();
   await page.fill("#email", email);
   await page.click("#send");
   await page.waitForSelector("#code");
   await page.fill("#code", codes.get(email));
   await page.click("#send");
   await page.waitForSelector("#desk");
+  assert.equal(await page.isVisible("#editor"), false);
+  await page.click("#fresh");
+  await page.waitForSelector("#editor");
+  assert.equal(await page.getAttribute("#edit", "aria-expanded"), "true");
   await page.setInputFiles("#files", { name: track.name, mimeType: "audio/wav", buffer: wav });
   await page.waitForSelector("article");
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 700 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  assert.equal(await page.isVisible("#edit"), false);
+  assert.equal(await page.isVisible("#editor"), true);
+  assert.equal(await page.isDisabled("#balance"), true);
+  assert.equal(await page.isDisabled("#copy"), true);
   await page.fill("#title", "Phone mix");
-  await page.click("text=Mute");
-  await page.click("text=Mute");
-  await page.click("text=Solo");
+  await page.click("article button:text-is('Mute')");
+  await page.click("article button:text-is('Mute')");
+  await page.click("article button:text-is('Solo')");
   await page.locator("article input").fill("50");
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
+  // Keep the original at one stem. Balance a two-stem copy on a phone.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setInputFiles("#files", { name: "second.wav", mimeType: "audio/wav", buffer: wav });
+  await page.waitForSelector("article:nth-child(2)");
+  const levels = () => page.locator("article input").evaluateAll(inputs => inputs.map(i => i.value));
+  await page.locator("article input").last().fill("75");
+  await page.locator("article").last().getByText("Mute").click();
+  await page.click("#balance");
+  await page.waitForSelector("#undo:enabled");
+  assert.deepEqual(await levels(), ["100", "100"]);
+  await page.click("#copy");
+  await page.waitForSelector("#now:text-is('Phone mix (copy)')");
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.inputValue("#projects"), "1");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#undo");
+  await page.waitForSelector("#desk:enabled");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  assert.equal(await page.isDisabled("#undo"), true);
+  assert.equal(await page.textContent("#message"), "Unsaved changes");
+  assert.equal(await page.locator("article").last().getByText("Mute").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("article").first().getByText("Solo").getAttribute("aria-pressed"), "true");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  await page.reload();
+  await page.selectOption("#projects", "1");
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Phone mix (copy)')");
+  assert.equal(await page.isVisible("#editor"), false);
+  assert.equal(await page.isEnabled("#play"), true);
+  await page.click("#edit");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.click("#balance");
+  await page.waitForSelector("#undo:enabled");
+  await page.click("#undo");
+  await page.waitForSelector("#desk:enabled");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  assert.equal(await page.textContent("#message"), "");
   await page.reload();
   await page.click("#open");
   await page.waitForSelector("article");
   assert.equal(await page.inputValue("#title"), "Phone mix");
   assert.equal(await page.inputValue("article input"), "50");
-  assert.equal(await page.getAttribute("text=Solo", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("article button:text-is('Solo')", "aria-pressed"), "true");
   await page.click("#play");
   await page.waitForSelector("text=Pause");
   await page.click("#play");
@@ -161,6 +219,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("text=Pause");
   await page.context().setOffline(true);
   await page.waitForSelector("#login");
+  await locked();
   assert.equal(await page.locator("article").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   await page.context().setOffline(false);
@@ -171,6 +230,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("text=Pause");
   await db.collection("session").deleteMany({});
   await page.waitForSelector("#login", { timeout: 12000 });
+  await locked();
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal(await page.locator("article").count(), 0);
   await page.fill("#email", email);
@@ -184,6 +244,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("text=Pause");
   await page.click("#out");
   await page.waitForSelector("text=Signed out.");
+  await locked();
   assert.equal(await page.locator("article").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal((await page.context().cookies()).length, 0);

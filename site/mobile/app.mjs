@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const say = message => $("message").textContent = message;
 const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
-let previousLevels;
+let previousLevels, savedControls;
 let rows = [], tracks = [], slot, revision, audio, playing, offset = 0, start;
 const duration = () => Math.max(0, ...tracks.map(t => t.buffer.duration));
 const position = () => playing ? audio.currentTime - start : offset;
@@ -26,7 +26,7 @@ function lock(message = "") {
   audio?.close();
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
-  previousLevels = undefined;
+  previousLevels = savedControls = undefined;
   edit(false);
   $("now").textContent = $("summary").textContent = "";
   dirty = busy = false;
@@ -191,9 +191,14 @@ function connect(context, from) {
   });
   return { nodes, when };
 }
+// Compare only the editable controls. A changed stem list invalidates the
+// baseline without retaining a second copy of the private audio.
+function controls() {
+  return JSON.stringify([$("title").value, tracks.map(t => [t.gain, t.mute, t.solo])]);
+}
 function changed() {
-  dirty = true;
-  say("Unsaved changes");
+  dirty = savedControls !== controls();
+  say(dirty ? "Unsaved changes" : "");
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
@@ -213,6 +218,7 @@ function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   slot = mix.slot;
   revision = mix.revision || "";
   $("title").value = mix.name;
+  savedControls = controls();
   dirty = false;
   draw();
 }
@@ -234,7 +240,7 @@ function draw() {
     card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button>Mute</button><button>Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
     card.querySelector("strong").textContent = track.name;
     const [remove, mute, solo] = card.querySelectorAll("button");
-    remove.onclick = () => run(() => { pause(true); previousLevels = undefined; tracks.splice(i, 1); changed(); draw(); });
+    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
       button.onclick = () => run(() => {
@@ -321,6 +327,7 @@ function save(copy) {
     $("title").value = name;
     revision = result.revision;
     slot = target;
+    savedControls = controls();
     dirty = false;
     await list(epoch);
     say("Saved to your cloud.");
@@ -354,7 +361,7 @@ $("files").onchange = () => {
       additions.push(decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }));
     }
     pause(true);
-    previousLevels = undefined;
+    previousLevels = savedControls = undefined;
     tracks.push(...additions);
     changed();
     draw();
