@@ -3,6 +3,7 @@
 
 //! Generation is staged in the active editor. Only submission reaches a paid endpoint.
 use super::*;
+mod account;
 mod cards;
 mod connections;
 mod editor;
@@ -30,6 +31,7 @@ pub(super) struct Jobs {
     quoting: Option<Value>,
     library_request: Option<Value>,
     account: Value,
+    sync: account::SyncState,
     connections: connections::Connections,
     status_id: Option<Value>,
     video_models: Value,
@@ -128,11 +130,11 @@ impl Studio {
             }
             ("suno", None, _) if structured => (
                 p["suno"]["model"].as_str().unwrap_or("Suno default"),
-                "One paid Suno request. Check current credit costs before confirming.",
+                "Paid Suno request. Exact price unavailable. Check Suno before confirming.",
             ),
             ("suno", None, Some(_)) => ("Unlocked audio", "Cached or unlocked audio only. No credit purchase."),
             ("suno", Some(_), None) => {
-                ("Suno default", "One paid request for two songs. Check Suno costs before confirming.")
+                ("Suno default", "Two songs per request. Exact price unavailable. Check Suno before confirming.")
             }
             ("lyria", Some(_), None) => ("google/lyria-4", "One paid OpenRouter request. Final cost unknown."),
             _ => return Err("Choose a prompt or an existing Suno audio ID".into()),
@@ -149,6 +151,8 @@ impl Studio {
         }
         self.confirmed = false;
 
+        let price = account::price(&self.jobs.account, p);
+        let cost = price.as_deref().unwrap_or(cost);
         self.jobs.current = Some(json!({"id":id,"review":review,"provider":provider,"model":model,
             "names":if structured {self.review_names()} else {json!({})},
             "destination":self.destination_name,"target":self.destination,"state":"draft","paid":!upload && !join && (prompt.is_some() || structured),"upload_path":p["upload_path"],
@@ -405,6 +409,7 @@ impl Studio {
     }
 
     pub(in crate::app) fn poll_jobs(&mut self, ctx: &egui::Context) {
+        self.poll_account(ctx);
         for browsing in [true, false] {
             let slot = if browsing { &mut self.jobs.browse } else { &mut self.jobs.request };
             let Some((op, rx)) = slot.take() else { continue };
@@ -452,6 +457,15 @@ impl Studio {
             let mut raw = if v.is_object() { v.clone() } else { json!({"ok":false,"message":"Library disconnected"}) };
             raw["request"] = json!(listing);
             self.jobs.library_update = Some(raw);
+        }
+        // A newly created group can be pending with no rows yet. That is a valid
+        // read, not an error or permission to submit another paid split.
+        if op == "suno_stems" {
+            if v["status"] == "pending" {
+                v["ok"] = json!(true);
+            } else {
+                self.jobs.sync.split = None;
+            }
         }
         // A question Suno cannot answer is settled too: there is nothing left to wait for.
         if v["ok"] == true || v["status"] == "error" {
@@ -530,6 +544,13 @@ impl Studio {
                 }
                 self.status = v["message"].as_str().unwrap_or("Job updated").into();
                 self.confirmed = false;
+                if op == "generation_submit" && v["provider"] == "suno" {
+                    self.jobs.sync.checked = None;
+                    if v["group_id"].is_string() && v["audio_id"].is_string() {
+                        self.jobs.sync.split =
+                            Some((v["id"].clone(), std::time::Instant::now() + Duration::from_secs(5), 0));
+                    }
+                }
                 self.jobs.current = Some(v);
             }
             "studio_files" => {
@@ -573,6 +594,8 @@ impl Studio {
                     self.jobs.video_models = v.clone();
                 }
                 if matches!(op, "suno_status" | "suno_login") {
+                    self.jobs.sync.checked = Some(std::time::Instant::now());
+                    self.jobs.sync.pending = None;
                     self.jobs.account = v.clone();
                 }
                 if op == "studio_load_draft" || op == "studio_load_preset" {

@@ -111,16 +111,24 @@ impl Studio {
             return;
         }
         let known = self.jobs.account.is_object();
+        if self.jobs.sync.pending.is_some() {
+            ui.small("Checking Suno…");
+            return;
+        }
         let label = if known { "Refresh plan" } else { "Check plan" };
         if action(ui, label, self.jobs.busy().then_some("Wait for the current operation")) {
             self.job_action(ui, "studio.generationLibrary", json!({"action":"status"}));
         }
-        let plan = self.jobs.account["message"].as_str().filter(|_| known).unwrap_or("Suno plan not checked");
+        let plan = self.jobs.account["message"]
+            .as_str()
+            .filter(|_| known)
+            .unwrap_or(self.jobs.sync.problem.as_deref().unwrap_or("Suno plan not checked"));
         ui.small(plan).on_hover_text("As Suno reported at the last check. Checking spends no credits.");
     }
 
     pub(in crate::app) fn job_panel(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = egui::vec2(6., 5.);
+        self.refresh_suno(ui);
         let busy = self.jobs.busy();
         let state = self.jobs.current.as_ref().and_then(|v| v["state"].as_str());
         let locked = busy || matches!(state, Some("running" | "unknown")) || self.pending.is_some();
@@ -294,7 +302,13 @@ impl Studio {
             && job["provider"] == "suno"
             && let Some(credits) = self.jobs.account["credits"].as_f64()
         {
-            ui.small(format!("{credits} Suno credits left at the last check"));
+            if visual(job) {
+                if let Some(left) = self.jobs.account["visuals"].as_u64() {
+                    ui.small(format!("{left} visual credits left at the last check"));
+                }
+            } else {
+                ui.small(format!("{credits} Suno credits left at the last check"));
+            }
         }
         if let Some(message) = job["message"].as_str().filter(|s| !s.is_empty()) {
             ui.small(message);

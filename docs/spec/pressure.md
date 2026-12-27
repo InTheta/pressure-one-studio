@@ -38,6 +38,21 @@ session. Opening the view sends nothing. A button requests account usage or rece
 When authentication is required the user can start browser sign-in. These actions run off the UI
 thread and send no project data. They cannot generate music or spend credits.
 
+Selecting Suno in **Generation** checks plan, entitlements, audio and download balances,
+visual credits and available prices in the background. These reads use the connected
+account without sending any project media. A new check is eligible after five minutes
+or a submission. **Refresh plan** requests a fresh reading. Review shows the last
+reported two-stem, twelve-stem or sound price when available. The audio price list
+does not quote standard song generation. Visuals use a separate quote.
+
+Use **Browse audio…** or drop one local WAV or MP3 onto Create from the system
+or the Pressure browser. Choosing the file only stages a local path. **Review draft**
+validates the audio and fingerprints the bytes. Confirm and submit separately to
+upload. Replacing a source invalidates its approval. Uploads are limited to 400 MB.
+After an approved split, Create checks the returned group for ready stems for up
+to six reads while the panel is open. **Find split stems** can check again without
+requesting another split.
+
 Recent songs lists up to 24 results. Prepare stages an unlocked audio request
 for review in Create without authorising a charge. Link file accepts an absolute path to the
 user's own local audio for the current list. Drag a ready song to use the browser's

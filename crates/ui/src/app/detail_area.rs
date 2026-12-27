@@ -581,6 +581,9 @@ impl App {
                         ui.set_clip_rect(ui.clip_rect().intersect(content));
                         ui.horizontal_wrapped(|ui| {
                             ui.strong("Create");
+                            if self.engineer.studio.upload_header(ui, content) {
+                                self.ask_pick(super::PickField::SunoAudio);
+                            }
                             if crate::kit::controls::button(ui, "Return to clip / devices").clicked() {
                                 self.engineer.show_arrangement();
                             }

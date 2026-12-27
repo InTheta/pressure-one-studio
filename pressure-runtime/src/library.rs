@@ -311,11 +311,24 @@ pub fn dispatch(v: &V) -> R<V> {
                     );
                 }
             };
+            // Pricing can be unavailable even when usage succeeds. Never infer song prices
+            // from sound effects or carry forward a quote from a previous account.
+            let costs = if data["tools"].as_array().is_some_and(|tools| tools.iter().any(|t| t == "audio-costs")) {
+                fetch("audio-costs", json!({})).unwrap_or(V::Null)
+            } else {
+                V::Null
+            };
             let a = &data["suno_account"];
             let stems = data["features"].as_array().is_some_and(|items| items.iter().any(|i| i == "generate.stems"));
-            Ok(
-                json!({"ok":true,"message":format!("{} · {} credits · {} downloads",a["plan"]["name"].as_str().unwrap_or("Suno"),a["credits_remaining"],a["download_credits_remaining"]),"plan":a["plan"]["name"],"stems":stems,"features":data["features"],"tools":data["tools"],"allowed_models":data["allowed_models"],"credits":a["credits_remaining"],"downloads":a["download_credits_remaining"]}),
-            )
+            let amount = |key: &str| a[key].as_u64().map_or_else(|| "–".to_owned(), |v| v.to_string());
+            Ok(json!({
+                "ok":true,
+                "message":format!("{} · {} credits · {} downloads · {} visuals",a["plan"]["name"].as_str().unwrap_or("Suno"),
+                    amount("credits_remaining"), amount("download_credits_remaining"), amount("visuals_credits_remaining")),
+                "plan":a["plan"]["name"], "stems":stems, "features":data["features"], "tools":data["tools"],
+                "allowed_models":data["allowed_models"], "credits":a["credits_remaining"],
+                "downloads":a["download_credits_remaining"], "visuals":a["visuals_credits_remaining"], "costs":costs
+            }))
         }
         "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok(),"writing":writing::capabilities()})),
         "suno_costs" => Ok(json!({"ok":true,"costs":fetch("audio-costs",json!({}))?})),

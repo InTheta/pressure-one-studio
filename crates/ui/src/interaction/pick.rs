@@ -43,6 +43,8 @@ pub enum PickField {
     FaustFile,
     /// A local model manifest or supported standalone ONNX export.
     SeparationModel,
+    /// A local source to review before submitting a Suno upload.
+    SunoAudio,
     /// The folder Copy to folder… copies samples into (`library.copyTo`, #865).
     CopyToFolder,
     /// A theme package or zip of themes to bring in (Settings › Themes › More › Import theme…).
@@ -66,6 +68,7 @@ impl PickField {
                 | Self::MissingFile
                 | Self::FaustFile
                 | Self::SeparationModel
+                | Self::SunoAudio
         )
     }
 
@@ -88,6 +91,7 @@ impl PickField {
             Self::IrFolder => "Cabinet sounds folder",
             Self::FaustFile => "Add a Faust device (.dsp)",
             Self::SeparationModel => "Choose a local stem separation model",
+            Self::SunoAudio => "Choose audio for Suno review",
             Self::CopyToFolder => "Copy the samples to",
             Self::ThemePackage => "Import a theme",
             Self::MissingFile => "Locate the missing file",
@@ -104,6 +108,7 @@ impl PickField {
             Self::MissingFile => &["wav", "aif", "aiff", "flac", "mp3", "ogg", "oga", "mp4", "m4a"],
             Self::FaustFile => &["dsp"],
             Self::SeparationModel => &["onnx", "json"],
+            Self::SunoAudio => &["wav", "mp3"],
             field if field.folder() => &[],
             _ => &["suhina", "als", "flp", "dawproject", "zip"],
         }
@@ -117,6 +122,7 @@ impl PickField {
             Self::MissingFile => "Audio",
             Self::FaustFile => "Faust DSP",
             Self::SeparationModel => "Stem separation models",
+            Self::SunoAudio => "Audio files",
             _ => "Projects",
         }
     }

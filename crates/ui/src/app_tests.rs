@@ -4905,3 +4905,55 @@ fn shared_mixer_follows_the_view_and_controls_the_same_tracks() {
     h.run();
     assert!(h.query_by_label("Bass channel strip").is_some());
 }
+
+#[test]
+fn create_accepts_audio_from_the_picker_browser_and_system_without_sending_it() {
+    use egui_kittest::kittest::Queryable;
+    #[derive(Debug)]
+    struct LocalFile(PathBuf);
+    impl egui::DroppedFile for LocalFile {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            panic!("a drop should only stage the path")
+        }
+    }
+    let mut app = App::new();
+    app.engineer.studio_enabled = true;
+    app.set_session(Session::new(suhina_session::blank_project()), &[]);
+    let mut h = egui_kittest::Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1280., 900.))
+        .with_max_steps(40)
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    crate::kit::theme::install(&h.ctx);
+    h.run();
+    h.get_by_label("Generation").click();
+    h.run();
+    h.get_by_label("Browse audio…").click();
+    h.run();
+    let field = h.state_mut().take_pick_request().unwrap().field;
+    assert_eq!(field, PickField::SunoAudio);
+    assert_eq!(field.extensions(), ["wav", "mp3"]);
+    for name in ["picked.wav", "local.mp3", "system.wav"] {
+        let file = std::env::temp_dir().join(name);
+        let target = h.get_by_label("Browse audio…").rect().center();
+        h.hover_at(target);
+        h.step();
+        match name {
+            "picked.wav" => h.state_mut().set_picked(field, file.clone()),
+            "system.wav" => h.input_mut().dropped_files.push(std::sync::Arc::new(LocalFile(file.clone()))),
+            _ => {
+                h.drag_at(target);
+                h.step();
+                h.state_mut().browser.drag = Some(vec![drop::system_file(&file).unwrap()]);
+                h.drop_at(target);
+            }
+        }
+        h.run();
+        let snapshot = h.state().engineer.studio.generation_snapshot();
+        assert_eq!(snapshot["editor"]["upload_path"], json!(file), "{name}");
+        assert!(snapshot["job"].is_null() && snapshot["pending"] == false);
+    }
+}
