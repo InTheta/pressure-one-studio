@@ -10,7 +10,6 @@ pub(super) struct Review {
     previous: Option<(Instant, u64)>,
     hot_since: Option<Instant>,
     sustained: bool,
-    dismissed: bool,
     missed: u64,
     peak: f32,
 }
@@ -25,16 +24,14 @@ impl Review {
             self.hot_since = None;
             return;
         };
-        if let Some((then, old)) = self.previous {
+        // A restarted renderer can reset its counters between UI frames without an observed stop.
+        if let Some((then, old)) = self.previous.filter(|&(_, old)| count >= old) {
             if now.duration_since(then) > Duration::from_secs(1) {
                 self.hot_since = None;
             }
             self.missed = self.missed.saturating_add(count.saturating_sub(old));
         } else {
-            self.dismissed = false;
-            self.sustained = false;
-            self.missed = 0;
-            self.peak = 0.;
+            *self = Self { owner: Some(owner), ..Self::default() };
         }
         self.previous = Some((now, count));
         if load.is_finite() && load >= 85. {
@@ -53,6 +50,10 @@ impl Review {
             (p.cpu_monitor().load_percent(), p.plugin_misses().0, l.max(r))
         });
         self.update(target, Instant::now(), sample);
+    }
+
+    fn dismiss(&mut self) {
+        *self = Self { owner: self.owner, ..Self::default() };
     }
 
     fn finding(&self) -> String {
@@ -97,7 +98,7 @@ impl Workspace {
         }
         let ready = self.task.is_none() && self.goal.trim().is_empty();
         let review = &self.review;
-        if review.owner == self.current && review.previous.is_none() && !review.dismissed {
+        if review.owner == self.current && review.previous.is_none() {
             let finding = review.finding();
             if !finding.is_empty() {
                 ui.strong("Last playback");
@@ -112,7 +113,7 @@ impl Workspace {
                     .on_hover_text("Hide this summary until the next playback.")
                     .clicked()
                 {
-                    self.review.dismissed = true;
+                    self.review.dismiss();
                 } else if ready
                     && s.project().main_channel().is_some()
                     && review_button(ui, "Draft an explanation request", true).clicked()
@@ -157,6 +158,45 @@ mod tests {
     }
 
     #[test]
+    fn reset_drops_previous_renderer_findings_even_without_a_stopped_frame() {
+        let mut r = Review::default();
+        let now = Instant::now();
+        let owner = (4, 11);
+        for i in 0..=3 {
+            r.update(owner, now + Duration::from_secs(i), Some((91., 50 + i, 1.2)));
+        }
+        assert!(r.sustained && r.missed == 3 && r.peak > 1.);
+        r.update(owner, now + Duration::from_secs(4), Some((91., 0, 0.5)));
+        assert!(r.finding().is_empty());
+        r.update(owner, now + Duration::from_secs(5), Some((91., 1, 0.5)));
+        r.update(owner, now + Duration::from_secs(6), None);
+        assert_eq!(r.finding(), "One missed plug-in deadline.");
+    }
+
+    #[test]
+    fn dismissal_does_not_follow_a_reused_tab_or_revive_on_return() {
+        let mut r = Review::default();
+        let now = Instant::now();
+        let a = (4, 11);
+        let b = (4, 12);
+        r.update(a, now, Some((30., 17, 1.2)));
+        r.update(a, now, None);
+        assert!(!r.finding().is_empty());
+        r.dismiss();
+        r.update(a, now, None);
+        assert!(r.finding().is_empty());
+        r.update(b, now, Some((30., 100, 0.3)));
+        r.update(b, now, Some((30., 101, 0.3)));
+        r.update(b, now, None);
+        assert_eq!(r.finding(), "One missed plug-in deadline.");
+        r.update(a, now, None);
+        assert!(r.finding().is_empty());
+        r.update(a, now, Some((30., 180, 0.2)));
+        r.update(a, now, None);
+        assert!(r.finding().is_empty());
+    }
+
+    #[test]
     fn session_review_waits_for_stop_then_dismisses_without_a_task() {
         use egui_kittest::{Harness, kittest::Queryable};
         let s = Session::new(suhina_engine::model::Project::default());
@@ -182,8 +222,7 @@ mod tests {
         assert!(!h.state().1.can_undo());
         let review = &mut h.state_mut().0.review;
         review.update(owner, now + Duration::from_secs(2), None);
-        assert!(review.dismissed);
-        assert_eq!(review.finding(), "One missed plug-in deadline.");
+        assert!(review.finding().is_empty());
         review.update(owner, now + Duration::from_secs(3), Some((30., 46, 1.1)));
         review.update(owner, now + Duration::from_secs(4), None);
         h.run_steps(3);
