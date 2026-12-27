@@ -121,7 +121,7 @@ fn attached(frame: &[u8], version: u8) -> Option<(u8, &[u8])> {
     };
     let (kind, rest) = rest.split_first()?;
     let picture = if matches!(encoding, 1 | 2) {
-        let end = rest.chunks_exact(2).position(|pair| pair == [0, 0])?;
+        let end = rest.as_chunks::<2>().0.iter().position(|pair| *pair == [0, 0])?;
         rest.get(end.checked_mul(2)?.checked_add(2)?..)?
     } else {
         rest.get(rest.iter().position(|byte| *byte == 0)?.checked_add(1)?..)?
