@@ -4,6 +4,7 @@ mod audio;
 mod browser;
 mod collect;
 mod create;
+mod insight;
 mod inventory;
 mod jobs;
 use super::*;
@@ -326,10 +327,10 @@ pub fn dispatch(v: &V) -> R<V> {
             let a = &data["suno_account"];
             let stems = data["features"].as_array().is_some_and(|items| items.iter().any(|i| i == "generate.stems"));
             Ok(
-                json!({"ok":true,"message":format!("{} · {} credits · {} downloads",a["plan"]["name"].as_str().unwrap_or("Suno"),a["credits_remaining"],a["download_credits_remaining"]),"stems":stems,"features":data["features"],"tools":data["tools"],"allowed_models":data["allowed_models"],"credits":a["credits_remaining"],"downloads":a["download_credits_remaining"]}),
+                json!({"ok":true,"message":format!("{} · {} credits · {} downloads",a["plan"]["name"].as_str().unwrap_or("Suno"),a["credits_remaining"],a["download_credits_remaining"]),"plan":a["plan"]["name"],"stems":stems,"features":data["features"],"tools":data["tools"],"allowed_models":data["allowed_models"],"credits":a["credits_remaining"],"downloads":a["download_credits_remaining"]}),
             )
         }
-        "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok()})),
+        "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok(),"writing":writing::capabilities()})),
         "suno_costs" => Ok(json!({"ok":true,"costs":fetch("audio-costs",json!({}))?})),
         "suno_library" => browser::list(&root, v, fetch),
         "suno_import" => {
@@ -343,12 +344,7 @@ pub fn dispatch(v: &V) -> R<V> {
             response["ok"] = json!(response["state"] == "complete");
             Ok(response)
         }
-        "suno_analysis" => {
-            let data = fetch("audio-analysis", json!({"id":uid(&v["audio_id"])?}))?;
-            Ok(
-                json!({"ok":true,"data":{"bpm":data["bpm"],"key":data["key"],"sections":data["sections"],"duration_s":data["duration_s"]}}),
-            )
-        }
+        "suno_analysis" | "suno_alignment" | "suno_listen" | "suno_listen_wait" => insight::read(v, fetch),
         "studio_group" | "suno_stems" => {
             let group = uid(&v["group_id"])?;
             let source = uid(&v["audio_id"])?;

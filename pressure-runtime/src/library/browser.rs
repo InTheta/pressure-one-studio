@@ -100,7 +100,13 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
     let rows = data[field].as_array().ok_or("Missing list")?;
     let mut songs = vec![];
     for row in rows.iter().take(512) {
-        let Ok(id) = uid(&row["id"]) else { continue };
+        let id = if matches!(field, "voices" | "custom_models") {
+            let Some(id) = create::provider_id(&row["id"]) else { continue };
+            id.to_owned()
+        } else {
+            let Ok(id) = uid(&row["id"]) else { continue };
+            id
+        };
         let title = row["title"].as_str().or_else(|| row["name"].as_str()).unwrap_or("Untitled");
         let style = row["metadata"]["style"].as_str().unwrap_or("");
         if !q.is_empty() && !title.to_lowercase().contains(&q) && !style.to_lowercase().contains(&q) {

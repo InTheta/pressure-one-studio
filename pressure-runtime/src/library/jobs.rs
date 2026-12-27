@@ -4,6 +4,7 @@
 //! The short journal lock serializes cancellation against final publication.
 use super::*;
 use validation::Staged;
+mod access;
 mod refresh;
 mod upload;
 mod validation;
@@ -31,6 +32,9 @@ pub(super) fn request(v: &V) -> R<bool> {
         && v.get("operation").is_none()
     {
         uid(&v["audio_id"])?;
+        if v.get("accept_cost").is_some_and(|x| x != false) {
+            return Err("Only unlocked downloads are supported.".into());
+        }
         if !v["format"].is_null() && !matches!(v["format"].as_str(), Some("wav" | "mp3")) {
             return Err("Invalid audio format".into());
         }
@@ -59,10 +63,11 @@ pub(super) fn request(v: &V) -> R<bool> {
     if v["operation"] == "video" && !v["video_credits"].as_f64().is_some_and(|n| n >= 0.0) {
         return Err("Review video pricing first.".into());
     }
-    if v["operation"] == "upload" && v["accept_cost"] == true {
-        return Err("Uploads require file approval only.".into());
+    let paid = !matches!(v["operation"].as_str(), Some("upload" | "full_song"));
+    if v.get("accept_cost").is_some_and(|accepted| accepted != paid) {
+        return Err("Review the credit impact first.".into());
     }
-    Ok(v["operation"] != "upload")
+    Ok(paid)
 }
 
 pub(super) fn quote(v: &V, call: impl FnOnce(&str, V) -> R<V>) -> R<V> {
@@ -114,6 +119,9 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
             return download(&uid(&v["audio_id"])?, v["format"].as_str());
         }
         let (tool, args) = create::payload(v, id)?;
+        if let Some(block) = access::check(tool, &args, v, fetch) {
+            return Ok(block);
+        }
         if tool == "audio-upload-create" {
             return upload::send(v, args, fetch, upload::put);
         }
@@ -221,6 +229,7 @@ impl Journal {
         job["model"] = json!(match (v["provider"].as_str(), paid) {
             (Some("lyria"), _) => "google/lyria-4",
             (_, true) => v["suno"]["model"].as_str().unwrap_or("Suno default"),
+            _ if v["operation"] == "full_song" => "Suno full song",
             _ => "Suno unlocked audio",
         });
         for key in ["audio_id", "operation", "format", "video_credits"] {
@@ -262,7 +271,7 @@ impl Journal {
                 None
             }
             Err(err) => {
-                let uncertain = paid || v["operation"] == "upload";
+                let uncertain = paid || matches!(v["operation"].as_str(), Some("upload" | "full_song"));
                 job["code"] = json!(match err.to_string().as_str() {
                     "login" => "sign_in_required",
                     "access_denied" | "Unavailable" => "access_denied",

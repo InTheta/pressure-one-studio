@@ -377,6 +377,14 @@ fn provider(
     cli_provider(name, dir, &tools, &prompt, options, cancelled)
 }
 
+pub(super) fn writing_cli(name: &str, prompt: &str) -> R<String> {
+    if !matches!(name, "Codex" | "Claude Code") {
+        return Err("Unknown writing provider".into());
+    }
+    let dir = tempfile::tempdir()?;
+    cli_provider(name, dir.path(), &[], prompt, TaskOptions::DEFAULT, || false)
+}
+
 fn cli_provider(
     name: &str,
     dir: &Path,
@@ -385,11 +393,25 @@ fn cli_provider(
     options: TaskOptions<'_>,
     cancelled: impl Fn() -> bool,
 ) -> R<String> {
+    let c = cli_command(&binary(name)?, name, dir, tools, options)?;
+    let raw = run_until(c, prompt, 220, cancelled)?;
+    if name == "Codex" {
+        return Ok(fs::read_to_string(dir.join("result.txt"))?);
+    }
+    let result: V = serde_json::from_str(&raw)?;
+    if result["is_error"] == true {
+        return Err("Provider failed".into());
+    }
+    Ok(result["result"].as_str().ok_or("Missing answer")?.into())
+}
+
+fn cli_command(binary_path: &Path, name: &str, dir: &Path, tools: &[&str], options: TaskOptions<'_>) -> R<Command> {
     let exe = env::current_exe()?;
     let scope = dir.join("scope.json");
-    let mut c = command(&binary(name)?);
+    let mut c = command(binary_path);
     c.current_dir(dir);
-    if tools == ["master_context"] {
+    let restricted = tools.is_empty() || tools == ["master_context"];
+    if restricted {
         for (key, _) in env::vars_os() {
             let upper = key.to_string_lossy().to_ascii_uppercase();
             if ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|s| upper.contains(s)) {
@@ -407,7 +429,7 @@ fn cli_provider(
         );
         c.arg("exec");
         options.apply(&mut c, name);
-        if tools == ["master_context"] {
+        if restricted {
             c.args([
                 "-c",
                 "features.shell_tool=false",
@@ -426,16 +448,17 @@ fn cli_provider(
             "--skip-git-repo-check",
             "--sandbox",
             "read-only",
-            "-c",
-            &config,
-            "-o",
-        ])
-        .arg(&out)
-        .arg("-");
-        run_until(c, prompt, 220, cancelled)?;
-        Ok(fs::read_to_string(out)?)
+        ]);
+        if !tools.is_empty() {
+            c.args(["-c", &config]);
+        }
+        c.arg("-o").arg(&out).arg("-");
     } else {
-        let cfg = json!({"mcpServers":{"pressure":{"command":exe,"args":args}}});
+        let cfg = if tools.is_empty() {
+            json!({"mcpServers":{}})
+        } else {
+            json!({"mcpServers":{"pressure":{"command":exe,"args":args}}})
+        };
         let names = tools.iter().map(|n| format!("mcp__pressure__{n}")).collect::<Vec<_>>().join(",");
         c.args([
             "-p",
@@ -447,17 +470,43 @@ fn cli_provider(
             &cfg.to_string(),
             "--tools",
             "",
-            "--allowedTools",
-            &names,
             "--setting-sources",
             "",
         ]);
-        options.apply(&mut c, name);
-        let result: V = serde_json::from_str(&run_until(c, prompt, 220, cancelled)?)?;
-        if result["is_error"] == true {
-            return Err("Provider failed".into());
+        if !tools.is_empty() {
+            c.args(["--allowedTools", &names]);
         }
-        Ok(result["result"].as_str().ok_or("Missing answer")?.into())
+        options.apply(&mut c, name);
+    }
+    Ok(c)
+}
+
+#[test]
+fn writing_commands_do_not_register_studio_tools() {
+    for name in ["Codex", "Claude Code"] {
+        let command = cli_command(Path::new("fixture"), name, Path::new("empty"), &[], TaskOptions::DEFAULT).unwrap();
+        let args = command.get_args().map(|arg| arg.to_str().unwrap()).collect::<Vec<_>>();
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("scope.json") || a.contains("mcp_servers.pressure") || a.contains("allowedTools"))
+        );
+        if name == "Codex" {
+            for flag in [
+                "--ignore-user-config",
+                "--ephemeral",
+                "features.shell_tool=false",
+                "features.unified_exec=false",
+                "features.apps=false",
+                "read-only",
+            ] {
+                assert!(args.contains(&flag));
+            }
+        } else {
+            assert!(args.contains(&"--strict-mcp-config"));
+            assert!(args.windows(2).any(|pair| pair == ["--tools", ""]));
+            assert!(args.windows(2).any(|pair| pair == ["--mcp-config", r#"{"mcpServers":{}}"#]));
+        }
     }
 }
 pub fn ask(v: &V, live: bool) -> R<V> {

@@ -1,0 +1,90 @@
+# Suno in the Pressure One worker
+
+This is a worker contract, independent of which controls a particular editor build exposes. The matrix covers all 62 Suno MCP declarations inspected on 27 December 2026. Names use the connector's underscore spelling. The worker looks up the server's hyphenated names at runtime. This was an offline schema review with fixture tests. No live plan or generation was tested.
+
+## From a track to a draft
+
+1. Select a finished Suno library song. Read its analysis or ask one specific question about the groove, vocal rhythm or arrangement. Keep the returned listen ID for follow-up reads. A local track can inform a brief through manually supplied observations. The worker never attaches a local recording to a question.
+2. Review the text to share. The native worker's `studio_writing` takes `brief` (1–2000 characters), `field` (lyrics, style or description), `provider` (Codex, Claude Code or OpenRouter) and explicit `accept_cost: true`. Each request can use the selected account's allowance or credits. Only the brief and writing instructions go to that provider. No automatic handoff of answers, aligned lyrics, project data or audio. CLI drafting uses an isolated temporary directory, no Pressure MCP session and the default CLI model. OpenRouter defaults to `openai/gpt-5-mini` and accepts a specific model ID up to 96 ASCII characters, including accessible fine-tunes. Availability and price depend on the provider. No automatic fallback.
+3. Review the returned text. Use `generation_validate` or save a local draft. Neither submits. The sources MCP does not expose generation submission. A native job needs separate review, confirmation and one submission. Never retry an uncertain submission without checking history.
+
+## Generation and editing
+
+Simple uses `description`. For a sung change or arrangement edit, describe the desired change and supply the existing song ID in `reference_audio_ids`. Up to ten song IDs can guide Simple generation. This creates new songs and can spend credits. It does not overwrite the recording. There is no dedicated endpoint here for creating a synchronized instrument stem from a DAW timeline or Studio context. Separation extracts parts from existing audio.
+
+Custom uses lyrics and optionally genre and production style. Instrumental creation can omit lyrics. Use `negative_style` to exclude styles. The worker accepts `controls.weirdness`, `controls.style_influence` and `controls.audio_influence` from 0 to 1, plus integer `controls.variety` from 0 to 4. Song duration is 15–360 seconds. Timing flags require a duration. Use one of `model` or `custom_model_id`. Suno custom models are separate from writing models. Existing voice, workspace and MIDI IDs are inputs only where supported. The worker supplies idempotency keys for generation and joins.
+
+## Plan and spend
+
+The worker reads connected tools and account usage before generation, joins and upload. It checks mapped feature flags, advanced controls and requested song models. A missing or nonpositive song balance blocks paid audio. This is not a guarantee of sufficient funds. Song creation can produce two charged results. Current rates are only exposed for specific operations. Video uses a separate quote and price recheck. Download credits, song credits and writing-provider usage are separate. Provider permissions, quotas, model eligibility and source rights still apply. A listed tool alone does not establish entitlement.
+
+## Tool matrix
+
+| Suno MCP tool | Worker coverage |
+| --- | --- |
+| `account_me` | Unavailable here. Get the signed-in user. |
+| `account_usage` | Plan, remaining song and download credits, features, models and connected tools via `suno_status`. |
+| `albums_list` | Browse and search albums. |
+| `albums_list_clips` | Browse an album. |
+| `audio_analysis` | `suno_analysis` returns status, BPM, key, meter, sections, length, terms and labels when available. |
+| `audio_costs` | `suno_costs` returns current split, MIDI and Sounds rates. No universal song quote. |
+| `audio_covers_create` | Cover one existing song. No instrumental flag. |
+| `audio_create` | Simple, Custom, instrumental, reference-based edits, controls and model settings. |
+| `audio_download` | Unlocked MP3 or WAV only. Never sends `confirm:true`. WAV depends on plan. |
+| `audio_edit` | Unavailable here. Changes library metadata, displayed lyrics or cover only. |
+| `audio_extensions_create` | Continue at 0.4 seconds or later. Select an extension separately to join. |
+| `audio_full_song` | `full_song` joins a complete extension chain once confirmed. Free, requires `generate.extend`, up to 20 segments under provider rules. |
+| `audio_like` | Unavailable here. Like or dislike a song. |
+| `audio_listen` | `suno_listen` sends a reviewed question and finished Suno song ID. Free, up to five unanswered and 200 per UTC day. |
+| `audio_listen_wait` | `suno_listen_wait` reads by listen ID. Check the same ID again if processing. Answers expire after a day. |
+| `audio_lyrics_alignment` | `suno_alignment` reads status and words. Instrumentals may return no words. Timings are estimates. |
+| `audio_mashups_create` | Two distinct song IDs. No voice or instrumental flag. |
+| `audio_midi` | Unavailable here. Metered transcription requires Studio access (Premier), `audio.midi` and spend permission. |
+| `audio_retrieve` | Job refresh and preparation check the exact clip ID. |
+| `audio_settings` | Unavailable here. Publishing and remix permissions remain untouched. |
+| `audio_stems_create` | Paid split of a finished song with `generate.stems`. Two or twelve parts, two takes. No re-splitting stems. |
+| `audio_stems_retrieve` | `suno_stems` reads an existing group using both song and group IDs. |
+| `audio_unlike` | Unavailable here. Unlike a song. |
+| `audio_upload_complete` | Completes the approved upload only. No automatic generation. |
+| `audio_upload_create` | Native file picker only. One reviewed local audio file with digest verification. |
+| `audio_wait` | Unused. Explicit refresh uses `audio_retrieve`. |
+| `characters_list` | Unavailable here. List the user's characters. |
+| `characters_save` | Unavailable here. Save an image as a character. |
+| `custom_models_list` | Browse own or shared models, including search. |
+| `image_create` | Unavailable here. Create an image. |
+| `library_liked` | Browse liked songs. |
+| `library_list` | Browse songs with filters and optional workspace. |
+| `library_search` | Search own songs with filters and optional workspace. |
+| `midi_upload_complete` | Unavailable here. Finish uploading a MIDI file. |
+| `midi_upload_create` | Unavailable here. Create accepts an existing MIDI upload ID only. |
+| `playlists_add_clips` | Unavailable here. Add songs to a playlist. |
+| `playlists_create` | Unavailable here. Create a playlist. |
+| `playlists_list` | Browse and search playlists. |
+| `playlists_list_clips` | Browse a playlist. |
+| `playlists_remove_clips` | Unavailable here. Remove songs from a playlist. |
+| `sequence_create` | Unavailable here. Start a music video Sequence. |
+| `sequence_export` | Unavailable here. Export a Sequence. |
+| `sequence_generate` | Unavailable here. Make keyframes or clips for several shots at once. |
+| `sequence_get` | Unavailable here. Read a Sequence. |
+| `sequence_list` | Unavailable here. List the user's Sequences. |
+| `sequence_update` | Unavailable here. Update a Sequence. |
+| `sounds_create` | Two paid one-shots or loops with optional key and tempo. Signed-in Pro or higher per declaration. |
+| `speech_create` | Script or prompt, optional backing music, timing and voice. |
+| `video_assemble` | Unavailable here. Assemble a music video. |
+| `video_create` | Partial. Text or song-based video with dry-run price and recheck. No sequences or visual reference assets. |
+| `visuals_download` | Unavailable here. Download an image or video. |
+| `visuals_library` | Unavailable here. List the user's images and videos. |
+| `visuals_models` | Text-to-video model choices only. |
+| `visuals_show` | Unavailable here. Show images. |
+| `visuals_upload_complete` | Unavailable here. Finish uploading an image or video. |
+| `visuals_upload_create` | Unavailable here. Start uploading an image or video. |
+| `visuals_wait` | Explicit video job refresh. |
+| `voices_list` | Browse own or loved voices, including search. |
+| `voices_start` | Unavailable here. Select an existing eligible voice. |
+| `workspaces_create` | Unavailable here. Create a workspace. |
+| `workspaces_list` | Browse and search workspaces. |
+| `workspaces_update_clips` | Unavailable here. File songs in a workspace. |
+
+## Offline checks
+
+From the runtime directory, run `cargo test --locked --offline` with cached dependencies. The fixtures cover request shapes, consent, capability checks, separate question and answer calls, and job claims. For the local protocol test, build the worker, set `PRESSURE_WORKER` to that binary and run `cargo test --locked --offline source_and_mix_protocol -- --ignored`. This checks local drafts, validation and scope isolation without provider calls.

@@ -158,7 +158,7 @@ fn router(body: V) -> R<ureq::Body> {
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
         "status" => Ok(
-            json!({"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
+            json!({"writing":writing::capabilities(),"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
         "account" => Ok(account::dispatch(v)),
         "connection_probe" => recover::probe(v),
@@ -213,7 +213,7 @@ fn main() -> R<()> {
                     return json!({"ok":false,"status":"failed","actions":"","receipts":[],"message":"Control interrupted. Inspect the project before repeating any edits.","request_id":v["request_id"],"project":v["project"],"provider":v["provider"]});
                 }
                 let msg = match v["op"].as_str() {
-                    Some("studio_writing") => "No complete writing draft. Check OpenRouter access and usage before making another request.",
+                    Some("studio_writing") => "No complete writing draft. Check the selected provider and usage before making another request.",
                     Some("master_advice") => "No verified mastering proposal. Check the measured context, agent login and native parameter ranges.",
                     Some("studio_lyria") if key().is_err() => "Set your OpenRouter key before generating.",
                     Some("studio_lyria") => "No verified audio. Check OpenRouter usage before retrying.",

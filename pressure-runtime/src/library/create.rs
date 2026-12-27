@@ -14,6 +14,9 @@ fn controls(value: &V) -> bool {
 }
 
 fn valid(op: &str, key: &str, value: &V) -> bool {
+    if op == "full_song" {
+        return false;
+    }
     if op == "split" {
         return key == "mode" && matches!(value.as_str(), Some("two" | "twelve"));
     }
@@ -64,7 +67,8 @@ fn valid(op: &str, key: &str, value: &V) -> bool {
     }
     match key {
         "lyrics" | "style" | "title" | "model" | "negative_style" => text(),
-        "custom_model_id" | "voice_id" | "workspace_id" => uid(value).is_ok(),
+        "custom_model_id" | "voice_id" => provider_id(value).is_some(),
+        "workspace_id" => uid(value).is_ok(),
         "controls" => controls(value),
         "duration" => value.as_f64().is_some_and(|n| (15.0..=360.0).contains(&n)),
         "max_mode" => value.is_boolean(),
@@ -96,7 +100,16 @@ fn operation(v: &V) -> R<&str> {
             .filter(|op| {
                 matches!(
                     *op,
-                    "create" | "extend" | "cover" | "split" | "sounds" | "mashup" | "upload" | "speech" | "video"
+                    "full_song"
+                        | "create"
+                        | "extend"
+                        | "cover"
+                        | "split"
+                        | "sounds"
+                        | "mashup"
+                        | "upload"
+                        | "speech"
+                        | "video"
                 )
             })
             .ok_or_else(|| "Unknown operation".into()),
@@ -115,7 +128,7 @@ fn settings(v: &V, ready: bool) -> R<V> {
         }
         out["mode"] = mode.clone();
     }
-    let source = matches!(op, "extend" | "cover" | "split" | "mashup");
+    let source = matches!(op, "full_song" | "extend" | "cover" | "split" | "mashup");
     if !source && v.get("audio_id").is_some() {
         return Err("Unexpected source audio.".into());
     }
@@ -182,6 +195,14 @@ fn settings(v: &V, ready: bool) -> R<V> {
             "split" if args.get("mode").is_none() => return Err("Select two or twelve stems.".into()),
             "create" => {
                 let simple = args.get("description").is_some();
+                if !simple && options.contains_key("reference_audio_ids") {
+                    return Err("Describe the change in Simple mode with your existing Suno song references.".into());
+                }
+                if !options.contains_key("duration")
+                    && (options.contains_key("duration_guidance") || options.contains_key("duration_strict"))
+                {
+                    return Err("Enter a duration for timing controls.".into());
+                }
                 if (simple
                     && (args.get("style").is_some()
                         || (args.get("lyrics").is_some() && args["instrumental"] != true)
@@ -206,6 +227,7 @@ fn settings(v: &V, ready: bool) -> R<V> {
 pub(super) fn payload(v: &V, id: &str) -> R<(&'static str, V)> {
     let mut saved = settings(v, true)?;
     let tool = match operation(v)? {
+        "full_song" => "audio-full-song",
         "sounds" => "sounds-create",
         "mashup" => "audio-mashups-create",
         "upload" => "audio-upload-create",
@@ -356,6 +378,10 @@ mod tests {
         let id = Uuid::new_v4().to_string();
         for args in [
             json!({"description":"abc","style":"test"}),
+            json!({"lyrics":"text","reference_audio_ids":[id]}),
+            json!({"description":"text","duration_guidance":true}),
+            json!({"description":"text","voice_id":"../bad"}),
+            json!({"description":"text","controls":{"audio_influence":1.01}}),
             json!({"description":"abc","lyrics":"test"}),
             json!({"instrumental":true,"duration":361}),
             json!({"description":"abc","controls":{"weirdness":-1}}),
