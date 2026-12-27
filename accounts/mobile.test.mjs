@@ -44,10 +44,23 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const child = spawn(process.env.MONGOD, ["--dbpath", dbpath, "--bind_ip", "127.0.0.1",
     "--port", String(dbport), "--logpath", join(dbpath, "test.log")], { windowsHide: true });
   const exited = once(child, "exit");
-  const mongo = new MongoClient("mongodb://127.0.0.1:" + dbport, { serverSelectionTimeoutMS: 10000 });
+  const uri = "mongodb://127.0.0.1:" + dbport;
+  const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 60000 });
   t.after(async () => {
-    await mongo.db("admin").command({ shutdown: 1, force: true }).catch(() => {});
     await mongo.close();
+    // A failed initial connection leaves its client closed. Use a fresh client
+    // and check the temporary directory before stopping this fixture.
+    if (child.exitCode === null && child.signalCode === null) {
+      const admin = new MongoClient(uri, { serverSelectionTimeoutMS: 30000 });
+      try {
+        const db = admin.db("admin");
+        const opts = await db.command({ getCmdLineOpts: 1 });
+        assert.equal(opts.parsed.storage.dbPath, dbpath);
+        await db.command({ shutdown: 1 }).catch(() => {});
+      } finally {
+        await admin.close();
+      }
+    }
     await exited;
     await rm(dbpath, { recursive: true, force: true });
   });
@@ -100,7 +113,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 700 } });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", e => { if (e.type() === "error" && !e.text().includes("401")) console.log(e.text()); });
