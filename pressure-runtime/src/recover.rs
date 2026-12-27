@@ -11,7 +11,7 @@ fn connect_as(source: bool, name: &str) -> R<Peer> {
         c.arg("sources");
         c
     } else {
-        let mut c = command(&exe.with_file_name(if cfg!(windows) { "suhina-cli.exe" } else { "suhina-cli" }));
+        let mut c = command(&sibling_cli(&exe));
         c.args(["mcp", "--attach"]);
         c
     };
@@ -63,7 +63,7 @@ fn validate(request: &V, state: &V) -> R<()> {
 }
 
 fn endpoint_status() -> R<String> {
-    let exe = env::current_exe()?.with_file_name(if cfg!(windows) { "suhina-cli.exe" } else { "suhina-cli" });
+    let exe = sibling_cli(&env::current_exe()?);
     let result = command(&exe).args(["mcp", "--probe"]).output()?;
     if !result.status.success() {
         return Err("Missing matching MCP bridge".into());

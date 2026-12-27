@@ -10,6 +10,9 @@ fn app(exe: &Path, folder: &Path) -> R<Peer> {
         .arg(folder)
         .env("APPDATA", folder)
         .env("LOCALAPPDATA", folder)
+        .env("HOME", folder)
+        .env("XDG_CONFIG_HOME", folder)
+        .env("XDG_DATA_HOME", folder)
         .current_dir(folder);
     let mut peer = Peer::new(c)?;
     peer.init()?;
@@ -95,7 +98,7 @@ fn source_and_mix_protocol() -> R<()> {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env::var("PRESSURE_WORKER")?);
     let mut c = command(&exe);
-    c.arg("sources").env("USERPROFILE", dir.path());
+    c.arg("sources").env("USERPROFILE", dir.path()).env("HOME", dir.path());
     let mut peer = Peer::new(c)?;
     peer.init()?;
     let result = peer.call("studio_lyria_draft", json!({"prompt":"test beat"}))?;
@@ -114,7 +117,7 @@ fn source_and_mix_protocol() -> R<()> {
     let tools = peer.request("tools/list", json!({}))?;
     assert!(!tools["tools"].as_array().unwrap().iter().any(|t| t["name"] == "generation_submit"));
     let mut c = command(&exe);
-    c.env("USERPROFILE", dir.path());
+    c.env("USERPROFILE", dir.path()).env("HOME", dir.path());
     let reply: V = serde_json::from_str(&run(c, r#"{"op":"studio_draft"}"#, 10)?)?;
     assert_eq!(reply["draft"], "test beat");
     let scope = dir.path().join("scope.json");
@@ -126,4 +129,24 @@ fn source_and_mix_protocol() -> R<()> {
     assert_eq!(peer.call("current_mix", json!({}))?["capture_id"], "probe");
     assert!(peer.call("studio_command", json!({})).is_err());
     Ok(())
+}
+
+#[test]
+fn key_fallback_and_redaction() {
+    let unavailable = || -> R<Vec<u8>> { Err("sensitive diagnostic".into()) };
+    assert_eq!(resolve_key(unavailable, Some(" demo ".into()), false).unwrap(), "demo");
+    for bad in [vec![255], b" ".to_vec(), b"bad\nkey".to_vec()] {
+        assert_eq!(resolve_key(|| Ok(bad), Some("demo".into()), false).unwrap(), "demo");
+    }
+    let error = resolve_key(unavailable, Some("bad\nvalue".into()), false).unwrap_err().to_string();
+    assert!(error.contains("OPENROUTER_API_KEY"));
+    assert!(!error.contains("sensitive") && !error.contains("value"));
+}
+
+#[test]
+fn key_precedence() {
+    let stored = || Ok(b"stored".to_vec());
+    assert_eq!(resolve_key(stored, Some("override".into()), false).unwrap(), "stored");
+    assert_eq!(resolve_key(|| panic!("unexpected keyring access"), Some("override".into()), true).unwrap(), "override");
+    assert_eq!(resolve_key(stored, None, true).unwrap(), "stored");
 }

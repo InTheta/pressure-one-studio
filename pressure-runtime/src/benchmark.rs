@@ -85,8 +85,11 @@ fn classify(stats: &V, scenario: &str, view: &str, buffer: u32) -> &'static str 
 // catalog metadata and opt-outs. Never inherit projects or credentials.
 fn isolated(exe: &Path, root: &Path, profile: Option<&Path>) -> R<Command> {
     let mut cmd = Command::new(exe);
-    cmd.env("APPDATA", root)
-        .env("XDG_CONFIG_HOME", root)
+    #[cfg(windows)]
+    cmd.env("APPDATA", root);
+    #[cfg(not(windows))]
+    cmd.env("HOME", root);
+    cmd.env("XDG_CONFIG_HOME", root)
         .env("XDG_DATA_HOME", root)
         .env("SUHINA_DATA", root)
         .env_remove("SUHINA_TRACE")
@@ -211,7 +214,14 @@ pub(super) fn run() -> R<()> {
     let mut short = false;
     let mut trace = false;
     let mut matrix = false;
+    #[cfg(windows)]
     let mut profile = env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Suhina"));
+    #[cfg(not(windows))]
+    let mut profile = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| super::platform::user_home().map(|p| p.join(".config")))
+        .map(|p| p.join("suhina"));
     while let Some(flag) = args.next() {
         if flag == "--trace-state" {
             trace = true;
