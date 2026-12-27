@@ -305,6 +305,55 @@ fn a_long_name_keeps_the_keys_of_the_selection_list_at_every_width() {
     }
 }
 
+/// The pickers beside the project are lists of the panel too. Past the last entry the arrows went
+/// to the project behind, where the next Delete took the selected track away.
+#[test]
+fn the_pickers_keep_their_keys_from_the_project_at_every_width_and_scale() {
+    for scale in [1., 1.25, 1.5] {
+        for width in [380., 640., 1280.] {
+            let mut app = demo();
+            let (track, ..) = bass(&mut app);
+            app.shown = crate::app::View::Arrangement;
+            app.arrangement.selected_tracks = vec![TrackId(track)];
+            app.arrangement.track_focus = true;
+            app.engineer.workspace.beside = true;
+            let mut h = window(app, (width, 800.));
+            h.set_pixels_per_point(scale);
+            toggle(&h.ctx);
+            h.run_steps(6);
+            let press = |h: &mut Harness<'static, App>, key| {
+                h.key_press(key);
+                h.run_steps(3);
+            };
+            let project = |h: &Harness<'static, App>| {
+                let session = h.state().session().unwrap();
+                (session.change_count(), session.project().tracks.len())
+            };
+            let before = project(&h);
+            for (field, entries) in [
+                ("Provider Codex", &["Codex", "Claude Code", "OpenRouter"][..]),
+                ("Live model CLI default", &["CLI default", "gpt-5.4", "gpt-5.4-mini", "o3-mini", "Custom…"]),
+                ("Live reasoning low", &["Low", "Medium", "High"]),
+            ] {
+                h.get_by_label(field).focus();
+                h.run_steps(3);
+                press(&mut h, egui::Key::Enter);
+                // Once round, back to the first.
+                for entry in entries.iter().chain(&entries[..1]) {
+                    let on = h.query_all_by_label(entry).any(|n| n.is_focused());
+                    assert!(on, "{scale} {width} {field}: {entry}");
+                    press(&mut h, egui::Key::Delete);
+                    press(&mut h, egui::Key::ArrowDown);
+                }
+                press(&mut h, egui::Key::Escape);
+                assert!(h.get_by_label(field).is_focused(), "{scale} {width} {field}: back on the field");
+                press(&mut h, egui::Key::Delete);
+                assert_eq!(project(&h), before, "{scale} {width} {field}: the project is untouched");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_mouse_pick_from_the_selection_list_still_works() {
     let mut app = demo();

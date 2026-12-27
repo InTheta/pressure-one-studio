@@ -891,8 +891,7 @@ impl Engineer {
                     let focused = ui.memory(|m| m.focused());
                     self.workspace.beside_keys = focused.filter(|id| {
                         let rect = ui.ctx().read_response(*id).map(|r| r.rect);
-                        rect.is_some_and(|r| ui.min_rect().contains(r.center()))
-                            || workspaces::focus::list_holds(ui.ctx(), *id)
+                        rect.is_some_and(|r| ui.min_rect().contains(r.center())) || composer::list_holds(ui.ctx(), *id)
                     });
                     return;
                 }

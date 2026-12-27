@@ -119,6 +119,91 @@ pub(super) fn cut_line(ui: &mut Ui, text: &str, width: f32) {
     response.on_hover_text(text);
 }
 
+/// The widest entry of a list. A longer one is cut in its middle.
+const LIST_ENTRY: f32 = 280.;
+
+fn list_key() -> egui::Id {
+    egui::Id::unique("prompt-list-item")
+}
+
+/// Whether `id` is the entry of a prompt's list that has the keys. A list can reach past the
+/// panel it was opened from, so where an entry is does not say whose keys they are.
+pub(in crate::app::pressure) fn list_holds(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<egui::Id>(list_key())) == Some(id)
+}
+
+/// An entry of a list, named `text` in full however much of it shows.
+pub(super) fn list_entry(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
+    let font = crate::kit::theme::ui_font(crate::kit::theme::TEXT);
+    let room = LIST_ENTRY.min(ui.ctx().content_rect().width() - 80.).max(1.);
+    let (face, cut) = crate::kit::table::middle_cut(ui.painter(), text, &font, room);
+    let entry = crate::kit::menu::Entry::new(&face).chosen(on).named(text).show(ui);
+    show_focus(ui, &entry);
+    if cut { entry.on_hover_text(text) } else { entry }
+}
+
+/// The keys of a list opened from a button. Opened from the keyboard, the list takes them: Up and
+/// Down go round it, and Home and End to its ends. When it closes the button has them again.
+pub(super) struct ListKeys {
+    opened: egui::Id,
+    within: egui::Id,
+}
+
+impl ListKeys {
+    pub(super) fn new(id: egui::Id) -> Self {
+        Self { opened: id.with("opened-by-keys"), within: id.with("keys-in-list") }
+    }
+
+    /// Inside the list, after its `entries` are drawn. `first` takes the keys as it opens.
+    pub(super) fn inside(&self, ui: &Ui, entries: &[egui::Response], first: usize) {
+        let mut to = ui.data_mut(|d| d.remove_temp::<bool>(self.opened)).map(|_| first);
+        let last = entries.len().saturating_sub(1);
+        if let Some(index) = entries.iter().position(egui::Response::has_focus)
+            && let Some(entry) = entries.get(index)
+        {
+            let keys = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(entry.id, keys));
+            for (key, target) in [
+                (egui::Key::ArrowDown, if index == last { 0 } else { index + 1 }),
+                (egui::Key::ArrowUp, index.checked_sub(1).unwrap_or(last)),
+                (egui::Key::Home, 0),
+                (egui::Key::End, last),
+            ] {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                    to = Some(target);
+                }
+            }
+        }
+        if let Some(entry) = to.and_then(|index| entries.get(index)) {
+            entry.request_focus();
+        }
+        // Escape takes the keys from the entry before the list closes, and leaves them nowhere.
+        // Only another control that has them means they left the list.
+        if let Some(focused) = ui.memory(|m| m.focused()) {
+            let inside = entries.iter().any(|entry| entry.id == focused);
+            ui.data_mut(|d| {
+                d.insert_temp(self.within, inside);
+                if inside {
+                    d.insert_temp(list_key(), focused);
+                }
+            });
+        }
+    }
+
+    /// After the list `popup` of `button`, `open` when it was drawn and `picked` when an entry was.
+    pub(super) fn after(&self, ui: &Ui, button: &egui::Response, popup: egui::Id, open: bool, picked: bool) {
+        if button.clicked() && button.has_focus() && egui::Popup::is_id_open(ui.ctx(), popup) {
+            // The list takes the keys once it is laid out, in the next frame.
+            ui.data_mut(|d| d.insert_temp(self.opened, true));
+            ui.ctx().request_repaint();
+        }
+        // A pick does so at once, so whatever it leads to can take them in the next frame.
+        if (!open || picked) && ui.data_mut(|d| d.remove_temp::<bool>(self.within)) == Some(true) {
+            button.request_focus();
+        }
+    }
+}
+
 /// A drop-down named "`name` `value`" that shows `face`. The index picked, if it is another one.
 /// Opened from the keyboard, its list starts on the current choice and gives the keys back.
 pub(in crate::app::pressure) fn picker(
@@ -138,43 +223,27 @@ pub(in crate::app::pressure) fn picker(
     // The combo's inner padding is part of the allocated row, even when the label is cut.
     field.spacing_mut().button_padding = egui::vec2(6., 2.);
     let ui = &mut field;
-    let opened = ui.scope_id().with("opened-by-keys");
-    let within = ui.scope_id().with("keys-in-list");
+    let keys = ListKeys::new(ui.scope_id());
     let shown = combo_box(
         ui,
         egui::ComboBox::from_id_salt(("agent-picker", name)).width(width).selected_text(face).truncate(),
         |ui| {
-            let start = ui.data_mut(|d| d.remove_temp::<bool>(opened)).is_some();
-            let mut keys = false;
+            let mut entries = Vec::new();
             for (index, text) in items.iter().enumerate() {
-                let item = crate::kit::menu::item(ui, text, current == Some(index));
-                if start && index == current.unwrap_or(0) {
-                    item.request_focus();
-                }
-                keys |= item.has_focus();
-                show_focus(ui, &item);
-                if item.clicked() {
+                let entry = list_entry(ui, text, current == Some(index));
+                if entry.clicked() {
                     ui.close();
                     if current != Some(index) {
                         picked = Some(index);
                     }
                 }
+                entries.push(entry);
             }
-            if keys {
-                ui.data_mut(|d| d.insert_temp(within, true));
-            }
+            keys.inside(ui, &entries, current.unwrap_or(0));
         },
     );
     let (open, combo) = (shown.inner.is_some(), shown.response);
-    // The list takes them once it is laid out, in the next frame.
-    if combo.clicked() && combo.has_focus() && egui::Popup::is_id_open(ui.ctx(), combo.id.with("popup")) {
-        ui.data_mut(|d| d.insert_temp(opened, true));
-        ui.ctx().request_repaint();
-    }
-    // A pick or Escape closed the list the keys were in.
-    if (!open || picked.is_some()) && ui.data_mut(|d| d.remove_temp::<bool>(within)).is_some() {
-        combo.request_focus();
-    }
+    keys.after(ui, &combo, combo.id.with("popup"), open, picked.is_some());
     combo.widget_info(|| WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), format!("{name} {value}")));
     show_focus(ui, &combo);
     combo.on_hover_text(tip);
@@ -524,148 +593,5 @@ fn task_scope(name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    type State = (Workspace, Session, usize);
-
-    fn harness(goal: &str, width: f32) -> Harness<'static, State> {
-        let status = json!({"Codex":"Connected","Claude Code":"Connected","OpenRouter":"Connected",
-            "cli_task_options":1,"router_task_options":1,"focus_options":1});
-        let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 420.)).build_ui_state(
-            move |ui, (w, s, provider): &mut State| {
-                w.control(ui, s, Some(1), &mut Agent { provider, locked: false, status: Some(&status) });
-            },
-            (
-                Workspace {
-                    access: true,
-                    goal: goal.into(),
-                    selected_parts: vec![("Bass".into(), json!({"kind":"track","track":1}))],
-                    ..Default::default()
-                },
-                Session::new(suhina_session::blank_project()),
-                0,
-            ),
-        );
-        h.run();
-        h
-    }
-
-    #[test]
-    fn tab_goes_through_the_card_as_it_looks_and_ends_on_send() {
-        for width in [242., 480.] {
-            let mut h = harness("Check faders", width);
-            h.state_mut().0.consent = true;
-            h.get_by_label("Allow this task").focus();
-            h.run();
-            let mut left = f32::NEG_INFINITY;
-            for label in ["Focus on selection", "Dictate prompt", "Clear draft", "Run with Codex"] {
-                h.key_press(egui::Key::Tab);
-                h.run();
-                let node = h.get_by_label(label);
-                let rect = node.rect();
-                assert!(node.is_focused(), "{width} {label}");
-                assert!(rect.left() > left && rect.right() <= width, "{width} {label} {rect:?}");
-                left = rect.left();
-            }
-        }
-    }
-
-    #[test]
-    fn a_click_beside_the_controls_writes_and_a_dead_send_says_why() {
-        const REASON: &str = "Select Allow this task to authorize this request";
-        let mut h = harness("Check faders", 480.);
-        let at = h.get_by_label("Run with Codex").rect().center();
-        let bare = egui::pos2(h.get_by_label("Allow this task").rect().right() + 40., at.y);
-        let click = |h: &mut Harness<'static, State>, at: egui::Pos2| {
-            h.hover_at(at);
-            h.step();
-            h.drag_at(at);
-            h.step();
-            h.drop_at(at);
-            h.run();
-        };
-        click(&mut h, bare);
-        assert!(h.get_by_label("Live edit request").is_focused());
-        assert!(h.query_by_label(REASON).is_none());
-        click(&mut h, at);
-        h.get_by_label(REASON);
-        let w = &h.state().0;
-        assert!(w.task.is_none() && !w.consent && w.goal == "Check faders");
-    }
-
-    #[test]
-    fn clearing_keeps_the_keys_and_undo_brings_the_draft_back_unapproved() {
-        let mut h = harness("", 480.);
-        h.get_by_label("Live edit request").focus();
-        h.run();
-        h.get_by_label("Live edit request").type_text("Check faders");
-        h.run();
-        h.state_mut().0.consent = true;
-        h.get_by_label("Clear draft").focus();
-        h.run();
-        h.key_press(egui::Key::Enter);
-        h.run();
-        assert!(h.state().0.goal.is_empty() && h.get_by_label("Live edit request").is_focused());
-        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
-        h.run();
-        assert!(h.state().0.goal == "Check faders" && !h.state().0.consent);
-    }
-
-    #[test]
-    fn a_picker_works_from_the_keyboard_and_gives_the_keys_back() {
-        let mut h = harness("", 480.);
-        h.get_by_label("Live reasoning low").focus();
-        h.run();
-        h.key_press(egui::Key::Enter);
-        h.run();
-        assert!(h.get_by_label("Low").is_focused(), "the current choice");
-        h.key_press(egui::Key::ArrowDown);
-        h.run();
-        h.key_press(egui::Key::Enter);
-        h.run();
-        assert_eq!(h.state().0.cli_options.as_ref().unwrap().effort, 1);
-        assert!(h.get_by_label("Live reasoning medium").is_focused());
-        h.key_press(egui::Key::Enter);
-        h.run();
-        h.key_press(egui::Key::Escape);
-        h.run();
-        assert!(h.query_by_label("High").is_none() && h.get_by_label("Live reasoning medium").is_focused());
-    }
-
-    #[test]
-    fn long_suggestions_stay_inside_and_name_their_own_track_in_full() {
-        let long = |end: &str| format!("{} {end}", "WIDE MASTER VOCAL DOUBLE WMWM".repeat(2));
-        for scale in [1., 1.25, 1.5] {
-            for width in [242., 310., 480.] {
-                let mut h = harness("", width);
-                h.set_pixels_per_point(scale);
-                let mut session = Session::new(crate::demo::demo_project());
-                let ids: Vec<_> = live_rows::tracks(session.project()).take(4).map(|t| t.id.0).collect();
-                for (id, name) in ids.iter().zip([long("left"), long("right"), "Twin".into(), "Twin".into()]) {
-                    session.execute("track.rename", &json!({"track":id,"name":name})).unwrap();
-                }
-                h.state_mut().1 = session;
-                h.run();
-                let labels = [
-                    format!("−1 dB · {}", long("left")),
-                    format!("−1 dB · {}", long("right")),
-                    format!("−1 dB · Twin (ID {})", ids[2]),
-                    format!("−1 dB · Twin (ID {})", ids[3]),
-                ];
-                for label in &labels {
-                    let rect = h.get_by_label(label).rect();
-                    assert!(rect.left() >= 0. && rect.right() <= width, "{scale} {width} {rect:?}");
-                }
-                assert!(h.get_by_label("Run with Codex").rect().right() <= width);
-                h.state_mut().0.consent = true;
-                h.get_by_label(&labels[1]).click();
-                h.run();
-                let w = &h.state().0;
-                assert_eq!(w.level_draft.as_ref().map(|d| (d.0, d.1.clone())), Some((ids[1], long("right"))));
-                assert!(!w.consent && w.goal.contains(&format!("track ID {} ", ids[1])));
-            }
-        }
-    }
-}
+#[path = "composer_tests.rs"]
+mod tests;
