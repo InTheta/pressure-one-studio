@@ -323,6 +323,59 @@ fn narrow_results_keep_accessible_names_and_keyboard_focus_navigates() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn switching_views_preserves_keyboard_navigation_and_empty_results_clear_focus() {
+    let (settings, folder) = (temp("switch-nav-settings"), temp("switch-nav"));
+    library(&folder);
+    let mut harness = window(&settings, &folder, 300);
+    // Focus and select a row in List view, then switch through all four views via button and key.
+    let dusk = rect(&harness, "Dusk Drums");
+    press(&mut harness, dusk.center());
+    let riser = row("Riser.wav");
+    harness.get_by_label(&riser).focus();
+    harness.step();
+    assert!(harness.state().browser.focused_row.is_some());
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(selected(&harness), ["Riser.wav"]);
+
+    for (name, above) in [
+        ("Detail view", "Groove.mid"),
+        ("Wave view", "Groove.mid"),
+        ("Image view", "Broken.wav"),
+        ("List view", "Groove.mid"),
+    ] {
+        choose(&mut harness, name);
+        assert!(harness.state().browser.list_focused, "{name}: list_focused stays active");
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(selected(&harness), [above], "{name}: ArrowUp moves from Riser.wav");
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        assert_eq!(selected(&harness), ["Riser.wav"], "{name}: ArrowDown moves back to Riser.wav");
+    }
+
+    // Cycle via Ctrl+Alt+B and verify empty results clear stale focus/layout without panicking on keys.
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::B);
+    harness.run();
+    assert_eq!(harness.state().settings().view.browser_view, BrowserView::Detail);
+
+    for name in NAMES {
+        choose(&mut harness, name);
+        harness.state_mut().browser.search = "zzz-no-match".into();
+        harness.run();
+        assert!(harness.state().browser.focused_row.is_none(), "{name}: empty results clear focused_row");
+        for key in [Key::ArrowDown, Key::ArrowUp, Key::ArrowLeft, Key::ArrowRight, Key::Enter] {
+            harness.key_press(key);
+            harness.run();
+        }
+        harness.state_mut().browser.search.clear();
+        harness.run();
+    }
+    let _ = std::fs::remove_dir_all(&settings);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Renders the four views to `target/ui-snapshots/browser-views-*.png`, for looking at:
 /// `cargo test -p suhina-ui --test main browser_views -- --ignored`.
 #[test]

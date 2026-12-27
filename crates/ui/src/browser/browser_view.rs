@@ -1181,6 +1181,8 @@ fn results_view(
     state.drop_folder = None;
     state.drop_item = None;
     if rows.is_empty() {
+        state.focused_row = None;
+        state.layout = None;
         if previous_menu.is_some() {
             state.preset_delete_confirm = None;
         }
