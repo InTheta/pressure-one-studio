@@ -4885,6 +4885,7 @@ fn shared_mixer_follows_the_view_and_controls_the_same_tracks() {
     h.get_by_label("Arrangement view").click();
     h.run();
     assert!(h.query_by_label("Bass channel strip").is_some());
+    assert_ne!(h.get_by_label("Track Bass").rect(), h.get_by_label("Mixer track Bass").rect());
     let strip = h.get_by_label("Bass channel strip").rect();
     let mute = h.get_all_by_label("Turn Bass off").find(|n| strip.contains(n.rect().center())).unwrap();
     mute.click();

@@ -558,6 +558,7 @@ pub(crate) fn show_layout(
     let groups =
         grid.columns.iter().filter(|c| c.kind == ColumnKind::Group).map(|c| (c.track, c.name.clone())).collect();
     let bands = Bands {
+        docked,
         outputs: grid
             .columns
             .iter()
@@ -1132,6 +1133,7 @@ impl Lines {
 /// The view's horizontal bands, where the first scene row is after scrolling, and the keys
 /// mapped to slots and stop buttons.
 struct Bands<'a> {
+    docked: bool,
     /// The MIDI input ports there are, and the audio input device's channels, for the tracks'
     /// menus.
     midi_ports: &'a [String],
@@ -1377,7 +1379,8 @@ fn column_header(
     {
         state.track_drop = Some((dragged, pointer.x));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Track {}", column.name)));
+    let prefix = if bands.docked { "Mixer track" } else { "Track" };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{prefix} {}", column.name)));
     track_menu_on(&response, column, bands, actions);
     if response.clicked() {
         let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
