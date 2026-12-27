@@ -1221,7 +1221,7 @@ fn app_icon() -> Option<eframe::egui::IconData> {
     if cfg!(target_os = "macos") && in_app_bundle() {
         return Some(eframe::egui::IconData::default());
     }
-    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/suhina-icon.png")).ok()
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/pressure-one/mark.png")).ok()
 }
 
 /// Whether this program runs from an app bundle.
