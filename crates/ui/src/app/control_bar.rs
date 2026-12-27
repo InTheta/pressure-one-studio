@@ -581,7 +581,6 @@ impl App {
                     let bounds =
                         Rect::from_center_size(bounds.center(), Vec2::new(bounds.width(), bounds.height().min(28.)));
                     let color = widgets::hover_face(ui, painter, bounds, &face, &response, on, 4.0);
-                    let shown_ink = color;
                     let line = if let Some(galley) = label {
                         let size = galley.size();
                         let pos = Pos2::new(at.left(), at.center().y - size.y / 2.0);
