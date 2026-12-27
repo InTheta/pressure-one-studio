@@ -11,6 +11,7 @@ const MAX_THREADS: usize = 12;
 struct Draft {
     goal: String,
     level: Option<(u32, String, f64)>,
+    focus: Option<Focus>,
     options: Option<TaskOptions>,
     provider: usize,
 }
@@ -66,6 +67,7 @@ impl Engineer {
         let draft = Draft {
             goal: std::mem::take(&mut w.goal),
             level: w.level_draft.take(),
+            focus: w.focus.take(),
             options: w.cli_options.clone(),
             provider: self.provider,
         };
@@ -84,6 +86,7 @@ impl Engineer {
         let Some(draft) = song.threads.get_mut(song.active).and_then(|t| t.draft.take()) else { return };
         w.goal = draft.goal;
         w.level_draft = draft.level;
+        w.focus = draft.focus;
         w.cli_options = draft.options;
         if self.provider != draft.provider {
             self.provider = draft.provider;

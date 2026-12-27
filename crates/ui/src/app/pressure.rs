@@ -21,6 +21,7 @@ mod studio;
 mod workspaces;
 use studio::Page;
 use workspaces::composer;
+pub(crate) use workspaces::focus::{COMMAND as FOCUS, ENTRY as FOCUS_ENTRY};
 
 fn review_button(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
     let response = crate::kit::controls::button_if(ui, label, enabled);
@@ -869,7 +870,31 @@ impl Engineer {
                         }
                     });
                 });
+                let comparing = s.comparing_mix() || s.arrangement_versions().1.is_some();
+                ui.horizontal(|ui| {
+                    for (label, beside) in [("Prompt", true), ("Review", false)] {
+                        let on = self.workspace.beside == beside;
+                        let tab = crate::kit::controls::choice_word(ui, label, label, on);
+                        studio::show_focus(ui, &tab);
+                        if tab.clicked() {
+                            self.workspace.beside = beside;
+                        }
+                    }
+                });
                 ui.separator();
+                // A comparison has to be left before the project can change, from Review.
+                if self.workspace.beside && !comparing {
+                    egui::ScrollArea::vertical().id_salt("prompt-beside").auto_shrink([false, false]).show(ui, |ui| {
+                        self.agent_column(ui, s, id);
+                    });
+                    // Enter and Space belong to a button here, not to the project's shortcuts.
+                    let focused = ui.memory(|m| m.focused());
+                    self.workspace.beside_keys = focused.filter(|id| {
+                        let rect = ui.ctx().read_response(*id).map(|r| r.rect);
+                        rect.is_some_and(|r| ui.min_rect().contains(r.center()))
+                    });
+                    return;
+                }
                 {
                     let (slots, heard) = s.arrangement_versions();
                     ui.separator();

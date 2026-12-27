@@ -180,8 +180,6 @@ impl Workspace {
         {
             return Err("Check the active project and agent connection.".into());
         }
-        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
-        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
         let random_id = || {
             let mut bytes = [0; 16];
             getrandom::fill(&mut bytes).map_err(|_| "Could not create a private task ID")?;
@@ -189,18 +187,7 @@ impl Workspace {
         };
         let key = random_id()?;
         let request = random_id()?;
-        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
-            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
-        let settings = if let Some(options) = &self.cli_options {
-            let model = options.model(provider)?;
-            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
-            payload["cli_options"] = json!({"model":model,"effort":effort});
-            format!("{} · {effort}", model_label(Some(model)))
-        } else if provider == "OpenRouter" {
-            format!("{ROUTER_DEFAULT} · default reasoning")
-        } else {
-            "CLI default · default reasoning".into()
-        };
+        let (payload, settings) = self.payload(s, target, provider, (&key, &request))?;
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
@@ -227,6 +214,38 @@ impl Workspace {
         });
         self.notice.clear();
         Ok(())
+    }
+
+    /// What the worker is sent, and the settings the receipt repeats. A focus that no longer
+    /// names what the user picked fails here, before anything is sent.
+    pub(super) fn payload(
+        &self,
+        s: &mut Session,
+        target: Target,
+        provider: &str,
+        (key, request): (&str, &str),
+    ) -> Result<(Value, String), String> {
+        let tab = target.0;
+        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
+        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
+        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
+            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
+        let mut settings = if let Some(options) = &self.cli_options {
+            let model = options.model(provider)?;
+            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
+            payload["cli_options"] = json!({"model":model,"effort":effort});
+            format!("{} · {effort}", model_label(Some(model)))
+        } else if provider == "OpenRouter" {
+            format!("{ROUTER_DEFAULT} · default reasoning")
+        } else {
+            "CLI default · default reasoning".into()
+        };
+        if let Some(focus) = &self.focus {
+            let label = focus.describe(s.project()).ok_or("The focus changed. Pick it again.")?;
+            payload["focus"] = focus.payload(&label);
+            settings.push_str(&format!(" · Focus {label}"));
+        }
+        Ok((payload, settings))
     }
 
     fn cancel_task(&mut self) {
@@ -344,157 +363,5 @@ impl Engineer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    const TARGET: Target = (7, 100);
-    struct Fixture {
-        engineer: Engineer,
-        cancel: Receiver<()>,
-        result: Sender<Result<Value, String>>,
-        progress: Sender<String>,
-    }
-    fn fixture() -> Fixture {
-        let mut engineer = Engineer::default();
-        let (cancel, marker) = channel();
-        let (send, result) = channel();
-        let (updates, progress) = channel();
-        let w = &mut engineer.workspace;
-        w.current = Some(TARGET);
-        w.target = Some(TARGET);
-        w.grant = Some(("test-key".into(), Instant::now()));
-        w.task = Some(Task {
-            target: TARGET,
-            thread: 0,
-            request: "public-id".into(),
-            provider: "Codex".into(),
-            settings: "CLI default · low".into(),
-            connection: None,
-            cancel: Some(cancel),
-            progress,
-            phase: "Connecting".into(),
-            result,
-        });
-        Fixture { engineer, cancel: marker, result: send, progress: updates }
-    }
-
-    fn verified() -> Value {
-        json!({"project":7,"provider":"Codex","request_id":"public-id","ok":true,"status":"complete",
-            "message":"One edit", "actions":"Bass -3 dB to -4 dB", "receipts":[{"outcome":"verified"}]})
-    }
-
-    #[test]
-    fn switches_close_and_access_revocation_cancel_only_the_granted_connection() {
-        for (active, enabled) in [(Some((8, 100)), true), (Some((7, 101)), true), (None, true), (Some(TARGET), false)] {
-            let mut f = fixture();
-            assert!(f.engineer.consume_task("test-key", Some(TARGET), 81));
-            f.engineer.check_task_target(active, enabled);
-            assert!(f.cancel.try_recv().is_ok());
-            assert_eq!(f.engineer.take_task_disconnect(), Some(81));
-            f.engineer.check_task_target(active, enabled);
-            assert_eq!(f.engineer.take_task_disconnect(), None);
-            assert!(!f.engineer.consume_task("test-key", Some(TARGET), 82));
-        }
-    }
-
-    #[test]
-    fn cancel_button_revokes_unclaimed_grant_and_retains_original_project_receipt() {
-        let f = fixture();
-        f.progress.send("Editing".into()).unwrap();
-        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(520., 260.)).build_ui_state(
-            |ui, f: &mut Fixture| {
-                f.engineer.receive_task(ui);
-                let w = &mut f.engineer.workspace;
-                w.task_panel(ui, w.current);
-            },
-            f,
-        );
-        h.run();
-        h.get_by_label("Editing · Tab 7");
-        h.get_by_label("Cancel task").click();
-        h.run();
-        assert!(h.state().cancel.try_recv().is_ok());
-        assert!(h.state().engineer.workspace.grant.is_none());
-        h.state().result.send(Ok(verified())).unwrap();
-        h.run();
-        h.get_by_label("Codex · Partial · check changes");
-        h.get_by_label("Requested: CLI default · low\nOne edit\nBass -3 dB to -4 dB\nTab 7 · Task public-id");
-        h.state_mut().engineer.check_task_target(Some((7, 101)), true);
-        h.run();
-        assert!(h.query_by_label("Task history").is_none());
-        h.state_mut().engineer.check_task_target(Some(TARGET), true);
-        h.run();
-        h.get_by_label("Task history");
-    }
-
-    #[test]
-    fn partial_or_mismatched_results_cannot_claim_verified_completion() {
-        let mut f = fixture();
-        f.engineer.reset_capture(Some((Some(7), 42)));
-        let task = f.engineer.workspace.task.as_ref().unwrap();
-        let mut v = verified();
-        assert!(task.receipt(Ok(v.clone())).title.contains("Verified"));
-        assert!(task.receipt(Ok(v.clone())).detail.contains("CLI default · low"));
-        v["receipts"][0]["outcome"] = json!("uncertain");
-        assert!(task.receipt(Ok(v.clone())).title.contains("Partial"));
-        for key in ["request_id", "provider", "project"] {
-            let mut wrong = verified();
-            wrong[key] = json!("unrelated");
-            let receipt = task.receipt(Ok(wrong));
-            assert!(!receipt.detail.contains("Bass"));
-            assert!(receipt.title.contains("Unverified"));
-        }
-    }
-
-    #[test]
-    fn verified_receipts_fold_and_other_outcomes_open_on_their_own() {
-        const DETAIL: &str = "Requested: CLI default · low\nOne edit\nBass -3 dB to -4 dB\nTab 7 · Task public-id";
-        for (outcome, title, open) in
-            [("verified", "Codex · Verified", false), ("uncertain", "Codex · Partial · check changes", true)]
-        {
-            let f = fixture();
-            let mut value = verified();
-            value["receipts"][0]["outcome"] = json!(outcome);
-            f.result.send(Ok(value)).unwrap();
-            let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(310., 260.)).build_ui_state(
-                |ui, f: &mut Fixture| {
-                    f.engineer.receive_task(ui);
-                    let w = &mut f.engineer.workspace;
-                    w.task_panel(ui, w.current);
-                },
-                f,
-            );
-            h.run();
-            assert_eq!(h.query_by_label(DETAIL).is_some(), open, "{title}");
-            h.get_by_label(title).focus();
-            h.run();
-            h.key_press(egui::Key::Enter);
-            h.run();
-            assert_eq!(h.query_by_label(DETAIL).is_some(), !open, "{title}");
-        }
-    }
-
-    #[test]
-    fn receipts_stay_with_the_thread_that_started_the_task() {
-        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(520., 260.)).build_ui_state(
-            |ui, f: &mut Fixture| {
-                f.engineer.receive_task(ui);
-                let w = &mut f.engineer.workspace;
-                w.task_panel(ui, w.current);
-            },
-            fixture(),
-        );
-        h.state_mut().engineer.new_thread();
-        h.state().result.send(Ok(verified())).unwrap();
-        h.run();
-        assert!(h.query_by_label("Task history").is_none());
-        h.state_mut().engineer.workspace.external = true;
-        h.run();
-        h.get_by_label("Task history");
-        h.state_mut().engineer.workspace.external = false;
-        h.state_mut().engineer.open_thread(0);
-        h.run();
-        h.get_by_label("Task history");
-    }
-}
+#[path = "tasks_tests.rs"]
+mod tests;

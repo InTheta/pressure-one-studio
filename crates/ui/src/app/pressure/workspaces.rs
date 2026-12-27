@@ -12,6 +12,7 @@ mod beats;
 mod bridge;
 mod calibration;
 pub(super) mod composer;
+pub(crate) mod focus;
 mod latency;
 mod live_rows;
 mod preview;
@@ -19,6 +20,7 @@ mod remote;
 mod tasks;
 mod threads;
 use super::studio::Action;
+use focus::Focus;
 use tasks::{Receipt, Task};
 use threads::Threads;
 type Target = (u32, u64);
@@ -101,6 +103,17 @@ pub(in crate::app) struct Workspace {
     details: bool,
     pub(super) scope: bool,
     nudge: bool,
+    focus: Option<Focus>,
+    /// What is selected in the project and can be focused: its name, and its menu parameters.
+    selected_parts: Vec<(String, Value)>,
+    focus_pick: Option<Value>,
+    /// The F10 panel shows the prompt instead of the mix review.
+    pub(super) beside: bool,
+    grab_keys: bool,
+    /// The control in the panel beside the project that has the keys.
+    pub(super) beside_keys: Option<egui::Id>,
+    /// The workspace switch is drawn as icons (Settings › Appearance › View switch).
+    icons: bool,
     copied: Option<(f64, bool)>,
     dictating: bool,
     cli_options: Option<TaskOptions>,
@@ -373,6 +386,7 @@ impl crate::app::App {
         self.engineer.workspace.threads.retain(|(tab, identity)| {
             projects.get(suhina_session::ProjectId(tab)).is_some_and(|s| s.studio_identity() == identity)
         });
+        self.engineer.workspace.icons = self.settings.view.view_icons;
         self.engineer.navigation(ui, project, timing);
         self.show_beat_grid(ui);
         if std::mem::take(&mut self.engineer.workspace.open_create) {
@@ -430,7 +444,10 @@ impl crate::app::App {
 impl Engineer {
     pub(in crate::app) fn studio_keyboard(&self, ctx: &Context) -> bool {
         self.studio_enabled
-            && (self.full() || ctx.memory(|m| m.focused()).is_some_and(|id| self.workspace.tab_ids.contains(&Some(id))))
+            && (self.full()
+                || ctx.memory(|m| m.focused()).is_some_and(|id| {
+                    self.workspace.tab_ids.contains(&Some(id)) || self.workspace.beside_keys == Some(id)
+                }))
     }
 
     pub(super) fn show_demo(&mut self, ctx: &Context) {
@@ -527,8 +544,13 @@ impl Engineer {
                             }
                         }
                         for (index, (page, title)) in TABS.into_iter().enumerate() {
-                            let response = choice_word(ui, title, title, self.workspace.view == page)
-                                .on_hover_text("F6 focuses workspaces. Left and Right switch views.");
+                            let on = self.workspace.view == page;
+                            let response = if self.workspace.icons {
+                                super::studio::page_icon(ui, title, on)
+                            } else {
+                                choice_word(ui, title, title, on)
+                            }
+                            .on_hover_text(format!("{title} · F6 focuses workspaces, Left and Right switch them"));
                             if let Some(id) = self.workspace.tab_ids.get_mut(index) {
                                 *id = Some(response.id);
                             }
@@ -591,6 +613,32 @@ impl Engineer {
             }
         });
     }
+    /// The prompt and everything about it, in Agents and beside the project.
+    pub(super) fn agent_column(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>) {
+        self.workspace.mode_bar(ui);
+        self.workspace.connection_panel(ui, s, id);
+        if self.workspace.external {
+            ui.separator();
+            self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+            return;
+        }
+        self.thread_bar(ui);
+        self.poll_status(ui);
+        let provider = self.provider;
+        let mut agent = composer::Agent {
+            provider: &mut self.provider,
+            locked: self.waiting.is_some(),
+            status: self.status.as_ref(),
+        };
+        self.workspace.control(ui, s, id, &mut agent);
+        let name = agent.name();
+        if self.provider != provider {
+            self.consent = false;
+        }
+        self.status_row(ui, true);
+        self.workspace.scope_note(ui, name);
+        self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+    }
     pub(super) fn full_page(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>) -> bool {
         if self.workspace.owner != id {
             self.workspace.owner = id;
@@ -644,29 +692,7 @@ impl Engineer {
                 ui.small("Original music · CC0 · synthesized locally");
             }
             (View::Agents, 0) => {
-                self.workspace.mode_bar(ui);
-                self.workspace.connection_panel(ui, s, id);
-                if self.workspace.external {
-                    ui.separator();
-                    self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
-                    return;
-                }
-                self.thread_bar(ui);
-                self.poll_status(ui);
-                let provider = self.provider;
-                let mut agent = composer::Agent {
-                    provider: &mut self.provider,
-                    locked: self.waiting.is_some(),
-                    status: self.status.as_ref(),
-                };
-                self.workspace.control(ui, s, id, &mut agent);
-                let name = agent.name();
-                if self.provider != provider {
-                    self.consent = false;
-                }
-                self.status_row(ui, true);
-                self.workspace.scope_note(ui, name);
-                self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+                self.agent_column(ui, s, id);
             }
             (View::Agents, 1) => {
                 section_heading(ui, "Project tracks");

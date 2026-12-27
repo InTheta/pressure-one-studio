@@ -36,6 +36,7 @@ mod pad_controller;
 mod plugin_configure_dialog;
 mod plugin_host;
 mod pressure;
+pub(crate) use pressure::{FOCUS as FOCUS_COMMAND, FOCUS_ENTRY};
 pub mod project_dialog;
 mod quick_add;
 mod running_copies;
@@ -3612,6 +3613,10 @@ impl App {
 
     /// Runs one command and shows its outcome in the status bar.
     pub fn run(&mut self, action: &Action) {
+        if action.id == pressure::FOCUS {
+            self.focus_agent(&action.params);
+            return;
+        }
         if action.id == "menu.separateClip" {
             if let Some(id) = action.params["clip"].as_u64() {
                 self.open_separation(Some(id));
@@ -4523,6 +4528,7 @@ impl App {
             let name = self.projects.active().and_then(|id| self.projects.name(id)).unwrap_or("Untitled");
             self.engineer.studio.set_destination(self.studio_target(), name);
             self.engineer.studio.poll(ui);
+            self.follow_focus();
             if (self.pressure_was_visible || studio_full)
                 && let Ok(session) = self.projects.session_mut(None)
                 && self.engineer.draw(ui, session, id, &mut self.browser.drag)

@@ -157,7 +157,7 @@ fn router(body: V) -> R<ureq::Body> {
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
         "status" => Ok(
-            json!({"cli_task_options":1,"router_task_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
+            json!({"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),

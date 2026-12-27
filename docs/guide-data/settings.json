@@ -3044,17 +3044,17 @@
       "page": "Appearance",
       "section": "Window",
       "name": "View switch",
-      "note": "Show Launcher and Arrangement as text or compact icons in the control bar",
+      "note": "Show the Launcher, Arrangement and Pressure One workspace switches as text or compact icons",
       "keys": [
         "view_switch"
       ],
-      "sourceFingerprint": "a879176db238156fc31423cc8b2e6d984d32595bb6cc4cbeb32718ff1b6f1bf8",
+      "sourceFingerprint": "9b3f0f15cfb69ec5032a7cfabfc7ea45bb5f0fea9f819c8bcce883b40f0739c6",
       "helpStatus": "reviewed",
-      "description": "Choose how the control bar shows Launcher and Arrangement. Icons is the default. Tab switches views with either choice.",
+      "description": "Choose how the control bar shows Launcher and Arrangement, and how the Pressure One workspaces (Arrangement, Generation, Agents and Mastering) are shown. Icons is the default. Point at an icon to read its name. Tab switches views with either choice.",
       "options": [
         {
           "name": "Text",
-          "description": "Show the Launcher and Arrangement labels."
+          "description": "Show the names of the views and workspaces."
         },
         {
           "name": "Icons",
