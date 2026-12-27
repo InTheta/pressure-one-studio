@@ -96,12 +96,14 @@ Clips can be up to 30 minutes long. Separation can take several times the length
 
 ### The same jobs in Ozone and FabFilter
 
+[All 20 Ozone 12 modules and 14 FabFilter products](docs/spec/mastering-dsp.md#coverage-and-next-tests) are mapped to native workflows and missing controls. For example, the source build can use a kick to duck only the sides of the bass band. [Set up the route](docs/spec/multiband.md#duck-bass-from-a-kick).
+
 This compares documented features, not sound quality. The Pressure One column describes the source build.
 
 | Job | Pressure One | iZotope Ozone 12 | FabFilter |
 | --- | --- | --- | --- |
 | Tame a harsh resonance | EQ with Dynamic and Spectral bands. No reference matching | [Dynamic EQ](https://docs.izotope.com/ozone12/en/dynamic-eq.html), [Stabilizer](https://docs.izotope.com/ozone12/en/stabilizer.html) and [Match EQ](https://docs.izotope.com/ozone12/en/match-eq.html) | [Pro-Q 4](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in) with dynamic and spectral bands, plus EQ Match |
-| Compress by frequency | Three bands, upward and downward. No linear phase or sidechain yet | [Dynamics](https://docs.izotope.com/ozone12/en/dynamics.html), up to four bands | [Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in), up to six bands with sidechain and linear phase |
+| Compress by frequency | Three bands, upward and downward. [External key and Mid/Side gain per band](docs/spec/multiband.md#duck-bass-from-a-kick) in source. No linear phase | [Dynamics](https://docs.izotope.com/ozone12/en/dynamics.html), up to four bands | [Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in), up to six bands with sidechain and linear phase |
 | Adjust width | Three bands and Bass Mono. No live meter | [Imager](https://docs.izotope.com/ozone12/en/imager.html), up to four bands | No dedicated imager listed. Pro-Q 4 can EQ the sides |
 | Limit the final level | One true peak method with soft clipping | [Maximizer](https://docs.izotope.com/ozone12/en/maximizer.html) with several IRC modes and a LUFS target | [Pro-L 2](https://www.fabfilter.com/products/pro-l-2-limiter-plug-in) with eight algorithms, loudness metering and dithering |
 | Get a starting point | Built-in chain, or a Codex or Claude Code proposal | [Master Assistant](https://docs.izotope.com/ozone12/en/master-assistant.html) with genre and custom targets | Presets in each plug-in |

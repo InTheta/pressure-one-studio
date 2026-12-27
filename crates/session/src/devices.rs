@@ -976,7 +976,7 @@ fn gain_db(gain: f64) -> f64 {
 }
 
 /// The built-in devices that read a key; a plug-in reads one through its first auxiliary input.
-pub(crate) const KEYED_BUILTINS: [&str; 2] = ["compressor", "eq"];
+pub(crate) const KEYED_BUILTINS: [&str; 3] = ["compressor", "eq", "multiband"];
 
 /// Whether `device` has a sidechain input to read a key with.
 pub fn reads_a_key(device: &Device) -> bool {

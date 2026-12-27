@@ -107,3 +107,20 @@ fn maximizer_links_both_channels_on_inter_sample_peaks() {
         }
     }
 }
+
+#[test]
+fn multiband_key_routing_and_crossover_automation_do_not_allocate() {
+    let mut d = create("multiband", 48000.0).unwrap();
+    let key = conformance::test_signal(1024);
+    let mut audio = key.clone();
+    let context = ProcessContext::default();
+    let measured = allocation_counter::measure(|| {
+        d.process_keyed(&context, &key, &mut audio);
+        d.set_param(0, 250.0);
+        d.process_keyed(&context, &key, &mut audio);
+        d.process(&context, &mut audio);
+        d.process_keyed(&context, &key, &mut audio);
+    });
+    assert_eq!(measured.count_total, 0);
+    assert!(audio.iter().all(|s| s.is_finite()));
+}

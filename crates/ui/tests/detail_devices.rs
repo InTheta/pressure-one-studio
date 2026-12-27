@@ -1310,3 +1310,39 @@ fn the_lfo_graph_moves_in_the_window_while_the_engine_plays() {
     }
     assert!(expanded_traces.windows(2).any(|w| w[0] != w[1]), "the expanded graph moves while the engine plays");
 }
+
+#[test]
+fn multiband_detector_and_target_buttons_edit_the_selected_band_in_both_views() {
+    let mut project = project();
+    let params = suhina_device_registry::info("multiband")
+        .map(|info| info.params.iter().map(|p| DeviceParam::new(&*p.id, p.default)).collect())
+        .unwrap_or_default();
+    project.channels[0].devices = vec![Device {
+        name: "Multiband".into(),
+        kind: DeviceKind::Builtin("multiband".into()),
+        params,
+        ..device("Multiband")
+    }];
+    let mut harness = arrangement();
+    harness.state_mut().set_session(Session::new(project), &[]);
+    harness.run();
+    open_clip(&mut harness, CLIP);
+    harness.get_by_label("Show Devices").click();
+    harness.run();
+    for (label, id, value) in [
+        ("Mid detector: Full", "midKey", 1.0),
+        ("Mid gain target: Side", "midTarget", 2.0),
+        ("Mid detector: Low", "midKey", 2.0),
+        ("Mid gain target: Mid", "midTarget", 1.0),
+    ] {
+        if label == "Mid detector: Low" {
+            harness.get_by_label("Expand Multiband").click();
+            harness.run();
+        }
+        harness.get_by_label(label).click();
+        harness.run();
+        let current = project_now(&harness);
+        let params = &current.channels[0].devices[0].params;
+        assert_eq!(params.iter().find(|p| p.id == id).map(|p| p.value), Some(value), "{label}");
+    }
+}

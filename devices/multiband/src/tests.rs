@@ -304,3 +304,93 @@ fn band_peaks_show_their_own_band_and_the_meters_fall_to_the_floor_in_seconds() 
         assert!(r[slot] <= LEVEL_FLOOR_DB as f32, "readout {slot}: {}", r[slot]);
     }
 }
+
+#[test]
+fn low_key_can_duck_mid_without_mixing_the_key_into_output() {
+    let tone = sine(1000.0, -42.0, 12000);
+    // Fade in so the onset itself does not trigger the adjacent detector.
+    let mut kick = sine(40.0, -3.0, 12000);
+    for (n, frame) in kick.as_chunks_mut::<2>().0.iter_mut().take(2400).enumerate() {
+        for s in frame {
+            *s *= n as f32 / 2400.0;
+        }
+    }
+    let render = |source, block, audio: &[f32]| {
+        let mut d = device(&[
+            (param::band(MID, param::ABOVE_THRESHOLD), -24.0),
+            (param::band(MID, param::ABOVE_SLOPE), 0.25),
+            (param::KEY + MID, source),
+        ]);
+        let mut out = audio.to_vec();
+        for (buf, key) in out.chunks_mut(block).zip(kick.chunks(block)) {
+            d.process_keyed(&ProcessContext::default(), key, buf);
+        }
+        out
+    };
+    let original = render(0.0, 254, &tone);
+    let ducked = render(2.0, 254, &tone);
+    assert!(rms_db(&ducked, 6000) < rms_db(&original, 6000) - 10.0);
+    assert!(render(1.0, 254, &tone) != original);
+    assert!(render(3.0, 254, &tone) == original);
+    assert!(render(4.0, 254, &tone) == original);
+    assert!(ducked == render(2.0, 2, &tone));
+    assert!(render(2.0, 254, &vec![0.0; tone.len()]).iter().all(|v| *v == 0.0));
+}
+
+#[test]
+fn matching_key_tracks_the_input_through_crossover_automation_and_reset() {
+    let ctx = ProcessContext::default();
+    for rate in [44100.0, 48000.0, 96000.0] {
+        let mut d = Multiband::with_rate(rate).unwrap();
+        for b in 0..3 {
+            d.set_param(param::band(b, param::ABOVE_SLOPE), 0.2);
+        }
+        let mut expected = sine(420.0, -2.0, 4800);
+        let mut actual = expected.clone();
+        for (pass, buf) in [&mut expected, &mut actual].into_iter().enumerate() {
+            d.set_param(param::LOW_CROSSOVER, 120.0);
+            d.reset();
+            d.set_param(param::LOW_CROSSOVER, 950.0);
+            for block in buf.chunks_mut(126) {
+                if pass == 0 {
+                    d.process(&ctx, block);
+                } else {
+                    let key = block.to_vec();
+                    d.process_keyed(&ctx, &key, block);
+                }
+            }
+        }
+        assert!(expected == actual, "key crossover differs at {rate}");
+        d.process_keyed(&ctx, &[f32::NAN, f32::INFINITY], &mut actual);
+        assert!(actual.iter().all(|v| v.is_finite()));
+    }
+}
+
+#[test]
+fn centred_key_can_duck_only_the_side_of_the_mid_band() {
+    let mut tone = sine(1000.0, -30.0, 12000);
+    for pair in tone.as_chunks_mut::<2>().0 {
+        pair[1] *= 0.25;
+    }
+    let kick = sine(40.0, -3.0, 12000);
+    let render = |target, slope| {
+        let mut d = device(&[
+            (param::KEY + MID, 2.0),
+            (param::TARGET + MID, target),
+            (param::band(MID, param::ABOVE_SLOPE), slope),
+        ]);
+        let mut out = tone.clone();
+        d.process_keyed(&ProcessContext::default(), &kick, &mut out);
+        out
+    };
+    let dry = render(0.0, 1.0);
+    for (target, sign) in [(1.0, -1.0), (2.0, 1.0)] {
+        let wet = render(target, 0.0);
+        let mut changed = 0.0f32;
+        for (a, b) in dry.as_chunks::<2>().0.iter().zip(wet.as_chunks::<2>().0) {
+            assert!(((a[0] + sign * a[1]) - (b[0] + sign * b[1])).abs() < 1e-7);
+            changed = changed.max((a[0] - b[0]).abs());
+        }
+        assert!(changed > 0.004);
+    }
+}

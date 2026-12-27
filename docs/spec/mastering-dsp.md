@@ -191,6 +191,82 @@ Non-finite parameter values fall back to their defaults.
   `latency_frames() > 0` matches the measured impulse delay; soft-clip character keeps true peak
   within ceiling; NaN and Inf inputs stay finite; repeated runs are bit-identical.
 
+## Coverage and next tests
+
+This is a workflow comparison for the Pressure One source tree. A related processor
+can cover part of a job without sharing another product's algorithms or sound. The
+references are the manufacturers' public feature descriptions. Keep the measurements
+for each implementation separate from the listening comparison.
+
+### Ozone 12 Advanced
+
+The [iZotope module table](https://izotope.com/products/ozone-advanced) lists 20 modules.
+Master Assistant and Stem Focus are additional workflows. Pressure can propose and
+audition a chain and can split audio with a locally installed model. Its separated
+tracks are editable project audio, not a stem selector inside each processor.
+
+| Module | Native starting point | Missing capability or next check |
+| --- | --- | --- |
+| Bass Control | Bass Control ducks a low band | Independent punch and harmonic drive controls |
+| Clarity | Spectral EQ can reduce resonances | Adaptive broad spectral balancing |
+| Dynamic EQ | Level-sensitive EQ bands | Check attack and release across gain changes |
+| Dynamics | Three-band Multiband with external key | Fourth band and per-band limiting |
+| Equalizer | 24-band EQ with stereo placement | Compare measured curves across sample rates |
+| Exciter | Saturator | Independent drive and mix per band |
+| Imager | Three width bands and Bass Mono | Fourth band, stereo synthesis and correlation display |
+| Impact | Transient Shaper | Independent envelope controls per band |
+| Low End Focus | Bass Control and Transient Shaper | Frequency-limited contrast shaping |
+| Master Rebalance | Split to tracks and adjust faders | Integrated source gain in a stereo insert |
+| Match EQ | Spectrum display and manual EQ | Reference capture, averaging and bounded curve fitting |
+| Maximizer | Fourfold peak detection, lookahead and soft clipping | Alternative limiting modes and loudness targeting |
+| Spectral Shaper | Spectral EQ and De-Esser | Dedicated spectral dynamics over a chosen range |
+| Stabilizer | Manual dynamic and spectral EQ | Target curves with time-varying correction |
+| Stem EQ | Split to tracks, then EQ individual tracks | Inline stem selection and recombination |
+| Unlimiter | No equivalent | Restoration requires separate evaluation on known limited pairs |
+| Vintage Compressor | Compressor | Character-specific timing and saturation |
+| Vintage EQ | Parametric shelves | Coupled boost and cut curves |
+| Vintage Limiter | Limiter | Character-dependent release and colour |
+| Vintage Tape | Saturator | Tape-specific frequency, level and time behaviour |
+
+### FabFilter
+
+The [FabFilter catalogue](https://www.fabfilter.com/products) also includes creative
+effects and synthesizers. The closest native starting point is listed even where it
+belongs outside the mastering chain.
+
+| Product | Native starting point | Remaining work |
+| --- | --- | --- |
+| Pro-Q 4 | Dynamic and spectral EQ | Reference matching and multi-instance views |
+| Pro-C 3 | Compressor with external key | Style-dependent envelopes and advanced key filtering |
+| Pro-L 2 | Limiter and True Peak Maximizer | Alternative algorithms and integrated delivery meters |
+| Pro-R 2 | Reverb | Frequency-dependent decay editing |
+| Pro-MB | [Multiband](multiband.md#duck-bass-from-a-kick) | Free detector range, extra bands, lookahead and phase choices |
+| Pro-DS | De-Esser | Audition detector and compare split versus broadband reduction |
+| Pro-G | Stereo Gate | External key and lookahead |
+| Saturn 2 | Saturator | Independent distortion stages and modulation by band |
+| Timeless 3 | Delay and Dub Roll | Modulated multi-tap feedback network |
+| Volcano 3 | Vintage Filter | Multiple routable filter stages and modulation |
+| Twin 3 | Subtractive synth | Compare oscillator, voice and modulation routing |
+| One | Subtractive synth | Dedicated simplified single-oscillator workflow |
+| Simplon | Vintage Filter | Two filters with configurable routing |
+| Micro | Vintage Filter | Envelope-following filter control |
+
+### Multiband design target
+
+[Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in)
+supports six freely positioned bands, multiple phase modes and up to 20 ms of
+lookahead. Its [expert controls](https://www.fabfilter.com/help/pro-mb/using/expertbandcontrols)
+separate the trigger frequency range from the processing range. Pressure currently
+splits at two shared crossovers. Each band can listen to its own signal, the whole
+external key, or any one of the three external bands. There is one source track per
+insert. Gain placement is independent of detection. There is no key audition,
+continuous free-frequency key filter or selectable phase mode.
+
+Before extending the band count, test bypass reconstruction, sample-accurate delay
+compensation and project recall for every phase mode. For detector work, measure
+rejection outside the passband, verify that audition is opt-in and compare offline
+renders with changing block sizes. Recheck allocation counts during automation.
+
 ## Sources
 
 - S. H. Linkwitz, "Active Crossover Networks for Noncoincident Drivers", *Journal of the Audio
