@@ -45,7 +45,8 @@ pub(super) fn check(tool: &str, args: &V, v: &V, read: impl FnOnce(&str, V) -> R
         return denied();
     }
     let advanced = args["controls"].as_object().is_some_and(|m| m.keys().any(|k| k != "variety"))
-        || (tool != "speech-create" && args.get("negative_style").is_some());
+        || args.get("negative_style").is_some()
+        || args.get("vocal_gender").is_some();
     if advanced && !has("features", "controls.advanced") {
         return denied();
     }
@@ -81,6 +82,15 @@ mod tests {
         assert!(blocked("audio-create", json!({"lyrics":"test"}), &data));
         assert!(blocked("audio-create", json!({"controls":{"weirdness":0.2}}), &data));
         assert!(blocked("audio-create", json!({"model":"other"}), &data));
+        data["tools"].as_array_mut().unwrap().push(json!("speech-create"));
+        for tool in ["speech-create", "audio-create"] {
+            for args in [json!({"vocal_gender":"female"}), json!({"negative_style":"choir"})] {
+                assert!(blocked(tool, args.clone(), &data));
+                let mut upgraded = data.clone();
+                upgraded["features"].as_array_mut().unwrap().push(json!("controls.advanced"));
+                assert!(!blocked(tool, args, &upgraded));
+            }
+        }
         assert!(blocked("audio-stems-create", json!({}), &data));
         assert!(check("audio-create", &V::Null, &V::Null, |_, _| Err("offline".into())).is_some());
     }

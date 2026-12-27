@@ -289,10 +289,11 @@ To refresh a submitted media job use `studio.generationStatus` with id and
 `refresh: true`, then poll with empty params. Inspect ready_audio_ids or the
 video asset and Suno link when available. Refresh never starts another job.
 
-In Custom, **Writing assistant** sends only a brief and field choice to
-OpenRouter. This is a separate paid text request. With explicit approval,
-call `studio.generationWrite` with field `lyrics` or `style`, brief and
-`accept_cost: true`. Review `result.text` before inserting it with
+With explicit approval, call `studio.generationWrite` with a `brief`, a `field`
+of `lyrics`, `style` or `description`, and `accept_cost: true`. The optional
+`provider` defaults to `OpenRouter`, which bills for text and accepts an optional
+`model` ID. Use `Codex` or `Claude Code` for a connected CLI writer on its own plan.
+Review `result.text` before inserting it with
 `studio.editDraft`. This leaves song submission as a separate decision.
 
 Use `studio.editDraft`, `studio.saveDraft`, `studio.loadDraft`,

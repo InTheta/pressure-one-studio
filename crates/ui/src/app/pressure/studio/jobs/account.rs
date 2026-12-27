@@ -36,6 +36,10 @@ pub(super) fn price(account: &Value, request: &Value) -> Option<String> {
             break;
         }
     }
+    if key == "sound" {
+        let total = cost.checked_mul(2)?;
+        return Some(format!("{total} Suno credits for two sounds ({cost} each) at last check."));
+    }
     Some(format!("{cost} Suno credits at last check."))
 }
 
@@ -166,7 +170,7 @@ mod tests {
         assert_eq!(price(&account, &p).unwrap(), "50 Suno credits at last check.");
         p["operation"] = json!("sounds");
         p["suno"]["model"] = json!("test");
-        assert_eq!(price(&account, &p).unwrap(), "3 Suno credits at last check.");
+        assert_eq!(price(&account, &p).unwrap(), "6 Suno credits for two sounds (3 each) at last check.");
         p["operation"] = json!("create");
         assert!(price(&account, &p).is_none());
         assert!(price(&Value::Null, &p).is_none());
