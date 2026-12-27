@@ -1,0 +1,368 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Optional first-run invitation. Only explicit buttons can start a worker.
+use super::*;
+use crate::app::App;
+
+const STEPS: [&str; 4] = ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Review your first draft"];
+
+#[derive(Default)]
+pub(super) struct Guide {
+    open: bool,
+    step: usize,
+    pending: Option<(&'static str, Receiver<Result<Value, String>>)>,
+    writers: Option<Value>,
+    suno: Option<Value>,
+    copied: Option<bool>,
+    example_copied: bool,
+}
+
+fn click(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    let response = button_if(ui, label, enabled);
+    show_focus(ui, &response);
+    response.clicked()
+}
+
+impl Guide {
+    pub(super) fn launcher(&mut self, ui: &mut Ui) {
+        if click(ui, "Setup guide", true) {
+            self.open = true;
+        }
+    }
+
+    fn start(&mut self, ui: &Ui, op: &'static str) {
+        if self.pending.is_some() {
+            return;
+        }
+        if op == "status" {
+            self.writers = None;
+        } else {
+            self.suno = None;
+        }
+        let (tx, rx) = channel();
+        if std::thread::Builder::new()
+            .name("studio-setup".into())
+            .spawn(move || {
+                let _ = tx.send(review(json!({"op":op})));
+            })
+            .is_ok()
+        {
+            self.pending = Some((op, rx));
+            ui.ctx().request_repaint();
+        } else {
+            self.receive(op, Value::Null);
+        }
+    }
+
+    fn receive(&mut self, op: &str, reply: Value) {
+        if op == "status" {
+            self.writers = Some(reply);
+        } else {
+            self.suno = Some(reply);
+        }
+    }
+
+    fn poll(&mut self, ctx: &Context) {
+        let Some((op, rx)) = &self.pending else { return };
+        let reply = match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(180));
+                return;
+            }
+            Ok(Ok(reply)) => reply,
+            _ => Value::Null,
+        };
+        let op = *op;
+        self.pending = None;
+        self.receive(op, reply);
+    }
+
+    fn writers(&mut self, ui: &mut Ui) {
+        ui.label("One writer is enough. Recording, editing and export work offline.");
+        for (name, setup) in [
+            ("Codex", "Install the Codex CLI and run codex login."),
+            ("Claude Code", "Install Claude Code and run claude auth login with your Claude account."),
+            (
+                "OpenRouter",
+                "Run pressure-runtime key from the app folder. Enter your key only in the secure prompt. Requests can cost credits.",
+            ),
+        ] {
+            ui.strong(name);
+            let connected = composer::connected(self.writers.as_ref(), name);
+            if connected {
+                ui.label(if name == "OpenRouter" {
+                    "Key found locally. Balance and access unchecked."
+                } else {
+                    "CLI signed in at last check."
+                });
+            } else {
+                ui.label(setup);
+                if self.writers.is_some() {
+                    ui.small("Sign-in or configuration unverified.");
+                }
+            }
+        }
+        if self.writers.as_ref().is_some_and(|v| v["Codex"].as_str().is_none()) {
+            ui.label("Check that pressure-runtime is installed beside the app.");
+        }
+        if click(ui, "Check writer status", self.pending.is_none()) {
+            self.start(ui, "status");
+        }
+    }
+
+    fn body(&mut self, ui: &mut Ui, access: bool) {
+        match self.step {
+            0 => self.writers(ui),
+            1 => {
+                ui.label("Optional. Install the T3 Code command and open a thread. In Generation, choose Draft from one brief, then T3 Code and enter the thread ID.");
+                ui.label("Review before sending. The thread uses its own model, permissions and plan. Paste its JSON reply into the draft form and check it locally.");
+                ui.separator();
+                ui.strong("Optional editor access");
+                ui.label(if access {
+                    "AI agents are enabled. Approve each new connection in the editor."
+                } else {
+                    "For live tools, enable AI agents edit projects in Settings. Text handoff works without it."
+                });
+                ui.small("Agents → External MCP has the editor configuration. Copying it does not connect a client.");
+                if click(ui, "Copy MCP config", true) {
+                    let cli = bridge::sibling_cli();
+                    ui.ctx().copy_text(bridge::mcp_config(cli.as_deref()));
+                    self.copied = Some(cli.is_some());
+                }
+                if let Some(found) = self.copied {
+                    ui.small(if found {
+                        "Copied the editor configuration."
+                    } else {
+                        "Copied. No sibling CLI found. Install suhina-cli on PATH."
+                    });
+                }
+            }
+            2 => {
+                ui.label("Add the Suno MCP server to Codex first. Suno uses its own account, even if another writer drafts your lyrics.");
+                ui.label("Checking reads plan and credit information. Signing in opens the browser. Neither generates music.");
+                ui.horizontal_wrapped(|ui| {
+                    if click(ui, "Check Suno plan", self.pending.is_none()) {
+                        self.start(ui, "suno_status");
+                    }
+                    if click(ui, "Sign in to Suno", self.pending.is_none()) {
+                        self.start(ui, "suno_login");
+                    }
+                });
+                if let Some(v) = &self.suno {
+                    ui.label(
+                        v["message"].as_str().unwrap_or("Suno unavailable. Check the worker and Codex installation."),
+                    );
+                }
+            }
+            _ => {
+                ui.label("Open Generation and try this in Draft from one brief.");
+                let example = "Warm piano, brushed drums and a quiet instrumental chorus at 96 BPM.";
+                ui.strong(example);
+                if click(ui, "Copy example brief", true) {
+                    ui.ctx().copy_text(example.to_owned());
+                    self.example_copied = true;
+                }
+                if self.example_copied {
+                    ui.small("Copied. Paste into Song brief and shared notes.");
+                }
+                ui.label("Pick a writer. Review the text and any usage costs before sending. Apply the suggestion only if you want to replace the editable form.");
+                ui.label(
+                    "Review draft checks the settings. Generation requires a separate confirmation and submission.",
+                );
+                ui.small("Prefer local work? Use Load draft JSON and Check JSON locally. Choosing Suno can refresh your plan.");
+            }
+        }
+        if let Some((op, _)) = &self.pending {
+            ui.small(match *op {
+                "status" => "Checking writer sign-ins…",
+                "suno_login" => "Complete Suno sign-in in the browser…",
+                _ => "Checking Suno plan…",
+            });
+        }
+    }
+}
+
+impl App {
+    pub(super) fn setup_guide(&mut self, ui: &mut Ui) {
+        if !self.studio_enabled() || self.dialog_holds_actions() {
+            return;
+        }
+        let arrangement = self.engineer.workspace.view == View::Arrangement;
+        let g = &mut self.engineer.workspace.guide;
+        let mut finish = false;
+        let mut draft = false;
+        if !self.settings.studio_guide_seen && !g.open && arrangement {
+            egui::Panel::top("studio-setup-invite").min_size(34.).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if click(ui, "Set up agents", true) {
+                        g.open = true;
+                    }
+                    if click(ui, "Skip guide", true) {
+                        finish = true;
+                    }
+                    if ui.available_width() > 270. {
+                        ui.small("Optional · Edit and export without signing in.");
+                    }
+                });
+            });
+        }
+        if g.open {
+            let ctx = ui.ctx();
+            g.poll(ctx);
+            let room = ctx.content_rect();
+            let width = (room.width() - 48.).clamp(150., 370.);
+            let mut open = true;
+            egui::Window::new("Pressure One setup")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(width)
+                .show(ctx, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small(format!("{} / {}", g.step + 1, STEPS.len()));
+                        ui.strong(STEPS[g.step]);
+                    });
+                    ui.add(egui::ProgressBar::new((g.step + 1) as f32 / STEPS.len() as f32).desired_height(3.));
+                    egui::ScrollArea::vertical()
+                        .id_salt(("setup-step", g.step))
+                        .max_height((room.height() - 185.).clamp(52., 340.))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 7.;
+                            g.body(ui, self.settings.agents);
+                        });
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        if click(ui, "Skip guide", true) {
+                            finish = true;
+                        }
+                        if g.step > 0 && click(ui, "Back", true) {
+                            g.step -= 1;
+                        }
+                        if g.step + 1 < STEPS.len() {
+                            if click(ui, "Next", true) {
+                                g.step += 1;
+                            }
+                        } else if click(ui, "Open draft form", true) {
+                            draft = true;
+                            finish = true;
+                        }
+                    });
+                });
+            if !open
+                || (!ctx.text_edit_focused()
+                    && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
+            {
+                finish = true;
+            }
+        }
+        if finish {
+            g.open = false;
+            g.step = 0;
+            g.copied = None;
+            g.example_copied = false;
+            g.suno = None;
+            g.writers = None;
+            if !self.settings.studio_guide_seen {
+                self.settings.studio_guide_seen = true;
+                self.settings_changed = true;
+            }
+            if draft {
+                self.engineer.studio.reveal_brief = true;
+                self.open_studio_create(ui.ctx(), None);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn app(width: f32) -> Harness<'static, App> {
+        let mut app = App::new();
+        app.engineer.studio_enabled = true;
+        Harness::builder().allow_missing_glyphs().with_size(egui::vec2(width, 490.)).build_ui_state(
+            |ui, a: &mut App| {
+                a.studio_navigation(ui, "Example", "120 BPM");
+                ui.label("Editor body");
+            },
+            app,
+        )
+    }
+
+    #[test]
+    fn invite_is_optional_persisted_and_reopenable() {
+        let mut h = app(850.);
+        h.run();
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+        assert!(!h.state().settings.studio_guide_seen);
+        h.get_by_label("Skip guide").click();
+        h.run();
+        assert!(h.query_by_label("Set up agents").is_none());
+        let settings = crate::settings::Settings::from_text(&h.state().settings.to_text()).0;
+        assert!(settings.studio_guide_seen && !settings.agents);
+        h.get_by_label("Setup guide").click();
+        h.run();
+        h.get_by_label("Check writer status");
+        h.key_press(egui::Key::Escape);
+        h.run();
+        assert!(!h.state().engineer.workspace.guide.open);
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+    }
+
+    #[test]
+    fn narrow_guide_reaches_a_draft_without_access_or_requests() {
+        let mut h = app(290.);
+        h.run();
+        h.get_by_label("Set up agents").click();
+        h.run();
+        for label in ["Choose a writer", "Use a T3 Code thread", "Connect Suno"] {
+            h.get_by_label(label);
+            assert!(h.get_by_label("Next").rect().right() <= 290.);
+            h.get_by_label("Next").click();
+            h.run();
+        }
+        h.get_by_label("Open draft form").click();
+        h.run();
+        let state = h.state();
+        assert!(state.settings.studio_guide_seen && !state.settings.agents);
+        assert!(state.engineer.workspace.guide.pending.is_none());
+        assert!(state.engineer.workspace.view == View::Generation && state.engineer.studio.reveal_brief);
+    }
+
+    #[test]
+    fn failed_check_replaces_previous_success_without_starting_a_worker() {
+        let mut h = app(740.);
+        let g = &mut h.state_mut().engineer.workspace.guide;
+        g.open = true;
+        g.step = 2;
+        g.receive("suno_status", json!({"ok":true,"message":"Previous account"}));
+        let (tx, rx) = channel();
+        g.pending = Some(("suno_status", rx));
+        tx.send(Err("worker missing".into())).unwrap();
+        h.run();
+        assert!(h.query_by_label("Previous account").is_none());
+        h.get_by_label("Suno unavailable. Check the worker and Codex installation.");
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+    }
+
+    #[test]
+    fn fixture_status_distinguishes_keys_from_account_access() {
+        let mut h = app(740.);
+        let g = &mut h.state_mut().engineer.workspace.guide;
+        g.open = true;
+        g.receive("status",json!({"Codex":"Connected · Codex","OpenRouter":"Connected · OpenRouter","Claude Code":"Check Claude login"}));
+        g.receive("suno_status", json!({"ok":false,"message":"Connect Suno in Codex first."}));
+        h.run();
+        h.get_by_label("Key found locally. Balance and access unchecked.");
+        h.get_by_label("CLI signed in at last check.");
+        h.get_by_label("Sign-in or configuration unverified.");
+        h.state_mut().engineer.workspace.guide.step = 2;
+        h.run();
+        h.get_by_label("Connect Suno in Codex first.");
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+    }
+}

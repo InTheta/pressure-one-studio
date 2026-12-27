@@ -612,6 +612,8 @@ pub struct Settings {
     /// Agents may connect over MCP and work on the open projects (ADR 0028); off until the person
     /// turns it on.
     pub agents: bool,
+    /// Suppress the optional Pressure One setup invitation after Skip or Finish.
+    pub studio_guide_seen: bool,
     /// Remember consent only for an OS-verified Codex MCP connection.
     pub trust_local_codex: bool,
     /// Allow approved MCP clients to request audio excerpts.
@@ -701,6 +703,7 @@ impl Default for Settings {
             freeze_space: FreezeSpace::default(),
             freeze_space_custom: 20,
             agents: false,
+            studio_guide_seen: false,
             trust_local_codex: false,
             mcp_audio: false,
             mcp_project_folder: true,

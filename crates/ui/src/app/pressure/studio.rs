@@ -294,6 +294,7 @@ pub(in crate::app) struct Studio {
     takes: BTreeMap<Take, Vec<TakeFile>>,
     active: Take,
     jobs: jobs::Jobs,
+    pub(super) reveal_brief: bool,
     /// What the open project says about its music, read again each frame.
     pub(super) context: Option<Context>,
     prompt: String,

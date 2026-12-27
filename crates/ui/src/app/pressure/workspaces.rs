@@ -13,6 +13,7 @@ mod bridge;
 mod calibration;
 pub(super) mod composer;
 pub(crate) mod focus;
+mod guide;
 mod latency;
 mod live_rows;
 mod preview;
@@ -92,6 +93,7 @@ const EFFORT_FACES: [&str; 3] = ["Low effort", "Medium effort", "High effort"];
 
 #[derive(Default)]
 pub(in crate::app) struct Workspace {
+    guide: guide::Guide,
     review: session_review::Review,
     beats: beats::Panel,
     calibration: calibration::Reading,
@@ -414,6 +416,7 @@ impl crate::app::App {
         });
         self.engineer.workspace.icons = self.settings.view.view_icons;
         self.engineer.navigation(ui, project, timing);
+        self.setup_guide(ui);
         self.show_beat_grid(ui);
         if std::mem::take(&mut self.engineer.workspace.open_create) {
             self.open_studio_create(ui.ctx(), None);
@@ -604,6 +607,7 @@ impl Engineer {
                                 self.workspace.beats.open ^= true;
                             }
                         }
+                        self.workspace.guide.launcher(ui);
                         if !task_row {
                             self.workspace.task_button(ui);
                         }

@@ -187,7 +187,9 @@ impl Studio {
     }
 
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {
-        ui.collapsing("Draft from one brief", |ui| {
+        let open = std::mem::take(&mut self.reveal_brief).then_some(true);
+        let header = egui::CollapsingHeader::new("Draft from one brief").open(open);
+        header.show(ui, |ui| {
             let current = self.editor_request();
             let f = &mut self.jobs.form;
             if let Some(reply) = &f.proposal {

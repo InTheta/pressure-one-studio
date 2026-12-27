@@ -8,7 +8,7 @@ const FALLBACK: &str = "suhina-cli";
 const COPIED_SECONDS: f64 = 2.;
 
 /// The command line tool installed beside this app, when it is there.
-fn sibling_cli() -> Option<String> {
+pub(super) fn sibling_cli() -> Option<String> {
     let name = if cfg!(windows) { "suhina-cli.exe" } else { FALLBACK };
     let path = std::env::current_exe().ok()?.with_file_name(name);
     if path.is_file() { path.to_str().map(str::to_owned) } else { None }
