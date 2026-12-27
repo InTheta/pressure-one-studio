@@ -79,8 +79,9 @@ impl BreakLab {
         let whole = !pattern && self.get(Playback) != 3.;
         let (lo, hi) = self.source.region(&self.params, self.bpm(), index, whole);
         let v = &mut self.voice;
-        v.lo = lo;
-        v.hi = if rest { lo } else { hi };
+        // Both sides of a marker must agree which whole PCM frame starts the next hit.
+        v.lo = lo.round();
+        v.hi = if rest { v.lo } else { hi.round() };
         v.duration = duration;
         v.hits = hits;
         v.reverse = reverse;
@@ -115,17 +116,26 @@ impl BreakLab {
         let interval = v.duration / v.hits as f64;
         let length = v.hi - v.lo;
         let natural = self.source.rate / self.rate;
-        let progress = if scheduled {
+        let mut progress = if scheduled {
             (v.phase / interval - v.strike as f64).clamp(0., 1.)
         } else if v.reverse {
             (v.hi - 1. - v.pos).max(0.) / length.max(1.)
         } else {
             (v.pos - v.lo) / length.max(1.)
         };
+        // Wrap before reading. A dedicated rewind frame would lengthen every loop.
+        if !scheduled && v.looping && length > 0. && progress >= gate {
+            let offset = (progress * length) % (gate * length);
+            v.pos = if v.reverse { v.hi - 1. - offset } else { v.lo + offset };
+            v.age = 0.;
+            progress = offset / length;
+        }
         let factor = if ramp == 0. { 1. } else { (ramp * progress).exp2() };
         let stride = if fit && scheduled { length * inc / interval } else { natural } * speed * factor * v.ratio;
         let mut out = [0.; 2];
-        if v.pos >= v.lo && v.pos < v.hi && progress < gate {
+        if let Some(pos) = v.read_position()
+            && progress < gate
+        {
             let edge = if v.reverse { v.pos - v.lo + 1. } else { v.hi - v.pos };
             let remaining = if scheduled {
                 (gate - progress) * interval / inc
@@ -134,14 +144,11 @@ impl BreakLab {
             };
             let fade = (v.age + 1.).min(edge / stride.max(1e-10)).min(remaining).max(0.);
             let amp = v.velocity * (fade / (self.rate * 0.001)).min(1.);
-            out = self.source.read(v.pos, v.hi).map(|x| x * amp);
+            out = self.source.read(pos, v.hi).map(|x| x * amp);
             v.pos += if v.reverse { -stride } else { stride };
         } else if !scheduled {
-            if v.looping && length > 0. {
-                self.rewind();
-                return out;
-            }
-            self.stop();
+            // The strike already faded out. Only an interrupted strike needs a release tail.
+            self.finish();
             return out;
         }
         v.phase += inc;

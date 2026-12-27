@@ -79,15 +79,18 @@ impl BreakLab {
     fn get(&self, k: Key) -> f64 {
         self.params.get(k as usize)
     }
-    fn stop(&mut self) {
+    fn finish(&mut self) {
         if let Some(id) = self.voice.instance.take() {
             self.lives.finish(id)
         }
-        if self.voice.active {
+        self.voice.active = false;
+    }
+    fn stop(&mut self) {
+        if self.voice.read_position().is_some() {
             self.tail = self.last;
             self.fade = 1.;
         }
-        self.voice.active = false;
+        self.finish();
     }
     fn start(&mut self, key: u8, velocity: f32, id: Option<NoteInstanceId>, expression: NoteExpressionState) {
         self.stop();
@@ -184,8 +187,9 @@ impl Device for BreakLab {
         self.fx.configure(&self.params, self.rate, bpm, tone, pressure);
         for frame in buffer.as_chunks_mut::<2>().0 {
             let dry = self.tick(increment, speed);
-            self.last = std::array::from_fn(|i| dry[i] + self.tail[i] * self.fade);
+            // Keep successive steals bounded even when every frame starts a new note.
             self.fade = (self.fade - 1. / (self.rate * 0.002)).max(0.);
+            self.last = std::array::from_fn(|i| dry[i] * (1. - self.fade) + self.tail[i] * self.fade);
             frame.copy_from_slice(&self.fx.process(self.last));
         }
     }

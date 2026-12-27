@@ -188,3 +188,70 @@ fn bad_pcm_and_empty_crop_are_silent() {
     play(&mut s, 36);
     assert!(render(&mut s, 500).iter().all(|x| *x == 0.));
 }
+
+#[test]
+fn boundary_retrigger_does_not_accumulate_the_previous_attack() {
+    let mut s = sample();
+    s.load_sample(8000, 1, Arc::from(vec![0.5; 1600]));
+    s.set_param(Gain as usize, 0.);
+    for _ in 0..64 {
+        play(&mut s, 36);
+        assert!(render(&mut s, 1)[0] <= 0.5);
+    }
+}
+
+#[test]
+fn boundary_reverse_half_speed_holds_first_frame_inside_slice() {
+    let mut s = sample();
+    s.load_sample(8000, 1, Arc::from([1., 1., -1., -1.]));
+    s.set_param(SliceBy as usize, 3.);
+    s.load_sample_slices(Some(Arc::from([0.5])));
+    s.set_param(Reverse as usize, 1.);
+    s.set_param(Speed as usize, 0.5);
+    play(&mut s, 37);
+    render(&mut s, 3);
+    assert_eq!(s.sample_position(), Some(0.5));
+    assert!(render(&mut s, 1)[0] < 0.);
+    assert_eq!(render(&mut s, 1)[0], 0.);
+}
+
+#[test]
+fn boundary_loop_period_has_no_inserted_silent_frame() {
+    for reverse in [0., 1.] {
+        let mut s = sample();
+        s.load_sample(8000, 1, Arc::from([0.1, 0.2, 0.3, 0.4]));
+        s.set_param(Playback as usize, 2.);
+        s.set_param(Reverse as usize, reverse);
+        play(&mut s, 36);
+        let first = render(&mut s, 4);
+        assert_eq!(render(&mut s, 4), first);
+    }
+}
+
+#[test]
+fn boundary_fractional_marker_keeps_adjacent_impulse_out() {
+    for reverse in [0., 1.] {
+        let mut s = sample();
+        s.load_sample(8000, 1, Arc::from([0., 1., 0., 0.]));
+        s.set_param(SliceBy as usize, 3.);
+        s.load_sample_slices(Some(Arc::from([0.475])));
+        s.set_param(Reverse as usize, reverse);
+        play(&mut s, 37);
+        assert!(render(&mut s, 4).iter().all(|v| *v == 0.));
+    }
+}
+
+#[test]
+fn boundary_retrigger_after_complete_slice_leaves_silent_neighbor_silent() {
+    for reverse in [0., 1.] {
+        let mut s = sample();
+        s.load_sample(8000, 1, Arc::from([1., 1., 0., 0.]));
+        s.set_param(SliceBy as usize, 3.);
+        s.load_sample_slices(Some(Arc::from([0.5])));
+        s.set_param(Reverse as usize, reverse);
+        play(&mut s, 36);
+        assert!(render(&mut s, 2).iter().all(|x| *x > 0.));
+        play(&mut s, 37);
+        assert!(render(&mut s, 2).iter().all(|x| *x == 0.));
+    }
+}

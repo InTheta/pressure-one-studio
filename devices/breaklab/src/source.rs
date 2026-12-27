@@ -77,6 +77,13 @@ impl Source {
         })
     }
 }
+impl Voice {
+    pub(super) fn read_position(&self) -> Option<f64> {
+        // The final fractional frame holds the endpoint in either direction.
+        let inside = if self.reverse { self.pos > self.lo - 1. } else { self.pos >= self.lo };
+        (self.active && self.hi > self.lo && inside && self.pos < self.hi).then_some(self.pos.max(self.lo))
+    }
+}
 impl SampleSource for BreakLab {
     fn load_sample_edits(&mut self, edits: Option<Arc<SampleEdits>>) {
         self.source.edits = edits
@@ -85,9 +92,7 @@ impl SampleSource for BreakLab {
         std::mem::swap(&mut self.source.edits, edits)
     }
     fn sample_position(&self) -> Option<f32> {
-        let v = &self.voice;
-        (v.active && v.pos >= v.lo && v.pos < v.hi && self.source.frames > 0)
-            .then_some((v.pos / self.source.frames.max(1) as f64) as f32)
+        self.voice.read_position().map(|pos| (pos / self.source.frames.max(1) as f64) as f32)
     }
     fn load_sample(&mut self, rate: u32, channels: u16, samples: Arc<[f32]>) {
         self.load_shared_sample(rate, channels, Arc::new(samples));
