@@ -25,7 +25,7 @@ const WEIGHTS: [f32; 3] = [1.0, 1.4, 2.2];
 const CONTRAST: f32 = 2.0;
 const MOST_INK: f32 = 0.6;
 
-/// One file's bands: the mean square of each, over the same stretches as its [`Peaks`] have.
+/// One file's bands: the mean square of each, over the same stretches as its [`super::Peaks`] have.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bands {
     levels: Vec<Vec<[f32; 3]>>,
@@ -66,7 +66,7 @@ impl Bands {
         Some(Self { levels })
     }
 
-    /// How loud each band is from frame `from` to frame `to`, read as [`Peaks::column`] reads the
+    /// How loud each band is from frame `from` to frame `to`, read as [`super::Peaks::column`] reads the
     /// peaks; the finest stretch around them when they are closer together.
     pub fn between(&self, from: f64, to: f64) -> [f32; 3] {
         if !(from.is_finite() && to.is_finite()) {
