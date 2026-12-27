@@ -188,7 +188,23 @@ fn vintage_limiter_settles_after_a_ceiling_change_and_reset_matches_fresh() {
             }
             assert!(audio.iter().all(|s| s.is_finite()));
             let mut meter = Meter::new(rate).unwrap();
-            meter.add(&audio[rate as usize..]).unwrap();
+            let tail = &mut audio[rate as usize..];
+            // Verify the raw, settled quarter-rate tone before feeding the meter.
+            // Each quadrature pair determines its amplitude at this frequency.
+            for [l, _, next, _] in tail.as_chunks::<4>().0 {
+                let peak = f64::from(*l).hypot(f64::from(*next));
+                let db = 20.0 * peak.log10();
+                assert!(db <= value + 0.1 && db > value - 3.0, "raw {db} at {rate} Hz, requested {value}");
+            }
+            // The meter pads both ends of its window with silence. Cutting
+            // into a steady tone at full amplitude creates a false edge peak.
+            let last = tail.len() / 2 - 1;
+            for (n, frame) in tail.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                for sample in frame {
+                    *sample *= n.min(last - n).min(512) as f32 / 512.0;
+                }
+            }
+            meter.add(tail).unwrap();
             for peak in meter.finish().unwrap().true_peak {
                 let db = 20.0 * peak.log10();
                 assert!(db <= value + 0.1 && db > value - 3.0, "{db} dBTP at {rate} Hz, requested {value}");
