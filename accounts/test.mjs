@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { accountServer, rateLimiter } from "./server.mjs";
 import { accounts } from "./auth.mjs";
 
 test("verified signup, returning sign-in, replay rejection and revocation", async () => {
@@ -31,7 +32,7 @@ test("throttled, invalid and unknown requests cannot send", async () => {
   assert.equal((await handle({ action: "request", email: "bad" })).error, "email");
   assert.equal((await handle({ action: "export" })).error, "invalid");
 });
-import { accountServer } from "./server.mjs";
+
 
 test("HTTP boundary rejects browser requests and accepts only header credentials", async t => {
   const seen = [];
@@ -75,4 +76,34 @@ test("delivery failure returns no code and no session", async () => {
   });
   const reply = await handle({ action: "request", email: "jam@example.org" });
   assert.deepEqual(reply, { error: "offline" });
+});
+
+test("rate limits use separate time buckets, keep raw addresses out of Mongo and require Transit", async () => {
+  const rows = new Map();
+  const limits = {
+    async findOneAndUpdate({ _id }, update, options) {
+      assert.ok(update.$setOnInsert.until instanceof Date);
+      assert.ok(options.upsert);
+      assert.equal(options.returnDocument, "after");
+      rows.set(_id, (rows.get(_id) || 0) + update.$inc.count);
+      return { count: rows.get(_id) };
+    },
+  };
+  let time = 0;
+  const ids = new Map();
+  const limit = rateLimiter(limits, async batch => ({
+    data: { batch_results: batch.map(({input}) => {
+      if (!ids.has(input)) ids.set(input, "test-bucket-" + ids.size);
+      return { hmac: ids.get(input) };
+    }) },
+  }), () => time);
+  const send = () => limit("request", "192.0.2.1", "test@example.org");
+  for (let i = 0; i < 3; i++) assert.equal(await send(), true);
+  assert.equal(await send(), false);
+  assert.equal(await limit("verify", "192.0.2.1", "test@example.org"), true);
+  time += 300000;
+  assert.equal(await send(), true);
+  assert.ok([...rows.keys()].every(key => key.startsWith("test-bucket-")));
+  const missing = rateLimiter(limits, async () => ({data:{batch_results:[{}]}}));
+  await assert.rejects(missing("request", "192.0.2.1", "test@example.org"));
 });
