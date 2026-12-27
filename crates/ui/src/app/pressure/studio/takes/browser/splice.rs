@@ -115,12 +115,29 @@ fn list(path: &Path) -> std::io::Result<Listing> {
     Ok(listing)
 }
 
+// A pack may vanish between showing its row and opening it. Only step up
+// for missing paths, never for permission errors or beyond the sample root.
+fn list_available(root: &Path, mut path: PathBuf) -> std::io::Result<(PathBuf, Listing)> {
+    loop {
+        match list(&path) {
+            Ok(listing) => return Ok((path, listing)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && path != root && path.starts_with(root) => {
+                if !path.pop() {
+                    return Err(error);
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 pub(super) struct Folder {
     root: PathBuf,
     current: PathBuf,
     selected: Option<PathBuf>,
     instrument: bool,
-    pending: Option<mpsc::Receiver<std::io::Result<Listing>>>,
+    pending: Option<mpsc::Receiver<std::io::Result<(PathBuf, Listing)>>>,
+    recovered: bool,
     listing: Option<Listing>,
 }
 
@@ -128,21 +145,31 @@ impl Folder {
     pub(super) fn open(root: PathBuf, ctx: &egui::Context) -> Self {
         let instrument =
             cfg!(windows) && std::env::var_os("CommonProgramFiles").is_some_and(|p| instrument_present(Path::new(&p)));
-        let mut folder = Self { instrument, selected: None, current: root.clone(), root, pending: None, listing: None };
+        let mut folder = Self {
+            instrument,
+            recovered: false,
+            selected: None,
+            current: root.clone(),
+            root,
+            pending: None,
+            listing: None,
+        };
         folder.read(ctx);
         folder
     }
 
     fn read(&mut self, ctx: &egui::Context) {
         self.selected = None;
+        self.recovered = false;
         self.listing = None;
         let (tx, rx) = mpsc::channel();
         let path = self.current.clone();
+        let root = self.root.clone();
         let ctx = ctx.clone();
         self.pending = std::thread::Builder::new()
             .name("splice-folder".into())
             .spawn(move || {
-                let _ = tx.send(list(&path));
+                let _ = tx.send(list_available(&root, path));
                 ctx.request_repaint();
             })
             .ok()
@@ -157,15 +184,32 @@ impl Folder {
                     return None;
                 }
                 result => {
-                    self.listing = result.ok().and_then(Result::ok);
                     self.pending = None;
+                    if let Ok(Ok((path, listing))) = result {
+                        self.listing = Some(listing);
+                        if path != self.current {
+                            self.current = path;
+                            self.recovered = true;
+                            // Redraw the breadcrumb before offering rows from the parent.
+                            ui.ctx().request_repaint();
+                            return None;
+                        }
+                    }
                 }
             }
         }
         let Some(listing) = &self.listing else {
-            ui.small("Could not read folder. Check local sync and reopen.");
+            ui.small("Could not read folder. Check local sync.");
+            let retry = button(ui, "Retry folder");
+            show_focus(ui, &retry);
+            if retry.clicked() {
+                self.read(ui.ctx());
+            }
             return None;
         };
+        if self.recovered {
+            ui.small("Folder disappeared. Showing the nearest available parent.");
+        }
         if listing.limited {
             ui.small("Showing the first 4096 entries.");
         } else if listing.entries.is_empty() {
@@ -269,6 +313,31 @@ impl Studio {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn missing_pack_recovers_inside_root_and_retries_after_restore() {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).unwrap();
+        let temp = std::env::temp_dir().join(format!("splice-retry-{:032x}", u128::from_le_bytes(bytes)));
+        let root = temp.join("Samples");
+        let pack = root.join("Pack");
+        let loops = pack.join("Loops");
+        fs::create_dir_all(&loops).unwrap();
+        fs::write(temp.join("outside.wav"), []).unwrap();
+        fs::write(pack.join("inside.wav"), []).unwrap();
+        fs::remove_dir(&loops).unwrap();
+        let (path, listing) = list_available(&root, loops.clone()).unwrap();
+        assert_eq!(path, pack);
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(listing.entries[0].path, pack.join("inside.wav"));
+        fs::remove_dir_all(&pack).unwrap();
+        assert_eq!(list_available(&root, loops.clone()).unwrap().0, root);
+        fs::remove_dir(&root).unwrap();
+        assert!(matches!(list_available(&root, loops.clone()), Err(e) if e.kind() == std::io::ErrorKind::NotFound));
+        fs::create_dir_all(&loops).unwrap();
+        assert_eq!(list_available(&root, loops.clone()).unwrap().0, loops);
+        fs::remove_dir_all(temp).unwrap();
+    }
 
     #[cfg(windows)]
     #[test]
