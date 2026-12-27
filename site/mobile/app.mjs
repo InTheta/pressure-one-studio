@@ -337,6 +337,7 @@ $("edit").onclick = () => edit(!$("desk").classList.contains("editing"));
 function setMix(mix = { name: "Untitled mix", tracks: [] }) {
   const next = mix.tracks.map(decode);
   pause(true);
+  $("create").dispatchEvent(new Event("mixchange"));
   tracks = next;
   previousLevels = undefined;
   edit(false);

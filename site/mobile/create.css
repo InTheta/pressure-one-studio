@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#create {border-block:1px solid #33443e;margin-block:12px}
+#create summary {font-weight:650;color:#9edacc}
+#create textarea,#create select {display:block;width:100%;margin:6px 0 14px}
+#create textarea {resize:vertical;min-height:100px;font:inherit;background:#101916;color:inherit;border:1px solid #42584f;border-radius:12px;padding:12px}
+#create label {display:block;margin-block:10px}
+#create input[type=checkbox] {display:inline-block;width:22px;vertical-align:middle;margin:0 10px}
+#create output {color:#ffc197;margin-left:8px}
+#create .row {flex-wrap:wrap;padding-bottom:12px}
+#create .row button {flex:1}

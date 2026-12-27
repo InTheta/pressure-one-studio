@@ -4,7 +4,7 @@ This is a cloud-only stem mixer for mobile browsers. Deployment and real-device 
 
 ## Using the mixer
 
-Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign in with an eight-digit email code. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original WAV bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
+Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original WAV bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
 
 Each account has eight fixed project slots. A project holds up to eight aligned 16-bit mono or stereo PCM WAVs at 44.1 or 48 kHz, 10 MiB total before base64 encoding. This is about 54 seconds of stereo material at 48 kHz across all tracks. Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
@@ -12,17 +12,24 @@ Play, pause, seek (pauses playback), adjust levels, mute and solo. Mute takes pr
 
 Save before leaving. Page exit, sign-out, session expiry or a detected disconnect clears the in-memory mix and stops playback. A hidden tab pauses and hides the workspace until revalidation. The browser offline event locks immediately. A five-second session check detects remote revocation or network failures, subject to browser scheduling and an eight-second request timeout. This cannot guarantee instantaneous detection of a silent network failure. No offline editing or recovery, persistent project storage in the browser, or service-worker cache. A failed logout may leave the HTTP-only session cookie valid. Reconnect and sign out again.
 
+## Create
+
+After sign-in, expand Create. Choose Suno song, Suno sound, Lyria or video. Read mix details adds the current mix title, track names, levels and mute or solo states to the context box. Review it before sharing. Add key, tempo, style or lyrics yourself. The phone does not analyse the recording.
+
+Fill draft sends the brief and context directly to the selected OpenRouter text model using your key. Text inference can incur charges. The key is cleared on use. No audio or project file is included. You can also fill the fields manually. Review the result and save a JSON draft for desktop. It does not submit a generation job. The downloaded file may contain private lyrics and remains on the device after logout.
+
 ## Deployment checklist
 
 Follow the account service setup in [README.md](README.md). Ship both the accounts directory and its sibling site/mobile directory together, including the shared WAV module. Use Node 22 or newer. Mongo uses the same database and a mobileProjects collection with unique owner/slot document IDs. Limit database and backup access, enable storage encryption, define retention and deletion policy and review privacy notices before accepting uploads. Project data is private to the account at the API, not end-to-end encrypted.
 
 - Route only POST /v1/account from accounts.pressureone.app to the desktop endpoint as before.
-- Route mobile.pressureone.app over HTTPS to the same loopback service. Allow only GET of the root and the assets listed in server.mjs, and POST /v1/mobile and /v1/mobile/save. The dedicated host serves the application at root. Exclude site/mobile from static website publication. A static Pages copy alone has no API.
+- Route mobile.pressureone.app over HTTPS to the same loopback service. Allow GET of the root, the assets listed in server.mjs and the exact Google callback path, and POST /v1/mobile and /v1/mobile/save. The dedicated host serves the application at root. Exclude site/mobile from static website publication. A static Pages copy alone has no API.
+- Google sign-in requires both read-only files `/run/secrets/google-client-id` and `/run/secrets/google-client-secret`. Register the web origin `https://mobile.pressureone.app` and redirect URI `https://mobile.pressureone.app/api/auth/callback/google`. Preserve callback query parameters and redirects without logging them. Allow the root with `?login=google` or `?login=failed`.
 - Overwrite CF-Connecting-IP at trusted ingress. Preserve Origin, Cookie, Set-Cookie, Sec-Fetch-Site and X-Pressure-Owner. Disable edge caching, content rewriting and request or response body and credential logging. Do not enable CORS. Apply edge request and concurrency limits, especially for large saves and downloads. Allow 14 MiB JSON for save and 2 KiB elsewhere. The service has a 60-second request timeout. Benchmark memory under concurrent uploads before release.
 - Validate HTTPS, Secure cookie behaviour, service worker scope, standalone launch, actual mail delivery with consent, sign-out, expiry and downloads on physical iOS and Android. No production verification is implied.
 
 ## Local qualification
 
-Run npm ci --ignore-scripts in accounts. Run node --test test.mjs mobile.test.mjs. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
+Run npm ci --ignore-scripts in accounts. Run node --test test.mjs mobile.test.mjs google.test.mjs create.test.mjs. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
 
 The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow at three widths, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.

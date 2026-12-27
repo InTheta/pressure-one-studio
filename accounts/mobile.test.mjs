@@ -147,6 +147,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#send");
   await page.waitForSelector("#desk");
   await page.waitForSelector("#settings[open]");
+  await page.click("#create > details > summary");
+  await page.fill('#create [data-id="brief"]', "Private draft");
+  await page.fill('#create [data-id="key"]', "fixture");
+  await page.click("#create > details > summary");
   await page.fill("#name", "Studio artist");
   await page.click("#profile button");
   await page.waitForSelector("text=Display name saved.");
