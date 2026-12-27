@@ -142,6 +142,9 @@ $("signin").onsubmit = event => {
 };
 $("out").onclick = async () => {
   if (!discard()) return;
+  // Block session restoration before sending the request. This non-secret
+  // marker outlives the session even if the network drops or the tab closes.
+  document.cookie = "__Host-pressure-logout=1; Secure; Path=/; SameSite=Strict; Max-Age=2678400";
   lock("Signing out…");
   channel.postMessage("changed");
   $("send").disabled = true;

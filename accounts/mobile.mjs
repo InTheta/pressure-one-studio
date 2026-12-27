@@ -26,10 +26,15 @@ export async function mobile(req, res, handle, projects, origin, ip) {
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
       req.headers.origin !== origin || req.headers["content-type"] !== "application/json" ||
       (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return reply(403);
-  const token = req.headers.cookie?.split(/; */).find(s => s.startsWith(cookie + "="))?.slice(cookie.length + 1);
-  const set = value => res.setHeader("Set-Cookie", cookie + "=" + value +
-    "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + (value ? 2592000 : 0));
-  const session = () => handle({ action: "status", token }, ip, true);
+  const cookies = req.headers.cookie?.split(/; */) || [];
+  const token = cookies.find(s => s.startsWith(cookie + "="))?.slice(cookie.length + 1);
+  // A locally requested sign-out must survive a failed request and reload.
+  // Only a fresh verification or a response clearing the session resets it.
+  const signingOut = cookies.includes("__Host-pressure-logout=1");
+  const set = value => res.setHeader("Set-Cookie", [cookie + "=" + value +
+    "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + (value ? 2592000 : 0),
+    "__Host-pressure-logout=; Path=/; Secure; SameSite=Strict; Max-Age=0"]);
+  const session = () => signingOut ? {} : handle({ action: "status", token }, ip, true);
   const authorized = async () => {
     const result = await session();
     return result.owner && result.owner === req.headers["x-pressure-owner"] && result.expires > Date.now();

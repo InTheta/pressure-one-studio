@@ -72,8 +72,13 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     deliver: async (email, code) => codes.set(email, code) });
   const httpPort = await port();
   const origin = "http://127.0.0.1:" + httpPort;
+  let rejectLogout = false;
   const server = accountServer(handle, db.collection("mixes"), origin);
-  server.prependListener("request", req => { req.headers["cf-connecting-ip"] = "192.0.2.1"; });
+  server.prependListener("request", req => {
+    req.headers["cf-connecting-ip"] = "192.0.2.1";
+    // Model a gateway refusing a POST before the account service sees it.
+    if (rejectLogout && req.method === "POST") req.url = "/unavailable";
+  });
   server.listen(httpPort, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
@@ -112,7 +117,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 700 } });
+  const context = await browser.newContext({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 700 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -124,7 +130,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
       assert.equal(await page.isVisible("#" + id), false, id);
     }
-    for (const id of ["now", "summary", "projects", "tracks"]) {
+    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space"]) {
       assert.equal(await page.textContent("#" + id), "", id);
     }
     assert.equal(await page.inputValue("#title"), "");
@@ -228,7 +234,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("article");
   await page.click("#play");
   await page.waitForSelector("text=Pause");
-  await db.collection("session").deleteMany({});
+  // Expire a real session without removing the cookie or the database row.
+  await db.collection("session").updateMany({}, { $set: { expiresAt: new Date(0) } });
   await page.waitForSelector("#login", { timeout: 12000 });
   await locked();
   assert.equal(await page.textContent("#play"), "Play");
@@ -248,5 +255,61 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.locator("article").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal((await page.context().cookies()).length, 0);
+  await page.reload();
+  await page.waitForSelector("#send:enabled");
+  await locked();
+
+  const signIn = async (tab, address) => {
+    await tab.fill("#email", address);
+    await tab.click("#send");
+    await tab.waitForSelector("#code");
+    await tab.fill("#code", codes.get(address));
+    await tab.click("#send");
+    await tab.waitForSelector("#desk");
+  };
+  await signIn(page, email);
+  await page.click("#open");
+  await page.waitForSelector("article");
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.click("#open");
+  await other.waitForSelector("#now:text-is('Phone mix')");
+  await other.click("#out");
+  await other.waitForSelector("text=Signed out.");
+  await page.waitForSelector("#login");
+  await locked();
+  await signIn(other, "two@example.org");
+  await other.click("#open");
+  await other.waitForSelector("#now:text-is('Private')");
+  await page.reload();
+  await page.waitForSelector("#desk");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Private"]);
+  assert.equal(await page.locator("article").count(), 0);
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Private')");
+  await other.close();
+
+  rejectLogout = true;
+  await page.click("#out");
+  await page.waitForSelector("text=Workspace cleared. Remote sign-out unconfirmed.");
+  rejectLogout = false;
+  await locked();
+  assert.deepEqual((await context.cookies()).map(c => c.name).sort(),
+    ["__Host-pressure-logout", "__Host-pressure-mobile"]);
+  const denied = await context.request.post(origin + "/v1/mobile", {
+    headers: { origin }, data: { action: "status" },
+  });
+  assert.equal(denied.status(), 401);
+  await page.reload();
+  await page.waitForSelector("#send:enabled");
+  await locked();
+  await signIn(page, email);
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#open");
+  await page.waitForSelector("article");
+  await db.collection("session").deleteMany({});
+  await page.click("#wav");
+  await page.waitForSelector("#login");
+  await locked();
   assert.deepEqual(errors, []);
 });
