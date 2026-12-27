@@ -142,14 +142,18 @@ fn has_audio(root: &Path) -> bool {
     false
 }
 
-/// A Splice folder directly in `base`: its samples.
-fn beside(base: &Path) -> Option<PathBuf> {
-    ["Splice", "splice"].into_iter().find_map(|name| samples(&base.join(name)))
+/// A migration can leave an empty Samples folder next to a populated sounds folder.
+fn layouts(root: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    [root.join("Samples"), root.join("sounds")].into_iter().filter(|p| p.is_dir())
+}
+
+fn beside(base: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    [base.join("Splice"), base.join("splice")].into_iter().flat_map(|p| layouts(&p))
 }
 
 /// The first of the usual places with samples in it, else the first that is there but empty. Later
 /// places are read only when the ones before have none: some systems ask the person about each.
-fn search(roots: &Roots) -> Option<PathBuf> {
+fn search(roots: &Roots, configured: Vec<PathBuf>) -> Option<PathBuf> {
     let homes = || roots.home.iter().chain(&roots.synced);
     let below = |names: &'static [&'static str]| homes().flat_map(move |h| names.iter().map(move |n| h.join(n)));
     // Splice's own defaults: Documents on Windows, the home folder on macOS.
@@ -162,12 +166,12 @@ fn search(roots: &Roots) -> Option<PathBuf> {
         .filter(|p| p.is_dir());
     let drives = roots.drives.iter().flat_map(|drive| {
         // The folder itself, or one inside another, as `D:\Samples\Splice` is.
-        beside(drive).into_iter().chain(folders(drive).into_iter().filter_map(|f| beside(&f)))
+        beside(drive).chain(folders(drive).into_iter().flat_map(|f| beside(&f)))
     });
-    let places = usual
-        .iter()
-        .filter_map(|b| beside(b))
-        .chain(below(&["Music"]).filter_map(|b| beside(&b)))
+    let places = configured
+        .into_iter()
+        .chain(usual.iter().flat_map(|b| beside(b)))
+        .chain(below(&["Music"]).flat_map(|b| beside(&b)))
         .chain(live)
         .chain(drives);
     let mut empty = None;
@@ -220,8 +224,8 @@ pub(super) fn find(roots: &Roots) -> Found {
             .iter()
             .find_map(|name| configured_root(&local.join(name).join("users/default")))
     });
-    let there = configured.as_deref().and_then(samples);
-    let missing = configured.filter(|_| there.is_none());
+    let there: Vec<_> = configured.iter().flat_map(|root| layouts(root)).collect();
+    let missing = configured.filter(|_| there.is_empty());
     let plugin = |name: &str| {
         let vst3 = roots.plugins.iter().map(|p| p.join("VST3"));
         vst3.flat_map(|p| [p.join("Splice").join(name), p.join(name)]).any(|p| p.exists())
@@ -230,7 +234,7 @@ pub(super) fn find(roots: &Roots) -> Found {
     // One way to write a path, as the Browser keeps it.
     let plain = |path: PathBuf| std::path::absolute(&path).unwrap_or(path);
     Found {
-        samples: there.or_else(|| search(roots)).map(plain),
+        samples: search(roots, there).map(plain),
         missing,
         exports: roots
             .home

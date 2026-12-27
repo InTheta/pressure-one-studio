@@ -10,8 +10,10 @@ pub(super) const BRIDGE: &str = "Splice Bridge";
 
 /// Whether two plug-in names are one, with or without their spaces.
 pub(super) fn same(a: &str, b: &str) -> bool {
-    let plain = |name: &str| name.to_lowercase().replace(' ', "");
-    plain(a) == plain(b)
+    fn plain(name: &str) -> impl Iterator<Item = u8> + '_ {
+        name.bytes().filter(|b| *b != b' ').map(|b| b.to_ascii_lowercase())
+    }
+    plain(a).eq(plain(b))
 }
 
 /// What is known of one part.

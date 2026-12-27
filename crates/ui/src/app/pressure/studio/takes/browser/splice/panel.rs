@@ -26,7 +26,12 @@ fn library(folders: &[FolderStatus], chosen: Option<&PathBuf>, found: Option<&Pa
 /// Splice's plug-ins among those scanned and switched on.
 pub(super) fn plugins<'a>(all: impl Iterator<Item = &'a suhina_plugins::scan::PluginInfo>) -> Vec<BrowserItem> {
     let mut items: Vec<_> = all
-        .filter(|p| p.vendor.trim().eq_ignore_ascii_case("splice") || p.name.to_lowercase().starts_with("splice "))
+        .filter(|p| {
+            p.vendor.trim().eq_ignore_ascii_case("splice")
+                || p.name.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("splice "))
+                || setup::same(&p.name, setup::BRIDGE)
+                || setup::same(&p.name, setup::INSTRUMENT)
+        })
         .map(|p| BrowserItem {
             key: format!("plugin:{}", p.spec()),
             name: p.name.clone(),
@@ -40,7 +45,7 @@ pub(super) fn plugins<'a>(all: impl Iterator<Item = &'a suhina_plugins::scan::Pl
 
 #[derive(Debug, PartialEq)]
 enum Request {
-    Browse(PathBuf),
+    Browse { path: PathBuf, remember: bool },
     Exports(PathBuf),
     Choose,
     Add(BrowserItem),
@@ -168,7 +173,7 @@ impl Panel {
                     ("Add samples to Browser", "Lists this folder in the Browser to search, preview and drag from")
                 };
                 if press(ui, label, help, true) {
-                    request = Some(Request::Browse(path));
+                    request = Some(Request::Browse { path, remember: true });
                 }
             }
             if press(ui, "Choose folder…", "Use another folder of downloaded samples", true) {
@@ -272,7 +277,7 @@ impl App {
         {
             self.browser.new_folder_content = FolderContent::All;
             if let Some(new) = panel.folders.iter().find(|f| !before.contains(&f.path)) {
-                panel.request = Some(Request::Browse(new.path.clone()));
+                panel.request = Some(Request::Browse { path: new.path.clone(), remember: true });
             }
         }
         // Once the Browser lists the samples, its Splice place is that folder.
@@ -281,7 +286,9 @@ impl App {
             && panel.picking.is_none()
             && let Some(folder) = panel.folder().filter(|f| panel.listed(f))
         {
-            panel.request = Some(Request::Browse(folder));
+            // A disconnected drive can return. Opening an indexed fallback must not
+            // replace the folder the person chose.
+            panel.request = Some(Request::Browse { path: folder, remember: panel.chosen.is_none() });
         }
         if place {
             let text = match (&panel.found, panel.folder()) {
@@ -295,11 +302,11 @@ impl App {
         }
         match panel.request.take() {
             None => {}
-            Some(Request::Browse(path)) => match self.browse_splice_folder(path.clone()) {
+            Some(Request::Browse { path, remember }) => match self.browse_splice_folder(path.clone()) {
                 Ok(()) => {
                     self.browser.studio.splice = Some(path.clone());
                     let text = path.display().to_string();
-                    if self.settings.splice_folder != text {
+                    if remember && self.settings.splice_folder != text {
                         self.settings.splice_folder = text;
                         self.settings_changed = true;
                     }

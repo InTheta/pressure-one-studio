@@ -71,6 +71,12 @@ fn the_folder_in_splices_preferences_comes_first_and_is_named_when_it_is_away() 
         assert_eq!(away.missing.as_ref(), Some(&moved), "{os:?}: said, not passed over");
         assert_eq!(away.samples, Some(temp.0.join("home/Splice/Samples")));
         fs::create_dir_all(moved.join("Samples")).unwrap();
+        let empty = find(&roots(os, &temp));
+        assert!(empty.missing.is_none());
+        assert_eq!(empty.samples, Some(temp.0.join("home/Splice/Samples")));
+        temp.file("Moved/sounds/pack/kick.wav");
+        assert_eq!(find(&roots(os, &temp)).samples, Some(moved.join("sounds")));
+        temp.file("Moved/Samples/pack/kick.wav");
         let back = find(&roots(os, &temp));
         assert!(back.missing.is_none());
         assert_eq!(back.samples, Some(moved.join("Samples")), "{os:?}");
@@ -106,4 +112,12 @@ fn an_app_that_cannot_start_is_an_error() {
     if Os::HERE != Os::Mac {
         assert!(start(&std::env::temp_dir().join("no-such-splice-folder/Splice.exe")).is_err());
     }
+}
+
+#[test]
+fn an_empty_samples_folder_does_not_hide_a_sibling_library() {
+    let temp = Temp::new();
+    temp.file("home/Splice/Samples/readme.txt");
+    temp.file("home/Splice/sounds/kit/hat.wav");
+    assert_eq!(find(&roots(Os::Windows, &temp)).samples, Some(temp.0.join("home/Splice/sounds")));
 }

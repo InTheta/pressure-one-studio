@@ -107,11 +107,19 @@ fn only_splice_plugins_are_offered() {
     let all = [
         info("Splice INSTRUMENT", "Splice", "Instrument"),
         info("Splice Bridge", "Distributed Creation", "Fx"),
+        info("SpliceBridge", "Distributed Creation", "Fx"),
         info("Splicer", "Someone", "Fx"),
     ];
     let items = plugins(all.iter());
     let kinds: Vec<_> = items.iter().map(|i| (i.name.as_str(), i.kind)).collect();
-    assert_eq!(kinds, [("Splice Bridge", ItemKind::Effect), ("Splice INSTRUMENT", ItemKind::Instrument)]);
+    assert_eq!(
+        kinds,
+        [
+            ("Splice Bridge", ItemKind::Effect),
+            ("Splice INSTRUMENT", ItemKind::Instrument),
+            ("SpliceBridge", ItemKind::Effect)
+        ]
+    );
     assert!(items.iter().all(|i| i.plugin && i.key.starts_with("plugin:")));
 }
 
@@ -183,6 +191,33 @@ fn pointer(h: &mut Harness<'_, App>, at: egui::Pos2, pressed: Option<bool>) {
 }
 
 #[test]
+fn a_browsed_sample_decodes_for_preview_without_editing_the_project() {
+    let temp = Temp::new();
+    let root = temp.samples("Splice/Samples");
+    let mut h = window(&temp, 420, Found { samples: Some(root.clone()), ..Found::default() });
+    press(&mut h, "Add samples to Browser");
+    let app = h.state_mut();
+    app.browser.search = "amber".into();
+    app.browser.refresh_rows(&mut app.projects).unwrap();
+    let path = app.browser.rows()[0].item.path().unwrap();
+    let original = fs::read(&path).unwrap();
+    crate::browser::browser_view::preview_sample(&mut app.browser, &mut app.projects, path.clone(), 0.025);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let (decoded, offset, _audio) = loop {
+        app.browser.poll();
+        if let Some(ready) = app.browser.take_ready_preview() {
+            break ready;
+        }
+        assert!(app.browser.preview_pending() && std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(decoded, root.join("Dust Pack/Loops/amber_loop_120.wav"));
+    assert_eq!(offset, 0.025);
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert!(!app.session().unwrap().has_unsaved_changes());
+}
+
+#[test]
 fn a_splice_sample_drags_into_the_project_as_a_clip() {
     let temp = Temp::new();
     let root = temp.samples("Splice/Samples");
@@ -234,6 +269,23 @@ fn choosing_a_folder_opens_and_remembers_it_and_closing_the_dialog_changes_nothi
     assert!(app.settings_changed);
     assert_eq!(app.browser.place, Some(Place::Folder(mine)));
     assert_eq!(app.projects.file_library_mut().folders()[0].content, FolderContent::Samples);
+}
+
+#[test]
+fn opening_an_indexed_fallback_keeps_the_preferred_folder_for_reconnection() {
+    let temp = Temp::new();
+    let fallback = temp.samples("Splice/Samples");
+    let preferred = temp.0.join("Offline").display().to_string();
+    let mut h = window(&temp, 420, Found { samples: Some(fallback.clone()), ..Found::default() });
+    let app = h.state_mut();
+    app.settings.splice_folder = preferred.clone();
+    app.projects
+        .execute("library.addFolder", &json!({"folder": fallback, "content": FolderContent::Samples.name()}))
+        .unwrap();
+    h.step();
+    h.step();
+    assert_eq!(h.state().browser.place, Some(Place::Folder(fallback)));
+    assert_eq!(h.state().settings.splice_folder, preferred);
 }
 
 #[test]
