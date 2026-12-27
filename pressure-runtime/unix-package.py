@@ -53,8 +53,12 @@ def stage(candidate, app, system, arch, version, source):
         dest = resources / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(source.read(member))
+    mark = source.read("assets/pressure-one/mark.png")
     if mac:
-        info = dict(CFBundleExecutable="Pressure", CFBundleDisplayName="Pressure One",
+        # ICNS type ic09 contains a 512 px PNG including the original alpha channel.
+        entry = b"ic09" + (8 + len(mark)).to_bytes(4, "big") + mark
+        (resources / "Pressure.icns").write_bytes(b"icns" + (8 + len(entry)).to_bytes(4, "big") + entry)
+        info = dict(CFBundleIconFile="Pressure.icns", CFBundleExecutable="Pressure", CFBundleDisplayName="Pressure One",
                     CFBundleName="Pressure One", CFBundleIdentifier="com.intheta.pressure-one",
                     CFBundlePackageType="APPL", CFBundleVersion=version,
                     CFBundleShortVersionString=version,
@@ -64,6 +68,8 @@ def stage(candidate, app, system, arch, version, source):
                                                 CFBundleTypeRole="Editor",
                                                 CFBundleTypeExtensions=["suhina"])])
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    else:
+        (resources / "pressure-one.png").write_bytes(mark)
 
 
 def run(*args):
@@ -99,7 +105,7 @@ def installer_root(app, mac, arch, version):
             f"Package: pressure-one\nVersion: {version}\n"
             f"Architecture: {'amd64' if arch == 'x86_64' else 'arm64'}\n"
             "Section: sound\nPriority: optional\n"
-            "Maintainer: Pressure One contributors <https://github.com/InTheta/suhina-daw/issues>\n"
+            "Maintainer: Pressure One contributors <17220028+InTheta@users.noreply.github.com>\n"
             "Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libdbus-1-3, libssl3 | libssl3t64\n"
             "Description: Pressure One audio workstation and companion tools\n", newline="\n")
         launcher = root / "usr/bin/pressure-one"
@@ -109,7 +115,7 @@ def installer_root(app, mac, arch, version):
         desktop = root / "usr/share/applications/pressure-one.desktop"
         desktop.parent.mkdir(parents=True)
         desktop.write_text("[Desktop Entry]\nType=Application\nName=Pressure One\n"
-                           "Exec=/usr/bin/pressure-one\nCategories=AudioVideo;Audio;\n", newline="\n")
+                           "Exec=/usr/bin/pressure-one\nIcon=/usr/lib/pressure-one/pressure-one.png\nCategories=AudioVideo;Audio;\n", newline="\n")
         docs = root / "usr/share/doc/pressure-one"
         docs.mkdir(parents=True)
         shutil.copyfile(destination / "LICENSE", docs / "copyright")

@@ -24,6 +24,8 @@ class Packaging(unittest.TestCase):
         self.candidate.mkdir()
         self.source = self.root / "source.zip"
         with ZipFile(self.source, "w") as archive:
+            mark = Path(__file__).resolve().parents[1] / "assets/pressure-one/mark.png"
+            archive.write(mark, "assets/pressure-one/mark.png")
             for name in ("Cargo.toml", "Cargo.lock", "pressure-runtime/Cargo.toml",
                          "pressure-runtime/Cargo.lock", "LICENSE", "NOTICE", "ATTRIBUTION.md",
                          "third_party/faust-libraries/all.lib", "devices/fm-synth/LICENSE-APACHE",
@@ -65,6 +67,13 @@ class Packaging(unittest.TestCase):
                 if mac:
                     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
                     self.assertEqual(info["CFBundleExecutable"], "Pressure")
+                    icon = (data / info["CFBundleIconFile"]).read_bytes()
+                    self.assertEqual(icon[:4], b"icns")
+                    self.assertEqual(int.from_bytes(icon[4:8], "big"), len(icon))
+                    self.assertEqual(icon[8:12], b"ic09")
+                    self.assertEqual(icon[32:40], (512).to_bytes(4, "big") * 2)
+                else:
+                    self.assertEqual((data / "pressure-one.png").read_bytes()[1:4], b"PNG")
 
     def test_reject_mismatch_and_missing(self):
         self.fixtures("linux", "arm64")
