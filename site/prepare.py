@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 
-PAGES_IMAGE = "https://intheta.github.io/suhina-daw/codex.png"
+PAGES_IMAGE = "https://intheta.github.io/suhina-daw/night-arrangement.png"
 
 
 def domain_name(value):
@@ -26,7 +26,7 @@ def set_domain(output, domain):
     html = page.read_bytes()
     if html.count(PAGES_IMAGE.encode()) != 1:
         raise ValueError("Expected one GitHub Pages og:image in index.html")
-    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/codex.png".encode()))
+    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/night-arrangement.png".encode()))
     (output / "CNAME").write_bytes(f"{domain}\n".encode())
 
 
@@ -39,7 +39,8 @@ def build(video, output, domain=None):
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
                  "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
-    for asset in ("codex.png", "suno.png", "agents.png", "master.png"):
+    for asset in ("codex.png", "night-arrangement.png", "night-create.png", "night-agents.png",
+                  "night-master.png", "night-wave.png", "night-artwork.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     shutil.copyfile(video, output / "sunshine.mp4")
     # These four-bar passages already include the matched playback trim and delay correction.

@@ -11,6 +11,12 @@
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
+[![Pressure Night arrangement with four color-coded tracks, grouped transport and two returns](assets/pressure-one/night-arrangement.png)](https://www.pressureone.app/#editor)
+
+**Source preview** · [Explore six native screenshots](https://www.pressureone.app/#editor). These screens use sample projects and simulated provider states. The downloadable Windows beta 2 predates this interface.
+
+### Watch the original session
+
 [![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
 
 > Find *Sunshine Motel* in Suno. Load the 12 stems. Cut the drums for two bars, repeat half a beat of the vocal four times and fade the repeats. Bring the kick back on bar nine. Master it and let me compare at the same loudness.
@@ -71,10 +77,10 @@ One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading pe
 
 ### What you can try in the source build
 
-The [current development branch](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
+The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
 - **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
-- **[Pressure One Mobile](accounts/MOBILE.md) (deployment pending).** Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Cloud mixes support up to eight 16-bit PCM WAV stems and 10 MiB total per mix. Native desktop sessions, plug-ins and automation stay on desktop.
+- **[Pressure One Mobile](accounts/MOBILE.md) (deployment pending).** Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Phones start with a player and an expandable mixer. Tablets show both side by side. Try a level balance, undo it or save a separate cloud copy. Each mix supports up to eight 16-bit PCM WAV stems and 10 MiB total. Native desktop sessions, plug-ins and automation stay on desktop.
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
 - **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the sliders in the Windows title bar or press `Ctrl+,`.
@@ -99,7 +105,8 @@ You can open, edit and export local projects without a Pressure One account. Exp
 
 1. **Mastering devices.** Qualify the new inserts against independent meters, check delay compensation on real sessions and measure CPU use across buffer sizes.
 2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
-3. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
+3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets before publishing the mobile player. Desktop export stays free offline.
+4. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
 
 ## Writing and Suno capabilities
 
@@ -111,9 +118,16 @@ The [Suno capability matrix](pressure-runtime/suno-capabilities.md) distinguishe
 
 ## From Suno to an editable arrangement
 
-Open **Generation** and search your Suno library in the side browser. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
+In the source build, open **Create** and choose **Suno** in the browser to find an existing take. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
 
-![Pressure's native Suno browser listing the Sunshine Motel stems alongside the Codex command feed](assets/pressure-one/suno.png)
+![Create with a song draft, style controls and the clip launcher](assets/pressure-one/night-create.png)
+
+**Working with local samples?** Press `Ctrl+Alt+B` to switch views. Wave shows audio shapes and MIDI notes. Image uses embedded or folder artwork when available.
+
+<p>
+  <a href="assets/pressure-one/night-wave.png"><img src="assets/pressure-one/night-wave.png" width="31%" alt="Wave view with drum transients and a MIDI note preview"></a>
+  <a href="assets/pressure-one/night-artwork.png"><img src="assets/pressure-one/night-artwork.png" width="53%" alt="Image view with local cover art and fallback previews"></a>
+</p>
 
 For *Sunshine Motel*, we used an existing Suno export and verified all 12 WAVs against Take 1 in the original ZIP. The agent removed the stereo guide before loading the stems. The video uses no new generation or paid split. Online generation, stem access and downloads depend on your provider account and may use credits.
 
@@ -140,7 +154,9 @@ Pressure exposes the open session through the **Model Context Protocol (MCP)**. 
 
 **Inside Pressure**, enable agent access in Settings and open **Agents**. Choose Codex, Claude Code or OpenRouter. Read what the task will share, approve the scope and review the result. Codex and Claude Code need their own installed, signed-in clients. OpenRouter requires a key. Local analysis and sharing audio are separate choices.
 
-<img src="assets/pressure-one/agents.png" alt="Native Agents panel showing Codex connected to Sunshine Motel, the task input and the Allow this task control" width="720">
+![Agents with a bass-level request, approval controls, track levels and mix review](assets/pressure-one/night-agents.png)
+
+*Native UI preview with simulated provider status. In your own session, right-click a track or clip to focus a request before granting access.*
 
 **From an external MCP client**, register the bundled CLI as a stdio server. Use the absolute path where you extracted the beta. For clients that accept JSON, an example is below.
 
@@ -167,7 +183,9 @@ The client can use `command_list` to discover supported commands and `command_ru
 
 The *Sunshine Motel* chain uses the built-in **EQ → Utility → Multiband → Limiter**. It keeps the low end mono below 115 Hz and widens the rest. You can also load compatible plug-ins such as Ozone if you own and install them separately.
 
-![Mastering workspace comparing the two rendered WAV files with matched playback enabled](assets/pressure-one/master.png)
+![Mastering with the signal chain, multiband controls and meter validation](assets/pressure-one/night-master.png)
+
+The screenshot shows a sample project. The measurements below come from the original *Sunshine Motel* renders.
 
 | Full render | Integrated loudness | True peak |
 | --- | ---: | ---: |
