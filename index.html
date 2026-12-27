@@ -156,8 +156,8 @@
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
 <h3>Pressure Night theme &amp; Device SDK</h3>
-<p>Opt-in VS Code-inspired <code>Pressure Night</code> dark theme (<code>oklab</code> mixes, WCAG-tested contrast) alongside <code>Suhina Studio</code>, plus 20 built-in Rust instruments and effects (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
-<div class="cap-meta">Beta 2 + Source · Pressure Night · 20 built-in devices</div>
+<p>Opt-in VS Code-inspired <code>Pressure Night</code> dark theme (<code>oklab</code> mixes, WCAG-tested contrast) alongside <code>Suhina Studio</code>, plus 29 built-in Rust devices in source (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">Beta 2 · 20 devices / Source · 29 devices</div>
 </article>
 </div>
 <div class="measured">
@@ -204,15 +204,17 @@
 <li><strong>RGB waveforms &amp; markers</strong>Solo a track to see its sound on Main. Turn on RGB waveforms to see the sound of an instrument behind its MIDI notes, including the effects on its track.</li>
 <li><strong>Local stems &amp; Splice</strong>Browse synced Splice samples. Install a compatible model under Options, then right-click an audio clip to separate stems. The built-in splitter divides audio by frequency.</li>
 <li><strong>SoundCloud preview</strong>Prepare a local arrangement render and confirm a private track upload. The account flow still needs live testing.</li>
-<li><strong>Mastering checks</strong>Check streaming, Apple and club targets. The stereo imager and true-peak maximizer are engine components awaiting insert controls.</li>
-<li><strong>Agents, MCP &amp; threads</strong>Model presets, reasoning effort, External MCP one-click config copy, per-song Idea Threads and voice dictation focus helper.</li>
+<li><strong>BreakLab &amp; AirLift</strong>Chop a loop into a 16-step pattern, change the speed of individual slices and add reverse swells or flutter.</li>
+<li><strong>Create &amp; Visuals</strong>Draft lyrics and styles, choose image or video settings from the Suno catalog and review the price before generation. Live generation still needs testing.</li>
+<li><strong>Mastering checks</strong>Add Stereo Imager, True Peak Maximizer, De-Esser, Stereo Gate, Transient Shaper, Bass Control or Vintage Filter. Compare at matched loudness before exporting.</li>
+<li><strong>Agents, MCP &amp; threads</strong>Right-click a track, device, arrangement clip or automation lane to focus a prompt. Review its scope, choose a model and approve the task. Send reviewed text to a T3 Code thread or manage individual MCP connections.</li>
 <li><strong>Key, Camelot &amp; Pressure Night</strong>Pure-Rust Key + 24-key Camelot detection with tempo octave disambiguation, plus the opt-in <code>Pressure Night</code> dark theme.</li>
 </ul>
 </aside>
 <aside class="roadmap" aria-labelledby="roadmap-title">
 <div><h3 id="roadmap-title">On the roadmap</h3><p>What still needs building or testing before release.</p></div>
 <ul>
-<li><strong>Mastering devices</strong>Make the imager and maximizer available as inserts and measure exported results.</li>
+<li><strong>Mastering devices</strong>Check exports against independent true-peak meters and measure device CPU use at several buffer sizes.</li>
 <li><strong>Signed Linux and macOS installers</strong>Test the new packaging scripts on native hosts, verify signatures and notarize the Mac package.</li>
 <li><strong>Release checks</strong>Test a licensed four-source model, inspect clip colors at different scales and verify a private SoundCloud upload with approved audio.</li>
 </ul>
