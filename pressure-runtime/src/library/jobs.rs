@@ -5,6 +5,9 @@
 use super::*;
 use validation::Staged;
 mod access;
+mod pricing;
+pub(super) use pricing::preview;
+use pricing::visual;
 mod refresh;
 mod upload;
 mod validation;
@@ -72,44 +75,6 @@ pub(super) fn request(v: &V) -> R<bool> {
     Ok(paid)
 }
 
-pub(super) fn quote(v: &V, mut call: impl FnMut(&str, V) -> R<V>) -> R<V> {
-    if !matches!(v["operation"].as_str(), Some("video" | "image")) {
-        return Err("Visuals quote required".into());
-    }
-    let (tool, mut args) = create::payload(v, &Uuid::new_v4().to_string())?;
-    visuals::check(v, &call("visuals-models", json!({}))?)?;
-    args["dry_run"] = json!(true);
-    let data = call(tool, args)?;
-    if data["dry_run"] != true || !data["credits"].as_f64().is_some_and(|n| n >= 0.0) {
-        return Err("Missing Visuals price".into());
-    }
-    let item = &data["items"][0];
-    if data["items"].as_array().map(Vec::len) != Some(1) || !item.is_object() {
-        return Err("Expected one Visuals quote.".into());
-    }
-    Ok(json!({"ok":true,"credits":data["credits"],"resolution":item["resolution"].as_str().map(clean),
-        "takes":item["takes"].as_u64(),"speed":item["speed"].as_str().filter(|s| *s=="standard"),
-        "visuals_credits_remaining":data["visuals_credits_remaining"].as_f64(),"model_label":item["model_label"].as_str().map(clean),
-        "duration_s":item["duration_s"].as_f64()}))
-}
-
-fn visual(v: &V, args: V, mut call: impl FnMut(&str, V) -> R<V>) -> R<ResultData> {
-    let Ok(price) = quote(v, &mut call) else {
-        return Ok(ResultData::Failed("Could not verify the Visuals price. Nothing started."));
-    };
-    if price["credits"].as_f64() != v["video_credits"].as_f64() {
-        return Ok(ResultData::Failed("Visuals price changed. Review the new quote before creating."));
-    }
-    if let (Some(balance), Some(cost)) = (price["visuals_credits_remaining"].as_f64(), price["credits"].as_f64())
-        && balance < cost
-    {
-        return Ok(ResultData::Failed("Insufficient Visuals credits. Nothing started."));
-    }
-    let tool = if v["operation"] == "image" { "image-create" } else { "video-create" };
-    let data = call(tool, args)?;
-    Ok(ResultData::Visual(create::provider_id(&data["id"]).ok_or("Missing visual ID")?.into()))
-}
-
 fn created(data: &V) -> R<ResultData> {
     let mut ids = vec![];
     for key in ["audio_ids", "clip_ids", "clips", "songs", "items"] {
@@ -140,7 +105,7 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
             return upload::send(v, args, fetch, upload::put);
         }
         if matches!(tool, "image-create" | "video-create") {
-            return visual(v, args, fetch);
+            return visual(root, v, fetch);
         }
         let data = fetch(tool, args)?;
         if tool == "audio-stems-create" {

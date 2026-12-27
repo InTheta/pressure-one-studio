@@ -257,7 +257,7 @@ pub fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
         "studio_files" | "studio_takes" => files(),
         "suno_video_models" => visuals::models(v, &fetch("visuals-models", json!({}))?),
-        "generation_quote" => jobs::quote(v, fetch),
+        "generation_quote" => jobs::preview(&root, v, fetch),
         "generation_validate" => Ok(create::validate(v)),
         "studio_save_draft" | "studio_load_draft" | "studio_save_preset" | "studio_load_preset" => {
             create::local(&root, v)

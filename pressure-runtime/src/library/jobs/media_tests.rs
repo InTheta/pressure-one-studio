@@ -76,6 +76,19 @@ fn upload_binds_review_to_bytes_and_keeps_session_private() {
     assert!(!ready.to_string().contains("secret"));
 }
 
+fn video_price(cost: u64) -> V {
+    json!({"dry_run":true,"credits":cost,"items":[{"credits":cost,"task":"text_to_video","model":"fixture","duration_s":5,"takes":1}]})
+}
+
+fn video_read(tool: &str, args: V) -> R<V> {
+    match tool {
+        "visuals-models" => Ok(video_catalog()),
+        "account-me" => Ok(json!({"id":"owner"})),
+        "video-create" if args["dry_run"] == true => Ok(video_price(20)),
+        _ => panic!("Unexpected write"),
+    }
+}
+
 #[test]
 fn video_quotes_before_creation_and_refreshes_without_resubmission() {
     let root = tempfile::tempdir().unwrap();
@@ -83,12 +96,16 @@ fn video_quotes_before_creation_and_refreshes_without_resubmission() {
     let mut v = json!({"provider":"suno","operation":"video","suno":{"prompt":"Rain","duration_s":5},
         "confirmed":true});
     assert!(request(&v).is_err());
-    v["video_credits"] = json!(20);
+    v["id"] = json!(j.id);
+    v["video_credits"] = preview(root.path(), &v, video_read).unwrap()["credits"].clone();
     let (_, args) = create::payload(&v, &j.id).unwrap();
     let mut calls = 0;
     let job = j
         .submit(&v, || {
-            visual(&v, args.clone(), |tool, a| {
+            visual(root.path(), &v, |tool, a| {
+                if tool == "account-me" {
+                    return video_read(tool, a);
+                }
                 if tool == "visuals-models" {
                     return Ok(video_catalog());
                 }
@@ -98,7 +115,7 @@ fn video_quotes_before_creation_and_refreshes_without_resubmission() {
                 if calls == 1 {
                     assert_eq!(a["dry_run"], true);
                     assert_ne!(a["idempotency_key"], j.id);
-                    Ok(json!({"dry_run":true,"credits":20,"items":[{"duration_s":5}]}))
+                    Ok(video_price(20))
                 } else {
                     assert_eq!(a, args);
                     Ok(json!({"id":"gen_abc","status":"processing","assets":[]}))
@@ -120,14 +137,20 @@ fn video_quotes_before_creation_and_refreshes_without_resubmission() {
     assert_eq!(ready["suno_url"], "https://suno.com/video/abc");
     assert!(!ready.to_string().contains("secret"));
     assert_eq!(refresh::poll(&j, |_, _| panic!("already ready")).unwrap(), ready);
-    let changed = journal(root.path())
+    let second = journal(root.path());
+    v["id"] = json!(second.id);
+    preview(root.path(), &v, video_read).unwrap();
+    let changed = second
         .submit(&v, || {
-            visual(&v, args, |tool, a| {
+            visual(root.path(), &v, |tool, a| {
+                if tool == "account-me" {
+                    return video_read(tool, a);
+                }
                 if tool == "visuals-models" {
                     return Ok(video_catalog());
                 }
                 assert_eq!(a["dry_run"], true);
-                Ok(json!({"dry_run":true,"credits":21,"items":[{"duration_s":5}]}))
+                Ok(video_price(21))
             })
         })
         .unwrap();
@@ -211,6 +234,9 @@ fn image_review_access_receipts_and_multiple_ready_takes() {
     assert!(access::check(tool, &args, &v, |_, _| Ok(json!({"tools":["image-create"]}))).is_none());
     let mut prices = 0;
     let mut fake = |name: &str, a: V| -> R<V> {
+        if name == "account-me" {
+            return Ok(json!({"profile":{"handle":"fixture"}}));
+        }
         if name == "visuals-models" {
             return Ok(catalog.clone());
         }
@@ -219,15 +245,18 @@ fn image_review_access_receipts_and_multiple_ready_takes() {
             prices += 1;
             assert_ne!(a["idempotency_key"], j.id);
             assert_eq!(a["aspect"], "1:1");
-            return Ok(json!({"dry_run":true,"credits":8,"items":[{"model_label":"Example","takes":2}]}));
+            return Ok(
+                json!({"dry_run":true,"credits":8,"items":[{"model":"still","model_label":"Example","takes":2,"credits":8,"task":"text_to_image"}]}),
+            );
         }
         assert_eq!(a, args);
         Ok(json!({"id":"gen_image","url":"secret"}))
     };
-    let review = quote(&v, &mut fake).unwrap();
+    v["id"] = json!(j.id);
+    let review = preview(root.path(), &v, &mut fake).unwrap();
     assert_eq!(review["takes"], 2);
     v["video_credits"] = review["credits"].clone();
-    let job = j.submit(&v, || visual(&v, args.clone(), &mut fake)).unwrap();
+    let job = j.submit(&v, || visual(root.path(), &v, &mut fake)).unwrap();
     assert_eq!(prices, 2);
     assert_eq!(job["state"], "submitted");
     assert_eq!(j.submit(&v, || panic!("duplicate image")).unwrap(), job);
@@ -248,7 +277,8 @@ fn image_review_access_receipts_and_multiple_ready_takes() {
 
 #[test]
 fn visual_choices_are_checked_before_pricing_and_preserved() {
-    let mut v = json!({"provider":"suno","operation":"video"});
+    let root = tempfile::tempdir().unwrap();
+    let mut v = json!({"provider":"suno","operation":"video","id":Uuid::new_v4().to_string()});
     for fields in [
         json!({"first_frame_asset_id":"start","last_frame_asset_id":"end","song_id":Uuid::new_v4().to_string(),
             "song_start_s":1.5,"lip_sync":false,"duration_s":5.0,"resolution":"b","speed":"standard","aspect":"9:16"}),
@@ -258,7 +288,10 @@ fn visual_choices_are_checked_before_pricing_and_preserved() {
         v["suno"] = fields;
         v["suno"]["model"] = json!("fixture");
         v["suno"]["prompt"] = json!("Test");
-        quote(&v, |tool, mut args| {
+        preview(root.path(), &v, |tool, mut args| {
+            if tool == "account-me" {
+                return video_read(tool, args);
+            }
             if tool == "visuals-models" {
                 return Ok(video_catalog());
             }
@@ -267,7 +300,7 @@ fn visual_choices_are_checked_before_pricing_and_preserved() {
             args.as_object_mut().unwrap().remove("dry_run");
             args.as_object_mut().unwrap().remove("idempotency_key");
             assert_eq!(args, v["suno"]);
-            Ok(json!({"dry_run":true,"credits":10,"items":[{"takes":1}]}))
+            Ok(video_price(10))
         })
         .unwrap();
     }
@@ -291,7 +324,7 @@ fn visual_choices_are_checked_before_pricing_and_preserved() {
         catalog["models"][0]["standard_discount_percent"] = V::Null;
         catalog["models"][0]["audio"] = json!("not_supported");
         assert!(
-            quote(&v, |tool, _| {
+            preview(root.path(), &v, |tool, _| {
                 assert_eq!(tool, "visuals-models");
                 Ok(catalog.clone())
             })
@@ -315,15 +348,54 @@ fn visual_choices_are_checked_before_pricing_and_preserved() {
 
 #[test]
 fn a_known_visual_shortfall_stops_after_dry_run() {
-    let v = json!({"provider":"suno","operation":"video","confirmed":true,"video_credits":5,"suno":{"prompt":"Fog"}});
-    let (_, args) = create::payload(&v, "job").unwrap();
-    let result = visual(&v, args, |tool, args| {
-        if tool == "visuals-models" {
-            return Ok(video_catalog());
+    let root = tempfile::tempdir().unwrap();
+    let v = json!({"id":Uuid::new_v4().to_string(),"provider":"suno","operation":"video","confirmed":true,"video_credits":20,"suno":{"prompt":"Fog"}});
+    preview(root.path(), &v, video_read).unwrap();
+    let result = visual(root.path(), &v, |tool, args| {
+        let mut data = video_read(tool, args)?;
+        if tool == "video-create" {
+            data["visuals_credits_remaining"] = json!(19);
         }
-        assert_eq!(args["dry_run"], true);
-        Ok(json!({"dry_run":true,"credits":5,"visuals_credits_remaining":4,"items":[{"takes":1}]}))
+        Ok(data)
     })
     .unwrap();
     assert!(matches!(result, ResultData::Failed("Insufficient Visuals credits. Nothing started.")));
+}
+
+#[test]
+fn same_price_cannot_authorize_a_different_account_model_take_or_request() {
+    let root = tempfile::tempdir().unwrap();
+    let v = json!({"id":Uuid::new_v4().to_string(),"provider":"suno","operation":"video","confirmed":true,"video_credits":20,"suno":{"prompt":"Fog"}});
+    assert!(matches!(visual(root.path(), &v, |_, _| panic!()).unwrap(), ResultData::Failed(_)));
+    let review = preview(root.path(), &v, video_read).unwrap();
+    assert!(!review.to_string().contains("owner"));
+    let receipt = root.path().join("VisualQuotes").join(format!("{}.quote", uid(&v["id"]).unwrap()));
+    assert_eq!(fs::metadata(&receipt).unwrap().len(), 32);
+    let mut unrelated = v.clone();
+    unrelated["id"] = json!(Uuid::new_v4().to_string());
+    assert!(matches!(visual(root.path(), &unrelated, |_, _| panic!()).unwrap(), ResultData::Failed(_)));
+    for (name, path, value) in [
+        ("account-me", "/id", json!("other")),
+        ("account-me", "/id", V::Null),
+        ("video-create", "/items/0/model", json!("replacement")),
+        ("video-create", "/items/0/takes", json!(2)),
+        ("video-create", "/items/0/duration_s", json!(10)),
+        ("video-create", "/items/0/credits", json!(21)),
+        ("video-create", "/items/0/credits", V::Null),
+    ] {
+        let result = visual(root.path(), &v, |tool, args| {
+            let mut data = video_read(tool, args)?;
+            if tool == name {
+                *data.pointer_mut(path).unwrap() = value.clone();
+            }
+            Ok(data)
+        })
+        .unwrap();
+        assert!(matches!(result, ResultData::Failed(_)), "{path}");
+    }
+    let mut changed = v.clone();
+    changed["suno"]["prompt"] = json!("Different");
+    assert!(matches!(visual(root.path(), &changed, video_read).unwrap(), ResultData::Failed(_)));
+    fs::write(&receipt, b"bad").unwrap();
+    assert!(matches!(visual(root.path(), &v, |_, _| panic!()).unwrap(), ResultData::Failed(_)));
 }
