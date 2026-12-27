@@ -36,7 +36,7 @@ fn reference_order_and_explicit_zero_are_bound_to_the_review() {
     let mut studio = project();
     let mut request = json!({
         "provider":"suno","mode":"simple",
-        "suno":{"description":"Rework the ending","reference_audio_ids":[FIRST,SECOND],
+        "suno":{"description":"Rework the ending","reference_audio_ids":[FIRST,SECOND],"voice_id":"voice-1",
             "controls":{"audio_influence":0.0,"style_influence":1.0,"weirdness":0.37,"variety":0}}
     });
     assert_eq!(edit(&mut studio, &request), request);
@@ -65,7 +65,7 @@ fn moving_the_native_slider_changes_only_its_fraction_and_invalidates_review() {
     let request = edit(
         &mut studio,
         &json!({
-            "provider":"suno","suno":{"description":"Rework this section","reference_audio_ids":[FIRST],
+            "provider":"suno","suno":{"description":"Rework this section","reference_audio_ids":[FIRST],"voice_id":"voice-1",
                 "controls":{"weirdness":0.0,"style_influence":0.33,"audio_influence":1.0,"variety":4}}
         }),
     );

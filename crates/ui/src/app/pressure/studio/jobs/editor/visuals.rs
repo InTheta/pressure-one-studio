@@ -1,20 +1,12 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Visual drafts use existing Suno assets. The worker checks its catalog again before quoting.
-use super::super::cards::{chip, model_picker, switch};
+use super::super::cards::{Glyph, Hit, chip, model_picker, section, switch};
 use super::super::panel::action;
 use super::media::{optional_flag, options};
-use super::settings::{field, has, number};
+use super::settings::{field, forget, has, number};
 use super::song::Form;
 use super::*;
-
-fn forget(v: &mut Value, keys: &[&str]) {
-    if let Some(obj) = v.as_object_mut() {
-        for key in keys {
-            obj.remove(*key);
-        }
-    }
-}
 
 fn choices(ui: &mut Ui, v: &mut Value, model: &Value, key: &str, label: &str) {
     let list: Vec<_> = model[format!("{key}s")].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -118,8 +110,8 @@ fn sources(ui: &mut Ui, v: &mut Value, model: &Value, refs: &mut String) {
 
 impl Editor {
     pub(super) fn visuals(&mut self, ui: &mut Ui, catalog: &Value, f: &mut Form<'_>) -> Option<&'static str> {
-        let kind = self.operation.as_str();
-        let image = kind == "image";
+        let image = self.operation == "image";
+        let kind = if image { "image" } else { "video" };
         let pick = switch(ui, "Visuals", &[("Image", "image"), ("Video", "video")], kind);
         let v = &mut self.settings;
         let rows: Vec<_> = catalog["models"]
@@ -170,16 +162,29 @@ impl Editor {
             }
             self.visual_refs.clear();
         }
-        field(ui, v, "prompt", if image { "Describe the image" } else { "Scene, movement and camera" }, 4);
+        let label = if image { "Describe the image" } else { "Scene, movement and camera" };
+        self.words_card(ui, f, (kind, "prompt", "Prompt", label), 4);
+        let v = &mut self.settings;
         if let Some(m) = rows.iter().find(|m| m["id"] == *v.get("model").unwrap_or(&catalog["defaults"][task])) {
             if let Some(hint) = m["guidance"].as_str() {
                 ui.small(hint);
             }
             if !image {
                 sources(ui, v, m, &mut self.visual_refs);
-                video_options(ui, v, m);
             }
-            choices(ui, v, m, "aspect", "Aspect ratio");
+            const KEYS: [&str; 6] = ["resolution", "duration_s", "speed", "song_start_s", "lip_sync", "aspect"];
+            let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
+            let hit = section(ui, "More options", f.layout.open("visual-options"), &tools, |ui| {
+                if !image {
+                    video_options(ui, v, m);
+                }
+                choices(ui, v, m, "aspect", "Aspect ratio");
+            });
+            match hit {
+                Some(Hit::Fold) => f.layout.flip("visual-options"),
+                Some(Hit::Tool(_)) => forget(v, &KEYS),
+                None => (),
+            }
             if let Some(size) = m["output_size"].as_str() {
                 ui.small(size);
             }

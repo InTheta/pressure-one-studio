@@ -1,9 +1,9 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Non-song requests and the local upload source selector.
-use super::super::cards::{chip, picker, switch};
+use super::super::cards::{Glyph, Hit, chip, picker, section, switch};
 use super::super::panel::action;
-use super::settings::{field, flag, number};
+use super::settings::{amount, duration, field_for, forget, line, pick, vocal_gender};
 use super::song::Form;
 use super::*;
 
@@ -46,7 +46,7 @@ pub(super) fn optional_flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) 
 
 impl Editor {
     pub(super) fn upload(&mut self, ui: &mut Ui, takes: &BTreeMap<Take, Vec<TakeFile>>) {
-        ui.small("Local WAV or MP3 · paste a full path");
+        ui.small("Drop a WAV or MP3 here, browse or paste a path");
         let edit = text_input(
             ui,
             egui::TextEdit::singleline(&mut self.source).desired_width(ui.available_width()).char_limit(4096),
@@ -86,32 +86,50 @@ impl Editor {
                 }
             });
         }
-        field(ui, &mut self.settings, "title", "Title", 1);
+        line(ui, &mut self.settings, "title", "Title");
         ui.small("Submit only audio you have permission to share with Suno.");
     }
 
+    /// Simple lets Suno write the words. Advanced speaks a script in a described tone.
     pub(super) fn speech(&mut self, ui: &mut Ui, f: &mut Form) {
+        let modes = [("Simple", true), ("Advanced", false)];
+        if let Some(generated) = switch(ui, "Speech", &modes, self.spoken_prompt) {
+            self.spoken_prompt = generated;
+            std::mem::swap(&mut self.settings, &mut self.alternate_speech);
+        }
+        if self.spoken_prompt {
+            self.words_card(ui, f, ("speech", "prompt", "Prompt", "Describe what the speaker should say"), 4);
+        } else {
+            self.words_card(ui, f, ("speech", "script", "Script", "Read word for word"), 6);
+            self.words_card(ui, f, ("speech", "style", "Tone", "Tone, pacing, mood and setting"), 3);
+        }
         let v = &mut self.settings;
+        const KEYS: [&str; 6] =
+            ["negative_style", "vocal_gender", "backing_music", "duration", "duration_guidance", "duration_strict"];
+        let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
+        let hit = section(ui, "Advanced", f.layout.open("speech-options"), &tools, |ui| {
+            if !self.spoken_prompt {
+                line(ui, &mut self.settings, "negative_style", "Excluded styles");
+            }
+            vocal_gender(ui, &mut self.settings);
+            let music = [("Off", Value::Null), ("On", json!(true))];
+            pick(ui, &mut self.settings, "backing_music", "Background music", &music);
+            duration(ui, &mut self.settings, None);
+            self.details(ui);
+        });
+        match hit {
+            Some(Hit::Fold) => f.layout.flip("speech-options"),
+            Some(Hit::Tool(_)) => forget(&mut self.settings, &KEYS),
+            None => (),
+        }
+        let voice = self.named("voice_id");
         ui.horizontal_wrapped(|ui| {
-            for (label, generated) in [("Script", false), ("Prompt", true)] {
-                let tab = chip(ui, label, label, self.spoken_prompt == generated);
-                show_focus(ui, &tab);
-                if tab.clicked() && self.spoken_prompt != generated {
-                    self.spoken_prompt = generated;
-                    std::mem::swap(v, &mut self.alternate_speech);
+            if let Some(name) = voice {
+                ui.label(format!("Voice · {name}"));
+                if action(ui, "Remove voice", None) {
+                    forget(&mut self.settings, &["voice_id"]);
                 }
             }
-        });
-        if self.spoken_prompt {
-            field(ui, v, "prompt", "Describe what the speaker should say", 4);
-        } else {
-            field(ui, v, "script", "Read verbatim", 6);
-            field(ui, v, "style", "Delivery and tone", 2);
-            field(ui, v, "negative_style", "Excluded styles", 1);
-        }
-        field(ui, v, "title", "Title", 1);
-        flag(ui, v, "backing_music", "Backing music");
-        ui.horizontal_wrapped(|ui| {
             for (words, collection) in [("My voices", "own"), ("Loved voices", "loved")] {
                 if action(ui, words, f.unlisted("voices-list")) {
                     f.library(json!({"action":"voices","collection":collection}));
@@ -119,43 +137,74 @@ impl Editor {
             }
         });
         f.close_picker |= self.chooser(ui, f, &["voices"]);
-        self.workspace(ui, f);
-        self.details(ui, None);
+        self.save_card(ui, f);
     }
 
-    pub(super) fn sounds(&mut self, ui: &mut Ui, project: Option<&Context>) {
+    /// A card with one text field and the button that empties it.
+    pub(super) fn words_card(
+        &mut self,
+        ui: &mut Ui,
+        f: &mut Form,
+        (operation, key, title, label): (&str, &'static str, &str, &str),
+        rows: usize,
+    ) {
         let v = &mut self.settings;
+        let clear = format!("Clear {}", title.to_lowercase());
+        let tools = [(Glyph::Clear, clear.as_str(), v[key].is_string())];
+        match section(ui, title, f.layout.open(key), &tools, |ui| field_for(ui, v, operation, key, label, rows)) {
+            Some(Hit::Fold) => f.layout.flip(key),
+            Some(Hit::Tool(_)) => forget(v, &[key]),
+            None => (),
+        }
+    }
+
+    pub(super) fn sounds(&mut self, ui: &mut Ui, f: &mut Form) {
         ui.small("Makes one short sound or loop from text. Needs Suno Pro or Premier.");
         ui.small("It does not hear your project and is not a stem of it. Set the tempo and key to match.");
-        field(ui, v, "description", "Sound effect or loop", 3);
-        field(ui, v, "title", "Title", 1);
-        flag(ui, v, "loop", "Seamless loop");
-        if let Some(project) = project {
-            let (tempo, key) = (project.tempo(), project.key());
-            let words: Vec<_> = tempo.map(|bpm| format!("{bpm} BPM")).into_iter().chain(key.clone()).collect();
-            let same = tempo.is_none_or(|bpm| v["tempo"] == bpm) && key.as_ref().is_none_or(|key| v["key"] == **key);
-            if !same && action(ui, &format!("Match project · {}", words.join(" · ")), None) {
-                if let Some(bpm) = tempo {
-                    v["tempo"] = json!(bpm);
-                }
-                if let Some(key) = key {
-                    v["key"] = json!(key);
-                }
+        self.words_card(ui, f, ("sounds", "description", "Sound", "Describe the sound you want"), 3);
+        let v = &mut self.settings;
+        const KEYS: [&str; 3] = ["loop", "tempo", "key"];
+        let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
+        let project = f.project;
+        let hit = section(ui, "Advanced options", f.layout.open("sound-options"), &tools, |ui| {
+            sound_options(ui, v, project);
+        });
+        match hit {
+            Some(Hit::Fold) => f.layout.flip("sound-options"),
+            Some(Hit::Tool(_)) => forget(v, &KEYS),
+            None => (),
+        }
+        line(ui, v, "title", "Title");
+    }
+}
+
+fn sound_options(ui: &mut Ui, v: &mut Value, project: Option<&Context>) {
+    pick(ui, v, "loop", "Type", &[("One-shot", Value::Null), ("Loop", json!(true))]);
+    if let Some(project) = project {
+        let (tempo, key) = (project.tempo(), project.key());
+        let words: Vec<_> = tempo.map(|bpm| format!("{bpm} BPM")).into_iter().chain(key.clone()).collect();
+        let same = tempo.is_none_or(|bpm| v["tempo"] == bpm) && key.as_ref().is_none_or(|key| v["key"] == **key);
+        if !same && action(ui, &format!("Match project · {}", words.join(" · ")), None) {
+            if let Some(bpm) = tempo {
+                v["tempo"] = json!(bpm);
+            }
+            if let Some(key) = key {
+                v["key"] = json!(key);
             }
         }
-        number(ui, v, "tempo", "Tempo (BPM)", 1., 300., 1.);
-        let roots = suhina_engine::model::ROOT_NAMES;
-        let keys: Vec<_> = roots.iter().flat_map(|root| [(*root).to_owned(), format!("{root}m")]).collect();
-        let items: Vec<_> = std::iter::once("Any key").chain(keys.iter().map(String::as_str)).collect();
-        let face = v["key"].as_str().unwrap_or("Any key").to_owned();
-        let at = items.iter().position(|key| *key == face);
-        let width = ui.available_width().min(140.);
-        if let Some(index) = picker(ui, ("Key", &face, &face), width, "m marks a minor key", &items, at) {
-            if let Some(key) = index.checked_sub(1).and_then(|i| keys.get(i)) {
-                v["key"] = json!(key);
-            } else if let Some(o) = v.as_object_mut() {
-                o.remove("key");
-            }
+    }
+    amount(ui, v, ("tempo", "BPM", ""), (1., 300.), project.and_then(Context::tempo).unwrap_or(120));
+    let roots = suhina_engine::model::ROOT_NAMES;
+    let keys: Vec<_> = roots.iter().flat_map(|root| [(*root).to_owned(), format!("{root}m")]).collect();
+    let items: Vec<_> = std::iter::once("Any key").chain(keys.iter().map(String::as_str)).collect();
+    let face = v["key"].as_str().unwrap_or("Any key").to_owned();
+    let at = items.iter().position(|key| *key == face);
+    let width = ui.available_width().min(140.);
+    if let Some(index) = picker(ui, ("Key", &face, &face), width, "m marks a minor key", &items, at) {
+        if let Some(key) = index.checked_sub(1).and_then(|i| keys.get(i)) {
+            v["key"] = json!(key);
+        } else if let Some(o) = v.as_object_mut() {
+            o.remove("key");
         }
     }
 }

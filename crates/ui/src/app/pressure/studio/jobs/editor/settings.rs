@@ -1,12 +1,33 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Suno options. Only explicit values enter the request, including numeric zero.
+use super::super::cards::switch;
 use super::super::panel::action;
-use super::media::{optional_flag, options};
+use super::media::optional_flag;
 use super::song::Form;
 use super::*;
+use crate::kit::{controls, element::warning_ink};
+
+/// How many characters Suno takes for `key`, from its tool declarations.
+fn limit(operation: &str, v: &Value, key: &str) -> usize {
+    match (operation, key) {
+        ("speech", "prompt") if v["backing_music"] == true => 2887,
+        ("speech", "prompt") => 2947,
+        ("sounds", "description") => 500,
+        (_, "title") => 256,
+        (_, "style" | "negative_style") => 1000,
+        (_, "description") => 3000,
+        (_, "lyrics" | "script") => 5000,
+        _ => 10000,
+    }
+}
 
 pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: usize) {
+    field_for(ui, v, "", key, label, rows);
+}
+
+/// [`field`] where `operation` has a limit of its own for `key`.
+pub(super) fn field_for(ui: &mut Ui, v: &mut Value, operation: &str, key: &str, label: &str, rows: usize) {
     let mut text = v[key].as_str().unwrap_or_default().to_owned();
     ui.small(label);
     let edit = if rows > 1 {
@@ -18,11 +39,12 @@ pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: us
         "lyrics" => "[Verse]\nType or paste your lyrics\n\n[Chorus]\nPut section names in brackets",
         "style" => "Genre, tempo, instruments, mood…",
         "description" => "Describe the song, or a change to a reference song…",
-        "title" => "Song title (optional)",
+        "title" => "Optional",
+        "negative_style" => "Styles to leave out…",
+        "script" => "Write or paste your speech",
         _ => "",
     };
-    // A prompt field ends where the provider's does. Lyrics and scripts may be longer.
-    let limit = if matches!(key, "style" | "negative_style" | "description") { 4000 } else { 10000 };
+    let limit = limit(operation, v, key);
     let edit = edit.desired_width(ui.available_width()).char_limit(limit).hint_text(hint);
     let response = if rows > 1 { text_area(ui, edit) } else { text_input(ui, edit) };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), label));
@@ -34,6 +56,105 @@ pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: us
         } else {
             v[key] = json!(text);
         }
+    }
+    let count = v[key].as_str().map_or(0, |text| text.chars().count());
+    if count > limit {
+        ui.colored_label(warning_ink(), format!("{count} of {limit} characters. Shorten this text."));
+    } else if count * 5 > limit * 4 {
+        ui.small(format!("{count} / {limit}"));
+    }
+}
+
+pub(super) fn forget(v: &mut Value, keys: &[&str]) {
+    if let Some(o) = v.as_object_mut() {
+        for key in keys {
+            o.remove(*key);
+        }
+    }
+}
+
+/// [`field`] on one line with a button of its own that empties it.
+pub(super) fn line(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
+    field(ui, v, key, label, 1);
+    if v[key].is_string() {
+        let clear = controls::button_named(ui, "Clear", &format!("Clear {}", label.to_lowercase()));
+        show_focus(ui, &clear);
+        if clear.clicked() {
+            forget(v, &[key]);
+        }
+    }
+}
+
+/// A name with its choices at the end of the row, or under it when they do not fit.
+fn choose<T: Copy + PartialEq>(ui: &mut Ui, name: &str, options: &[(&str, T)], current: T) -> Option<T> {
+    ui.horizontal_wrapped(|ui| {
+        controls::text(ui, name);
+        let font = theme::ui_font(theme::TEXT_SMALL);
+        let width: f32 = options.iter().map(|(text, _)| widgets::text_width(ui, text, font.clone()) + 20.).sum();
+        if ui.available_size_before_wrap().x < width {
+            ui.end_row();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| switch(ui, name, options, current)).inner
+    })
+    .inner
+}
+
+/// Sets `key` to one of `options`. `Null` leaves it out of the request.
+pub(super) fn pick(ui: &mut Ui, v: &mut Value, key: &str, name: &str, options: &[(&str, Value)]) {
+    let off = v[key] == false && !options.iter().any(|(_, value)| *value == false);
+    let current = if off { &Value::Null } else { &v[key] };
+    let at = options.iter().position(|(_, value)| value == current).unwrap_or(usize::MAX);
+    let names: Vec<_> = options.iter().enumerate().map(|(index, (text, _))| (*text, index)).collect();
+    if let Some((_, value)) = choose(ui, name, &names, at).and_then(|index| options.get(index)) {
+        if value.is_null() {
+            forget(v, &[key]);
+        } else {
+            v[key] = value.clone();
+        }
+    }
+}
+
+/// A whole number that Suno chooses until it is set to Custom, which begins at `start`.
+pub(super) fn amount(
+    ui: &mut Ui,
+    v: &mut Value,
+    (key, name, unit): (&str, &str, &str),
+    (min, max): (f64, f64),
+    start: u64,
+) {
+    if let Some(custom) = choose(ui, name, &[("Auto", false), ("Custom", true)], v[key].is_number()) {
+        if custom {
+            v[key] = json!(start);
+        } else {
+            forget(v, &[key]);
+        }
+    }
+    let Some(mut value) = v[key].as_f64() else { return };
+    let drag = egui::DragValue::new(&mut value).speed(1.).range(min..=max).max_decimals(0).suffix(unit);
+    let field = widgets::number_input(ui, None, drag);
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, ui.is_enabled(), format!("{name} value")));
+    if field.changed() && value.is_finite() {
+        v[key] = json!(value.round().clamp(min, max) as u64);
+    }
+}
+
+pub(super) fn vocal_gender(ui: &mut Ui, v: &mut Value) {
+    let genders = [("Auto", Value::Null), ("Male", json!("male")), ("Female", json!("female"))];
+    pick(ui, v, "vocal_gender", "Vocal gender", &genders);
+    if v["vocal_gender"].is_string() && v["voice_id"].is_string() {
+        ui.small("The chosen voice decides this.");
+    }
+}
+
+/// How long the result should be, with the length of the project's selection on offer.
+pub(super) fn duration(ui: &mut Ui, v: &mut Value, project: Option<&Context>) {
+    let seconds = project.and_then(Context::seconds);
+    amount(ui, v, ("duration", "Duration", " s"), (15., 360.), seconds.unwrap_or(60));
+    if let Some(seconds) = seconds
+        && v["duration"] != seconds
+        && action(ui, &format!("Use selection length · {seconds} s"), None)
+    {
+        v["duration"] = json!(seconds);
     }
 }
 
@@ -155,36 +276,22 @@ impl Editor {
     }
 
     /// The settings most songs leave alone, IDs from elsewhere among them.
-    pub(super) fn detail_fields(&mut self, ui: &mut Ui, project: Option<&Context>) {
+    pub(super) fn detail_fields(&mut self, ui: &mut Ui) {
         let op = self.operation.as_str();
         let v = &mut self.settings;
-        number(ui, v, "duration", "Duration (15–360 s)", 15., 360., 1.);
-        if let Some(seconds) = project.and_then(Context::seconds)
-            && v["duration"] != seconds
-            && action(ui, &format!("Use selection length · {seconds} s"), None)
-        {
-            v["duration"] = json!(seconds);
-        }
-        if op.is_empty() || op == "speech" {
-            if v["duration"].is_number() {
-                optional_flag(ui, v, "duration_guidance", "Duration guidance");
-                optional_flag(ui, v, "duration_strict", "Strict duration");
-            } else if let Some(obj) = v.as_object_mut() {
-                obj.remove("duration_guidance");
-                obj.remove("duration_strict");
-            }
-            options(ui, v, "vocal_gender", "Vocal gender", &["male", "female"]);
+        if (op.is_empty() || op == "speech") && v["duration"].is_number() {
+            optional_flag(ui, v, "duration_guidance", "Fit written words to the duration");
+            optional_flag(ui, v, "duration_strict", "Never run longer");
         }
         if op != "speech" {
-            flag(ui, v, "max_mode", "Max mode · extra credits");
             // An ID from elsewhere, for an account that lists none.
             field(ui, v, "model", "Model ID", 1);
             named_id(ui, v, &self.names, "custom_model_id", "Custom model");
             if v["model"].is_string() && v["custom_model_id"].is_string() {
-                ui.colored_label(crate::kit::element::warning_ink(), "Keep one of the two models.");
+                ui.colored_label(warning_ink(), "Keep one of the two models.");
             }
         }
-        if op.is_empty() {
+        if op.is_empty() && !self.custom {
             field(ui, v, "midi_upload_id", "MIDI upload ID", 1);
         }
         if op != "mashup" {
@@ -197,12 +304,21 @@ impl Editor {
 impl Studio {
     pub(in crate::app::pressure::studio::jobs) fn unsupported(&self) -> Option<&'static str> {
         let account = &self.jobs.account;
-        if !self.jobs.suno || !account.is_object() {
+        if !self.jobs.suno {
             return None;
         }
         let e = &self.jobs.editor;
+        let used = |key: &str| e.settings.get(key).is_some() && !e.parked(key);
+        if e.settings.as_object().into_iter().flatten().any(|(key, value)| {
+            value.as_str().is_some_and(|s| s.chars().count() > limit(&e.operation, &e.settings, key)) && !e.parked(key)
+        }) {
+            return Some("Shorten the text that is longer than Suno takes.");
+        }
+        if !account.is_object() {
+            return None;
+        }
         let (tool, feature) = match e.operation.as_str() {
-            "upload" => ("audio-upload-create", ""),
+            "upload" => ("audio-upload-create", "audio.upload"),
             "full_song" => ("audio-full-song", "generate.extend"),
             "image" => ("image-create", ""),
             "video" => ("video-create", ""),
@@ -222,7 +338,8 @@ impl Studio {
                 "This Suno account does not offer this operation."
             });
         }
-        let advanced = (e.custom && e.settings.get("negative_style").is_some())
+        let advanced = used("negative_style")
+            || used("vocal_gender")
             || e.settings["controls"].as_object().is_some_and(|o| {
                 o.keys().any(|name| match name.as_str() {
                     "variety" => false,
@@ -244,7 +361,7 @@ impl Studio {
             ("midi_upload_id", "audio.midi", "MIDI input unavailable on this account."),
             ("voice_id", "voices", "Voice selection unavailable on this account."),
         ] {
-            if e.settings.get(key).is_some() && !has(account, "features", feature) {
+            if used(key) && !has(account, "features", feature) {
                 return Some(reason);
             }
         }
@@ -283,7 +400,7 @@ impl Studio {
                     pick = Some("");
                 }
             }
-            "sounds" => editor.sounds(ui, project),
+            "sounds" => editor.sounds(ui, &mut f),
             "speech" => editor.speech(ui, &mut f),
             "image" | "video" => {
                 pick = editor.visuals(ui, video_models, &mut f);
@@ -302,7 +419,7 @@ impl Studio {
             self.jobs.reveal = Some("suno");
         }
         if let Some(reason) = self.unsupported() {
-            ui.colored_label(crate::kit::element::warning_ink(), reason);
+            ui.colored_label(warning_ink(), reason);
         }
         if let Some((command, p)) = send {
             self.job_action(ui, command, p);

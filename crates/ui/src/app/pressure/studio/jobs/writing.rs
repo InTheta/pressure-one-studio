@@ -20,7 +20,12 @@ const WRITERS: [(&str, &str); 3] = [
 pub(super) struct Writing {
     /// The card whose drafting row is open.
     open: Option<&'static str>,
+    /// The card `brief` is for. The briefs of the other cards wait in `parked`.
+    card: &'static str,
     brief: String,
+    /// The brief as the form filled it in. It follows the form until the musician edits it.
+    filled: String,
+    parked: BTreeMap<&'static str, (String, String)>,
     field: String,
     suggestion: String,
     /// What the worker says it can write with. `Null` until it has been asked.
@@ -40,6 +45,46 @@ fn model_error(model: &str) -> Option<&'static str> {
         && model.bytes().all(plain)
         && model.split_once('/').is_some_and(|(vendor, name)| !vendor.is_empty() && !name.is_empty());
     (!valid).then_some("Enter an OpenRouter model ID such as vendor/model")
+}
+
+/// The start of `text`, at most `limit` characters, and whether some was left out.
+fn start(text: &str, limit: usize) -> (&str, bool) {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => (text.get(..end).unwrap_or_default().trim_end(), true),
+        None => (text, false),
+    }
+}
+
+/// A brief for `field` from what the same form says, and whether its text is there in full.
+/// Fields the other mode keeps are not read. Empty when the form says nothing yet.
+fn compose(field: &str, noun: &str, song: &Value) -> (String, bool) {
+    let text = |key: &str| song[key].as_str().map(str::trim).filter(|text| !text.is_empty());
+    let instrumental = field != "lyrics" && song["instrumental"] == true;
+    let (facts, limit): (&[(&str, &str, usize)], _) = match field {
+        "lyrics" => (&[("title", "Title", 120), ("style", "Style", 400), ("negative_style", "Avoid", 200)], 5000),
+        "style" => (&[("title", "Title", 120), ("negative_style", "Avoid", 200), ("lyrics", "Lyrics", 600)], 1000),
+        _ => (&[], 3000),
+    };
+    let mut lines: Vec<_> = facts
+        .iter()
+        .filter(|(key, ..)| !(instrumental && *key == "lyrics"))
+        .filter_map(|(key, name, most)| text(key).map(|text| format!("{name}: {}", start(text, *most).0)))
+        .collect();
+    if instrumental {
+        lines.push("Instrumental, no vocals.".into());
+    }
+    let current = text(field);
+    if lines.is_empty() && current.is_none() {
+        return (String::new(), true);
+    }
+    let task = if current.is_some() { "Improve the" } else { "Write the" };
+    lines.insert(0, format!("{task} {noun} of this song in at most {limit} characters."));
+    let mut brief = lines.join("\n");
+    let Some(current) = current else { return (brief, true) };
+    brief.push_str("\nCurrent text:\n");
+    let (kept, cut) = start(current, BRIEF.saturating_sub(brief.chars().count()));
+    brief.push_str(kept);
+    (brief, !cut)
 }
 
 /// What the drafting row asks its card to do.
@@ -76,7 +121,21 @@ impl Writing {
     }
 
     pub(super) fn toggle(&mut self, field: &'static str) {
-        self.open = if self.open == Some(field) { None } else { Some(field) };
+        if self.open == Some(field) {
+            self.open = None;
+        } else {
+            self.show(field);
+        }
+    }
+
+    /// Opens the row of `field` with the brief that belongs to it.
+    fn show(&mut self, field: &'static str) {
+        self.open = Some(field);
+        if self.card != field {
+            let next = self.parked.remove(field).unwrap_or_default();
+            let last = (std::mem::replace(&mut self.brief, next.0), std::mem::replace(&mut self.filled, next.1));
+            self.parked.insert(std::mem::replace(&mut self.card, field), last);
+        }
     }
 
     pub(super) fn is_open(&self, field: &str) -> bool {
@@ -106,12 +165,12 @@ impl Writing {
         p
     }
 
-    /// The drafting row of the card for `field` (`noun` in words), whose text is `current`.
+    /// The drafting row of the card for `field` (`noun` in words) in the form `song`.
     pub(super) fn panel(
         &mut self,
         ui: &mut Ui,
         (field, noun): (&'static str, &str),
-        current: &str,
+        song: &Value,
         project: Option<&Context>,
         busy: bool,
     ) -> Option<Ask> {
@@ -120,6 +179,12 @@ impl Writing {
         }
         ui.separator();
         let mut ask = None;
+        let current = song[field].as_str().unwrap_or_default();
+        let (form, whole) = compose(field, noun, song);
+        if self.brief == self.filled && self.filled != form {
+            self.brief.clone_from(&form);
+            self.filled.clone_from(&form);
+        }
         ui.horizontal_wrapped(|ui| {
             let names: Vec<_> = WRITERS.iter().map(|w| w.0).filter(|name| self.offered(name)).collect();
             let writer = self.writer();
@@ -154,7 +219,17 @@ impl Writing {
                 .hint_text("Theme, mood, language or instruments…"),
         );
         brief.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Writing brief"));
+        if self.brief == form && !whole {
+            ui.colored_label(
+                crate::kit::element::warning_ink(),
+                format!("Only the start of the {noun} fits in the request. Replace takes the place of all of it."),
+            );
+        }
         ui.horizontal_wrapped(|ui| {
+            if self.brief != form && !form.is_empty() && action(ui, "Fill from the form", None) {
+                self.brief.clone_from(&form);
+                self.filled.clone_from(&form);
+            }
             if let Some(project) = project {
                 let summary = project.summary();
                 let there = self.brief.contains(&summary);
@@ -247,7 +322,7 @@ impl Studio {
         }
         self.jobs.send(request)?;
         let w = &mut self.jobs.writing;
-        w.open = Some(field);
+        w.show(field);
         w.brief = brief.into();
         w.field = field.into();
         w.suggestion.clear();
@@ -305,6 +380,40 @@ mod tests {
         p["model"] = json!("me/tuned:v2");
         assert!(studio.request_writing(&p).is_err(), "a CLI writer takes no model");
         assert!(!studio.jobs.busy());
+    }
+
+    #[test]
+    fn a_brief_is_filled_from_the_fields_its_mode_uses() {
+        let song = json!({"title":"Harbor","style":"slow folk","negative_style":"brass","lyrics":"[Verse]\nRain",
+            "description":"private"});
+        let (lyrics, whole) = compose("lyrics", "lyrics", &song);
+        assert!(whole);
+        assert_eq!(
+            lyrics,
+            "Improve the lyrics of this song in at most 5000 characters.\nTitle: Harbor\nStyle: slow folk\n\
+             Avoid: brass\nCurrent text:\n[Verse]\nRain"
+        );
+        let (style, _) = compose("style", "style", &json!({"instrumental":true,"lyrics":"Kept","title":"Harbor"}));
+        assert!(style.starts_with("Write the style") && style.contains("no vocals") && !style.contains("Kept"));
+        let (description, _) = compose("description", "description", &song);
+        assert!(!description.contains("Harbor"), "Advanced fields stay out of Simple");
+        assert_eq!(compose("lyrics", "lyrics", &json!({"description":"private"})), (String::new(), true));
+        let (long, whole) = compose("lyrics", "lyrics", &json!({"lyrics":"é".repeat(3000)}));
+        assert!(!whole);
+        assert_eq!(long.chars().count(), BRIEF);
+    }
+
+    #[test]
+    fn each_card_keeps_a_brief_of_its_own() {
+        let mut w = Writing::default();
+        w.toggle("lyrics");
+        w.brief = "About rain".into();
+        w.toggle("style");
+        assert!(w.is_open("style") && w.brief.is_empty());
+        w.toggle("lyrics");
+        assert_eq!(w.brief, "About rain");
+        w.toggle("lyrics");
+        assert!(!w.is_open("lyrics"));
     }
 
     #[test]

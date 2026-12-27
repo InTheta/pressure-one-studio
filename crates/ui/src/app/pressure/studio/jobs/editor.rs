@@ -65,6 +65,11 @@ impl Editor {
         *self = next;
     }
 
+    #[cfg(test)]
+    pub(super) fn settings_for_test(&mut self) -> &mut Value {
+        &mut self.settings
+    }
+
     pub(super) fn set_upload_file(&mut self, path: &str) {
         self.switch("upload");
         self.source = path.into();
@@ -72,9 +77,26 @@ impl Editor {
 
     fn has_audio_source(&self) -> bool {
         if self.operation.is_empty() {
-            !self.custom && self.references.split(',').any(|id| !id.trim().is_empty())
+            // Suno compares a new song with its voice. Reference songs do not take this control.
+            self.settings["voice_id"].as_str().is_some_and(|id| !id.trim().is_empty())
         } else {
             matches!(self.operation.as_str(), "extend" | "cover" | "mashup") && !self.source.trim().is_empty()
+        }
+    }
+
+    /// Whether `key` stays in the form but not in the request, because the mode does not take it.
+    fn parked(&self, key: &str) -> bool {
+        let v = &self.settings;
+        let create = self.operation.is_empty();
+        let unsung = matches!(self.operation.as_str(), "" | "extend") && v["instrumental"] == true;
+        match key {
+            "description" | "reference_audio_ids" | "midi_upload_id" => create && self.custom,
+            "style" | "title" | "negative_style" => create && !self.custom,
+            "lyrics" => create && !self.custom || unsung,
+            // Suno refuses Max mode for a description alone.
+            "max_mode" => create && (!self.custom || !v["style"].is_string() && (unsung || !v["lyrics"].is_string())),
+            "duration_guidance" | "duration_strict" => !v["duration"].is_number(),
+            _ => false,
         }
     }
 
@@ -88,23 +110,16 @@ impl Editor {
                 "speech" | "image" | "video" | "sounds" => (),
                 _ => request["audio_id"] = json!(self.source),
             }
-        } else if let Some(o) = settings.as_object_mut() {
-            if self.custom {
-                o.remove("description");
-                o.remove("reference_audio_ids");
-            } else {
-                for key in ["lyrics", "style", "title", "negative_style"] {
-                    o.remove(key);
-                }
-                let ids: Vec<_> = self.references.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-                if !ids.is_empty() {
-                    o.insert("reference_audio_ids".into(), json!(ids));
-                }
+        } else if !self.custom {
+            let ids: Vec<_> = self.references.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+            if !ids.is_empty() {
+                settings["reference_audio_ids"] = json!(ids);
             }
         }
         // Project the active form without erasing values parked by a mode change.
         // Review, save and submit must agree even when the options card is folded.
         if let Some(o) = settings.as_object_mut() {
+            o.retain(|key, _| !self.parked(key));
             if !self.has_audio_source()
                 && let Some(controls) = o.get_mut("controls").and_then(Value::as_object_mut)
             {
@@ -112,15 +127,6 @@ impl Editor {
                 if controls.is_empty() {
                     o.remove("controls");
                 }
-            }
-            if !o.get("duration").is_some_and(Value::is_number) {
-                o.remove("duration_guidance");
-                o.remove("duration_strict");
-            }
-            if matches!(self.operation.as_str(), "" | "extend")
-                && o.get("instrumental").and_then(Value::as_bool) == Some(true)
-            {
-                o.remove("lyrics");
             }
         }
         request["suno"] = settings;
@@ -394,8 +400,62 @@ mod tests {
         assert_eq!(s.editor_request()["suno"], json!({"description":"Intro"}));
         assert!(s.unsupported().is_none());
         s.jobs.editor.references = "first".into();
+        assert!(s.unsupported().is_none(), "a reference song takes no Audio Influence");
+        s.jobs.editor.references.clear();
+        s.jobs.editor.settings["voice_id"] = json!("voice-1");
         assert!(s.unsupported().is_some());
         assert_eq!(s.editor_request()["suno"]["controls"], json!({"audio_influence":0.8}));
+    }
+
+    #[test]
+    fn a_request_holds_only_what_its_mode_takes() {
+        let mut s = Studio::default();
+        s.edit_draft(
+            &json!({"provider":"suno","mode":"custom","suno":{"max_mode":true,"instrumental":true,"lyrics":"One"}}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(s.editor_request()["suno"], json!({"instrumental":true}), "no style and no sung words");
+        s.jobs.editor.settings["style"] = json!("ambient");
+        s.jobs.editor.settings["midi_upload_id"] = json!("score");
+        assert_eq!(s.editor_request()["suno"], json!({"instrumental":true,"style":"ambient","max_mode":true}));
+        s.jobs.editor.custom = false;
+        assert_eq!(s.editor_request()["suno"], json!({"instrumental":true,"midi_upload_id":"score"}));
+        s.edit_draft(&json!({"provider":"suno","operation":"cover","audio_id":"a","suno":{"max_mode":true}}), false)
+            .unwrap();
+        assert_eq!(s.editor_request()["suno"], json!({"max_mode":true}), "a cover needs no words for it");
+    }
+
+    #[test]
+    fn text_longer_than_suno_takes_blocks_review_only_while_it_is_in_use() {
+        let mut s = Studio::default();
+        let long = "é".repeat(1001);
+        s.edit_draft(&json!({"provider":"suno","mode":"custom","suno":{"lyrics":"One","style":long}}), false).unwrap();
+        assert!(s.unsupported().is_some_and(|reason| reason.contains("Shorten")));
+        s.jobs.editor.custom = false;
+        assert!(s.unsupported().is_none());
+        s.jobs.editor.custom = true;
+        s.jobs.editor.settings["style"] = json!("é".repeat(1000));
+        assert!(s.unsupported().is_none());
+        for (operation, key, limit) in [("speech", "prompt", 2947), ("sounds", "description", 500)] {
+            for (length, blocked) in [(limit, false), (limit + 1, true)] {
+                let suno = json!({key:"a".repeat(length)});
+                s.edit_draft(&json!({"provider":"suno","operation":operation,"suno":suno}), false).unwrap();
+                assert_eq!(s.unsupported().is_some(), blocked, "{operation} {length}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_upload_needs_the_upload_feature_once_the_account_is_known() {
+        let mut s = Studio::default();
+        s.jobs.suno = true;
+        s.jobs.editor.set_upload_file("take.wav");
+        assert!(s.unsupported().is_none());
+        s.jobs.account = json!({"features":[],"tools":["audio-upload-create"]});
+        assert!(s.unsupported().is_some());
+        s.jobs.account["features"] = json!(["audio.upload"]);
+        assert!(s.unsupported().is_none());
     }
 
     #[test]

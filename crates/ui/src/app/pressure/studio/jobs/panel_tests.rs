@@ -213,16 +213,21 @@ fn a_draft_is_applied_only_by_its_button_and_invalidates_the_review() {
     h.state_mut().set_destination(Some((1, 1)), "Project");
     h.state_mut().draft_job(&json!({"provider":"suno","mode":"custom","suno":{"style":"folk"}})).unwrap();
     h.run();
-    h.get_by_label("Draft style…").click();
+    h.get_by_label("Improve style…").click();
     h.run();
     h.get_by_label("Draft with OpenRouter");
     assert!(h.query_by_label("Writing model ID").is_none(), "a worker that lists no models takes none");
-    assert!(h.get_by_label("Draft style with OpenRouter").accesskit_node().is_disabled());
+    assert!(!h.get_by_label("Draft style with OpenRouter").accesskit_node().is_disabled(), "the form filled the brief");
     h.state_mut().jobs.writing.observe(&json!({"writing":{"providers":["Codex","OpenRouter"],"models":true}}));
     h.run();
     from_menu(&mut h, "Draft with OpenRouter", "Codex");
     assert!(h.query_by_label("Writing model ID").is_none());
-    h.get_by_label("Add the current text to the brief").click();
+    h.get_by_label("Writing brief").click();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.key_press(egui::Key::Backspace);
+    h.run();
+    assert!(h.get_by_label("Draft style with Codex").accesskit_node().is_disabled());
+    h.get_by_label("Fill from the form").click();
     h.run();
     assert!(!h.get_by_label("Draft style with Codex").accesskit_node().is_disabled());
     assert!(h.state().jobs.current.is_some(), "a brief is not part of the song");
@@ -485,6 +490,9 @@ fn mode_switches_keep_words_and_toggles_but_only_review_active_inputs() {
     }});
     h.state_mut().edit_draft(&simple, false).unwrap();
     h.run();
+    let active = h.state().editor_request();
+    assert!(active["suno"].get("max_mode").is_none(), "Suno refuses it for a description alone");
+    assert_eq!(active["suno"]["controls"], json!({"variety":0}), "Audio Influence needs a voice");
     for label in ["Mode: Advanced", "Add Verse section", "Style: ambient"] {
         h.get_by_label(label).click();
         h.run();
@@ -507,10 +515,181 @@ fn mode_switches_keep_words_and_toggles_but_only_review_active_inputs() {
     h.get_by_label("Instrumental").click();
     h.run();
     assert_eq!(h.state().editor_request(), advanced);
-    for (label, expected) in [("Mode: Simple", &simple), ("Mode: Advanced", &advanced)] {
+    for (label, expected) in [("Mode: Simple", &active), ("Mode: Advanced", &advanced)] {
         h.get_by_label(label).click();
         h.run();
         assert_eq!(&h.state().editor_request(), expected);
     }
     assert!(!h.state().jobs.busy());
+}
+
+fn click(h: &mut Harness<'static, Studio>, label: &str) {
+    assert!(h.get_by_label(label).rect().right() <= 246., "{label}");
+    h.get_by_label(label).click();
+    h.run();
+}
+
+#[test]
+fn every_advanced_song_option_reaches_the_request_and_can_be_cleared() {
+    let mut h = panel(Value::Null);
+    h.state_mut().edit_draft(&json!({"provider":"suno","mode":"custom","suno":{"style":"folk"}}), false).unwrap();
+    h.run();
+    for (field, text) in [("Title", "Harbor"), ("Excluded styles", "brass")] {
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, field).click();
+        h.get_by_role_and_label(egui::accesskit::Role::TextInput, field).type_text(text);
+        h.run();
+    }
+    for label in ["Vocal gender: Female", "Duration: Custom", "Max mode: On"] {
+        click(&mut h, label);
+    }
+    assert_eq!(
+        h.state().editor_request()["suno"],
+        json!({"style":"folk","title":"Harbor","negative_style":"brass","vocal_gender":"female",
+            "duration":60,"max_mode":true})
+    );
+    click(&mut h, "Clear title");
+    click(&mut h, "Clear excluded styles");
+    assert!(h.query_by_label("Clear title").is_none());
+    click(&mut h, "Reset options");
+    assert_eq!(h.state().editor_request()["suno"], json!({"style":"folk"}));
+    click(&mut h, "Clear style");
+    click(&mut h, "Max mode: On");
+    assert_eq!(h.state().editor_request()["suno"], json!({}), "Max mode waits for lyrics or a style");
+    click(&mut h, "Mode: Simple");
+    for label in ["Title", "Excluded styles", "Max mode: On"] {
+        assert!(h.query_by_label(label).is_none(), "{label} is not part of Simple");
+    }
+    assert!(!h.state().jobs.busy());
+}
+
+#[test]
+fn writing_follows_the_form_until_the_brief_is_edited() {
+    let mut h = panel(Value::Null);
+    h.state_mut()
+        .edit_draft(&json!({"provider":"suno","mode":"custom","suno":{"title":"Harbor","style":"folk"}}), false)
+        .unwrap();
+    h.run();
+    click(&mut h, "Write lyrics…");
+    let brief = |h: &Harness<'static, Studio>| h.get_by_label("Writing brief").accesskit_node().value().unwrap();
+    assert!(brief(&h).contains("Title: Harbor") && brief(&h).contains("Style: folk"));
+    h.state_mut().jobs.editor.settings_for_test()["style"] = json!("slow waltz");
+    h.run();
+    assert!(brief(&h).contains("Style: slow waltz"));
+    h.get_by_label("Writing brief").click();
+    h.get_by_label("Writing brief").type_text(" Winter");
+    h.run();
+    h.state_mut().jobs.editor.settings_for_test()["style"] = json!("polka");
+    h.run();
+    assert!(brief(&h).contains("Winter") && !brief(&h).contains("polka"));
+    h.state_mut().jobs.writing.receive_for_test("lyrics", "[Verse]\nSalt");
+    h.run();
+    click(&mut h, "Replace lyrics");
+    assert_eq!(h.state().editor_request()["suno"]["lyrics"], "[Verse]\nSalt");
+    assert!(!h.state().jobs.busy(), "nothing was sent");
+}
+
+#[test]
+fn speech_options_are_the_ones_its_tool_takes() {
+    let mut h = panel(Value::Null);
+    let script = json!({"script":"Welcome.","style":"warm"});
+    h.state_mut().edit_draft(&json!({"provider":"suno","operation":"speech","suno":script}), false).unwrap();
+    h.run();
+    for label in ["Vocal gender: Male", "Background music: On"] {
+        click(&mut h, label);
+    }
+    let v = h.state().editor_request()["suno"].clone();
+    assert_eq!(v, json!({"script":"Welcome.","style":"warm","vocal_gender":"male","backing_music":true}));
+    // The tool declares no sliders, model or Max mode.
+    for label in ["Variety: Auto", "Weirdness: Auto", "Max mode: On", "Model Suno default"] {
+        assert!(h.query_by_label(label).is_none(), "{label}");
+    }
+    h.state_mut().jobs.account = json!({"features":[],"tools":["speech-create"]});
+    h.run();
+    assert!(h.state().unsupported().is_some(), "a vocal gender needs the advanced controls");
+    click(&mut h, "Reset options");
+    assert!(h.state().unsupported().is_none());
+    click(&mut h, "Clear tone");
+    assert_eq!(h.state().editor_request()["suno"], json!({"script":"Welcome."}));
+    click(&mut h, "Speech: Simple");
+    assert!(h.query_by_label("Clear script").is_none() && h.query_by_label("Excluded styles").is_none());
+    assert_eq!(h.state().editor_request()["suno"], json!({}));
+    click(&mut h, "Speech: Advanced");
+    assert_eq!(h.state().editor_request()["suno"], json!({"script":"Welcome."}));
+}
+
+#[test]
+fn sound_and_visual_options_are_reset_without_losing_the_words() {
+    let mut h = panel(Value::Null);
+    h.state_mut()
+        .edit_draft(&json!({"provider":"suno","operation":"sounds","suno":{"description":"Rain"}}), false)
+        .unwrap();
+    h.run();
+    for label in ["Type: Loop", "BPM: Custom"] {
+        click(&mut h, label);
+    }
+    assert_eq!(h.state().editor_request()["suno"], json!({"description":"Rain","loop":true,"tempo":120}));
+    click(&mut h, "Reset options");
+    assert_eq!(h.state().editor_request()["suno"], json!({"description":"Rain"}));
+    click(&mut h, "Clear sound");
+    assert_eq!(h.state().editor_request()["suno"], json!({}));
+    h.state_mut().jobs.video_models = json!({"defaults":{"text_to_video":"movie"},"models":[
+        {"id":"movie","label":"Motion","media_type":"video","tasks":["text_to_video"],
+         "durations":[5,10],"aspects":["9:16"],"audio":"not_supported"}]});
+    h.state_mut()
+        .edit_draft(
+            &json!({"provider":"suno","operation":"video","suno":{"prompt":"Rain","duration_s":10,"aspect":"9:16"}}),
+            false,
+        )
+        .unwrap();
+    h.run();
+    click(&mut h, "Reset options");
+    assert_eq!(h.state().editor_request()["suno"], json!({"prompt":"Rain"}));
+    click(&mut h, "Clear prompt");
+    assert_eq!(h.state().editor_request()["suno"], json!({}));
+}
+
+/// Pictures of the pages for a look by eye: `target/create-*.png`.
+#[test]
+#[ignore = "writes pictures, needs a graphics adapter"]
+fn create_pages_are_drawn_for_review() {
+    let catalog = json!({"defaults":{"text_to_video":"movie"},"models":[
+        {"id":"movie","label":"Motion","media_type":"video","tasks":["text_to_video","image_to_video"],
+         "durations":[5,10,15],"resolutions":["480p","720p"],"default_resolution":"480p",
+         "aspects":["9:16","16:9"],"audio":"optional"}]});
+    let pages = [
+        (
+            "songs",
+            json!({"provider":"suno","mode":"custom","suno":{"title":"Harbor","style":"slow folk",
+            "vocal_gender":"female","duration":90,"max_mode":true,"controls":{"variety":3}}}),
+        ),
+        ("speech", json!({"provider":"suno","operation":"speech","suno":{"script":"Welcome.","style":"warm"}})),
+        ("sounds", json!({"provider":"suno","operation":"sounds","suno":{"description":"Rain","tempo":120}})),
+        ("visuals", json!({"provider":"suno","operation":"video","suno":{"prompt":"Rain on glass"}})),
+    ];
+    for (name, request) in pages {
+        for (width, height) in [(246., 1500.), (420., 1300.), (1100., 700.)] {
+            let mut s = Studio::default();
+            s.jobs.video_models = catalog.clone();
+            s.edit_draft(&request, false).unwrap();
+            let mut h = Harness::builder()
+                .allow_missing_glyphs()
+                .with_size(egui::vec2(width, height))
+                .with_pixels_per_point(1.25)
+                .wgpu()
+                .build_ui_state(
+                    |ui, studio: &mut Studio| {
+                        let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+                        studio.job_panel(ui);
+                    },
+                    s,
+                );
+            crate::kit::theme::install(&h.ctx);
+            h.run_steps(4);
+            if name == "songs" && width > 400. {
+                h.get_by_label("Write lyrics…").click();
+                h.run_steps(4);
+            }
+            h.render().unwrap().save(format!("../../target/create-{name}-{width}.png")).unwrap();
+        }
+    }
 }

@@ -46,11 +46,14 @@ const AUDIO: Control = Control {
 const VARIETY: Control = Control {
     key: "variety",
     name: "Variety",
-    ends: ("Similar results", "Different results"),
+    ends: ("Style as written", "Style reimagined"),
     max: 4.,
     unit: "",
     rest: 2.,
 };
+
+/// Suno's names for the steps of Variety.
+const STEPS: [&str; 5] = ["Off", "Normal", "High", "Extra", "Max"];
 
 #[derive(Debug, PartialEq)]
 enum Change {
@@ -127,6 +130,11 @@ fn row(ui: &mut Ui, control: &Control, value: Option<f64>, reason: Option<&str>)
     ui.push_id(control.key, |ui| {
         ui.horizontal_wrapped(|ui| {
             crate::kit::controls::text(ui, control.name);
+            if control.unit.is_empty()
+                && let Some(step) = value.and_then(|value| STEPS.get(value as usize))
+            {
+                crate::kit::controls::note(ui, step);
+            }
             if ui.available_size_before_wrap().x < 106. {
                 ui.end_row();
             }
@@ -190,7 +198,7 @@ pub(super) fn influences(ui: &mut Ui, settings: &mut Value, granted: bool, sourc
         let reason = if share && !granted {
             Some("Not offered to this Suno account")
         } else if control.key == AUDIO.key && !source {
-            Some("Add audio or a reference song first")
+            Some("Choose a voice or rework a song")
         } else {
             None
         };

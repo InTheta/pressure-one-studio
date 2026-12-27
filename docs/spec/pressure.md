@@ -388,8 +388,9 @@ The cards fold, and stand in up to three columns where each has 310 points.
 | Voice | a voice listed by the account |
 | Inspo | reference songs, with a Simple description only |
 | Lyrics | section names, a count, and a warning for a bracket left open |
-| Styles | suggested terms, excluded styles, and what Suno says about a finished song |
-| More options | the sliders, then length, vocals, Max mode and IDs |
+| Styles | suggested terms, and what Suno says about a finished song |
+| More options | excluded styles, the sliders, vocal gender, duration, Max mode, then timing and IDs |
+| Title and workspace | the title, with Advanced only, and where Suno saves the result |
 
 Nothing outside the form enters a request. A control the last account check did not list is
 disabled with the reason. The plan's name decides nothing. An account that was not checked
@@ -409,7 +410,9 @@ acceptance, confirmation and submission. Editing the draft invalidates the revie
 
 **Sliders.** Weirdness, Style Influence and Audio Influence are fractions from 0 to 1, shown as
 percent. Variety is a whole step from 0 to 4. Each starts at Auto, which leaves it out of the
-request, and zero is a value of its own. Audio Influence needs a source or a reference song.
+request, and zero is a value of its own. Audio Influence needs a song that is
+reworked or, for a new song, a voice: Suno does not take it for a reference song alone. The steps of
+Variety are Off, Normal, High, Extra and Max.
 Left and Right move a slider by one, with Shift by ten, Home and End go to its ends, and Delete,
 a double-click or **Auto** gives it back to Suno. The value beside it can be typed.
 
@@ -418,9 +421,17 @@ tempo and key, and a selection of 15 to 360 seconds offers its length. A selecte
 comes before the project's. All of it is read from the project file. No audio is analyzed, and a
 detail joins a request only when it is clicked.
 
-**Drafts.** Each text card can ask Codex, Claude Code or OpenRouter for a draft. The worker says
+**What a mode takes.** Advanced sends no description, references or MIDI. Simple sends no lyrics,
+style, title, excluded styles or Max mode. What the other mode was given stays in the form. Text
+longer than Suno takes is counted and blocks the review. Each card has a button that empties it.
+
+**Speech** speaks a script in a tone, or writes the words from a prompt with Simple. Its tool takes
+no model, sliders or Max mode. **Sounds** takes a type, a tempo and a key.
+
+**Drafts.** The lyrics, style and description cards can ask Codex, Claude Code or OpenRouter for a draft. The worker says
 which it has. **Find Codex and Claude** asks it, without contacting a provider. OpenRouter also
-takes a model ID, a fine-tuned one included. The brief on screen is all that is sent. A draft
+takes a model ID, a fine-tuned one included. The brief on screen is all that is sent. It is
+filled from the title, styles and words of the same mode and follows them until it is edited. A draft
 replaces the field only with its Replace button.
 
 **Learn from a Suno song** reads a finished song in the account: its analysis, the words it

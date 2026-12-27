@@ -8,7 +8,7 @@ use super::super::cards::{
 use super::super::panel::action;
 use super::super::{insight, writing};
 use super::influence::influences;
-use super::settings::{field, flag, has, named_id, number};
+use super::settings::{duration, field, flag, forget, has, line, named_id, number, pick, vocal_gender};
 use super::*;
 use crate::kit::{
     controls::{disclosure, note},
@@ -125,7 +125,7 @@ impl Editor {
     }
 
     /// The name of the chosen `key` when it was picked from a list, its ID otherwise.
-    fn named(&self, key: &str) -> Option<String> {
+    pub(super) fn named(&self, key: &str) -> Option<String> {
         let id = self.settings[key].as_str().filter(|id| !id.is_empty())?;
         let name = self.names.get(key).filter(|(known, name)| known == id && !name.is_empty());
         Some(name.map_or_else(|| id.to_owned(), |(_, name)| name.clone()))
@@ -419,7 +419,7 @@ impl Editor {
             field(ui, v, "description", "Description", 5);
             project_chips(ui, v, "description", f.project);
             flag(ui, v, "instrumental", "Instrumental");
-            draft = draft_row(ui, f, ("description", "description"), text_of(v, "description"));
+            draft = draft_row(ui, f, ("description", "description"), v);
         });
         match hit {
             Some(Hit::Fold) => f.layout.flip("description"),
@@ -467,7 +467,7 @@ impl Editor {
             } else if sections + lines > 0 {
                 ui.small(format!("Sections: {sections} · Lines: {lines}"));
             }
-            draft = draft_row(ui, f, ("lyrics", "lyrics"), text_of(v, "lyrics"));
+            draft = draft_row(ui, f, ("lyrics", "lyrics"), v);
         });
         match hit {
             Some(Hit::Fold) => f.layout.flip("lyrics"),
@@ -505,8 +505,7 @@ impl Editor {
                     }
                 }
             });
-            field(ui, v, "negative_style", "Excluded styles", 1);
-            draft = draft_row(ui, f, ("style", "style"), text_of(v, "style"));
+            draft = draft_row(ui, f, ("style", "style"), v);
             let song = song.as_ref().map(|(id, name)| (id.as_str(), name.as_str()));
             learned = f.insight.panel(ui, song, text_of(v, "style"), f.account, f.busy);
         });
@@ -530,20 +529,55 @@ impl Editor {
     fn options_card(&mut self, ui: &mut Ui, f: &mut Form) {
         let source = self.has_audio_source();
         let granted = !f.account.is_object() || has(f.account, "features", "controls.advanced");
-        let hit = section(ui, "More options", f.layout.open("options"), &[], |ui| {
+        const KEYS: [&str; 7] = [
+            "negative_style",
+            "vocal_gender",
+            "duration",
+            "duration_guidance",
+            "duration_strict",
+            "max_mode",
+            "controls",
+        ];
+        let set = KEYS.iter().any(|key| self.settings.get(key).is_some() && !self.parked(key));
+        let tools = [(Glyph::Clear, "Reset options", set)];
+        let hit = section(ui, "More options", f.layout.open("options"), &tools, |ui| {
+            if !self.parked("negative_style") {
+                line(ui, &mut self.settings, "negative_style", "Excluded styles");
+            }
             influences(ui, &mut self.settings, granted, source);
-            self.details(ui, f.project);
+            if self.operation.is_empty() {
+                vocal_gender(ui, &mut self.settings);
+            }
+            duration(ui, &mut self.settings, f.project);
+            if self.custom {
+                pick(ui, &mut self.settings, "max_mode", "Max mode", &[("Off", Value::Null), ("On", json!(true))]);
+                if self.settings["max_mode"] == true {
+                    ui.small(if self.parked("max_mode") {
+                        "Add lyrics or a style first. Until then it is left out."
+                    } else {
+                        "Costs several times the credits of a song."
+                    });
+                }
+            }
+            self.details(ui);
         });
-        if hit.is_some() {
-            f.layout.flip("options");
+        match hit {
+            Some(Hit::Fold) => f.layout.flip("options"),
+            Some(Hit::Tool(_)) => {
+                // What another mode keeps for itself stays there.
+                let keys: Vec<_> = KEYS.into_iter().filter(|key| !self.parked(key)).collect();
+                forget(&mut self.settings, &keys);
+            }
+            None => (),
         }
     }
 
-    fn save_card(&mut self, ui: &mut Ui, f: &mut Form) {
+    /// The title, where the mode takes one, and the workspace.
+    pub(super) fn save_card(&mut self, ui: &mut Ui, f: &mut Form) {
         let title = if self.custom { "Title and workspace" } else { "Workspace" };
         let hit = section(ui, title, f.layout.open("save"), &[], |ui| {
             if self.custom {
-                field(ui, &mut self.settings, "title", "Title", 1);
+                line(ui, &mut self.settings, "title", "Title");
             }
             self.workspace(ui, f);
         });
@@ -568,14 +602,14 @@ impl Editor {
     }
 
     /// The row that shows the settings most songs leave alone.
-    pub(super) fn details(&mut self, ui: &mut Ui, project: Option<&Context>) {
-        let fold = disclosure(ui, "Length, vocals and IDs", self.advanced);
+    pub(super) fn details(&mut self, ui: &mut Ui) {
+        let fold = disclosure(ui, "Timing and IDs", self.advanced);
         show_focus(ui, &fold);
         if fold.clicked() {
             self.advanced = !self.advanced;
         }
         if self.advanced {
-            self.detail_fields(ui, project);
+            self.detail_fields(ui);
         }
     }
 }
@@ -598,13 +632,16 @@ fn project_chips(ui: &mut Ui, v: &mut Value, key: &str, project: Option<&Context
 }
 
 /// The button that opens the drafting row and the row itself. The text to put in the field.
-fn draft_row(ui: &mut Ui, f: &mut Form, (key, noun): (&'static str, &str), current: &str) -> Option<String> {
-    let name = format!("Draft {noun}…");
-    let toggle = chip(ui, &name, &name, f.writing.is_open(key)).on_hover_text("Ask Codex, Claude or OpenRouter");
+fn draft_row(ui: &mut Ui, f: &mut Form, (key, noun): (&'static str, &str), song: &Value) -> Option<String> {
+    let name =
+        if text_of(song, key).trim().is_empty() { format!("Write {noun}…") } else { format!("Improve {noun}…") };
+    let toggle = chip(ui, &name, &name, f.writing.is_open(key))
+        .on_hover_text("Codex, Claude or OpenRouter works from the fields of this form. You read the request first.");
+    show_focus(ui, &toggle);
     if toggle.clicked() {
         f.writing.toggle(key);
     }
-    match f.writing.panel(ui, (key, noun), current, f.project, f.busy)? {
+    match f.writing.panel(ui, (key, noun), song, f.project, f.busy)? {
         writing::Ask::Send(command, p) => {
             f.send = Some((command, p));
             None
