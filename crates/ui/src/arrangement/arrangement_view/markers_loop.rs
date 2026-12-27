@@ -6,10 +6,11 @@
 use super::*;
 
 /// The markers in the row under the ruler: each a line at its beat with its name beside it. A
-/// click jumps there, a drag moves it (on the clip grid; Alt: free), a right-click renames or
-/// deletes it (`docs/spec/arrangement-editing.md` › Markers).
+/// click jumps there, a drag moves it (on the clip grid; Alt: free), a double-click opens its name
+/// on the flag, a right-click renames, colors or deletes it. A marker with a length is a region: a
+/// band in its color under the flag (`docs/spec/arrangement-editing.md` › Markers).
 pub(super) fn marker_flags(
-    ui: &Ui,
+    ui: &mut Ui,
     timeline: &Timeline,
     state: &mut ArrangementViewState,
     actions: &mut Vec<Action>,
@@ -18,14 +19,32 @@ pub(super) fn marker_flags(
 ) {
     let painter = ui.painter_at(row);
     let font = theme::ui_font(theme::TEXT_SMALL);
+    let free = ui.input(|input| input.modifiers.alt);
     let shown_beat = |state: &ArrangementViewState, index: usize, beat: f64| match state.gesture.marker().copied() {
         Some((i, raw)) if i == index => {
-            let free = ui.input(|input| input.modifiers.alt);
             let bar_beats = if timeline.bar_beats > 0.0 { timeline.bar_beats } else { 4.0 };
             ruler_beat(raw, arrangement_grid(state.grid, state.beat_width, bar_beats), free)
         }
         _ => beat,
     };
+    // A marker a double-click added: the last one on that beat, where new ones go.
+    if let Some(beat) = state.marker_added
+        && let Some(marker) = timeline.markers.iter().rev().find(|m| m.beat == beat)
+    {
+        state.marker_added = None;
+        state.marker_edit = Some(MarkerEdit { index: marker.index, name: marker.name.clone(), focused: false });
+    }
+    // The regions first, so no band covers another marker's flag.
+    for marker in timeline.markers.iter().filter(|m| m.length > 0.0) {
+        let beat = shown_beat(state, marker.index, marker.beat);
+        let span = egui::Rangef::new(x_of(beat), x_of(beat + marker.length)).intersection(row.x_range());
+        if span.span() <= 0.0 {
+            continue;
+        }
+        let ink = marker.color.map_or_else(|| crate::kit::element::MARKER.look().border(), rgb);
+        painter.rect_filled(Rect::from_x_y_ranges(span, row.y_range()), 0.0, ink.gamma_multiply(0.25));
+        painter.hline(span, row.bottom() - 1.0, Stroke::new(2.0, ink));
+    }
     for (n, marker) in timeline.markers.iter().enumerate() {
         let beat = shown_beat(state, marker.index, marker.beat);
         let x = x_of(beat).round() + 0.5;
@@ -38,6 +57,11 @@ pub(super) fn marker_flags(
         if tag.right() < row.left() || tag.left() > row.right() {
             continue;
         }
+        if state.marker_edit.as_ref().is_some_and(|e| e.index == marker.index) {
+            let field = Rect::from_min_size(tag.min, Vec2::new(MARKER_TAG_MAX, tag.height()));
+            marker_name_field(ui, field, marker, state, actions);
+            continue;
+        }
         let id = Id::unique(("arrangement-marker", marker.index));
         let response = ui.interact(tag.expand2(Vec2::new(2.0, 0.0)), id, Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Marker {}", marker.name)));
@@ -45,26 +69,38 @@ pub(super) fn marker_flags(
         // `marker`, `[checked]` while it is dragged: its tag's background, its line's border
         // color and its name's color.
         let el = crate::kit::element::MARKER.response(&response).attr(crate::kit::element::Checked, dragged).enter();
-        painter.rect_filled(tag, 0.0, el.background());
-        painter.vline(x, row.y_range(), theme::hairline(el.border()));
+        // Its own color where it has one, a step toward its ink under the pointer.
+        let (fill, line, ink) = match marker.color.map(rgb) {
+            Some(own) => {
+                let ink = theme::text_on(own);
+                let lit = if dragged || response.hovered() { motion::mix(own, ink, 0.18) } else { own };
+                (lit, own, ink)
+            }
+            None => (el.background(), el.border(), el.color()),
+        };
+        painter.rect_filled(tag, 0.0, fill);
+        painter.vline(x, row.y_range(), theme::hairline(line));
         widgets::text_in(
             &painter,
             tag.shrink2(Vec2::new(3.0, 0.0)).translate(Vec2::new(1.0, 0.0)),
             Align2::LEFT_CENTER,
             &marker.name,
             font.clone(),
-            el.color(),
+            ink,
         );
         drop(el);
 
-        if response.clicked() {
-            // A click loops from the marker to the next one and jumps there, so a section is
-            // looped with one click; the last marker only jumps.
-            if let Some(next) = timeline.markers[n + 1..].iter().find(|m| m.beat > marker.beat) {
-                actions.push(Action::new(
-                    "transport.setLoop",
-                    json!({ "start": marker.beat, "end": next.beat, "enabled": true }),
-                ));
+        let next_beat = timeline.markers[n + 1..].iter().find(|m| m.beat > marker.beat).map(|m| m.beat);
+        if response.double_clicked() {
+            // Its first click jumped there already.
+            state.marker_edit = Some(MarkerEdit { index: marker.index, name: marker.name.clone(), focused: false });
+        } else if response.clicked() {
+            // A click loops the marker's region, or from the marker to the next one, and jumps
+            // there, so a section is looped with one click; the last marker only jumps.
+            let region = (marker.length > 0.0).then_some(marker.beat + marker.length);
+            if let Some(end) = region.or(next_beat) {
+                let params = json!({ "start": marker.beat, "end": end, "enabled": true });
+                actions.push(Action::new("transport.setLoop", params));
             }
             actions.push(Action::new("marker.jump", json!({ "index": marker.index })));
         }
@@ -107,6 +143,29 @@ pub(super) fn marker_flags(
                 }
                 ui.close();
             }
+            crate::kit::menu::submenu(ui, "Marker color", false, |ui| {
+                let palette = color_picker::swatches();
+                let picked = color_picker::swatch_strip(ui, marker.color);
+                if let Some(color) = picked.and_then(|p| palette.iter().position(|c| *c == p)) {
+                    actions.push(Action::new("marker.setColor", json!({ "index": index, "color": color })));
+                    ui.close();
+                }
+                if crate::kit::menu::entry(ui, "Theme color", None, marker.color.is_some()).clicked() {
+                    actions.push(Action::new("marker.setColor", json!({ "index": index })));
+                    ui.close();
+                }
+            });
+            if let Some(next) = next_beat
+                && crate::kit::menu::entry(ui, "Region to the next marker", None, true).clicked()
+            {
+                let params = json!({ "index": index, "length": next - marker.beat });
+                actions.push(Action::new("marker.setLength", params));
+                ui.close();
+            }
+            if marker.length > 0.0 && crate::kit::menu::entry(ui, "Remove the region", None, true).clicked() {
+                actions.push(Action::new("marker.setLength", json!({ "index": index, "length": 0 })));
+                ui.close();
+            }
             if crate::kit::menu::entry(ui, "Jump to marker", None, true).clicked() {
                 actions.push(Action::new("marker.jump", json!({ "index": index })));
                 ui.close();
@@ -116,6 +175,44 @@ pub(super) fn marker_flags(
                 ui.close();
             }
         });
+    }
+}
+
+/// The field a marker's name is typed in on its flag: Enter or a click elsewhere renames it,
+/// Escape leaves the name as it was.
+fn marker_name_field(
+    ui: &mut Ui,
+    rect: Rect,
+    marker: &crate::arrangement::timeline::MarkerFlag,
+    state: &mut ArrangementViewState,
+    actions: &mut Vec<Action>,
+) {
+    let Some(edit) = state.marker_edit.as_mut() else { return };
+    let text = egui::TextEdit::singleline(&mut edit.name)
+        .id(Id::unique("arrangement-marker-name"))
+        .font(theme::ui_font(theme::TEXT_SMALL))
+        .margin(egui::Margin::symmetric(3, 0));
+    let field = widgets::text_input_at(ui, rect, text);
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Marker name on the timeline"));
+    if !edit.focused {
+        edit.focused = true;
+        field.request_focus();
+        // The whole name is selected, so typing replaces it.
+        if let Some(mut text) = egui::TextEdit::load_state(ui.ctx(), field.id) {
+            let all = egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(edit.name.chars().count()),
+            );
+            text.cursor.set_char_range(Some(all));
+            text.store(ui.ctx(), field.id);
+        }
+    } else if !field.has_focus() {
+        let name = edit.name.trim().to_string();
+        let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if !cancelled && !name.is_empty() && name != marker.name {
+            actions.push(Action::new("marker.rename", json!({ "index": marker.index, "name": name })));
+        }
+        state.marker_edit = None;
     }
 }
 

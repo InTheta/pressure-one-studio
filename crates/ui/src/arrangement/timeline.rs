@@ -196,7 +196,11 @@ pub struct MarkerFlag {
     /// Index in beat order, as `marker.move` and `project.markers` count it.
     pub index: usize,
     pub beat: f64,
+    /// How many beats its region reaches; 0 for a position.
+    pub length: f64,
     pub name: String,
+    /// Its own color from the palette; `None` for the theme's.
+    pub color: Option<suhina_engine::model::Rgb>,
 }
 
 /// The arrangement's loop region, as the loop brace row under the ruler draws it.
@@ -548,7 +552,13 @@ impl Timeline {
             .iter()
             .enumerate()
             .filter(|(_, m)| m.is_valid())
-            .map(|(index, m)| MarkerFlag { index, beat: m.beat, name: m.name.clone() })
+            .map(|(index, m)| MarkerFlag {
+                index,
+                beat: m.beat,
+                length: m.length,
+                name: m.name.clone(),
+                color: m.color.and_then(|c| suhina_session::colors::PALETTE.get(usize::from(c)).copied()),
+            })
             .collect();
         let transport = &project.transport;
         let loop_brace = transport.loop_range.filter(|r| r.is_valid_region()).map(|r| LoopBrace {
@@ -561,7 +571,7 @@ impl Timeline {
             .iter()
             .flat_map(|l| &l.clips)
             .map(|c| c.start + c.length)
-            .chain(markers.iter().map(|m| m.beat))
+            .chain(markers.iter().map(|m| m.beat + m.length))
             .chain(loop_brace.map(|l| l.end))
             .fold(0.0, f64::max);
         let main_volume_db =

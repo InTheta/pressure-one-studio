@@ -1452,7 +1452,10 @@ fn markers_are_added_moved_renamed_and_deleted_in_beat_order() {
     );
     let listed = run(&mut session, "project.markers", json!({})).unwrap();
     let id = session.project().arrangement.markers.id(2).unwrap().0;
-    assert_eq!(listed[2], json!({ "index": 2, "id": id, "beat": 32.0, "name": "Marker 2" }));
+    assert_eq!(
+        listed[2],
+        json!({ "index": 2, "id": id, "beat": 32.0, "length": 0.0, "name": "Marker 2", "color": null })
+    );
     // A marker named by its id is found where it is now.
     run(&mut session, "marker.rename", json!({ "index": { "id": id }, "name": "Outro" })).unwrap();
     assert_eq!(session.project().arrangement.markers[2].name, "Outro");
@@ -1471,6 +1474,63 @@ fn markers_are_added_moved_renamed_and_deleted_in_beat_order() {
     assert_eq!(session.project(), &Project { next_id: session.project().next_id, ..project() });
 }
 
+/// Song sections: a marker with a length is a region, and a color is an index in the palette.
+/// Each edit is one undo step, and redo makes it again.
+#[test]
+fn marker_regions_are_added_colored_resized_and_undone() {
+    let mut session = Session::new(project());
+    let sections = |s: &Session| -> Vec<(f64, f64, String, Option<u8>)> {
+        s.project().arrangement.markers.iter().map(|m| (m.beat, m.length, m.name.clone(), m.color)).collect()
+    };
+    let drop = |length: f64, name: &str, color: Option<u8>| (64.0, length, name.to_string(), color);
+    let added =
+        run(&mut session, "marker.add", json!({ "beat": 64, "length": 32, "name": "Drop", "color": 7 })).unwrap();
+    assert_eq!((added["length"].as_f64(), added["color"].as_u64()), (Some(32.0), Some(7)));
+    let marker = json!({ "id": added["id"] });
+    run(&mut session, "marker.setColor", json!({ "index": marker, "color": 4 })).unwrap();
+    run(&mut session, "marker.setLength", json!({ "index": marker, "length": 16 })).unwrap();
+    run(&mut session, "marker.rename", json!({ "index": marker, "name": "Drop 2" })).unwrap();
+    assert_eq!(sections(&session), [drop(16.0, "Drop 2", Some(4))]);
+    assert!(run(&mut session, "marker.move", json!({ "index": marker, "beat": 119_990 })).is_err());
+    // A moved region keeps its length and color.
+    run(&mut session, "marker.move", json!({ "index": marker, "beat": 96 })).unwrap();
+    assert_eq!(sections(&session), [(96.0, 16.0, "Drop 2".to_string(), Some(4))]);
+    // Without a color it takes the theme's again.
+    run(&mut session, "marker.setColor", json!({ "index": marker })).unwrap();
+    assert_eq!(sections(&session)[0].3, None);
+    run(&mut session, "marker.delete", json!({ "index": marker })).unwrap();
+    assert!(sections(&session).is_empty());
+
+    for expected in [
+        vec![(96.0, 16.0, "Drop 2".to_string(), None)],
+        vec![(96.0, 16.0, "Drop 2".to_string(), Some(4))],
+        vec![drop(16.0, "Drop 2", Some(4))],
+        vec![drop(16.0, "Drop", Some(4))],
+        vec![drop(32.0, "Drop", Some(4))],
+        vec![drop(32.0, "Drop", Some(7))],
+        vec![],
+    ] {
+        run(&mut session, "edit.undo", json!({})).unwrap();
+        assert_eq!(sections(&session), expected);
+    }
+    for _ in 0..3 {
+        run(&mut session, "edit.redo", json!({})).unwrap();
+    }
+    assert_eq!(sections(&session), [drop(16.0, "Drop", Some(4))]);
+}
+
+/// Time inserted inside a marker's region makes the region longer; before it, moves it.
+#[test]
+fn inserted_time_moves_or_grows_marker_regions() {
+    let mut session = Session::new(project());
+    run(&mut session, "marker.add", json!({ "beat": 8, "length": 8 })).unwrap();
+    let span = |s: &Session| s.project().arrangement.markers.iter().map(|m| (m.beat, m.length)).collect::<Vec<_>>();
+    run(&mut session, "range.insertTime", json!({ "start": 12, "end": 16 })).unwrap();
+    assert_eq!(span(&session), [(8.0, 12.0)]);
+    run(&mut session, "range.insertTime", json!({ "start": 4, "end": 8 })).unwrap();
+    assert_eq!(span(&session), [(12.0, 12.0)]);
+}
+
 #[test]
 fn bad_marker_edits_are_errors_and_change_nothing() {
     let mut session = Session::new(project());
@@ -1483,6 +1543,17 @@ fn bad_marker_edits_are_errors_and_change_nothing() {
         ("marker.add", json!({})),
         ("marker.add", json!({ "beat": 1, "name": "  " })),
         ("marker.add", json!({ "beat": 1, "name": 3 })),
+        ("marker.add", json!({ "beat": 1, "length": -1 })),
+        ("marker.add", json!({ "beat": 119_999, "length": 2 })),
+        ("marker.add", json!({ "beat": 1, "color": 36 })),
+        ("marker.add", json!({ "beat": 1, "color": "red" })),
+        ("marker.setColor", json!({ "index": 0, "color": 36 })),
+        ("marker.setColor", json!({ "index": 0, "color": -1 })),
+        ("marker.setColor", json!({ "index": 1, "color": 0 })),
+        ("marker.setColor", json!({ "color": 0 })),
+        ("marker.setLength", json!({ "index": 0 })),
+        ("marker.setLength", json!({ "index": 0, "length": -4 })),
+        ("marker.setLength", json!({ "index": 0, "length": 120_000 })),
         ("marker.move", json!({ "index": 1, "beat": 0 })),
         ("marker.move", json!({ "index": 0, "beat": -0.5 })),
         ("marker.move", json!({ "index": -1, "beat": 0 })),

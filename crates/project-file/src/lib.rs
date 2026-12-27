@@ -2827,8 +2827,22 @@ pub fn arrangement_value(timeline: &Arrangement) -> Value {
     // Left out when there are none, so a project without markers is written as before.
     if !timeline.markers.is_empty() {
         // A marker's id lives only while the project is open, so it is not written (#763 › 1).
-        arrangement["markers"] =
-            timeline.markers.iter().map(|m| json!({ "beat": number(m.beat), "name": m.name })).collect();
+        arrangement["markers"] = timeline
+            .markers
+            .iter()
+            .map(|m| {
+                let mut marker = json!({ "beat": number(m.beat), "name": m.name });
+                // Left out for a plain marker, so a project without regions or colors is written
+                // as it was before they existed.
+                if m.length > 0.0 {
+                    marker["length"] = json!(number(m.length));
+                }
+                if let Some(color) = m.color {
+                    marker["color"] = json!(color);
+                }
+                marker
+            })
+            .collect();
     }
     // Take lanes (#909), left out when there are none, so a project without is written as before.
     if !timeline.takes.is_empty() {
@@ -2887,7 +2901,12 @@ fn read_arrangement(value: Option<&Value>, legacy: &Legacy) -> Result<Arrangemen
                 if beat < 0.0 {
                     return Err(format!("{at}.beat: expected a beat from 0 on").into());
                 }
-                markers.push(Marker::new(beat, text(m, "name", &at)?));
+                let length = float_or(m, "length", 0.0, &at)?;
+                if length < 0.0 {
+                    return Err(format!("{at}.length: expected a length from 0 on").into());
+                }
+                let color = optional_whole(m, "color", &at)?;
+                markers.push(Marker { beat, length, name: text(m, "name", &at)?, color });
             }
             let mut takes = Vec::new();
             for (i, v) in list(a, "takes", "project.arrangement")?.iter().enumerate() {

@@ -382,6 +382,23 @@ pub struct ArrangementViewState {
     pub(super) signature_menu_beat: f64,
     /// The name being typed for a marker in its menu.
     pub(super) marker_name: Option<(usize, String)>,
+    /// The marker whose name is typed on its flag.
+    pub(super) marker_edit: Option<MarkerEdit>,
+    /// The beat of a marker just asked for with a double-click: its name is typed once it is there.
+    pub(super) marker_added: Option<f64>,
+    /// The marker row under the ruler is left out (Toggle timeline markers).
+    pub markers_hidden: bool,
+    /// Main's waveform under its row (Toggle Main RGB waveform).
+    pub main_waveform: super::main_waveform::MainWaveformLane,
+}
+
+/// A marker's name being typed on its flag.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MarkerEdit {
+    pub(super) index: usize,
+    pub(super) name: String,
+    /// The field has taken the keys: from then on, losing them ends the edit.
+    pub(super) focused: bool,
 }
 
 impl Default for ArrangementViewState {
@@ -483,6 +500,10 @@ impl Default for ArrangementViewState {
             wheel_at: None,
             signature_menu_beat: 0.0,
             marker_name: None,
+            marker_edit: None,
+            marker_added: None,
+            markers_hidden: false,
+            main_waveform: super::main_waveform::MainWaveformLane::default(),
         }
     }
 }
@@ -987,7 +1008,7 @@ impl ArrangementViewState {
             self.automation.zoom_all(factor, &timeline.automation);
             return;
         }
-        let main = self.main_height;
+        let main = self.main_height + self.main_waveform.height();
         let _ = self.zoom_row(returns, Some(main), timeline, factor, offset);
     }
 

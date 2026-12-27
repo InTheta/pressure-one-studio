@@ -885,36 +885,73 @@ Stop returns to the marker.
 ## Markers
 
 A **marker** is a named position on the arrangement's timeline (other DAWs call it a locator or
-a cue): a beat from 0 on and a name. Playback jumps to it. A project keeps its markers in beat
+a cue): a beat from 0 on and a name. With a length it is a **region**, a named section of the song
+(an intro, a drop) from its beat on; with a color it is drawn in one of the 36 of the
+[palette](#clip-colors), counted from 0, and without one in the theme's. Playback jumps to it. A project keeps its markers in beat
 order; two can share a beat, and the one added later comes after. A marker is named by its index
 in that order, as `project.markers` lists it, so moving one can change its index (the command
 returns the new one).
 
 | Command | Does |
 |---|---|
-| `project.markers` | Lists the markers: `index`, `beat`, `name`. `project.info` counts them. |
-| `marker.add {beat, name?}` | Adds a marker at `beat` (0 … 120 000). Without a name it is "Marker n", n the first number from the marker count up that no marker uses. Returns its index. |
-| `marker.move {index, beat}` | Moves a marker to `beat`; it goes after any marker already there. Returns its new index. |
+| `project.markers` | Lists the markers: `index`, `id`, `beat`, `length` (0 for a position), `name`, `color` (`null` for the theme's). `project.info` counts them. |
+| `marker.add {beat, name?, length?, color?}` | Adds a marker at `beat` (0 … 120 000), with a region `length` beats long and a `color` (0 … 35) when given. Without a name it is "Marker n", n the first number from the marker count up that no marker uses. Returns its index. |
+| `marker.move {index, beat}` | Moves a marker to `beat`, its region with it; it goes after any marker already there. Returns its new index. |
 | `marker.rename {index, name}` | Renames it; the name is trimmed and may not be empty. |
+| `marker.setColor {index, color?}` | Colors it from the palette (0 … 35); without `color`, or with `null`, it takes the theme's again. |
+| `marker.setLength {index, length}` | Makes it a region `length` beats long, ending by beat 120 000; 0 makes it a position again. |
 | `marker.delete {index}` | Deletes it. |
 | `marker.jump {index}` | A transport command, not an edit: runs as `transport.setPosition` at the marker's beat. Stopped, the play start marker moves there; playing, playback jumps there at once. Needs the audio engine, as every transport command does. |
 
-The four edits are one undo step each; a bad index, beat or name is an error and changes nothing.
+The edits are one undo step each; a bad index, beat, length, color or name is an error and changes
+nothing. Time inserted with `range.insertTime` moves the markers after it and makes a region it falls
+inside longer.
 The project file keeps markers in `arrangement.markers` ([format](suhina-format.md)); a Live Set's
-locators import as markers ([.als format](als-format.md) › Locators).
+locators import as markers ([.als format](als-format.md) › Locators). A DAWproject export writes a
+marker's beat and name, not its region or color.
 
 **In the Arrangement view** markers sit in a row of their own under the ruler: a line at the
 marker's beat with its name in a tag beside it, cut short where the next marker starts. A click on
 a marker runs `marker.jump` and, when a marker comes after it, first makes the loop region from
 that marker to the next one and turns looping on (`transport.setLoop {start, end, enabled: true}`),
-so a section loops with one click; the last marker only jumps. Dragging it moves it (`marker.move` when let go) on the same grid a
+so a section loops with one click; the last marker only jumps. A region is a band in its color under
+its flag, and a click on its flag loops the region itself. Dragging it moves it (`marker.move` when let go) on the same grid a
 ruler click uses (Alt held: free). A right-click on a marker opens its menu: a field with its name
-and **Rename** (or Enter), **Jump to marker**, **Delete marker**. A right-click on the ruler or on
-an empty part of the marker row offers **Add marker here**, on that grid, and **Time signature
+and **Rename** (or Enter), **Marker color** (the palette, and **Theme color**), **Region to the next
+marker**, **Remove the region**, **Jump to marker**, **Delete marker**. A double-click on an empty
+part of the row adds a marker there and opens its name on the flag, as a double-click on a flag does:
+Enter or a click elsewhere keeps the name, Escape leaves it as it was. A right-click on the ruler or on
+an empty part of the marker row offers **Add marker here**, on that grid, **Add section marker** (Intro,
+Verse, Build, Drop, Chorus, Break or Outro, each in a color of its own), with a time selection **Add
+marker region from the selection**, and **Time signature
 from bar N** for the bar line nearest the click ([tempo map](tempo-map.md#editing-in-the-window)).
 The key **M** (the action
 `marker.addAtPlayhead`, in the keymap) adds a marker where the playhead is while playing, and at the
-play start marker while stopped.
+play start marker while stopped. The flag button beside **Resize all** (Toggle timeline markers, also
+in the menu of the corner over the track headers) hides the row and shows it again; each project's
+view keeps its own, and adding a marker from a menu or with **M** shows the row.
+
+## Main's waveform
+
+The waveform button in Main's row (Toggle Main RGB waveform, also in the menu of the corner over the
+track headers) shows a lane under it with what Main plays along the whole arrangement. It is off in
+a project just opened. Each column is as tall as the largest level of either side there (0 dBFS fills
+the lane) and colored by what the sound is made of: red below 250 Hz, green from there to 2.5 kHz,
+blue above, mixed by the bands' levels. The colors are the same in every theme. The markers show over
+it as faint lines and bands while their row does.
+
+It is an offline render of the project as it is heard, the one an export makes: Main's devices, the
+faders, mutes and solos count, so soloing a track shows that track alone and ending the solo shows the
+mix. A soloed take lane counts too. Clips launched from the Launcher do not: it is the arrangement's.
+The render runs on a thread of its own from a snapshot (`Session::main_waveform_job`), never on the
+audio thread, once the project has been left alone for 0.4 seconds; an edit while it runs gives it up,
+and one that is not heard (a marker) renders nothing. Until the new one is there the last is drawn
+faint. It waits while an export runs or a take records. A project's plug-ins are started once more for
+each render, in host processes of their own, with the state they last gave; what could not start is
+said in the lane header's tooltip.
+
+The peaks are 64 a beat, evenly in beats, so they line up with the clips through tempo changes (fewer
+in a project whose peaks would pass about a million).
 
 ## Loop region
 
