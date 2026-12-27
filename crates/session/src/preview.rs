@@ -99,6 +99,7 @@ fn slice_token(params: &Value) -> Result<u64, CommandError> {
 }
 
 pub(crate) fn slice_on(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    session.player_mut()?;
     let track = track_at(&session.project, params, "track")?;
     let token = slice_token(params)?;
     let channel = crate::commands::device_channel_read(session, params)?;
@@ -126,6 +127,7 @@ pub(crate) fn slice_on(session: &mut Session, params: &Value) -> Result<Value, C
 }
 
 pub(crate) fn slice_off(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    session.player_mut()?;
     let track = track_at(&session.project, params, "track")?;
     let token = slice_token(params)?;
     session.player_mut()?.controller_mut().release_slice(track, token).map_err(CommandError::from)?;
