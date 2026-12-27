@@ -69,7 +69,7 @@ pub(in crate::app::pressure) fn card<R>(ui: &mut Ui, id: egui::Id, focused: bool
 
 /// Starts a new line of a wrapped row when a button with `text` on it does not fit this one. A
 /// button in a scope of its own (`push_id`) does not wrap by itself, and would widen the pane.
-pub(super) fn wrap_for(ui: &mut Ui, text: &str) {
+pub(in crate::app::pressure) fn wrap_for(ui: &mut Ui, text: &str) {
     let font = crate::kit::theme::ui_font(crate::kit::theme::TEXT_SMALL);
     let room = ui.available_size_before_wrap().x;
     if widgets::text_width(ui, text, font) + 16. > room && room < ui.max_rect().width() {
@@ -102,7 +102,7 @@ pub(super) fn cut_line(ui: &mut Ui, text: &str, width: f32) {
 }
 
 /// A drop-down named "`name` `value`" that shows `face`. The index picked, if it is another one.
-fn picker(
+pub(in crate::app::pressure) fn picker(
     ui: &mut Ui,
     (name, value, face): (&str, &str, &str),
     width: f32,

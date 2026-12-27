@@ -213,7 +213,12 @@ impl Workspace {
 
     /// The focus as a removable chip, with what a task can change there.
     pub(super) fn focus_chip(&mut self, ui: &mut Ui, s: &Session) {
-        let Some(focus) = &self.focus else { return };
+        let Some(focus) = &self.focus else {
+            ui.small(format!(
+                "Whole project. Right-click a track, clip or device and choose {ENTRY} to limit the task."
+            ));
+            return;
+        };
         let label = focus.describe(s.project());
         let words = label.as_ref().map_or_else(|| "Focus is gone".to_owned(), |l| format!("Focus: {l}"));
         let mut remove = false;
@@ -283,6 +288,9 @@ impl crate::app::App {
             self.focus_agent(&params);
         }
         let parts = self.selected_parts();
+        let context = self.session().map(|s| super::super::studio::Context::read(s.project(), &parts));
+        self.engineer.studio.context = context;
+        self.engineer.studio.observe_writers(self.engineer.status.as_ref());
         self.engineer.workspace.selected_parts = parts;
     }
 

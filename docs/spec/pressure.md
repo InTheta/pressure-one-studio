@@ -335,11 +335,56 @@ by its song and group IDs over MCP. Unavailable split IDs cannot be inferred
 from a title. The clip menu can reference audio still in its original Suno
 cache by ID. No clip audio is uploaded.
 
-Generation opens the native detail area for Simple or Custom creation.
-Save draft keeps local inputs and Save preset stores reusable settings.
-Switch back to Arrangement to see clip and device controls. Paid operations
-use a separate validation, review, confirmation and single submission.
+Generation opens the native detail area under the arrangement. The provider, the plan
+as Suno last reported it and **Review draft** stay in view while the form scrolls. A draft
+that waits for a decision comes before the form. Save draft keeps local inputs and Save
+preset stores reusable settings. Switch back to Arrangement to see clip and device controls.
+Paid operations use a separate validation, review, confirmation and single submission.
 See [Create requests](../../pressure-runtime/README.md#native-browser-and-create-requests).
+
+### The Create page
+
+**Songs**, **Speech**, **Sounds** and **Visuals** are pages. Songs has **Simple** (one
+description) and **Advanced** (lyrics and styles), which a request names `simple` and `custom`.
+The cards fold, and stand in up to three columns where each has 310 points.
+
+| Part | What it does |
+| --- | --- |
+| Model | the account's `allowed_models`, and its custom models. Before a check there is only the default |
+| Audio | Cover, Extend, Mashup, Join full song, Split stems, Upload audio |
+| Voice | a voice listed by the account |
+| Inspo | reference songs, with a Simple description only |
+| Lyrics | section names, a count, and a warning for a bracket left open |
+| Styles | suggested terms, excluded styles, and what Suno says about a finished song |
+| More options | the sliders, then length, vocals, Max mode and IDs |
+
+Nothing outside the form enters a request. A control the last account check did not list is
+disabled with the reason. The plan's name decides nothing. An account that was not checked
+blocks nothing here, and the worker still checks.
+
+**Sliders.** Weirdness, Style Influence and Audio Influence are fractions from 0 to 1, shown as
+percent. Variety is a whole step from 0 to 4. Each starts at Auto, which leaves it out of the
+request, and zero is a value of its own. Audio Influence needs a source or a reference song.
+Left and Right move a slider by one, with Shift by ten, Home and End go to its ends, and Delete,
+a double-click or **Auto** gives it back to Suno. The value beside it can be typed.
+
+**Project details.** Tempo and scale are offered as chips, **Match project** fills a sound's
+tempo and key, and a selection of 15 to 360 seconds offers its length. A selected clip's scale
+comes before the project's. All of it is read from the project file. No audio is analyzed, and a
+detail joins a request only when it is clicked.
+
+**Drafts.** Each text card can ask Codex, Claude Code or OpenRouter for a draft. The worker says
+which it has. **Find Codex and Claude** asks it, without contacting a provider. OpenRouter also
+takes a model ID, a fine-tuned one included. The brief on screen is all that is sent. A draft
+replaces the field only with its Replace button.
+
+**Learn from a Suno song** reads a finished song in the account: its analysis, the words it
+sings, or an answer to one question. It never hears the project and makes no lyrics or stems.
+
+**Sounds** makes one short sound or loop from text and needs Suno Pro or Premier. **Split
+stems** is a paid split of a finished song. **Find existing stems** opens the browser for a
+split that was made before. One new stem written to fit a project is a Suno Studio feature
+without an interface here.
 
 ## Mastering measurements and matched playback
 

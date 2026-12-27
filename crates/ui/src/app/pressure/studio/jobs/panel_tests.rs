@@ -12,7 +12,7 @@ fn panel(job: Value) -> Harness<'static, Studio> {
     s.jobs.current = Some(job);
     Harness::builder()
         .allow_missing_glyphs()
-        .with_size(egui::vec2(246., 730.))
+        .with_size(egui::vec2(246., 1900.))
         .build_ui_state(|ui, studio: &mut Studio| studio.job_panel(ui), s)
 }
 
@@ -38,6 +38,22 @@ fn composing_skips_request_snapshots_but_edits_still_invalidate_review() {
     assert!(studio.reviewed_request().is_some());
 }
 
+/// Opens the menu of `button` and picks `item`.
+fn from_menu(h: &mut Harness<'static, Studio>, button: &str, item: &str) {
+    h.get_by_label(button).click();
+    h.run();
+    h.get_by_label(item).click();
+    h.run();
+}
+
+fn account() -> Value {
+    json!({"message":"Pro · 2400 credits · 20 downloads","credits":2400,"downloads":20,
+        "features":["generate.simple","generate.custom","generate.extend","controls.advanced","voices"],
+        "tools":["audio-create","audio-full-song","audio-listen","audio-listen-wait","audio-analysis",
+            "audio-lyrics-alignment","voices-list","workspaces-list","custom-models-list","sounds-create"],
+        "allowed_models":["model-a","model-b"]})
+}
+
 #[test]
 fn narrow_create_panel_uses_native_controls_and_stages_without_a_worker() {
     let mut h = panel(Value::Null);
@@ -46,18 +62,21 @@ fn narrow_create_panel_uses_native_controls_and_stages_without_a_worker() {
     h.state_mut().set_destination(Some((1, 1)), "Project");
     h.state_mut().create_from_browser("song-1", "Same title", "create").unwrap();
     h.run();
-    for label in ["Simple", "Custom", "Workspaces", "Save draft", "Save preset", "Review draft"] {
+    let labels = ["Mode: Simple", "Mode: Advanced", "Audio", "Voice", "Inspo", "Weirdness: Auto", "Select workspace"];
+    for label in labels.into_iter().chain(["Save draft", "Save preset", "Review draft", "Visuals"]) {
         assert!(h.get_by_label(label).rect().right() <= 246., "{label}");
     }
-    h.get_by_label("Custom").click();
+    h.get_by_label("Mode: Advanced").click();
     h.run();
     assert_eq!(h.state().editor_request()["mode"], "custom");
     assert!(h.state().editor_request()["suno"].get("reference_audio_ids").is_none());
-    h.get_by_label("Simple").click();
+    assert!(h.get_by_label("Inspo").accesskit_node().is_disabled());
+    h.get_by_label("Mode: Simple").click();
     h.run();
     assert_eq!(h.state().editor_request()["suno"]["reference_audio_ids"], json!(["song-1"]));
     assert!(!h.state().jobs.busy());
 }
+
 #[test]
 fn remix_forms_share_the_reference_but_keep_lyrics_and_media_separate() {
     let mut h = panel(Value::Null);
@@ -71,40 +90,38 @@ fn remix_forms_share_the_reference_but_keep_lyrics_and_media_separate() {
         .unwrap();
     h.run();
     let simple = h.state().editor_request();
-    assert!(h.query_by_label("Mashup").is_none());
-    h.get_by_label("Remix").click();
-    h.run();
     for (name, op) in [
         ("Mashup", "mashup"),
         ("Cover", "cover"),
         ("Extend", "extend"),
-        ("Split stems", "split"),
-        ("Speech", "speech"),
-        ("Video", "video"),
-        ("Sounds", "sounds"),
-        ("Upload audio", "upload"),
+        ("Join full song · free", "full_song"),
+        ("Split stems · paid", "split"),
     ] {
-        let tab = h.get_by_label(name);
-        assert!(tab.rect().right() <= 246.);
-        tab.click();
+        from_menu(&mut h, "Audio", name);
+        let p = h.state().editor_request();
+        assert_eq!(p["operation"], op);
+        assert_eq!(p["audio_id"], "first");
+        match op {
+            "mashup" => assert_eq!(p["suno"]["additional_audio_id"], "second"),
+            "extend" => assert_eq!(p["suno"]["continue_at"], 0.4),
+            "split" => assert_eq!(p["suno"], json!({"mode":"two"})),
+            _ => assert_eq!(p["suno"], json!({})),
+        }
+    }
+    for (name, op) in [("Speech", "speech"), ("Visuals", "video"), ("Sounds", "sounds")] {
+        h.get_by_label(name).click();
         h.run();
         let p = h.state().editor_request();
         assert_eq!(p["operation"], op);
-        match op {
-            "mashup" => assert_eq!(p["suno"]["additional_audio_id"], "second"),
-            "cover" => assert_eq!(p["audio_id"], "first"),
-            "extend" => assert_eq!(p["suno"]["continue_at"], 0.4),
-            "split" => assert_eq!(p["suno"]["mode"], "two"),
-            _ => {
-                assert!(p.get("audio_id").is_none());
-                assert_eq!(p["suno"], json!({}));
-            }
-        }
+        assert!(p.get("audio_id").is_none());
+        assert_eq!(p["suno"], json!({}));
     }
-    assert!(h.query_by_label("Save draft").is_none());
-    h.get_by_label("Song").click();
+    h.get_by_label("Songs").click();
     h.run();
-    h.get_by_label("Simple").click();
+    from_menu(&mut h, "Audio", "Upload audio…");
+    assert_eq!(h.state().editor_request()["operation"], "upload");
+    assert!(h.query_by_label("Save draft").is_none());
+    h.get_by_label("New song").click();
     h.run();
     assert_eq!(h.state().editor_request(), simple);
     assert!(!h.state().jobs.busy());
@@ -123,19 +140,207 @@ fn sliders_preserve_zero_until_reset_and_respect_the_cached_grant() {
         .unwrap();
     h.run();
     assert_eq!(h.state().editor_request()["suno"]["controls"], json!({"style_influence":0}));
-    h.get_by_label("Style Influence").click();
+    h.get_by_label("Set Style Influence to Auto").click();
     h.run();
     assert!(h.state().editor_request()["suno"].get("controls").is_none());
-    h.get_by_label("Weirdness").click();
+    h.get_by_label("Weirdness: Auto").click();
     h.run();
     assert_eq!(h.state().editor_request()["suno"]["controls"], json!({"weirdness":0.5}));
     h.state_mut().jobs.account = json!({"features":["generate.simple"],"tools":["audio-create"]});
     h.run();
-    assert!(h.get_by_label("Audio Influence").accesskit_node().is_disabled());
+    assert!(h.get_by_label("Style Influence: Auto").accesskit_node().is_disabled());
     assert!(h.state().unsupported().is_some());
-    h.get_by_label("Weirdness").click();
+    h.get_by_label("Set Weirdness to Auto").click();
     h.run();
     assert!(h.state().unsupported().is_none());
+}
+
+#[test]
+fn styles_and_lyrics_take_chips_and_project_facts_only_when_clicked() {
+    let mut h = panel(Value::Null);
+    let mut project = crate::demo::demo_project();
+    project.transport.tempo_bpm = 122.;
+    h.state_mut().context = Some(Context::read(&project, &[]));
+    h.state_mut().edit_draft(&json!({"provider":"suno","mode":"custom","suno":{"lyrics":"One"}}), false).unwrap();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"lyrics":"One"}), "facts are offered, not added");
+    for label in ["From project: 122 BPM", "Style: ambient", "Add Chorus section"] {
+        assert!(h.get_by_label(label).rect().right() <= 246., "{label}");
+        h.get_by_label(label).click();
+        h.run();
+    }
+    assert_eq!(h.state().editor_request()["suno"], json!({"lyrics":"One\n\n[Chorus]\n","style":"122 BPM, ambient"}));
+    h.get_by_label("Style: ambient").click();
+    h.run();
+    h.get_by_label("Clear lyrics").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"style":"122 BPM"}));
+    h.get_by_label("Styles section").click();
+    h.run();
+    assert!(h.query_by_label("Style: ambient").is_none(), "a folded card keeps its text");
+    assert_eq!(h.state().editor_request()["suno"], json!({"style":"122 BPM"}));
+}
+
+#[test]
+fn models_come_from_the_account_and_one_replaces_the_other() {
+    let mut h = panel(Value::Null);
+    h.state_mut().edit_draft(&json!({"provider":"suno","suno":{"description":"Rain"}}), false).unwrap();
+    h.run();
+    h.get_by_label("Model Suno default").click();
+    h.run();
+    h.get_by_label("Check Suno for models…");
+    assert!(h.query_by_label("model-a").is_none());
+    h.key_press(egui::Key::Escape);
+    h.state_mut().jobs.account = account();
+    h.run();
+    from_menu(&mut h, "Model Suno default", "model-b");
+    assert_eq!(h.state().editor_request()["suno"]["model"], "model-b");
+    h.state_mut().jobs.picker =
+        json!({"request":{"action":"models"},"songs":[{"id":"mine","title":"My model","can_use":true}]});
+    h.run();
+    h.get_by_label("My model").click();
+    h.run();
+    let p = h.state().editor_request();
+    assert_eq!(p["suno"]["custom_model_id"], "mine");
+    assert!(p["suno"].get("model").is_none());
+    h.get_by_label("Model My model");
+    assert!(!h.state().jobs.busy());
+}
+
+#[test]
+fn a_draft_is_applied_only_by_its_button_and_invalidates_the_review() {
+    let mut h = panel(Value::Null);
+    h.state_mut().set_destination(Some((1, 1)), "Project");
+    h.state_mut().draft_job(&json!({"provider":"suno","mode":"custom","suno":{"style":"folk"}})).unwrap();
+    h.run();
+    h.get_by_label("Draft style…").click();
+    h.run();
+    h.get_by_label("Draft with OpenRouter");
+    assert!(h.query_by_label("Writing model ID").is_none(), "a worker that lists no models takes none");
+    assert!(h.get_by_label("Draft style with OpenRouter").accesskit_node().is_disabled());
+    h.state_mut().jobs.writing.observe(&json!({"writing":{"providers":["Codex","OpenRouter"],"models":true}}));
+    h.run();
+    from_menu(&mut h, "Draft with OpenRouter", "Codex");
+    assert!(h.query_by_label("Writing model ID").is_none());
+    h.get_by_label("Add the current text to the brief").click();
+    h.run();
+    assert!(!h.get_by_label("Draft style with Codex").accesskit_node().is_disabled());
+    assert!(h.state().jobs.current.is_some(), "a brief is not part of the song");
+    h.state_mut().jobs.writing.receive_for_test("style", "slow folk, nylon guitar");
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"]["style"], "folk");
+    h.get_by_label("Replace style").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"]["style"], "slow folk, nylon guitar");
+    assert!(h.state().jobs.current.is_none());
+    assert!(!h.state().jobs.busy());
+}
+
+#[test]
+fn a_question_about_a_song_changes_the_style_only_when_used() {
+    let mut h = panel(Value::Null);
+    h.state_mut().set_destination(Some((1, 1)), "Project");
+    h.state_mut().create_from_browser("song-1", "Night drive", "cover").unwrap();
+    h.state_mut().jobs.account = account();
+    h.run();
+    h.get_by_label("Learn from a Suno song").click();
+    h.run();
+    h.get_by_label("Song · Night drive");
+    for label in ["Read analysis", "Read sung words", "Ask Suno"] {
+        assert!(!h.get_by_label(label).accesskit_node().is_disabled(), "{label}");
+        assert!(h.get_by_label(label).rect().right() <= 246., "{label}");
+    }
+    assert!(h.query_by_label("Check for the answer").is_none());
+    let s = h.state_mut();
+    s.jobs.insight.begin("listen", &json!({"audio_id":"song-1"}));
+    s.finish_job("suno_listen", json!({"ok":true,"status":"processing","listen_id":"q1"})).unwrap();
+    h.run();
+    h.get_by_label("Check for the answer");
+    let answer = json!({"ok":true,"status":"complete","listen_id":"q1","answer":"warm house, 124 BPM"});
+    h.state_mut().finish_job("suno_listen_wait", answer).unwrap();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({}));
+    h.get_by_label("Use answer as style").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"style":"warm house, 124 BPM"}));
+    h.state_mut().jobs.account["tools"] = json!(["audio-covers-create"]);
+    h.run();
+    assert!(h.get_by_label("Ask Suno").accesskit_node().is_disabled());
+    assert!(!h.state().jobs.busy());
+}
+
+#[test]
+fn a_refused_question_is_not_waited_for() {
+    let mut s = Studio::default();
+    s.jobs.insight.begin("listen", &json!({"audio_id":"song-1"}));
+    s.finish_job("suno_listen", json!({"ok":true,"status":"processing","listen_id":"q1"})).unwrap();
+    let refused = json!({"ok":false,"status":"error","message":"Suno could not answer this question."});
+    assert!(s.finish_job("suno_listen_wait", refused).is_err());
+    assert!(!s.jobs.insight.waiting());
+}
+
+#[test]
+fn sounds_match_the_project_on_request_and_say_what_they_need() {
+    let mut h = panel(Value::Null);
+    let mut project = crate::demo::demo_project();
+    project.transport.tempo_bpm = 127.6;
+    project.default_scale = suhina_engine::model::Scale::new(6, suhina_engine::model::ScaleMode::Minor);
+    h.state_mut().context = Some(Context::read(&project, &[]));
+    h.state_mut()
+        .edit_draft(&json!({"provider":"suno","operation":"sounds","suno":{"description":"Rain loop"}}), false)
+        .unwrap();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"description":"Rain loop"}));
+    h.get_by_label("Match project · 128 BPM · F#m").click();
+    h.run();
+    assert_eq!(h.state().editor_request()["suno"], json!({"description":"Rain loop","tempo":128,"key":"F#m"}));
+    assert!(h.query_by_label("Match project · 128 BPM · F#m").is_none());
+    from_menu(&mut h, "Key F#m", "Any key");
+    assert!(h.state().editor_request()["suno"].get("key").is_none());
+    h.state_mut().jobs.account = json!({"features":["generate.simple"],"tools":["audio-create"]});
+    h.run();
+    assert!(h.state().unsupported().unwrap().contains("Pro or Premier"));
+    assert!(h.get_by_label("Review draft").accesskit_node().is_disabled());
+}
+
+#[test]
+fn joining_a_full_song_is_free_and_needs_the_extend_grant() {
+    let mut s = Studio::default();
+    s.set_destination(Some((1, 1)), "Project");
+    let p = json!({"provider":"suno","operation":"full_song","mode":"custom","audio_id":"song-1","suno":{}});
+    s.edit_draft(&p, false).unwrap();
+    assert_eq!(s.editor_request(), p);
+    s.jobs.account = account();
+    assert!(s.unsupported().is_none());
+    s.draft_job(&p).unwrap();
+    let mut j = s.jobs.current.clone().unwrap();
+    assert_eq!(j["paid"], false);
+    j["accept_cost"] = json!(true);
+    assert!(s.change_job("studio.generationConfirm", &j).is_err());
+    j["accept_cost"] = json!(false);
+    s.change_job("studio.generationConfirm", &j).unwrap();
+    s.jobs.account["features"] = json!([]);
+    assert!(s.unsupported().is_some());
+}
+
+#[test]
+fn a_wide_panel_puts_the_cards_side_by_side() {
+    let mut s = Studio::default();
+    s.edit_draft(&json!({"provider":"suno","mode":"custom","suno":{}}), false).unwrap();
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size(egui::vec2(1100., 300.))
+        .build_ui_state(|ui, studio: &mut Studio| studio.job_panel(ui), s);
+    h.run();
+    let cards = ["Lyrics section", "Styles section", "More options section"].map(|name| h.get_by_label(name).rect());
+    for pair in cards.windows(2) {
+        assert!(pair[0].right() < pair[1].left());
+        assert_eq!(pair[0].top(), pair[1].top());
+    }
+    // The way to the review and the sliders need no scrolling.
+    for label in ["Review draft", "Weirdness: Auto"] {
+        assert!(h.get_by_label(label).rect().bottom() <= 300., "{label}");
+    }
 }
 
 #[test]

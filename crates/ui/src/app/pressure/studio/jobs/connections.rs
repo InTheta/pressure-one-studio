@@ -48,6 +48,7 @@ impl Studio {
         });
         if op == "lyria_key" {
             c.key = v["configured"].as_bool();
+            self.jobs.writing.observe_check(v);
         }
         if matches!(op, "suno_status" | "suno_login") {
             self.jobs.account = Value::Null;
