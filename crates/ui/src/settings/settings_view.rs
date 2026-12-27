@@ -647,6 +647,34 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    pub fn trusted_launchers(&mut self, y: &mut f32) {
+        let row = setting_row(self.page, y);
+        label(self.painter, row, "Trusted MCP apps", "Choose Always allow when an app connects");
+        let mut remove = None;
+        for (index, key) in self.settings.trusted_launchers.iter().enumerate() {
+            let row = setting_row(self.page, y);
+            let button =
+                Rect::from_min_size(Pos2::new(row.right() - BROWSE_WIDTH, row.top()), Vec2::new(BROWSE_WIDTH, SEGMENT));
+            let text = Rect::from_min_max(row.min, Pos2::new(button.left() - PAD, button.bottom()));
+            let name = crate::app::launcher_label(key);
+            widgets::text_in(
+                self.painter,
+                text,
+                Align2::LEFT_CENTER,
+                &name,
+                theme::ui_font(theme::TEXT_SMALL),
+                ink().name,
+            );
+            if widgets::button(self.ui, self.painter, button, "Forget", &format!("Forget {name}")) {
+                remove = Some(index);
+            }
+        }
+        if let Some(index) = remove {
+            self.settings.trusted_launchers.remove(index);
+            self.outcome.changed = true;
+        }
+    }
+
     /// The person's explicit MCP write grants; each includes all its subfolders.
     pub fn mcp_write_folders(&mut self, y: &mut f32) {
         let row = setting_row(self.page, y);

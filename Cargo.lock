@@ -7013,6 +7013,7 @@ version = "0.0.1"
 dependencies = [
  "libc",
  "memmap2",
+ "sha2 0.11.3",
  "windows-sys 0.101.0",
 ]
 

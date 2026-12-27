@@ -618,6 +618,8 @@ pub struct Settings {
     pub studio_guide_seen: bool,
     /// Remember consent only for an OS-verified Codex MCP connection.
     pub trust_local_codex: bool,
+    /// Exact local MCP launcher fingerprints approved in the connection dialog.
+    pub trusted_launchers: Vec<String>,
     /// Allow approved MCP clients to request audio excerpts.
     pub mcp_audio: bool,
     /// Attached agents may write within the project folder, including subfolders.
@@ -708,6 +710,7 @@ impl Default for Settings {
             agents: false,
             studio_guide_seen: false,
             trust_local_codex: false,
+            trusted_launchers: Vec::new(),
             mcp_audio: false,
             mcp_project_folder: true,
             mcp_write_folders: Vec::new(),
@@ -900,6 +903,7 @@ impl Settings {
             + &lines(fields::FIELDS)
             + &self.view.to_text()
             + &lines(fields::LATER)
+            + &format!("trusted_launchers = {}\n", serde_json::json!(self.trusted_launchers))
             + &format!("mcp_write_folders = {}\n", serde_json::json!(self.mcp_write_folders))
             + &lines(fields::LAST)
             + &self.updates.to_text()
@@ -940,6 +944,10 @@ impl Settings {
                 // `play_start` since the selected clip became the default; the old key, which
                 // every file got written with "marker" while that was the default, is left alone.
                 ("play_from", "marker" | "clip") => {}
+                ("trusted_launchers", value) => match serde_json::from_str::<Vec<String>>(value) {
+                    Ok(keys) => settings.trusted_launchers = keys,
+                    Err(_) => warnings.push(format!("settings line {}: expected local launcher keys", number + 1)),
+                },
                 ("mcp_write_folders", folders) => match serde_json::from_str::<Vec<String>>(folders) {
                     Ok(folders) => settings.mcp_write_folders = folders,
                     Err(_) => {

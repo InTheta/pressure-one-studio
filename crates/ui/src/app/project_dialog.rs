@@ -830,7 +830,9 @@ fn draw_agent(
     let lines = [
         format!("{client} wants to work on your open projects."),
         "You see every change it makes and can undo it; it cannot close tabs or change settings.".to_string(),
-        if verified {
+        if verified && client != "Codex" {
+            "Always allow trusts this app at this location until it changes or you forget it in Settings.".to_string()
+        } else if verified {
             "Windows verified Codex. Session access ends when you close the app.".to_string()
         } else {
             "Unverified client. Only allow this connection if you started it.".to_string()
@@ -853,11 +855,12 @@ fn draw_agent(
         }
     }
     let (deny, allow) = (format!("Deny {client}"), format!("Allow {client}"));
+    let always = if client == "Codex" { "Always allow Codex" } else { "Always allow" };
     let mut actions =
         vec![dialog::Action::new("Deny", &deny).wide(70.0), dialog::Action::new("Allow once", &allow).wide(105.0)];
     if verified {
         actions.push(dialog::Action::new("Allow for this session", "Allow for this session").wide(162.0));
-        actions.push(dialog::Action::new("Always allow Codex", "Always allow Codex").wide(162.0));
+        actions.push(dialog::Action::new(always, always).wide(162.0));
     }
     let clicked = dialog::actions(ui, &painter, panel, &actions);
     if verified && clicked == Some(2) {

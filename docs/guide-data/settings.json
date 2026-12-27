@@ -3550,6 +3550,22 @@
       "workInProgress": false
     },
     {
+      "id": "Agents/Agents/trusted_launchers",
+      "page": "Agents",
+      "section": "Agents",
+      "name": "Trusted MCP apps",
+      "note": "Forget an approved local app to disconnect it and ask again next time",
+      "keys": [
+        "trusted_launchers"
+      ],
+      "sourceFingerprint": "ffc87e18b27909e57cb5d2daf8b0904280ffa766f0092ac01abbbf3604afe22a",
+      "helpStatus": "reviewed",
+      "description": "No apps are trusted by default. On Windows, choose Always allow in a connection prompt to remember that local launcher across restarts. The executable path and contents must still match. An updated or moved app asks again. If a provider runs inside another app, the approval covers the local app and all its sessions.\n\nForget disconnects matching persistent connections and removes approval. The Microsoft Store Codex app has a separate switch. Agent access must be enabled. This does not change audio sharing, write folders or individual task approvals.",
+      "options": [],
+      "whenToChange": "Forget an app when you stop using it or want to approve its next connection manually.",
+      "workInProgress": false
+    },
+    {
       "id": "Agents/MCP write permissions/mcp_project_folder",
       "page": "Agents",
       "section": "MCP write permissions",

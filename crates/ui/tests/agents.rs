@@ -327,3 +327,48 @@ fn connections_menu_rechecks_ids_before_disconnect() {
     app.run_menu_item("menu.disconnect.12", &ctx, &mut vec![]);
     assert_eq!(app.take_agent_disconnects(), vec![12]);
 }
+
+#[test]
+fn persistent_approval_is_per_launcher_and_revocable_after_restart() {
+    let key = format!("claude.exe:{}", "a".repeat(64));
+    let mut app = agents_app();
+    app.ask_local_launcher(1, key.clone());
+    app.ask_local_launcher(2, format!("claude.exe:{}", "b".repeat(64)));
+    app.ask_local_launcher(3, key.clone());
+    app.ask_agent(4, "claude.exe".into());
+    let mut h = window(app);
+    h.get_by_label("Always allow").click();
+    h.run();
+    assert_eq!(h.state_mut().take_agent_answers(), vec![(1, true), (3, true)]);
+    assert!(!h.state().settings().trust_local_codex);
+    let saved = h.state_mut().take_changed_settings().unwrap().to_text();
+    let (settings, warnings) = suhina_ui::settings::Settings::from_text(&saved);
+    assert!(warnings.is_empty());
+    let mut next = agents_app();
+    next.set_settings(&Default::default(), settings);
+    next.ask_local_launcher(5, key.clone());
+    next.ask_local_launcher(6, format!("t3.exe:{}", "a".repeat(64)));
+    assert_eq!(next.take_agent_answers(), vec![(5, true)]);
+    let mut revoked = next.settings().clone();
+    revoked.trusted_launchers.clear();
+    next.set_settings(&Default::default(), revoked);
+    assert_eq!(next.take_agent_disconnects(), vec![5]);
+    next.ask_local_launcher(7, key);
+    assert!(next.take_agent_answers().is_empty());
+}
+
+#[test]
+fn launcher_session_is_never_persisted_or_shared_with_other_clients() {
+    let key = format!("codex.exe:{}", "f".repeat(64));
+    let mut app = agents_app();
+    app.ask_local_launcher(1, key.clone());
+    app.ask_local_launcher(2, format!("openrouter.exe:{}", "e".repeat(64)));
+    app.ask_verified_codex(3);
+    let mut h = window(app);
+    h.get_by_label("Allow for this session").click();
+    h.run();
+    h.state_mut().ask_local_launcher(4, key);
+    assert_eq!(h.state_mut().take_agent_answers(), vec![(1, true), (4, true)]);
+    assert!(h.state().settings().trusted_launchers.is_empty());
+    assert!(!h.state().settings().trust_local_codex);
+}

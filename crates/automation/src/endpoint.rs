@@ -26,10 +26,10 @@ pub enum Endpoint {
 /// A stream to or from an endpoint.
 pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static {
     /// OS identity of a local client, when available.
-    fn agent_peer(&self) -> Option<(String, bool)>;
+    fn agent_peer(&self) -> Option<(String, bool, Option<String>)>;
 }
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Stream for T {
-    fn agent_peer(&self) -> Option<(String, bool)> {
+    fn agent_peer(&self) -> Option<(String, bool, Option<String>)> {
         #[cfg(windows)]
         if let Some(pipe) =
             (self as &dyn std::any::Any).downcast_ref::<tokio::net::windows::named_pipe::NamedPipeServer>()

@@ -815,6 +815,8 @@ impl Window {
                         agents.answer(connection, self.app.consume_studio_task(&key, connection));
                     } else if agents.verified_codex(connection) {
                         self.app.ask_verified_codex(connection);
+                    } else if let Some(pin) = agents.launcher_pin(connection) {
+                        self.app.ask_local_launcher(connection, pin);
                     } else {
                         self.app.ask_agent(connection, client);
                     }

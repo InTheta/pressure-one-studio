@@ -103,9 +103,58 @@ fn retained_cli(exe: &Path, sibling: &Path, pid: u32, started: u64) -> bool {
     std::fs::read_to_string(receipt).is_ok_and(|s| s.lines().any(|l| l == format!("{pid} {started}")))
 }
 
-/// Only the installed CLI or a retained instance, launched directly by the packaged Codex
-/// executable, qualifies. A script or an unknown peer always needs a manual click.
-pub fn identify(pipe: &impl AsRawHandle) -> Option<(String, bool)> {
+// Match the exact launcher the user approved, never a name supplied over MCP.
+// Avoid granting trust to shared interpreters that can run arbitrary scripts.
+fn launcher_pin(image: &Path, born: u64) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    use std::os::windows::fs::MetadataExt;
+    let name = image.file_name()?.to_str()?.to_ascii_lowercase();
+    if !matches!(
+        name.as_str(),
+        "codex.exe"
+            | "claude.exe"
+            | "t3.exe"
+            | "t3-code.exe"
+            | "t3 code.exe"
+            | "t3 code (beta).exe"
+            | "openrouter.exe"
+            | "cursor.exe"
+            | "gemini.exe"
+    ) {
+        return None;
+    }
+    let path = image.canonicalize().ok()?;
+    let mut file = std::fs::File::open(&path).ok()?;
+    let before = file.metadata().ok()?;
+    if !before.is_file() || before.len() == 0 || before.creation_time() > born || before.last_write_time() > born {
+        return None;
+    }
+    let mut digest = Sha256::new();
+    digest.update(path.to_str()?.as_bytes());
+    digest.update([0]);
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+    }
+    let after = file.metadata().ok()?;
+    if before.len() != after.len() || before.last_write_time() != after.last_write_time() {
+        return None;
+    }
+    use std::fmt::Write;
+    let mut key = format!("{name}:");
+    for byte in digest.finalize() {
+        write!(key, "{byte:02x}").ok()?;
+    }
+    Some(key)
+}
+
+/// Return a display name, packaged Codex verification and an optional local executable pin.
+pub fn identify(pipe: &impl AsRawHandle) -> Option<(String, bool, Option<String>)> {
     let mut pid = 0;
     // SAFETY: the borrowed handle remains open, and pid is a writable u32.
     if unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut pid) } == 0 {
@@ -123,14 +172,15 @@ pub fn identify(pipe: &impl AsRawHandle) -> Option<(String, bool)> {
     }
     // Reserve this label for the packaged worker, never for a same-named process elsewhere.
     if installed && image.to_str()?.eq_ignore_ascii_case(sibling.with_file_name("pressure-runtime.exe").to_str()?) {
-        return Some(("Pressure Studio worker".into(), false));
+        return Some(("Pressure Studio worker".into(), false, None));
     }
     let verified = codex_image(&image) && codex_package(&parent);
     let label = image.file_name()?.to_str()?;
     if label == "Pressure Studio worker" {
         return None;
     }
-    Some((label.to_owned(), verified))
+    let pin = if verified { None } else { launcher_pin(&image, born) };
+    Some((label.to_owned(), verified, pin))
 }
 
 #[cfg(test)]
@@ -152,6 +202,27 @@ mod tests {
         assert!(!retained_cli(&exe.with_file_name("other.exe"), &sibling, 4, 5));
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn pins_bind_the_path_and_bytes_and_refuse_interpreters() {
+        let root = std::env::temp_dir().join(format!("pressure-pins-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        let exe = root.join("claude.exe");
+        std::fs::write(&exe, b"one").unwrap();
+        let key = launcher_pin(&exe, u64::MAX).unwrap();
+        assert_eq!(launcher_pin(&exe, u64::MAX).as_ref(), Some(&key));
+        assert!(launcher_pin(&exe, 0).is_none());
+        for name in ["other/claude.exe", "codex.exe", "T3 Code (Beta).exe", "openrouter.exe", "node.exe"] {
+            let copy = root.join(name);
+            std::fs::copy(&exe, &copy).unwrap();
+            let pin = launcher_pin(&copy, u64::MAX);
+            assert_eq!(pin.is_some(), name != "node.exe");
+            assert_ne!(pin.as_ref(), Some(&key));
+        }
+        std::fs::write(&exe, b"two").unwrap();
+        assert_ne!(launcher_pin(&exe, u64::MAX).as_ref(), Some(&key));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

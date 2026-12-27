@@ -2887,6 +2887,17 @@
       "docs/spec/mcp-audio.md"
     ]
   },
+  "Agents/Agents/trusted_launchers": {
+    "sourceFingerprint": "ffc87e18b27909e57cb5d2daf8b0904280ffa766f0092ac01abbbf3604afe22a",
+    "description": "No apps are trusted by default. On Windows, choose Always allow in a connection prompt to remember that local launcher across restarts. The executable path and contents must still match. An updated or moved app asks again. If a provider runs inside another app, the approval covers the local app and all its sessions.\n\nForget disconnects matching persistent connections and removes approval. The Microsoft Store Codex app has a separate switch. Agent access must be enabled. This does not change audio sharing, write folders or individual task approvals.",
+    "options": [],
+    "whenToChange": "Forget an app when you stop using it or want to approve its next connection manually.",
+    "references": [
+      "crates/ipc/src/agent_peer.rs",
+      "crates/ui/src/app.rs",
+      "crates/ui/src/settings/settings_view.rs"
+    ]
+  },
   "Agents/MCP write permissions/mcp_project_folder": {
     "sourceFingerprint": "3962619501af94dbaf019079e073ee55b8f3774e71205bfebe6a2d727ad801b7",
     "description": "Allow attached agents to write in the folder of the project they act on, including its subfolders. This is on by default. Turn it off to require an explicitly added folder for writes. An unsaved project has no project folder. This does not restrict exports you choose yourself in File > Export.",

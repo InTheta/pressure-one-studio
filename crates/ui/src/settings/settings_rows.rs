@@ -1391,6 +1391,14 @@ pub(crate) static ROWS: &[Entry] = &[
         &["mcp_audio"],
         |cx, r| cx.audio_sharing(r),
     ),
+    block(
+        Page::Agents,
+        "Agents",
+        "Trusted MCP apps",
+        "Forget an approved local app to disconnect it and ask again next time",
+        &["trusted_launchers"],
+        |cx, y| cx.trusted_launchers(y),
+    ),
     row(
         Page::Agents,
         "MCP write permissions",

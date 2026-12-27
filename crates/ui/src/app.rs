@@ -957,7 +957,9 @@ pub struct App {
     switch_hover: Option<(View, f64)>,
     /// Agents (ADR 0028): connections waiting for the person's answer, the answers for the app,
     /// the agents let in, and those the person disconnected, for the app.
-    agent_asks: Vec<(u64, String, bool)>,
+    agent_asks: Vec<(u64, String, AgentIdentity)>,
+    launcher_sessions: Vec<String>,
+    persistent_connections: Vec<(u64, String)>,
     codex_session: bool,
     agent_answers: Vec<(u64, bool)>,
     agents: Vec<(u64, String)>,
@@ -975,6 +977,18 @@ impl Default for App {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum AgentIdentity {
+    Unknown,
+    StoreCodex,
+    Launcher(String),
+}
+
+pub(crate) fn launcher_label(key: &str) -> String {
+    let (name, digest) = key.split_once(':').unwrap_or(("Unknown", ""));
+    format!("{name} · {}", digest.chars().take(10).collect::<String>())
 }
 
 impl App {
@@ -1183,6 +1197,8 @@ impl App {
             open_gesture: None,
             switch_hover: None,
             agent_asks: Vec::new(),
+            launcher_sessions: Vec::new(),
+            persistent_connections: Vec::new(),
             codex_session: false,
             agent_answers: Vec::new(),
             agents: Vec::new(),
@@ -1206,7 +1222,7 @@ impl App {
         if let Some(allow) = self.agent_remembered {
             self.agent_answers.push((connection, allow));
         } else {
-            self.agent_asks.push((connection, client, false));
+            self.agent_asks.push((connection, client, AgentIdentity::Unknown));
         }
     }
 
@@ -1225,7 +1241,21 @@ impl App {
         if self.settings.trust_local_codex || self.codex_session {
             self.agent_answers.push((connection, true));
         } else {
-            self.agent_asks.push((connection, "Codex".into(), true));
+            self.agent_asks.push((connection, "Codex".into(), AgentIdentity::StoreCodex));
+        }
+    }
+
+    /// The native endpoint identified a dedicated local executable behind the CLI.
+    pub fn ask_local_launcher(&mut self, connection: u64, key: String) {
+        if !self.settings.agents {
+            self.agent_answers.push((connection, false));
+        } else if self.settings.trusted_launchers.contains(&key) {
+            self.persistent_connections.push((connection, key));
+            self.agent_answers.push((connection, true));
+        } else if self.launcher_sessions.contains(&key) {
+            self.agent_answers.push((connection, true));
+        } else {
+            self.agent_asks.push((connection, launcher_label(&key), AgentIdentity::Launcher(key)));
         }
     }
 
@@ -1235,6 +1265,7 @@ impl App {
         if self.agent_asks.first().is_some_and(|(c, _, _)| *c == connection) {
             self.agent_remember = false;
         }
+        self.persistent_connections.retain(|(c, _)| *c != connection);
         self.agent_asks.retain(|(c, _, _)| *c != connection);
     }
 
@@ -1255,7 +1286,17 @@ impl App {
         if !disconnects.is_empty() {
             self.agent_remembered = None;
             self.agent_remember = false;
+            self.launcher_sessions.clear();
         }
+        self.persistent_connections.retain(|(id, key)| {
+            if self.settings.trusted_launchers.contains(key) {
+                return true;
+            }
+            if !disconnects.contains(id) {
+                disconnects.push(*id);
+            }
+            false
+        });
         // Finishing a one-task connection must not clear unrelated remembered decisions.
         self.engineer.check_task_target(self.studio_target(), self.settings.agents);
         if let Some(connection) = self.engineer.take_task_disconnect()
@@ -3195,15 +3236,27 @@ impl App {
             || self.settings_open;
         if !self.settings.agents {
             self.codex_session = false;
+            self.launcher_sessions.clear();
         }
-        if !other_dialog && let Some((connection, client, verified)) = self.agent_asks.first().cloned() {
+        if !other_dialog && let Some((connection, client, identity)) = self.agent_asks.first().cloned() {
+            let verified = identity != AgentIdentity::Unknown;
             let mut remember = self.agent_remember;
             let choice = project_dialog::show_agent(ui, window, &client, verified, &mut remember);
             self.agent_remember = remember;
             if let Some(choice) = choice {
                 let allow = choice != AgentChoice::Deny;
                 let remembered = !verified && self.agent_remember;
-                if verified && matches!(choice, AgentChoice::Session | AgentChoice::Always) {
+                if let AgentIdentity::Launcher(key) = &identity {
+                    match choice {
+                        AgentChoice::Always => {
+                            self.settings.trusted_launchers.push(key.clone());
+                            self.persistent_connections.push((connection, key.clone()));
+                            self.settings_changed = true;
+                        }
+                        AgentChoice::Session => self.launcher_sessions.push(key.clone()),
+                        _ => {}
+                    }
+                } else if verified && matches!(choice, AgentChoice::Session | AgentChoice::Always) {
                     self.codex_session = choice == AgentChoice::Session;
                     if choice == AgentChoice::Always {
                         self.settings.trust_local_codex = true;
@@ -3217,10 +3270,15 @@ impl App {
                 self.agent_answers.push((connection, allow));
                 if remembered || (verified && matches!(choice, AgentChoice::Session | AgentChoice::Always)) {
                     self.agent_asks.retain(|(pending, _, trusted)| {
-                        if *trusted == verified {
+                        if *trusted == identity {
+                            if let AgentIdentity::Launcher(key) = trusted
+                                && choice == AgentChoice::Always
+                            {
+                                self.persistent_connections.push((*pending, key.clone()));
+                            }
                             self.agent_answers.push((*pending, allow));
                         }
-                        *trusted != verified
+                        *trusted != identity
                     });
                 }
                 self.agent_remember = false;

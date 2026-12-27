@@ -75,6 +75,7 @@ enum Consent {
 /// One connection, as the window sees it.
 struct Connection {
     verified_codex: bool,
+    launcher_pin: Option<String>,
     studio_key: Option<String>,
     client: String,
     consent: watch::Sender<Consent>,
@@ -822,6 +823,11 @@ impl AppEndpoints {
         self.shared.connections().get_mut(&id)?.studio_key.take()
     }
 
+    /// An exact local launcher identity, never supplied by the MCP client.
+    pub fn launcher_pin(&self, id: u64) -> Option<String> {
+        self.shared.connections().get(&id)?.launcher_pin.clone()
+    }
+
     /// Self-reported MCP names are never grounds for remembered consent.
     pub fn verified_codex(&self, id: u64) -> bool {
         self.shared.connections().get(&id).is_some_and(|c| c.verified_codex)
@@ -1049,7 +1055,22 @@ async fn serve_agent(
     shared: Arc<Shared>,
     mut enabled: watch::Receiver<bool>,
 ) {
-    let peer = stream.as_ref().agent_peer();
+    // Hashing the launcher can involve substantial disk IO. Keep it off the async reactor.
+    let (stream, identity) = tokio::select! {
+        biased;
+        _ = enabled.changed() => return,
+        result = tokio::task::spawn_blocking(move || {
+            let identity = stream.as_ref().agent_peer();
+            (stream, identity)
+        }) => match result {
+            Ok(pair) => pair,
+            Err(_) => return,
+        },
+    };
+    let (peer, launcher_pin) = match identity {
+        Some((label, verified, pin)) => (Some((label, verified)), pin),
+        None => (None, None),
+    };
     let (consent_tx, consent) = watch::channel(Consent::Waiting);
     let end = Arc::new(Notify::new());
     let desktop = Arc::new(AtomicBool::new(false));
@@ -1089,6 +1110,7 @@ async fn serve_agent(
             id,
             Connection {
                 verified_codex,
+                launcher_pin,
                 studio_key,
                 client: client.clone(),
                 consent: consent_tx,

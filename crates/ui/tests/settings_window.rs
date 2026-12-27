@@ -660,6 +660,29 @@ fn liquid_sliders_change_independent_saved_strengths_without_restarting() {
 }
 
 #[test]
+fn forgetting_one_launcher_disconnects_only_that_app() {
+    let mut h = short_window();
+    let mut settings = h.state().settings().clone();
+    settings.agents = true;
+    let first = format!("codex.exe:{}", "a".repeat(64));
+    let second = format!("claude.exe:{}", "b".repeat(64));
+    settings.trusted_launchers = vec![first.clone(), second.clone()];
+    let ctx = h.ctx.clone();
+    h.state_mut().set_settings(&ctx, settings);
+    h.state_mut().ask_local_launcher(1, first);
+    h.state_mut().ask_local_launcher(2, second.clone());
+    h.get_by_label("Settings page: Agents and updates").click();
+    h.run();
+    let button = "Forget codex.exe · aaaaaaaaaa";
+    h.get_by_label(button).scroll_to_me();
+    h.run();
+    h.get_by_label(button).click();
+    h.run();
+    assert_eq!(h.state().settings().trusted_launchers, [second]);
+    assert_eq!(h.state_mut().take_agent_disconnects(), vec![1]);
+}
+
+#[test]
 fn sharing_audio_is_separate_from_allowing_agent_connections() {
     let mut harness = short_window();
     assert!(!harness.state().settings().mcp_audio);

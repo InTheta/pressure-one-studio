@@ -219,6 +219,7 @@ fn settings_survive_a_round_trip() {
         agents: true,
         studio_guide_seen: true,
         trust_local_codex: true,
+        trusted_launchers: vec![format!("claude.exe:{}", "a".repeat(64))],
         mcp_audio: true,
         mcp_project_folder: false,
         mcp_write_folders: vec![r"C:\Music\Mixes = mine".into(), "/tmp/renders".into()],
