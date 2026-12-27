@@ -14,11 +14,11 @@ fn make(resonance: f64) -> VintageFilter {
 fn level(hz: f64, resonance: f64) -> f64 {
     let mut filter = make(resonance);
     let mut audio = vec![0.0; 48_000];
-    for (i, pair) in audio.chunks_exact_mut(2).enumerate() {
+    for (i, pair) in audio.as_chunks_mut::<2>().0.iter_mut().enumerate() {
         pair[0] = (0.001 * (std::f64::consts::TAU * hz * i as f64 / 48000.0).sin()) as f32;
     }
     filter.process(&ProcessContext::default(), &mut audio);
-    assert!(audio.chunks_exact(2).all(|p| p[1] == 0.0));
+    assert!(audio.as_chunks::<2>().0.iter().all(|p| p[1] == 0.0));
     let power = audio[24000..].iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
     10.0 * (power / 0.006).log10()
 }

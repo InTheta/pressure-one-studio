@@ -6702,6 +6702,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-master-tools"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-maximizer"
 version = "0.0.1"
 dependencies = [
@@ -6771,6 +6779,7 @@ dependencies = [
  "suhina-device-imager",
  "suhina-device-instrument",
  "suhina-device-limiter",
+ "suhina-device-master-tools",
  "suhina-device-maximizer",
  "suhina-device-multiband",
  "suhina-device-nam-amp-modeler",

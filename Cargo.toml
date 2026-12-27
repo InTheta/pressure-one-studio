@@ -50,6 +50,7 @@ suhina-device-fm-synth = { path = "devices/fm-synth" }
 suhina-device-compressor = { path = "devices/compressor" }
 suhina-device-multiband = { path = "devices/multiband" }
 suhina-device-limiter = { path = "devices/limiter" }
+suhina-device-master-tools = { path = "devices/master-tools" }
 suhina-device-imager = { path = "devices/imager" }
 suhina-device-maximizer = { path = "devices/maximizer" }
 suhina-device-vintage-filter = { path = "devices/vintage-filter" }

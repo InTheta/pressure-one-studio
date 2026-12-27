@@ -73,7 +73,7 @@ enum LayoutSource {
 }
 
 /// The built-in effects, instruments and MIDI effects, in the order a device browser lists them.
-pub const ENTRIES: [Entry; 23] = [
+pub const ENTRIES: [Entry; 27] = [
     Entry {
         info: &suhina_device_instrument::INFO,
         make: |rate| boxed(suhina_device_instrument::Instrument::with_rate(rate)),
@@ -150,6 +150,30 @@ pub const ENTRIES: [Entry; 23] = [
         info: &suhina_device_multiband::INFO,
         make: |rate| boxed(suhina_device_multiband::Multiband::with_rate(rate)),
         layout: LayoutSource::Json(include_str!("../../../devices/multiband/panel.json")),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::GATE,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Gate, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::DE_ESSER,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::DeEsser, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::BASS,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Bass, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::PUNCH,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Punch, rate)),
+        layout: LayoutSource::Generated,
         file: None,
     },
     Entry {

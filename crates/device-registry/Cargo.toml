@@ -21,6 +21,7 @@ suhina-device-subtractive.workspace = true
 suhina-device-compressor.workspace = true
 suhina-device-multiband.workspace = true
 suhina-device-limiter.workspace = true
+suhina-device-master-tools.workspace = true
 suhina-device-imager.workspace = true
 suhina-device-maximizer.workspace = true
 suhina-device-vintage-filter.workspace = true

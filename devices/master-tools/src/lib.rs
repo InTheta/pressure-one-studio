@@ -1,0 +1,229 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Stereo-linked processors for voice, drum and mix buses. Control ramps persist across blocks.
+//! No buffers, locks or lookahead. Band processors mix a gain delta into the untouched signal.
+
+use suhina_device_api::{
+    Device, DeviceError, DeviceInfo, ParamBank, ParamInfo, ProcessContext, Role, Scale, Unit, check_sample_rate,
+};
+use suhina_dsp::{Smoother, Svf, SvfCoefficients};
+
+const fn db(id: &'static str, name: &'static str, limits: (f64, f64), initial: f64) -> ParamInfo {
+    ParamInfo::continuous(id, name, limits, initial, Unit::Decibels, Scale::Linear)
+}
+
+const fn frequency(range: (f64, f64), default: f64) -> ParamInfo {
+    ParamInfo::continuous("frequency", "Frequency", range, default, Unit::Hertz, Scale::Logarithmic)
+}
+
+const fn seconds(id: &'static str, name: &'static str, default: f64) -> ParamInfo {
+    ParamInfo::continuous(id, name, (0.0001, 2.0), default, Unit::Seconds, Scale::Logarithmic)
+}
+
+const MIX: ParamInfo = ParamInfo::continuous("mix", "Mix", (0.0, 1.0), 1.0, Unit::Percent, Scale::Linear);
+const RANGE: ParamInfo = db("range", "Range", (0.0, 24.0), 6.0);
+
+static GATE_PARAMS: [ParamInfo; 6] = [
+    db("threshold", "Threshold", (-90.0, 0.0), -48.0),
+    db("range", "Range", (0.0, 90.0), 50.0),
+    db("hysteresis", "Hysteresis", (0.0, 18.0), 4.0),
+    seconds("attack", "Attack", 0.002),
+    seconds("release", "Release", 0.10),
+    MIX,
+];
+static ESS_PARAMS: [ParamInfo; 6] = [
+    db("threshold", "Threshold", (-70.0, 0.0), -24.0),
+    RANGE,
+    frequency((2000.0, 16000.0), 6500.0),
+    seconds("attack", "Attack", 0.001),
+    seconds("release", "Release", 0.06),
+    MIX,
+];
+static BASS_PARAMS: [ParamInfo; 6] = [
+    db("threshold", "Threshold", (-70.0, 0.0), -18.0),
+    RANGE,
+    frequency((30.0, 500.0), 140.0),
+    seconds("attack", "Attack", 0.012),
+    seconds("release", "Release", 0.16),
+    MIX,
+];
+static PUNCH_PARAMS: [ParamInfo; 6] = [
+    db("attackGain", "Attack Gain", (-12.0, 12.0), 3.0),
+    db("body", "Body", (-12.0, 12.0), 0.0),
+    db("floor", "Noise Floor", (-96.0, -18.0), -65.0),
+    seconds("attack", "Fast", 0.001),
+    seconds("release", "Slow", 0.05),
+    MIX,
+];
+
+pub static GATE: DeviceInfo = DeviceInfo::new("gate", "Stereo Gate", Role::Effect, &GATE_PARAMS);
+pub static DE_ESSER: DeviceInfo = DeviceInfo::new("de-esser", "De-Esser", Role::Effect, &ESS_PARAMS);
+pub static BASS: DeviceInfo = DeviceInfo::new("bass-control", "Bass Control", Role::Effect, &BASS_PARAMS);
+pub static PUNCH: DeviceInfo = DeviceInfo::new("transient-shaper", "Transient Shaper", Role::Effect, &PUNCH_PARAMS);
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Gate,
+    DeEsser,
+    Bass,
+    Punch,
+}
+
+pub struct Processor {
+    mode: Mode,
+    rate: f64,
+    values: ParamBank<6>,
+    ramps: [Smoother; 6],
+    filters: [Svf; 2],
+    envelope: f64,
+    slow: f64,
+    open: bool,
+    hold: u32,
+    gain: f64,
+    hz: f64,
+}
+
+impl Processor {
+    pub fn new(mode: Mode, rate: f64) -> Result<Self, DeviceError> {
+        let params = match mode {
+            Mode::Gate => &GATE_PARAMS,
+            Mode::Bass => &BASS_PARAMS,
+            Mode::DeEsser => &ESS_PARAMS,
+            Mode::Punch => &PUNCH_PARAMS,
+        };
+        let mut p = Self {
+            mode,
+            rate: check_sample_rate(rate)?,
+            values: ParamBank::new(params),
+            ramps: [Smoother::new(0.0, 1); 6],
+            filters: [Svf::default(); 2],
+            envelope: 0.0,
+            slow: 0.0,
+            open: false,
+            hold: 0,
+            gain: 1.0,
+            hz: 0.0,
+        };
+        p.reset();
+        Ok(p)
+    }
+
+    fn target(&self, i: usize) -> f32 {
+        let value = self.values.get(i);
+        let mapped = match (self.mode, i) {
+            (_, 3 | 4) => 1.0 - (-1.0 / (self.rate * value)).exp(),
+            (Mode::Punch, 0..=2) | (Mode::Gate, 0) => 10.0_f64.powf(value / 20.0),
+            (Mode::Gate, 1 | 2) => 10.0_f64.powf(-value / 20.0),
+            _ => value,
+        };
+        mapped as f32
+    }
+
+    fn band(&mut self, input: [f64; 2], hz: f64) -> [f64; 2] {
+        if !matches!(self.mode, Mode::Bass | Mode::DeEsser) {
+            return input;
+        }
+        if self.hz != hz {
+            self.hz = hz;
+            let c = if matches!(self.mode, Mode::Bass) {
+                SvfCoefficients::lowpass_first_order(self.rate, hz)
+            } else {
+                SvfCoefficients::bandpass(self.rate, hz, 1.1)
+            };
+            for filter in &mut self.filters {
+                filter.set(c);
+            }
+        }
+        [self.filters[0].process(input[0]), self.filters[1].process(input[1])]
+    }
+
+    fn dynamics(&mut self, peak: f64, [first, second, third, attack, release, _]: [f64; 6]) -> f64 {
+        match self.mode {
+            Mode::Gate => {
+                if peak >= first {
+                    self.open = true;
+                    self.hold = (self.rate * 0.025) as u32;
+                } else if self.hold > 0 {
+                    self.hold -= 1;
+                } else if peak < first * third {
+                    self.open = false;
+                }
+                let target = if self.open { 1.0 } else { second };
+                self.gain += (target - self.gain) * if self.open { attack } else { release };
+            }
+            Mode::Punch => {
+                self.envelope += (peak - self.envelope) * attack;
+                self.slow += (peak - self.slow) * release.min(attack);
+                let onset = ((self.envelope - self.slow) / self.envelope.max(third)).clamp(0.0, 1.0);
+                let active = (self.envelope / third).min(1.0);
+                self.gain = 1.0 + active * (second - 1.0 + onset * (first - second));
+            }
+            Mode::Bass | Mode::DeEsser => {
+                let level = 20.0 * peak.max(1e-12).log10();
+                let cut = ((level - first) * 0.75).clamp(0.0, second);
+                let target = 10.0_f64.powf(-cut / 20.0);
+                self.gain += (target - self.gain) * if target < self.gain { attack } else { release };
+            }
+        }
+        if self.envelope.abs() < 1e-25 {
+            self.envelope = 0.0;
+        }
+        if self.slow.abs() < 1e-25 {
+            self.slow = 0.0;
+        }
+        self.gain
+    }
+}
+
+impl Device for Processor {
+    fn info(&self) -> &DeviceInfo {
+        match self.mode {
+            Mode::Gate => &GATE,
+            Mode::Bass => &BASS,
+            Mode::DeEsser => &DE_ESSER,
+            Mode::Punch => &PUNCH,
+        }
+    }
+    fn prepare(&mut self, rate: f64) -> Result<(), DeviceError> {
+        self.rate = check_sample_rate(rate)?;
+        self.reset();
+        Ok(())
+    }
+    fn reset(&mut self) {
+        for i in 0..6 {
+            self.ramps[i] = Smoother::new(self.target(i), Smoother::ramp_frames(0.01, self.rate));
+        }
+        self.filters = [Svf::default(); 2];
+        self.hz = 0.0;
+        self.envelope = 0.0;
+        self.slow = 0.0;
+        self.open = false;
+        self.hold = 0;
+        self.gain = if matches!(self.mode, Mode::Gate) { f64::from(self.target(1)) } else { 1.0 };
+    }
+    fn set_param(&mut self, index: usize, value: f64) {
+        if self.values.set(index, value).is_some() {
+            let target = self.target(index);
+            self.ramps[index].set_target(target);
+        }
+    }
+    fn param(&self, index: usize) -> Option<f64> {
+        self.values.param(index)
+    }
+    fn process(&mut self, _ctx: &ProcessContext, buffer: &mut [f32]) {
+        for frame in buffer.as_chunks_mut::<2>().0 {
+            let controls = self.ramps.each_mut().map(|s| f64::from(s.next_value()));
+            let input = frame.map(|v| if v.is_finite() { f64::from(v) } else { 0.0 });
+            let band = self.band(input, controls[2]);
+            let gain = self.dynamics(band[0].abs().max(band[1].abs()), controls);
+            for i in 0..2 {
+                let out = input[i] + controls[5] * (gain - 1.0) * band[i];
+                frame[i] = out.clamp(f64::from(f32::MIN), f64::from(f32::MAX)) as f32;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
