@@ -240,22 +240,66 @@ impl Workspace {
     }
 
     /// The button that focuses what is selected in the project: a list, since a clip, a device and
-    /// a track can be selected at once.
+    /// a track can be selected at once. Opened from the keyboard, the list takes the keys: Up,
+    /// Down, Home and End move in it, and Escape gives them back to the button. After a pick they
+    /// go to the request ([`crate::app::App::focus_agent`]).
     pub(super) fn focus_picker(&mut self, ui: &mut Ui) {
         let ready = self.task.is_none() && !self.selected_parts.is_empty();
         let button = Action::Focus
             .draw(ui, ready)
             .on_disabled_hover_text("Select a track, a clip, a device or a time range first");
-        egui::Popup::menu(&button).show(|ui| {
-            for (label, params) in &self.selected_parts {
+        let opened = button.id.with("opened-by-keys");
+        let within = button.id.with("keys-in-list");
+        let shown = egui::Popup::menu(&button).show(|ui| {
+            let mut to = ui.data_mut(|d| d.remove_temp::<bool>(opened)).map(|_| 0);
+            let last = self.selected_parts.len().saturating_sub(1);
+            let mut items = Vec::new();
+            for (index, (label, params)) in self.selected_parts.iter().enumerate() {
                 let item = crate::kit::menu::item(ui, label, false);
                 show_focus(ui, &item);
+                if item.has_focus() {
+                    let keys = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+                    ui.memory_mut(|m| m.set_focus_lock_filter(item.id, keys));
+                    let pressed = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+                    if pressed(egui::Key::ArrowDown) {
+                        to = Some(if index == last { 0 } else { index + 1 });
+                    } else if pressed(egui::Key::ArrowUp) {
+                        to = Some(index.checked_sub(1).unwrap_or(last));
+                    } else if pressed(egui::Key::Home) {
+                        to = Some(0);
+                    } else if pressed(egui::Key::End) {
+                        to = Some(last);
+                    }
+                }
                 if item.clicked() {
                     self.focus_pick = Some(params.clone());
                     ui.close();
                 }
+                items.push(item);
+            }
+            if let Some(item) = to.and_then(|index| items.get(index)) {
+                item.request_focus();
+            }
+            // Escape takes the keys from the item before the list closes, and leaves them nowhere.
+            // Only another control that has them means they left the list.
+            if let Some(focused) = ui.memory(|m| m.focused()) {
+                let inside = items.iter().any(|item| item.id == focused);
+                ui.data_mut(|d| d.insert_temp(within, inside));
             }
         });
+        let open = shown.is_some();
+        if button.clicked()
+            && button.has_focus()
+            && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&button))
+        {
+            // The list takes the keys once it is laid out, in the next frame.
+            ui.data_mut(|d| d.insert_temp(opened, true));
+            ui.ctx().request_repaint();
+        }
+        // A pick does so at once, so the request can take them from the button in the next frame.
+        if (!open || self.focus_pick.is_some()) && ui.data_mut(|d| d.remove_temp::<bool>(within)) == Some(true) {
+            button.request_focus();
+        }
     }
 }
 
