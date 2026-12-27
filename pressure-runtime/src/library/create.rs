@@ -367,6 +367,28 @@ pub(super) fn local(root: &Path, v: &V) -> R<V> {
 mod tests {
     use super::*;
     #[test]
+    fn max_mode_is_opt_in_on_each_song_route() {
+        let id = Uuid::new_v4().to_string();
+        let second = Uuid::new_v4().to_string();
+        for (op, route, fields) in [
+            ("create", "audio-create", json!({"instrumental":true,"style":"jungle"})),
+            ("cover", "audio-covers-create", json!({})),
+            ("extend", "audio-extensions-create", json!({"continue_at":1.0})),
+            ("mashup", "audio-mashups-create", json!({"additional_audio_id":second})),
+        ] {
+            let mut request = json!({"provider":"suno","operation":op,"suno":fields});
+            if op != "create" {
+                request["audio_id"] = json!(id);
+            }
+            let (tool, args) = payload(&request, "review").unwrap();
+            assert_eq!(tool, route);
+            assert!(args.get("max_mode").is_none());
+            request["suno"]["max_mode"] = json!(true);
+            assert_eq!(payload(&request, "review").unwrap().1["max_mode"], true);
+        }
+    }
+
+    #[test]
     fn generation_routes_and_idempotency() {
         let id = Uuid::new_v4().to_string();
         let job = Uuid::new_v4().to_string();
