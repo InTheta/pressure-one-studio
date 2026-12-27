@@ -40,6 +40,15 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 
 Both support launching clips and arranging on a timeline. [Live](https://www.ableton.com/en/live-manual/12/live-concepts/) edits its native Sets. Pressure One imports supported parts of a Set and saves a separate project. Render tracks that depend on Live devices before moving them. Pressure One also exposes agent controls through MCP.
 
+| Task | Pressure One desktop | Live 12 Standard |
+| --- | --- | --- |
+| Ask an AI to edit a track | In-app agent or external MCP client, with per-task approval | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
+| Add Suno audio | Retrieve audio and stems through the helper, then import files | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) generates directly into Live 12+ on Mac only, with Premier and credits |
+| Find Splice samples | Browse locally synced WAVs | [Integrated catalog and Search with Sound](https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ) from Live 12.3 |
+| Separate stems | Frequency split or a compatible user-supplied ONNX model | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
+
+[Compare the same tasks with Splice Create and Suno Studio](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
+
 | Windows benchmark | Pressure One | Ableton Live 12 Standard |
 | --- | --- | --- |
 | Main executable, decimal MB | 118.24 (build `452386e9`) | 151.39 (12.4.17) |
