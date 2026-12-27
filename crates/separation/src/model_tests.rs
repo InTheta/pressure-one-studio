@@ -604,9 +604,59 @@ fn htdemucs_preset_checks_the_published_graph_before_installing() {
     let registry = ModelRegistry::new(source.0.join("models"));
     let graph = source.0.join("htdemucs_fp16weights.onnx");
     std::fs::write(&graph, b"not a model").unwrap();
-    assert!(matches!(registry.add_model(&graph), Err(RegistryError::Model(ManifestError::File { .. }))));
+    let error = registry.add_model(&graph).unwrap_err();
+    #[cfg(feature = "onnx")]
+    assert!(matches!(error, RegistryError::Model(ManifestError::File { .. })), "{error}");
+    #[cfg(not(feature = "onnx"))]
+    assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
     assert!(registry.add_model(&source.0.join("unrecognized.onnx")).is_err());
     assert!(!registry.root().exists());
+}
+
+#[test]
+fn failed_local_replacements_leave_the_installed_model_usable() {
+    let source = Folder::new("preserve-installed");
+    let registry = ModelRegistry::new(source.0.join("models"));
+    let preset = ModelManifest::parse(include_bytes!("htdemucs-4.json")).unwrap();
+    // Occupy the same id with a runnable, self-authored model. No graph or inference needed.
+    let mut original = splitter(vec![source.file("data.bin", b"original")]);
+    original.id = preset.id;
+    let installed = registry.add_model(&source.manifest(&original)).unwrap();
+    let listing = registry.list_models();
+    let check_original = || {
+        assert_eq!(std::fs::read_dir(registry.root()).unwrap().count(), 1);
+        assert_eq!(registry.list_models(), listing);
+        let current = registry.model(&original.id).unwrap();
+        assert_eq!(current, installed);
+        assert_eq!(std::fs::read(current.folder.join("data.bin")).unwrap(), b"original");
+        assert_eq!(current.backend().unwrap().shape(), &original.shape());
+    };
+
+    let graph = source.0.join(&preset.files[0].path);
+    let error = registry.add_model(&graph).unwrap_err();
+    #[cfg(feature = "onnx")]
+    assert!(
+        error.to_string().contains("missing") && error.to_string().contains("htdemucs_fp16weights.onnx"),
+        "{error}"
+    );
+    #[cfg(not(feature = "onnx"))]
+    assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
+    check_original();
+
+    // Exercise the same digest check with eight bytes, without allocating a full-size graph.
+    let path = source.manifest(&original);
+    source.file("data.bin", b"modified");
+    let error = registry.add_model(&path).unwrap_err();
+    assert!(error.to_string().contains("SHA-256") && error.to_string().contains("data.bin"), "{error}");
+    check_original();
+
+    let mut replacement = original.clone();
+    replacement.files = vec![entry("data.bin", b"modified")];
+    assert_eq!(
+        registry.add_model(&source.manifest(&replacement)),
+        Err(RegistryError::AlreadyInstalled(original.id.clone()))
+    );
+    check_original();
 }
 
 #[cfg(feature = "onnx")]
