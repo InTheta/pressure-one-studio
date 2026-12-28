@@ -77,7 +77,7 @@ pub fn detect_interleaved(samples: &[f32], sample_rate: u32, channels: usize) ->
         // A stereo difference signal disappears in a mono fold-down. Fall back
         // to the first channel only when mixing has cancelled most of its energy.
         if channels == 2 {
-            let side_energy = slice.chunks_exact(2).map(|x| f64::from(x[0]).powi(2)).sum::<f64>();
+            let side_energy = slice.as_chunks::<2>().0.iter().map(|x| f64::from(x[0]).powi(2)).sum::<f64>();
             if buffer.iter().map(|x| x * x).sum::<f64>() * (stride as f64) < 0.01 * side_energy {
                 for ((out, w), block) in buffer.iter_mut().zip(&window).zip(slice.chunks_exact(stride * 2)) {
                     *out = w * block.iter().step_by(2).map(|&x| f64::from(x)).sum::<f64>() / stride as f64;
