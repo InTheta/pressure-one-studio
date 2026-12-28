@@ -476,7 +476,7 @@ async function syntheticActions(options = {}) {
       schema("audio-download","id","format"), schema("account-usage"), schema("audio-costs"), schema("audio-retrieve","id"),
       schema("audio-stems-retrieve","id","group_id"), schema("audio-stems-create","id","mode","idempotency_key"),
       schema("audio-create","description",options.noKey ? "unused" : "idempotency_key",
-        "lyrics","style","title","negative_style","controls","instrumental","voice_id"),
+        "lyrics","style","title","negative_style","controls","instrumental","voice_id",...(options.noModel ? [] : ["model"])),
       schema("sounds-create","description","key","loop","tempo","title","idempotency_key"),
       schema("speech-create","script","style","prompt","duration","backing_music","title","voice_id","idempotency_key"),
       schema("voices-list","collection","limit"),
@@ -487,13 +487,13 @@ async function syntheticActions(options = {}) {
       case "audio-download": return success(options.downloadResult ?? {status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"});
       case "library-list": return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
-        duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:"M",lyrics:"private" }});
+        duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
         {take:1,stem_type:"drums",audio_id:songId,song_url:"https://other.invalid/private"}]});
       case "voices-list": return success({voices:[{name:"Mine",id:"owned-voice",status:"ready"},
         {name:"Pending",id:"pending-voice",status:"processing"}]});
       case "account-usage": return success({features:options.features??["generate.simple","generate.stems"],
-        suno_account:{credits_remaining:options.balance ?? 50}});
+        ...(options.models ? {allowed_models:options.models} : {}), suno_account:{credits_remaining:options.balance ?? 50}});
       case "audio-costs": return success({sound:{default_cost:options.soundCost??3,model_specific_costs:options.priceOverrides??[]},
         two_stem_split:{default_cost:options.cost ?? 10,model_specific_costs:[]}});
       case "sounds-create": return success({clip_ids:[songId,groupId]});
@@ -765,6 +765,101 @@ test("Suno voice changes invalidate the visible quote and require fresh approval
   current.forEach(el=>el.checked=true);
   await send.onclick();
   assert.equal(writes()[0].arguments.voice_id,"owned-voice");
+});
+
+const sunoModels = ["v6-mini","v6","v6-wild","v6.1","v6.1-wild"];
+
+test("song models come only from the account and tool schema, and reach the one reviewed request",async()=>{
+  const options={features:["generate.simple","generate.custom"],models:[...sunoModels,"v6",7,"bad id"]};
+  const {call,writes}=await syntheticActions(options);
+  assert.deepEqual((await call("sunoCapabilities")).models,sunoModels);
+  const drafts=model=>[{description:"Fixture",model},{operation:"custom",suno:{lyrics:"Verse",model}}];
+  for (const model of ["v7","V6","",null,["v6"]]) for (const draft of drafts(model))
+    assert.equal((await call("sunoReview",draft)).issue,"unavailable");
+  const approve=ticket=>call("sunoCommit",{ticket,rights:true,approveCredits:true,acceptUnquoted:true,model:"v6-wild"});
+  for (const [n,draft] of [...drafts("v6.1"),...drafts("v6")].entries()) {
+    const quote=await call("sunoReview",draft);
+    assert.equal(quote.suno?.model ?? quote.model,n<2?"v6.1":"v6");
+    assert.equal(quote.cost,null);
+    assert.equal((await call("sunoCommit",{ticket:quote.ticket,rights:true,approveCredits:true})).error,"suno");
+    assert.equal((await approve(quote.ticket)).model,n<2?"v6.1":"v6");
+    assert.equal(writes().length,n+1);
+    assert.equal(writes()[n].arguments.model,n<2?"v6.1":"v6");
+  }
+  // Suno's default is an omitted argument, never a name chosen here.
+  const plain=await syntheticActions(options);
+  const quote=await plain.call("sunoReview",{operation:"custom",suno:{lyrics:"Verse"}});
+  const receipt=await plain.call("sunoCommit",{ticket:quote.ticket,rights:true,approveCredits:true,acceptUnquoted:true});
+  assert.deepEqual(receipt,{ids:[songId],moderationWarning:false});
+  assert.equal(Object.hasOwn(plain.writes()[0].arguments,"model"),false);
+});
+
+test("a withdrawn model or an older ticket never generates",async()=>{
+  const options={features:["generate.simple","generate.custom"],models:sunoModels};
+  const {call,writes}=await syntheticActions(options);
+  const approve=ticket=>call("sunoCommit",{ticket,rights:true,approveCredits:true,acceptUnquoted:true});
+  for (const draft of [{description:"Fixture",model:"v6.1"},{operation:"custom",suno:{lyrics:"Verse",model:"v6.1"}}]) {
+    options.models=sunoModels;
+    const first=await call("sunoReview",draft);
+    options.models=["v6"];
+    assert.deepEqual(await approve(first.ticket),{issue:"changed"});
+    options.models=sunoModels;
+    options.noModel=true;
+    assert.deepEqual((await call("sunoCapabilities")).models,[]);
+    assert.equal((await call("sunoReview",draft)).issue,"unavailable");
+    options.noModel=false;
+    const old=await call("sunoReview",draft);
+    await call("sunoReview",{description:"Fixture",model:"v6"});
+    assert.equal((await approve(old.ticket)).error,"suno");
+  }
+  assert.equal(writes().length,0);
+  options.models=undefined;
+  const caps=await call("sunoCapabilities");
+  assert.deepEqual([caps.models,caps.generate],[[],true]);
+  const {call:readOnly}=await syntheticActions({readOnly:true,models:sunoModels});
+  assert.deepEqual((await readOnly("sunoCapabilities")).models,[]);
+});
+
+test("changing the model in review needs fresh approval and the take shows Suno's own report",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const options={features:["generate.custom"],models:sunoModels};
+  const {call,writes}=await syntheticActions(options);
+  const review=mountSunoActions(dom.root,call,{creditAccess:true});
+  const button=label=>dom.root.querySelectorAll("button").find(b=>b.textContent===label);
+  const boxes=()=>dom.root.querySelectorAll("input");
+  assert.deepEqual(await review.models(),sunoModels);
+  await review({provider:"suno",mode:"custom",suno:{lyrics:"Verse",model:"v7"}});
+  assert.match(dom.root.textContent,/v7 is not offered/);
+  assert.equal(button("Generate once with Suno credits"),undefined);
+  await button("Review with Suno default").onclick();
+  assert.match(dom.root.textContent,/Model · Suno default/);
+  boxes().forEach(box=>box.checked=true);
+  const picker=dom.root.querySelector("select");
+  assert.deepEqual(picker.children.map(o=>o.value),["",...sunoModels]);
+  // A change made during another read must not leave the picker ahead of its ticket.
+  const reading=review.models();
+  picker.value="v6";
+  assert.equal(picker.onchange(),undefined);
+  assert.equal(picker.value,"");
+  await reading;
+  picker.value="v6.1";
+  await picker.onchange();
+  assert.match(dom.root.textContent,/Model · v6\.1/);
+  assert.deepEqual(boxes().map(box=>box.checked),[false,false]);
+  await button("Generate once with Suno credits").onclick();
+  assert.equal(writes().length,0);
+  boxes().forEach(box=>box.checked=true);
+  await button("Generate once with Suno credits").onclick();
+  assert.equal(writes().length,1);
+  assert.equal(writes()[0].arguments.model,"v6.1");
+  assert.match(dom.root.textContent,/Requested model · v6\.1/);
+  await button("Check song 1").onclick();
+  assert.match(dom.root.textContent,/Model reported by Suno · M/);
+  options.noReport=true;
+  await button("Refresh song details").onclick();
+  assert.match(dom.root.textContent,/has not reported a model/);
+  await assert.rejects(mountSunoActions(dom.root,call,{}).models(),/credit access/);
 });
 
 test("one Suno sign-in from consent to connected, with denial, failure, cancel and retry", {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {

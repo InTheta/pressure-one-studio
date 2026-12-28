@@ -36,6 +36,8 @@ export function draft(mode, data) {
     if (!song.style && !song.lyrics) throw Error("Add a style or lyrics.");
     if (!song.lyrics) song.instrumental = true;
     song.controls = { weirdness:weirdness/100, style_influence:style_influence/100 };
+    // Suno's own model ID. Left out, Suno uses the plan's default.
+    if (typeof data.model === "string" && /^[\w.-]{1,64}$/.test(data.model)) song.model = data.model;
     return { provider:"suno", mode:"custom", suno:song };
   }
   if (mode === "speech") {
@@ -172,7 +174,37 @@ export function mount(root, options) {
   }
   el("context-toggle").onclick = () => contextShown(root.querySelector("#song-notes").hidden);
   el("detach").onclick = detach;
-  let active = mode.value;
+  let active = mode.value, songModels = [];
+  function songModelPicker(selected = "") {
+    const label = document.createElement("label"), input = document.createElement("select");
+    label.textContent = "Suno model";
+    label.dataset.field = "model";
+    controls.model = input;
+    let current = selected;
+    function list() {
+      const ids = !current || songModels.includes(current) ? songModels : [current,...songModels];
+      input.replaceChildren(new Option("Suno default",""),...ids.map(id=>new Option(id,id)),
+        new Option(songModels.length ? "Refresh models from Suno" : "Load models from Suno","@load"));
+      input.value = current;
+    }
+    list();
+    input.onchange = async () => {
+      if (input.value !== "@load") { current = input.value; return; }
+      input.value = current;
+      input.disabled = true;
+      let message;
+      try {
+        songModels = await options.sunoModels();
+        message = "Models for your Suno account loaded. Nothing sent or charged.";
+      } catch (error) { message = error.message; }
+      if (controller.signal.aborted || controls.model !== input) return;
+      input.disabled = false;
+      list();
+      el("status").textContent = message;
+    };
+    label.append(input);
+    host.append(label);
+  }
   function render(data = {}) {
     el("brief").placeholder = prompts[active];
     el("part").hidden = !arrangement || !["sound","lyria"].includes(active);
@@ -184,6 +216,7 @@ export function mount(root, options) {
     if (active === "sound") list.push("loop");
     if (active === "speech") list.push("backing_music");
     el("review-suno").hidden = !options.reviewSuno || !["song","speech","sound"].includes(active);
+    if (active === "song" && options.sunoModels) songModelPicker(data.model);
     for (const k of list) {
       const label = document.createElement("label");
       label.textContent = (active === "speech" && ({title:"Title",style:"Tone",backing_music:"Background music"})[k]) || names[k] || (k === "loop" ? "Loop" : "Video model ID (optional)");

@@ -319,7 +319,7 @@ async function enter(epoch) {
     check(epoch);
     $("compose").hidden = false;
     releaseCreate = mount($("create"), { run, api, say, check, owner, mcp: !$("mcpGrants").hidden, arrangement, readPattern, writePattern,
-      reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); },
+      reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); }, sunoModels: () => suno.models(),
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
     mountPrompt();

@@ -75,7 +75,7 @@ Only your click changes the provider. An existing pairing is offered, not select
 
 Without pairing, open **Copy and paste without pairing** in the same section to carry a brief to Claude Code, Codex or T3 Code and paste the JSON reply back.
 
-For songs, sounds and speech, choose **Review in Suno** after connecting with the **generate and split stems** option. Check the fields and, where available, pick an owned voice. No charge is submitted until you confirm. Some Suno calls have no price quote. Check the returned takes, then choose **Add to Arrange** on an unlocked result with download permission. Use **Get stems** on a finished song to inspect or request a split.
+For songs, sounds and speech, choose **Review in Suno** after connecting with the **generate and split stems** option. For songs, choose **Suno model** in Create or change it during review. The list comes from your Suno account. **Suno default** leaves the choice to Suno. Changing the model needs a fresh review. Finished takes show the model Suno reports. Check the fields and, where available, pick an owned voice. No charge is submitted until you confirm. Some Suno calls have no price quote. Check the returned takes, then choose **Add to Arrange** on an unlocked result with download permission. Use **Get stems** on a finished song to inspect or request a split.
 
 Fill draft sends the brief and context directly to the selected OpenRouter text model using your key. Text inference can incur charges. A pasted key is cleared on use. No audio or project file is included. You can also fill the fields manually. Review the result and save a JSON draft for desktop. It does not submit a generation job. The downloaded file may contain private lyrics and remains on the device after logout.
 

@@ -80,6 +80,15 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       groupButton(id, group, "Refresh stem group");
     }));
   }
+  const defaultModel = "Suno default";
+  function modelPicker(parent, value = "") {
+    if (!caps?.models?.length) return;
+    const choices = node(node(parent,"label","Model"),"select");
+    node(choices,"option",defaultModel).value = "";
+    for (const id of caps.models) node(choices,"option",id).value = id;
+    choices.value = value;
+    return choices;
+  }
   function review(draft) {
     if (busy) return;
     output.replaceChildren();
@@ -89,11 +98,26 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       const action = quote.operation === "sounds" ? "Generate two sounds" :
         quote.operation === "speech" ? "Generate speech" : generate ? "Generate two songs" : "Split " + quote.title;
       node(output, "h4", action);
+      const song = generate && (!quote.operation || quote.operation === "custom");
+      const chosen = quote.suno?.model ?? quote.model;
+      if (song) {
+        node(output,"p","Model · " + (chosen || defaultModel + ". Suno chooses the model for your plan."));
+        const choices = modelPicker(output,chosen);
+        // A different model is a different request: the old ticket and both approvals go.
+        if (choices) choices.onchange = () => {
+          if (busy) { choices.value = chosen || ""; return; }
+          const model = choices.value ? {model:choices.value} : {};
+          if (!quote.suno) return review({description:quote.description,...model});
+          const {model:_,...suno} = quote.suno;
+          return review({operation:quote.operation,suno:{...suno,...model}});
+        };
+      }
       if (quote.suno) {
         const fields = {title:"Title",lyrics:"Lyrics",style:"Style",negative_style:"Exclude styles",instrumental:"Instrumental",
           script:"Script",prompt:"Speech prompt",backing_music:"Backing music",duration:"Seconds",
           description:"Sound",key:"Key",tempo:"BPM",loop:"Loop",voice_id:"Voice"};
         for (const [key,value] of Object.entries(quote.suno)) {
+          if (key === "model") continue;
           if (key === "controls") {
             for (const [name,n] of Object.entries(value))
               node(output,"p",(name==="weirdness"?"Weirdness":"Style influence")+" · "+Math.round(n*100)+"%");
@@ -134,6 +158,7 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
             groupButton(result.id, result.group, "Check stem group");
           } else {
             node(output, "p", "Submitted to Suno. Check progress or refresh your library.");
+            if (song) node(output, "p", "Requested model · " + (result.model || defaultModel));
             if (result.moderationWarning) node(output, "p", "Suno replaced an artist name with genre tags.");
             const kind=quote.operation==="sounds"?"sound":quote.operation==="speech"?"speech":"song";
             const details=node(output,"div");
@@ -151,7 +176,8 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       if (choices) output.replaceChildren(choices);
       else output.replaceChildren();
       node(output, "h4", song.title);
-      node(output, "p", [song.status, song.model, song.style].filter(Boolean).join(" · "));
+      node(output, "p", [song.status, song.style].filter(Boolean).join(" · "));
+      node(output, "p", song.model ? "Model reported by Suno · " + song.model : "Suno has not reported a model for this take.");
       link(output, song.url);
       if (song.status === "complete") arrange(output,id,song.title);
       if (song.status !== "complete") {
@@ -212,14 +238,15 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     if (caps.generate) {
       const prompt = node(node(controls, "label", "Describe a new original song"), "textarea");
       prompt.maxLength = 400;
+      const choices = modelPicker(controls);
       button(controls, "Review generation", () => {
         if (!prompt.value?.trim()) { prompt.focus(); return; }
-        return review({ description: prompt.value.trim() });
+        return review({ description: prompt.value.trim(), ...(choices?.value ? {model:choices.value} : {}) });
       });
     } else node(controls, "p", "Generation unavailable for this account.");
     if (!caps.modes.length) node(controls, "p", "No verified stem prices or split access.");
   }));
-  return async draft=>{
+  const reviewDraft = async draft=>{
     if (busy) throw Error("A Suno request is still in progress.");
     if (!creditAccess) throw Error("Reconnect Suno with credit access before reviewing generation.");
     const operation=draft?.mode==="custom"?"custom":draft?.operation;
@@ -237,6 +264,14 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
         return node(output,"p","Speech is unavailable for this Suno connection.");
       if (operation==="custom") {
         if (!caps.custom) return node(output,"p","Custom songs are unavailable for this Suno connection.");
+        if (suno.model && !caps.models?.includes(suno.model)) {
+          node(output,"p",suno.model+" is not offered for this Suno account. Choose another model in Create, or continue with Suno’s default.");
+          button(output,"Review with Suno default",()=>{
+            delete suno.model;
+            return reviewDraft({...draft,suno});
+          });
+          return;
+        }
         if (!caps.advanced && (suno.controls || suno.negative_style)) {
           node(output,"p","Advanced controls are unavailable. Review without sliders or excluded styles instead.");
           button(output,"Review without advanced controls",()=>{
@@ -252,4 +287,13 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     });
     if (ready === true) return review({operation,suno});
   };
+  // A read for the Create form. It keeps an open review and its voices untouched.
+  reviewDraft.models = async () => {
+    if (busy) throw Error("A Suno request is still in progress.");
+    if (!creditAccess) throw Error("Reconnect Suno with credit access to choose a model.");
+    const models = await run("sunoCapabilities",{},result=>result.models);
+    if (!models?.length) throw Error("No models received from Suno. Check the connection, or keep Suno default.");
+    return models;
+  };
+  return reviewDraft;
 }

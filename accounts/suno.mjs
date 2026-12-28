@@ -244,15 +244,26 @@ function supports(tools, name, keys) {
   return schema?.type === "object" && keys.every(key => Object.hasOwn(schema.properties ?? {}, key)) &&
     (schema.required ?? []).every(key => keys.includes(key));
 }
+// Only models Suno reports for this account, and only while audio-create takes a model.
+// Omitting the argument leaves the choice to Suno, which does not name its default here.
+function songModels(tools, allowed) {
+  const schema = tools.get("audio-create")?.properties?.model;
+  const field = [schema, ...(Array.isArray(schema?.anyOf) ? schema.anyOf : [])]
+    .find(s => [s?.type].flat().includes("string"));
+  if (!field || !Array.isArray(allowed)) return [];
+  return [...new Set(allowed)].filter(id => typeof id === "string" && /^[\w.-]{1,64}$/.test(id) &&
+    (!Array.isArray(field.enum) || field.enum.includes(id))).slice(0, 30);
+}
 async function capabilities(client, tools, creditAccess) {
   const info = supports(tools, "audio-retrieve", ["id"]);
   const stems = supports(tools, "audio-stems-retrieve", ["id", "group_id"]);
-  const result = { info, stems, modes: [], generate: false, credits: null };
+  const result = { info, stems, modes: [], models: [], generate: false, credits: null };
   if (!creditAccess || !supports(tools, "account-usage", [])) return result;
   const usage = await client.call("account-usage", {});
   const balance = usage.suno_account?.credits_remaining;
   if (!Number.isSafeInteger(balance) || balance < 0 || !Array.isArray(usage.features)) return result;
   result.credits = balance;
+  result.models = songModels(tools, usage.allowed_models);
   result.generate = balance > 0 && usage.features.includes("generate.simple") &&
     supports(tools, "audio-create", ["description", "idempotency_key"]);
   const has = name => usage.features.includes(name);
@@ -312,6 +323,10 @@ function creation(draft, tools, caps) {
     text("negative_style",1000);
     flag("instrumental");
     if ((!args.lyrics && !(args.instrumental && args.style)) || (args.lyrics && args.instrumental)) throw Error();
+    if (Object.hasOwn(fields,"model")) {
+      if (!caps.models.includes(fields.model)) throw Error();
+      args.model=fields.model;
+    }
     if (args.negative_style && !caps.advanced) throw Error();
     if (Object.hasOwn(fields,"controls")) {
       const values=fields.controls;
@@ -450,6 +465,9 @@ async function operation(request, current, body, authorized) {
     }
     if (!write && action !== "sunoReview") throw Error();
     const draft = write ? review.draft : body;
+    // A model withdrawn since the review needs a fresh one, never a substitute.
+    const reviewedModel = write ? draft.suno?.model ?? draft.model : undefined;
+    if (reviewedModel !== undefined && !caps.models.includes(reviewedModel)) return { issue: "changed" };
     let name, args, cost, title, voice;
     if (draft.operation !== undefined) {
       ({name,args,cost} = creation(draft,tools,caps));
@@ -462,6 +480,11 @@ async function operation(request, current, body, authorized) {
       if (!description || description.length > 400 || Buffer.byteLength(description) > 1400) throw Error();
       name = "audio-create";
       args = { description };
+      if (draft.model !== undefined) {
+        if (!caps.models.includes(draft.model) ||
+            !supports(tools,name,["description","model","idempotency_key"])) throw Error();
+        args.model = draft.model;
+      }
       // audio-costs does not quote simple generation. Never substitute a sound or stem price.
       cost = null;
     } else {
@@ -497,7 +520,7 @@ async function operation(request, current, body, authorized) {
       const ids = [...new Set(source.map(item => item?.id ?? item?.audio_id ?? item?.clip_id ?? item).filter(uuid))].slice(0,2);
       if (!ids.length) throw Error();
       for (const id of ids) remember(current, { id });
-      current.last.receipt = { ids, moderationWarning: !!row.moderation_warning };
+      current.last.receipt = { ids, moderationWarning: !!row.moderation_warning, ...(args.model ? { model: args.model } : {}) };
     }
     return current.last.receipt;
   } catch {

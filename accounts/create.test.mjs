@@ -14,6 +14,8 @@ test("compare public text token rates without guessing missing prices", () => {
 test("only editable media fields survive the handoff", () => {
   const song = draft("song",{style:"garage", weirdness:"37", style_influence:90, max_mode:true, submit:true});
   assert.deepEqual(song.suno,{style:"garage",instrumental:true,controls:{weirdness:.37,style_influence:.9}});
+  assert.equal(draft("song",{style:"garage",model:"v6.1"}).suno.model,"v6.1");
+  for (const model of ["","@load",null]) assert.equal(Object.hasOwn(draft("song",{style:"garage",model}).suno,"model"),false);
   assert.throws(() => draft("song",{lyrics:"test",weirdness:101}));
   assert.throws(() => draft("video",{prompt:"test",aspect:"bad"}));
   assert.deepEqual(draft("lyria",{prompt:"test",lyrics:"hidden"}),{provider:"lyria",prompt:"test"});
@@ -40,7 +42,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
         json:{choices:[{message:{content:JSON.stringify({title:"Test",lyrics:"example",style:"house",weirdness:33,style_influence:85,submit:true})}}]}});
     }
     if (url === "https://example.test/") return route.fulfill({contentType:"text/html", body:
-      '<link rel="stylesheet" href="/mobile.css"><link rel="stylesheet" href="/create.css"><input id="title" value="Test mix"><div id="create"></div><script type="module">import {mount} from "/create.mjs";window.clean=mount(document.querySelector("#create"),{run:f=>f(1),check:()=>{},say:()=>{},arrangement:{selection:()=>({clip:{start:3.25,length:2.5}})}})</script>'});
+      '<link rel="stylesheet" href="/mobile.css"><link rel="stylesheet" href="/create.css"><input id="title" value="Test mix"><div id="create"></div><script type="module">import {mount} from "/create.mjs";window.clean=mount(document.querySelector("#create"),{sunoModels:async()=>{window.loads=(window.loads||0)+1;if(window.loads===1)throw Error("Connect Suno first");return ["v6","v6.1"]},run:f=>f(1),check:()=>{},say:()=>{},arrangement:{selection:()=>({clip:{start:3.25,length:2.5}})}})</script>'});
     const path = new URL(url).pathname;
     if (!["/mobile.css","/create.css","/create.mjs","/agent-handoff.mjs","/video.mjs"].includes(path)) return route.abort();
     return route.fulfill({contentType:path.endsWith("css")?"text/css":"text/javascript",body:await readFile(new URL("../site/mobile"+path,import.meta.url))});
@@ -78,6 +80,20 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
       assert.equal(await input.inputValue(),"");
     }
   }
+  const songModel = p.locator('[data-field="model"] select');
+  assert.deepEqual(await songModel.locator("option").allTextContents(),["Suno default","Load models from Suno"]);
+  await songModel.selectOption("@load");
+  await p.getByText("Connect Suno first",{exact:true}).waitFor();
+  assert.equal(await songModel.inputValue(),"");
+  await songModel.selectOption("@load");
+  await p.getByText(/Models for your Suno account loaded/).waitFor();
+  await songModel.selectOption("v6.1");
+  await get("mode").selectOption("sound");
+  assert.equal(await songModel.count(),0);
+  await get("mode").selectOption("song");
+  assert.equal(await songModel.inputValue(),"v6.1");
+  assert.equal(await p.evaluate(()=>window.loads),2);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   const download = p.waitForEvent("download");
   await get("save").click();
   const dl = await download;
@@ -85,6 +101,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   const saved = JSON.parse(await readFile(await dl.path(),"utf8"));
   assert.deepEqual(saved.suno.controls,{weirdness:.33,style_influence:.85});
   assert.equal(saved.suno.submit,undefined);
+  assert.equal(saved.suno.model,"v6.1");
   await get("undo").click();
   assert.equal(await p.locator('[data-field="title"] input').inputValue(),"");
   await get("context-toggle").click();

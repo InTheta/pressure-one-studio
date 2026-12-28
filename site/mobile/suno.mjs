@@ -311,5 +311,10 @@ export function mountSuno(root, api, onUseSong, onImport) {
     if (busy) throw Error("Please wait for the Suno library to finish loading.");
     return review(draft);
   }
-  return { reset, refresh, load: () => run("sunoStatus"), reviewDraft };
+  async function models() {
+    if (!review) throw Error("Connect Suno with the generate and split option selected to choose a model.");
+    if (busy) throw Error("Please wait for the Suno library to finish loading.");
+    return review.models();
+  }
+  return { reset, refresh, load: () => run("sunoStatus"), reviewDraft, models };
 }
