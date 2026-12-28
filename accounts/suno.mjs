@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 const issuer = "https://studio-api-prod.suno.com/api/v2/external/oauth";
 const resource = "https://api.suno.com/mcp";
 const scope = "library:read";
+const apiScope = "api:v0 library:read";
 const hash = value => createHash("sha256").update(value).digest("base64url");
 const nonce = () => randomBytes(32).toString("base64url");
 
@@ -13,7 +14,7 @@ export function clientMetadata(origin) {
   return { client_id: origin + "/suno-client.json", client_name: "Pressure One",
     client_uri: origin + "/", redirect_uris: [origin + "/api/auth/callback/suno"],
     grant_types: ["authorization_code"], response_types: ["code"],
-    token_endpoint_auth_method: "none", scope };
+    token_endpoint_auth_method: "none", scope: apiScope };
 }
 
 async function boundedJson(response, limit, eventId) {
@@ -106,7 +107,7 @@ export function sunoSessions(origin, request = fetch) {
       return response.ok;
     } catch { return false; }
   }
-  return async (session, owner, expires, { action, state, code }) => {
+  return async (session, owner, expires, { action, state, code, apiAccess }) => {
     if (!session) return { error: "session" };
     const id = hash(session);
     const entry = records.get(id);
@@ -120,10 +121,10 @@ export function sunoSessions(origin, request = fetch) {
     }
     if (action === "sunoStart" && !current?.token && records.size < 4096) {
       const verifier = nonce();
-      const pending = { owner, verifier, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
+      const pending = { owner, verifier, scope: apiAccess === true ? apiScope : scope, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
       records.set(id, pending);
       const params = new URLSearchParams({ client_id: client.client_id, response_type: "code",
-        redirect_uri: client.redirect_uris[0], resource, scope, state: pending.state,
+        redirect_uri: client.redirect_uris[0], resource, scope: pending.scope, state: pending.state,
         code_challenge_method: "S256", code_challenge: hash(verifier) });
       return { url: issuer + "/authorize/?" + params };
     }
@@ -137,7 +138,8 @@ export function sunoSessions(origin, request = fetch) {
         const data = await boundedJson(await request(issuer + "/token/", { method: "POST", body,
           redirect: "error", signal: AbortSignal.timeout(5000) }), 32768);
         if (typeof data.access_token !== "string" || !/^\S{1,16384}$/.test(data.access_token) ||
-            data.token_type?.toLowerCase() !== "bearer" || (data.scope !== undefined && data.scope !== scope) ||
+            data.token_type?.toLowerCase() !== "bearer" || (data.scope !== undefined &&
+              (typeof data.scope !== "string" || data.scope.trim().split(/ +/).sort().join(" ") !== current.scope)) ||
             !Number.isFinite(data.expires_in) || data.expires_in <= 0 || records.get(id) !== current ||
             current.until <= Date.now()) throw Error();
         records.set(id, { owner, token: data.access_token,

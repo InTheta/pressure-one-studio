@@ -54,7 +54,7 @@ test("authenticated mobile PKCE, read-only MCP, sanitization, revocation", async
     body: JSON.stringify({ action, ...fields }),
   });
   const metadata = await (await fetch(local + "/suno-client.json")).json();
-  assert.equal(metadata.scope, "library:read");
+  assert.equal(metadata.scope, "api:v0 library:read");
   assert.equal(metadata.token_endpoint_auth_method, "none");
   for (const path of ["/suno.mjs", "/suno-callback.mjs", "/api/auth/callback/suno?code=private"]) {
     const response = await fetch(local + path);
@@ -128,5 +128,19 @@ test("library distinguishes rejected grants from transient failures without disc
       ? {connected:false, issue:"reconnect", stage:"initialize"}
       : {connected:true, issue:"provider", stage:"initialize", status});
     assert.equal((await call({action:"sunoStatus"})).connected, status !== 401);
+  }
+});
+
+test("API access requires explicit opt-in and never admits extra scopes", async () => {
+  for (const [apiAccess, granted, accepted] of [
+    [true, "library:read api:v0", true], [true, "api:v0 library:read download", false],
+    [false, "api:v0 library:read", false], ["true", "api:v0 library:read", false],
+  ]) {
+    const run = sunoSessions(origin, async () => Response.json({...token,scope:granted}));
+    const call = fields => run("session","user",expires,fields);
+    const url = new URL((await call({action:"sunoStart",apiAccess})).url);
+    assert.equal(url.searchParams.get("scope"), apiAccess === true ? "api:v0 library:read" : "library:read");
+    const result = await call({action:"sunoFinish",state:url.searchParams.get("state"),code:"fixture"});
+    assert.equal(!!result.connected,accepted);
   }
 });
