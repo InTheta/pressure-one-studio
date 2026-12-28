@@ -95,7 +95,7 @@ fn finish_tail(samples: &mut Vec<f32>, frames: usize) {
     samples.truncate(sound.max(frames) * 2);
 }
 
-fn render(mix: Mix) -> Result<Vec<f32>> {
+fn render(mix: Mix, directory: &std::path::Path) -> Result<Vec<f32>> {
     if !(1..=8).contains(&mix.tracks.len()) {
         return Err("track limit".into());
     }
@@ -122,11 +122,12 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             "mp3"
         };
         let file = format!("stem-{id}.{ext}");
-        let mut tmp = std::fs::File::create_new(&file)?;
+        let path = directory.join(&file);
+        let mut tmp = std::fs::File::create_new(&path)?;
         tmp.write_all(&bytes)?;
         drop(tmp);
-        let data = suhina_media::decode_file_prefix(file.as_ref(), remaining + 1.0)?;
-        std::fs::remove_file(&file)?;
+        let data = suhina_media::decode_file_prefix(&path, remaining + 1.0)?;
+        std::fs::remove_file(&path)?;
         if !(1..=2).contains(&data.channels) || data.sample_rate == 0 || data.samples.iter().any(|v| !v.is_finite()) {
             return Err("audio".into());
         }
@@ -245,7 +246,7 @@ fn main() -> Result<()> {
         Some("flac") => true,
         _ => return Err("format".into()),
     };
-    let samples = render(mix)?;
+    let samples = render(mix, std::path::Path::new("."))?;
     if flac {
         use suhina_media::write::{AudioFileSpec, AudioFormat, BitDepth, WriteMode, write_audio_file};
         if !samples.iter().all(|s| s.is_finite()) {

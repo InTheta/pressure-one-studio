@@ -23,15 +23,21 @@ fn wav(samples: &[f32]) -> Vec<u8> {
     out.into_inner()
 }
 
-/// The renderer writes to the current directory, which a process has only one of.
-static RENDERING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn export(audio: &[u8], clips: Value, master: Value) -> Result<Vec<f32>> {
-    let _one = RENDERING.lock().unwrap();
-    render(serde_json::from_value(json!({
+    let mix = serde_json::from_value(json!({
         "tracks": [{"audio": STANDARD.encode(audio), "gain": 1.0, "mute": false, "solo": false, "clips": clips}],
         "master": master,
-    }))?)
+    }))?;
+    // Nextest runs tests in separate processes sharing one working directory.
+    // Give each render its own empty directory, as the cloud worker does.
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let dir = std::env::temp_dir().join(format!("pressure-render-{}-{nanos}-{run}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    let result = render(mix, &dir);
+    std::fs::remove_dir_all(&dir)?;
+    result
 }
 
 fn chain(id: &str, params: Value, bypass: bool) -> Value {
