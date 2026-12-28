@@ -247,7 +247,7 @@ fn changing_effort_or_provider_revokes_approval_and_clears_options() {
     assert!(!h.state().0.consent);
     assert!(h.get_by_label("Run with Claude Code").accesskit_node().is_disabled());
     let options = h.state().0.cli_options.as_ref().unwrap();
-    assert_eq!((options.effort, options.preset), (0, Some("")));
+    assert_eq!((options.effort, options.preset.as_deref()), (0, Some("")));
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     w.current = Some((1, 10));
     w.goal = "Lower Bass".into();
     w.consent = true;
-    w.cli_options = Some(TaskOptions { preset: Some("gpt-5.4"), effort: 2, ..Default::default() });
+    w.cli_options = Some(TaskOptions { preset: Some("test-codex".into()), effort: 2, ..Default::default() });
     h.run();
     h.get_by_label("New idea").click();
     h.run();
@@ -501,7 +501,7 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     e.workspace.goal = "Try a drop".into();
     e.workspace.consent = true;
     e.provider = 2;
-    e.workspace.cli_options = Some(TaskOptions { preset: Some(ROUTER_DEFAULT), ..Default::default() });
+    e.workspace.cli_options = Some(TaskOptions { preset: Some(ROUTER_DEFAULT.into()), ..Default::default() });
     h.get_by_label("Rename thread").click();
     h.run();
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -516,12 +516,12 @@ fn threads_keep_their_own_drafts_and_choices_and_revoke_consent() {
     let e = h.state();
     assert_eq!((e.workspace.goal.as_str(), e.provider, e.workspace.consent), ("Lower Bass", 0, false));
     let options = e.workspace.cli_options.as_ref().unwrap();
-    assert_eq!((options.preset, options.effort), (Some("gpt-5.4"), 2));
+    assert_eq!((options.preset.as_deref(), options.effort), (Some("test-codex"), 2));
     h.get_by_label("Thread Drop").click();
     h.run();
     let e = h.state();
     assert_eq!((e.workspace.goal.as_str(), e.provider), ("Try a drop", 2));
-    assert_eq!(e.workspace.cli_options.as_ref().unwrap().preset, Some(ROUTER_DEFAULT));
+    assert_eq!(e.workspace.cli_options.as_ref().unwrap().preset.as_deref(), Some(ROUTER_DEFAULT));
 }
 
 #[test]
@@ -699,4 +699,52 @@ fn draws_the_approved_composer() {
         assert!(!h.get_by_label("Run with Codex").accesskit_node().is_disabled());
         h.render().unwrap().save(format!("../../target/agent-composer-{width}.png")).unwrap();
     }
+}
+
+#[test]
+fn live_models_follow_the_worker_catalog_and_allow_custom_when_offline() {
+    let mut status = worker();
+    status["models"] =
+        json!({"Codex":["test-latest","test-latest","--no","bad option"], "Claude Code":["claude-current"]});
+    assert_eq!(presets("Codex", Some(&status)), ["", "test-latest"]);
+    assert_eq!(presets("Claude Code", Some(&status)), ["", "claude-current"]);
+    assert_eq!(presets("Claude Code", None), [""]);
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size(egui::vec2(480., 400.))
+        .build_ui_state(move |ui, w: &mut Workspace| options(ui, w, &mut 0, &status), Workspace::default());
+    h.run();
+    h.state_mut().consent = true;
+    h.get_by_label("Live model CLI default").click();
+    h.run();
+    h.get_by_label("test-latest").click();
+    h.run();
+    assert_eq!(h.state().cli_options.as_ref().unwrap().model("Codex"), Ok("test-latest"));
+    assert!(!h.state().consent);
+}
+
+#[test]
+fn t3_handoff_keeps_the_cli_provider_and_requires_new_approval() {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(480., 600.)).build_ui_state(
+        |ui, (w, provider): &mut (Workspace, usize)| {
+            if w.external {
+                w.handoff.draw(ui);
+            } else {
+                options(ui, w, provider, &worker());
+            }
+        },
+        (Workspace { access: true, goal: "Review the break".into(), ..Default::default() }, 0),
+    );
+    h.run();
+    h.state_mut().0.consent = true;
+    h.get_by_label("Provider Codex").click();
+    h.run();
+    h.get_by_label("T3 Code").click();
+    h.run();
+    let (w, provider) = h.state();
+    assert_eq!(*provider, 0);
+    assert!(w.external && w.t3_mode && !w.consent);
+    assert_eq!(h.get_by_label("T3 prompt").value().as_deref(), Some("Review the break"));
+    assert!(h.get_by_label("Send to T3 Code").accesskit_node().is_disabled());
+    assert!(h.get_by_label("Check T3 thread").accesskit_node().is_disabled());
 }

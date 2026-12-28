@@ -40,19 +40,31 @@ enum View {
 
 #[derive(Default, Clone)]
 struct TaskOptions {
-    preset: Option<&'static str>,
+    preset: Option<String>,
     custom: String,
     effort: usize,
 }
 
 const ROUTER_DEFAULT: &str = "openai/gpt-5-mini";
 
-fn presets(provider: &str) -> &'static [&'static str] {
-    match provider {
-        "OpenRouter" => &[ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"],
-        "Claude Code" => &["", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"],
-        _ => &["", "gpt-5.4", "gpt-5.4-mini", "o3-mini"],
+fn presets<'a>(provider: &str, status: Option<&'a Value>) -> Vec<&'a str> {
+    if provider == "OpenRouter" {
+        return vec![ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"];
     }
+    let mut ids = vec![""];
+    if let Some(models) = status.and_then(|s| s["models"][provider].as_array()) {
+        for id in models.iter().filter_map(Value::as_str).take(32) {
+            if !id.is_empty()
+                && id.len() <= 96
+                && !id.starts_with('-')
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+    }
+    ids
 }
 
 fn model_label(model: Option<&str>) -> &str {
@@ -65,7 +77,7 @@ fn model_label(model: Option<&str>) -> &str {
 
 impl TaskOptions {
     fn model(&self, provider: &str) -> Result<&str, &'static str> {
-        let model = self.preset.unwrap_or(&self.custom);
+        let model = self.preset.as_deref().unwrap_or(&self.custom);
         let router = provider == "OpenRouter";
         if model.is_empty() && (router || self.preset.is_none()) {
             return Err("Enter a model ID.");
@@ -106,6 +118,7 @@ pub(in crate::app) struct Workspace {
     goal: String,
     threads: Threads,
     external: bool,
+    t3_mode: bool,
     handoff: t3::Handoff,
     details: bool,
     pub(super) scope: bool,
@@ -203,11 +216,14 @@ impl Workspace {
             ui.small(&state);
         }
         if self.external {
-            self.copy_config(ui);
-            if self.access && self.preview_peak.is_none() {
-                self.handoff.draw(ui);
+            if self.t3_mode {
+                if self.access && self.preview_peak.is_none() {
+                    self.handoff.draw(ui);
+                } else {
+                    self.handoff.clear_approval();
+                }
             } else {
-                self.handoff.clear_approval();
+                self.copy_config(ui);
             }
         }
         if probe.clicked()

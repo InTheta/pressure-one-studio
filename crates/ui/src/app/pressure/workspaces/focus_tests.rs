@@ -10,7 +10,7 @@ use egui_kittest::{
 };
 
 fn worker(focus: bool) -> Value {
-    let mut status = json!({"Codex":"Connected","cli_task_options":1,"router_task_options":1});
+    let mut status = json!({"Codex":"Connected","models":{"Codex":["test-main","test-mini"]},"cli_task_options":1,"router_task_options":1});
     if focus {
         status["focus_options"] = json!(1);
     }
@@ -331,8 +331,8 @@ fn the_pickers_keep_their_keys_from_the_project_at_every_width_and_scale() {
             };
             let before = project(&h);
             for (field, entries) in [
-                ("Provider Codex", &["Codex", "Claude Code", "OpenRouter"][..]),
-                ("Live model CLI default", &["CLI default", "gpt-5.4", "gpt-5.4-mini", "o3-mini", "Custom…"]),
+                ("Provider Codex", &["Codex", "Claude Code", "OpenRouter", "T3 Code"][..]),
+                ("Live model CLI default", &["CLI default", "test-main", "test-mini", "Custom…"]),
                 ("Live reasoning low", &["Low", "Medium", "High"]),
             ] {
                 h.get_by_label(field).focus();

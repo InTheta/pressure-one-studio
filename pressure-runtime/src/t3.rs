@@ -5,33 +5,58 @@
 //! project serialization or retry. The destination thread owns its provider and permissions.
 use super::*;
 
-fn request(input: &V) -> R<(&str, &str)> {
+fn thread_id(input: &V) -> R<&str> {
     let id = input["thread"].as_str().ok_or("Missing thread")?;
-    let prompt = input["prompt"].as_str().ok_or("Missing prompt")?.trim();
-    if input["confirmed"] != true
-        || !matches!(id.as_bytes().first(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9'))
+    if !matches!(id.as_bytes().first(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9'))
         || id.len() > 256
         || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b":_-.".contains(&b))
-        || prompt.is_empty()
-        || prompt.chars().count() > 4000
-        || prompt.contains('\0')
     {
+        return Err("Use a plain thread ID".into());
+    }
+    Ok(id)
+}
+
+fn request(input: &V) -> R<(&str, &str)> {
+    let id = thread_id(input)?;
+    let prompt = input["prompt"].as_str().ok_or("Missing prompt")?.trim();
+    if input["confirmed"] != true || prompt.is_empty() || prompt.chars().count() > 4000 || prompt.contains('\0') {
         return Err("Review a prompt and a local thread ID".into());
     }
     Ok((id, prompt))
+}
+
+fn installed() -> Option<Command> {
+    let home = platform::user_home()?;
+    let path = home.join(if cfg!(windows) { ".t3/bin/t3.cmd" } else { ".t3/bin/t3" });
+    if !path.is_file() {
+        return None;
+    }
+    let mut cmd = command(&path);
+    cmd.current_dir(home);
+    Some(cmd)
+}
+
+/// With no --provider or --model, configure only reads the thread selection.
+pub(super) fn check(input: &V) -> V {
+    let Ok(id) = thread_id(input) else { return json!({"status":"invalid"}) };
+    let Some(mut cmd) = installed() else { return json!({"status":"missing"}) };
+    cmd.args(["thread", "configure", id, "--json"]);
+    let output = run(cmd, "", 10).ok().and_then(|s| serde_json::from_str::<V>(&s).ok()).unwrap_or_default();
+    let name = |key: &str| {
+        output[key].as_str().filter(|x| !x.is_empty() && x.len() <= 128 && !x.chars().any(char::is_control))
+    };
+    match (name("instanceId"), name("model")) {
+        (Some(provider), Some(model)) => json!({"status":"checked","provider":provider,"model":model}),
+        _ => json!({"status":"unavailable"}),
+    }
 }
 
 pub(super) fn submit(input: &V) -> V {
     let Ok((id, prompt)) = request(input) else {
         return json!({"ok":false,"status":"invalid"});
     };
-    let Some(home) = platform::user_home() else { return json!({"ok":false,"status":"missing"}) };
-    let path = home.join(if cfg!(windows) { ".t3/bin/t3.cmd" } else { ".t3/bin/t3" });
-    if !path.is_file() {
-        return json!({"ok":false,"status":"missing"});
-    }
-    let mut cmd = command(&path);
-    cmd.current_dir(home).args(["thread", "send", id, "-"]);
+    let Some(mut cmd) = installed() else { return json!({"ok":false,"status":"missing"}) };
+    cmd.args(["thread", "send", id, "-"]);
     if run(cmd, prompt, 30).is_ok() {
         json!({"ok":true,"status":"sent"})
     } else {

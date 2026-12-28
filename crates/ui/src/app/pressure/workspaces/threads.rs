@@ -96,6 +96,12 @@ impl Engineer {
 
     pub(super) fn open_project_threads(&mut self, active: Option<Target>) {
         self.park_thread();
+        if self.workspace.current != active {
+            self.workspace.handoff.reset_project();
+            if self.workspace.t3_mode {
+                self.workspace.switch_mode(false, false);
+            }
+        }
         self.workspace.current = active;
         self.restore_thread();
     }

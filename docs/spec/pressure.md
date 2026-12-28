@@ -27,7 +27,7 @@ No browser, network or model is required to edit or review locally.
 
 ## Handoff to T3 Code
 
-With agent access enabled, choose **Agents → MCP**. Enter the ID of an idle local T3 Code thread and a text prompt. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
+With agent access enabled, choose **T3 Code** in the prompt's provider picker or the Agents mode bar. The picker copies your unsent text to the review box. The MCP tab remains available for server configuration. Enter the ID of an idle local T3 Code thread and a text prompt. Use **Check T3 thread** to read the provider and model without sending anything. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
 
 The worker uses the installed T3 command and passes the text on standard input. No project data, media or credentials are attached automatically. A successful handoff means the command accepted the message. Read the response in T3 Code and check the thread before repeating an uncertain send. The thread retains its own tools, permissions, model and billing. Editor focus does not restrict those tools. Avoid threads waiting for user input because a message can answer a pending question.
 
@@ -266,7 +266,10 @@ The live task composer offers presets and custom IDs with low, medium or high
 reasoning effort. Workers advertise cli_task_options version 1 for Codex and
 Claude Code and router_task_options version 1 for OpenRouter. Without the
 matching capability, the composer sends no overrides. CLI default sends a
-blank model ID. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
+blank model ID. The status check reads Codex's local models_cache.json and the newest Claude
+Code model catalog. Only listed, enabled CLI model IDs appear. These cached suggestions may lag
+account changes. When unavailable, CLI default and Custom remain usable. Refresh connections
+after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
 also include slashes and colons. Presets do not guarantee account access.
 Switching providers resets both options. Changes revoke approval. Task history
 shows the requested model and effort, not proof of provider fulfillment.
