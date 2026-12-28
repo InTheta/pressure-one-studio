@@ -176,8 +176,8 @@
         "Use the floating Pressure Agent prompt to preview local edits free in the browser, connect OpenRouter, or pair your desktop Codex or Claude Code CLI. Optional Suno access starts read-only and requires opt-in for Arrange imports or stem splits."
       ],
       [
-        "What is live vs pending?",
-        "Email sign-in, timeline, Main waveform, Pattern, Returns and local 48 kHz WAV export are live. Cloud Mastering and native Cloud WAV rendering are implemented in source and await account enablement. Desktop sessions, AirLift, BreakLab and VSTs stay on desktop."
+        "Hear the saved master",
+        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export the processed Cloud WAV. External plug-ins require the desktop editor."
       ]
     ]
   },

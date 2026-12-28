@@ -11,7 +11,7 @@ covers:
 
 # Cloud Studio (`mobile.pressureone.app`)
 
-Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets, and wide screens. It is a **live beta**: email-code sign-in, the integrated timeline, **Main** mix waveform, **Pattern** editor, mixer **Returns**, floating **Pressure Agent**, and local 48 kHz WAV export are live. Google sign-in is limited to designated testers, physical phone and tablet checks are pending, and **Cloud Mastering** / **Cloud WAV** native rendering (`PRESSURE_NATIVE_RENDER=1`) are implemented in source and await operator/account enablement.
+Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets, and wide screens. It is a **live beta**: email-code sign-in, the integrated timeline, **Main** mix waveform, **Pattern** editor, mixer **Returns**, floating **Pressure Agent**, and local 48 kHz WAV export are live. Google sign-in is limited to designated testers, physical phone and tablet checks are pending, and **Cloud Mastering** / **Cloud WAV** native rendering (`PRESSURE_NATIVE_RENDER=1`) are available to eligible accounts.
 
 The native desktop DAW remains independent and offline-capable (including desktop-only VST3/CLAP/VST2 plug-ins, instruments, automation, and **AirLift** / **BreakLab**).
 
@@ -46,6 +46,8 @@ The native desktop DAW remains independent and offline-capable (including deskto
 - **Model-assisted drafts and edits:** Connect OpenRouter (session key or pasted API key), or use **Pair desktop** to route reviewed briefs to an existing desktop **Codex** or **Claude Code** CLI subscription.
 - **Optional Suno connection:** Starts read-only (`Use in Create`). Explicit opt-in checkboxes are required for **Add to Arrange** (authorized audio only, stops without spending credits if locked) or **Get stems** / generation review.
 
+Choose MP3 or WAV on the song or stem before importing. **Download file** saves a separate copy when the audio exceeds the mix limits. **Use in Create** fills the draft without adding audio to the timeline.
+
 ## Live vs pending
 
 | Capability | Status | Notes |
@@ -55,4 +57,4 @@ The native desktop DAW remains independent and offline-capable (including deskto
 | Suno library browse, `Use in Create`, opt-in `Add to Arrange` / `Get stems` | **Live beta** | Requires explicit per-session opt-in; credit spending requires confirmation |
 | Google sign-in | **Restricted** | Limited to designated testers |
 | Physical iOS and Android phone/tablet QA | **Pending** | Desktop Chromium mobile emulation verified |
-| Cloud Mastering (`FX` on Main, up to 12 native effects) & Cloud WAV native render | **Pending enablement** | Implemented in source (`PRESSURE_NATIVE_RENDER=1`); requires account entitlement |
+| Cloud Mastering (`FX` on Main, up to 12 native effects) & Cloud WAV native render | **Restricted beta** | Save the mix to preview Main effects, including AirLift FX. Local playback and local WAV include returns and omit Main effects. |
