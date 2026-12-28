@@ -126,9 +126,9 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
   await page.waitForSelector("#desk:enabled");
   assert.equal(await page.isVisible("#empty"), false);
   assert.equal(await page.isVisible("#editor"), true);
-  const box = await page.locator("#stage").boundingBox();
+  const box = await page.locator("#lanes").boundingBox();
   // The studio leaves a quarter of the mix length free after the last clip.
-  await page.touchscreen.tap(box.x + box.width * .4, box.y + 50);
+  await page.touchscreen.tap(box.x + box.width * .4, box.y + 20);
   await page.click("#split");
   assert.equal(await page.locator("#clipList option").count(), 2);
   await page.fill("#clipStart", "1");
@@ -150,10 +150,10 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
   await page.waitForSelector("#desk:enabled");
   assert.equal(await page.locator("#clipList option").count(), 2);
   await page.click("#moveMode");
-  const rect = await page.locator("#stage").boundingBox();
-  await page.mouse.move(rect.x + rect.width * .1, rect.y + 50);
+  const rect = await page.locator("#lanes").boundingBox();
+  await page.mouse.move(rect.x + rect.width * .1, rect.y + 20);
   await page.mouse.down();
-  await page.mouse.move(rect.x + rect.width * .2, rect.y + 50, { steps: 3 });
+  await page.mouse.move(rect.x + rect.width * .2, rect.y + 20, { steps: 3 });
   await page.mouse.up();
   assert.ok(Number(await page.inputValue("#clipStart")) > .1);
   await page.click("#undoClip");

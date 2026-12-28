@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { validateClips, secondsLimit } from "./wav.mjs";
+import { beatGrid, defaultTempo, mixdown, rulerFactor, samplePeak, validTempo, zoomAt, zoomLimit } from "./timeline.mjs";
 
 const $ = id => document.getElementById(id);
 const peaks = new WeakMap();
@@ -133,7 +134,11 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
       const from = (x - origin + clip.offset * pixels) * step;
       const first = Math.max(0, Math.floor(from)), last = Math.min(bins.length, Math.ceil(from + step * 3));
       let peak = 0;
-      for (let j = first; j < last; j++) peak = Math.max(peak, bins[j]);
+      // Closer than the stored peaks, read the samples themselves.
+      if (step * 3 < 1) {
+        const time = (x - origin) / pixels + clip.offset;
+        peak = samplePeak(track.buffer, time, time + 3 / pixels);
+      } else for (let j = first; j < last; j++) peak = Math.max(peak, bins[j]);
       const h = Math.sqrt(peak) * (height - mid - 3);
       if (h < 1) continue;
       ctx.fillStyle = ink(bands, first, last);
@@ -163,10 +168,36 @@ function stamp(seconds, fine) {
 }
 
 // The span is the time across the stage at 1x. It can exceed the mix duration.
-export function timeline({ position, duration, span = duration, seek, check, toggle, setLevel, level, edited, audition }) {
-  let tracks = [], zoom = 1, left = 0, drag;
+// The project owns the tempo through `tempo` and `setTempo`. Without them it lasts until the next mix.
+export function timeline({ position, duration, span = duration, seek, check, toggle, setLevel, level, edited, audition,
+  tempo = () => localTempo, setTempo = bpm => { localTempo = bpm; } }) {
+  let tracks = [], zoom = 1, left = 0, drag, localTempo = defaultTempo;
+  // Away from a moving playhead by choice, until it returns to view or jumps.
+  let away = false, last = 0;
   const stage = $("stage"), labels = $("laneLabels");
   const clamp = x => Math.max(0, Math.min(x, zoom - 1));
+  const master = document.createElement("div");
+  master.id = "masterLane";
+  master.innerHTML = '<canvas role="img"></canvas>';
+  const masterHead = document.createElement("div");
+  masterHead.id = "masterHead";
+  masterHead.innerHTML = '<strong>Main</strong><output id="masterPeak" aria-live="off" title="Highest peak of the audible clips, before returns and mastering"></output>' +
+    '<label title="Project tempo. Sets the bar and beat lines in 4/4. Audio keeps its timing."><input id="projectTempo" type="number" min="20" max="400" step="any" inputmode="decimal" aria-label="Project tempo in BPM"><span aria-hidden="true">BPM</span></label>';
+  $("lanes").before(master);
+  labels.before(masterHead);
+  $("ruler").title = "Drag down to zoom in, up to zoom out. Drag sideways to scrub.";
+  const mix = mixdown(() => paintMaster());
+  const bpm = () => validTempo(tempo()) ? tempo() : defaultTempo;
+  $("projectTempo").onchange = () => {
+    const value = Math.round($("projectTempo").valueAsNumber * 100) / 100;
+    if (validTempo(value) && value !== bpm()) {
+      check();
+      setTempo(value);
+    }
+    // Restore the last tempo after an entry out of range.
+    $("projectTempo").value = bpm();
+    paint();
+  };
   const tools = document.createElement("div");
   tools.className = "clipTools";
   tools.setAttribute("role", "group");
@@ -314,7 +345,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
   stage.setAttribute("aria-describedby", "clipHelp clipKeys");
   const keys = document.createElement("p");
   keys.id = "clipKeys";
-  keys.textContent = "With the timeline focused, use Space to play or pause, Left and Right to seek, Up and Down to choose a track, M to mute, A to audition, S to split, Delete to remove a clip, Escape to exit Move mode, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
+  keys.textContent = "With the timeline focused, use Space to play or pause, Left and Right to seek, Up and Down to choose a track, M to mute, A to audition, S to split, Delete to remove a clip, Plus and Minus to zoom, Escape to exit Move mode, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
   $("arrangement").append(keys);
   stage.onkeydown = event => {
     if (event.target !== stage || event.altKey || $("desk").disabled || !tracks.length || drag) return;
@@ -326,15 +357,18 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       const step = event.shiftKey ? 1 : .1;
       action = ({
         " ": () => $("play").click(),
-        arrowleft: () => seek(position() - step),
-        arrowright: () => seek(position() + step),
+        arrowleft: () => go(position() - step),
+        arrowright: () => go(position() + step),
+        "+": () => resize(2),
+        "=": () => resize(2),
+        "-": () => resize(.5),
         arrowup: () => select(lane - 1),
         arrowdown: () => select(lane + 1),
         delete: () => $("delete").click(),
         backspace: () => $("delete").click(),
         escape: () => moving && mode(false),
-        home: () => seek(0),
-        end: () => seek(duration()),
+        home: () => go(0),
+        end: () => go(duration()),
         a: () => $("audition").click(),
         m: () => toggle(lane, "mute"),
         s: () => $("split").click(),
@@ -344,13 +378,59 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     event.preventDefault();
     if (!event.repeat || key.startsWith("arrow")) action();
   };
-  function paint() {
-    const width = stage.clientWidth;
-    if (!width) return $("ruler").replaceChildren();
+  function go(seconds) {
+    away = false;
+    seek(seconds);
+  }
+  // Move the view without moving the playhead.
+  function look(next) {
+    zoom = next.zoom ?? zoom;
+    left = clamp(next.left);
+    away = true;
+    paint();
+  }
+  function paintMaster() {
+    const canvas = master.firstChild, width = stage.clientWidth;
     const total = span(), visible = total / zoom, from = left * visible;
-    $("scale").textContent = zoom + "×";
+    mix.request(tracks.map(track => ({ buffer: track.buffer, gain: level(track), clips: clipsFor(track) })),
+      duration(), from, visible, Math.ceil(Math.min(4096, Math.max(300, width * 2)) / 3));
+    const highest = mix.highest();
+    const text = highest === undefined ? "" : decibels(highest) + " dB";
+    if ($("masterPeak").textContent !== text) $("masterPeak").textContent = text;
+    $("masterPeak").classList.toggle("over", highest > 1);
+    canvas.setAttribute("aria-label", "Main mix waveform before returns" + (text ? ", highest peak " + text : ", empty"));
+    if (!width) return;
+    canvas.width = Math.min(4096, Math.max(300, width * 2));
+    canvas.height = canvas.clientHeight * 2;
+    const ctx = canvas.getContext("2d"), middle = canvas.height / 2, column = visible * 3 / canvas.width;
+    ctx.fillStyle = "#4fe0a64d";
+    ctx.fillRect(0, middle - 1, canvas.width, 1);
+    if (highest === undefined) return;
+    for (let x = 0; x < canvas.width; x += 3) {
+      const time = from + x / 3 * column;
+      if (time >= duration()) break;
+      const peak = mix.peak(time, time + column);
+      const h = Math.sqrt(Math.min(1, peak)) * (middle - 3);
+      if (h < 1) continue;
+      // Above full scale the WAV export clips, so show where.
+      ctx.fillStyle = peak > 1 ? "#ff6472" : "#4fe0a6";
+      ctx.fillRect(x, middle - h, 3, h * 2);
+    }
+  }
+  function paint() {
+    const limit = zoomLimit(span());
+    zoom = Math.min(zoom, limit);
+    left = clamp(left);
+    if (document.activeElement !== $("projectTempo") || drag) $("projectTempo").value = bpm();
+    const width = stage.clientWidth;
+    if (!width) {
+      paintMaster();
+      return $("ruler").replaceChildren();
+    }
+    const total = span(), visible = total / zoom, from = left * visible;
+    $("scale").textContent = (zoom < 10 ? Math.round(zoom * 10) / 10 : Math.round(zoom)) + "×";
     $("outward").disabled = zoom === 1;
-    $("inward").disabled = zoom === 8;
+    $("inward").disabled = zoom >= limit;
     $("earlier").disabled = left <= 0;
     $("later").disabled = left >= zoom - 1;
     const pixels = width / visible;
@@ -362,15 +442,25 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       label.style.left = (i * step - from) * pixels + "px";
       marks.push(label);
     }
+    // Bars and beats above, minutes and seconds below. The grid follows the bars.
+    const grid = beatGrid(bpm(), from, visible, width);
+    for (const mark of grid.marks) {
+      const label = document.createElement("b");
+      label.textContent = mark.label;
+      label.classList.toggle("bar", mark.bar);
+      label.style.left = mark.x + "px";
+      marks.push(label);
+    }
     $("ruler").replaceChildren(...marks);
-    stage.style.setProperty("--step", step * pixels + "px");
-    stage.style.setProperty("--shift", -(from % (2 * step)) * pixels + "px");
+    stage.style.setProperty("--step", grid.step * pixels + "px");
+    stage.style.setProperty("--shift", -(from % (2 * grid.step)) * pixels + "px");
+    paintMaster();
     if (!tracks.length) {
       $("needle").style.left = "0%";
       $("needle").hidden = left > 0;
       return;
     }
-    stage.querySelectorAll("canvas").forEach((canvas, i) => {
+    $("lanes").querySelectorAll("canvas").forEach((canvas, i) => {
       canvas.width = Math.min(4096, Math.max(300, width * 2));
       canvas.height = canvas.clientHeight * 2;
       waveform(canvas, tracks[i], i, total, zoom, left, i === lane ? index : -1, i === lane && preview);
@@ -386,7 +476,9 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       if ($(action).disabled !== disabled) $(action).disabled = disabled;
     }
     const point = now / span() * zoom;
-    if (follow && !drag && (point < left || point >= left + 1) && left !== clamp(point)) {
+    if ((point >= left && point < left + 1) || now < last || now - last > .5) away = false;
+    last = now;
+    if (follow && !drag && !away && (point < left || point >= left + 1) && left !== clamp(point)) {
       left = clamp(point);
       paint();
       return;
@@ -407,6 +499,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       for (const key of ["mute", "solo"]) row.querySelector("." + key).setAttribute("aria-pressed", track[key]);
       $("lanes").children[i].classList.toggle("silent", !level(track));
     });
+    paintMaster();
   }
   function reset(next = []) {
     if (tracks.length === next.length && tracks.length && tracks.every((t, i) => t === next[i])) {
@@ -416,6 +509,9 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       return;
     }
     tracks = next.slice();
+    if (!tracks.length) localTempo = defaultTempo;
+    away = false;
+    last = 0;
     previous = [];
     future = [];
     lane = index = 0;
@@ -457,24 +553,43 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     paint();
   }
   function resize(factor) {
-    const anchor = position() / span();
-    zoom = Math.max(1, Math.min(8, zoom * factor));
-    left = clamp(anchor * zoom - .5);
-    paint();
+    // Center the playhead.
+    const next = Math.max(1, Math.min(zoomLimit(span()), zoom * factor));
+    look({ zoom: next, left: Math.max(0, Math.min(next - 1, position() / span() * next - .5)) });
   }
   $("inward").onclick = () => resize(2);
   $("outward").onclick = () => resize(.5);
-  $("earlier").onclick = () => { left = clamp(left - .5); paint(); };
-  $("later").onclick = () => { left = clamp(left + .5); paint(); };
-  function at(event) {
+  $("earlier").onclick = () => look({ left: left - .5 });
+  $("later").onclick = () => look({ left: left + .5 });
+  function across(event) {
     const box = stage.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    return (left + fraction) * span() / zoom;
+    return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
   }
+  const at = event => (left + across(event)) * span() / zoom;
+  stage.addEventListener("wheel", event => {
+    if ($("desk").disabled) return;
+    const pixels = event.deltaMode ? 33 : 1;
+    const sideways = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      if (!drag) look(zoomAt({ zoom, left }, across(event), Math.exp(-event.deltaY * pixels / 200), zoomLimit(span())));
+    } else if (Math.abs(sideways) > Math.abs(event.shiftKey ? 0 : event.deltaY)) {
+      event.preventDefault();
+      if (!drag) look({ left: left + sideways * pixels / stage.clientWidth });
+    }
+  }, { passive: false });
   stage.onpointerdown = event => {
-    if (event.target.closest("button") || !event.isPrimary || event.button !== 0 || $("desk").disabled || !tracks.length) return;
+    if (event.target.closest("button") || !event.isPrimary || event.button !== 0 || $("desk").disabled) return;
+    const ruler = $("ruler").contains(event.target);
+    if (!tracks.length && !ruler) return;
     check();
     stage.focus({ preventScroll: true });
+    if (ruler) {
+      // The first direction decides between zoom and scrub, as on the desktop.
+      stage.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, ruler, x: event.clientX, y: event.clientY, zoom, left, anchor: across(event), time: at(event) };
+      return;
+    }
     const i = [...$("lanes").children].indexOf(event.target);
     const time = at(event);
     const j = i < 0 ? -1 : clipsFor(tracks[i]).findIndex(c => c.start <= time && time < end(c));
@@ -486,12 +601,21 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     }
     stage.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, time, move: moving && j >= 0 };
-    if (!drag.move) seek(time);
+    if (!drag.move) go(time);
   };
   stage.onpointermove = event => {
     if (drag?.id !== event.pointerId || $("desk").disabled) return;
     check();
-    if (!drag.move) return seek(at(event));
+    if (drag.ruler) {
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
+      drag.axis ??= Math.abs(dy) > Math.abs(dx) ? "zoom" : "scrub";
+      stage.classList.toggle("zooming", drag.axis === "zoom");
+      // Always from the press, so that dragging back restores the view.
+      if (drag.axis === "zoom") return look(zoomAt(drag, drag.anchor, rulerFactor(dy), zoomLimit(span())));
+      return tracks.length ? go(at(event)) : undefined;
+    }
+    if (!drag.move) return go(at(event));
     const clips = clipsFor(tracks[lane]);
     const min = index ? end(clips[index - 1]) : 0;
     const max = (clips[index + 1]?.start ?? secondsLimit) - clips[index].length;
@@ -501,11 +625,13 @@ export function timeline({ position, duration, span = duration, seek, check, tog
   };
   stage.onpointerup = event => {
     if (drag?.id !== event.pointerId) return;
+    if (drag.ruler && !drag.axis && tracks.length) go(drag.time);
     if (preview) edit("move", preview[index].start);
     else drag = undefined;
   };
   stage.onlostpointercapture = () => {
     drag = preview = undefined;
+    stage.classList.remove("zooming");
     paint();
   };
   new ResizeObserver(paint).observe(stage);
