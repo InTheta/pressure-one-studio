@@ -287,7 +287,7 @@ mod tests {
         use egui_kittest::{Harness, kittest::Queryable};
         let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(296., 960.)).build_ui_state(
             |ui, f: &mut Form| {
-                assert!(f.controls(ui, None, &Value::Null, None).is_none());
+                assert!(f.controls(ui, None, &Value::Null, None, None).is_none());
             },
             Form { brief: "quiet piano".into(), ..Form::default() },
         );
