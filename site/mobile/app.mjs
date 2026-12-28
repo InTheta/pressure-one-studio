@@ -54,6 +54,10 @@ function lock(message = "") {
   if (audio && audio.state !== "closed") audio.close();
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
+  $("find").value = $("matches").textContent = "";
+  $("results").replaceChildren();
+  scope = "All";
+  $("browser").open = wide.matches;
   previousLevels = savedControls = undefined;
   view("edit");
   arrangement.reset();
@@ -70,7 +74,7 @@ function lock(message = "") {
   clearSettings();
   suno.reset();
   $("library").hidden = true;
-  $("compose").hidden = true;
+  $("compose").hidden = $("create").hidden = true;
   $("create").replaceChildren();
   const cleanup = releaseCreate;
   releaseCreate = undefined;
@@ -144,6 +148,7 @@ async function list(epoch) {
   $("projects").disabled = !rows.length;
   if (slot !== undefined) $("projects").value = slot;
   $("open").disabled = !rows.length;
+  browse();
 }
 async function enter(epoch) {
   const identity = await verify();
@@ -163,8 +168,10 @@ async function enter(epoch) {
   import("/assistant.mjs").then(({ mount }) => {
     check(epoch);
     $("compose").hidden = false;
-    releaseCreate = mount($("create"), { run, api, say, check, arrangement,
+    releaseCreate = mount($("create"), { run, api, say, check, arrangement, readPattern, writePattern,
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
+    mountSampler();
+    layout();
   }).catch(() => {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
   });
@@ -399,21 +406,134 @@ const arrangement = timeline({ position, duration, level, seek,
     startPlayback(track, clip);
   }, check: () => check(generation),
   edited() {
+    browse();
     $("seek").max = duration();
     seek(position());
     changed();
     $("tracks").querySelectorAll("canvas").forEach((canvas, i) => waveform(canvas, tracks[i], i, duration()));
   },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
-function view(active) {
-  if (active === "arrange" && portraitPhone.matches) active = "edit";
-  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create", library:"connections"})) {
-    $(id).setAttribute("aria-pressed", String(active === id));
-    $(panel).hidden = active !== id;
+const wide = matchMedia("(min-width: 1024px)");
+const dock = matchMedia("(min-width: 1280px)");
+const views = ["edit", "arrange", "compose", "library"];
+let scope = "All", center = "edit";
+function layout() {
+  const nav = $("save").parentNode;
+  for (const id of views) {
+    if (wide.matches) $("views").append($(id));
+    else nav.insertBefore($(id), $("save"));
   }
-  if (active === "arrange") arrangement.paint();
-  if (active === "compose" && $("create").firstElementChild) $("create").firstElementChild.open = true;
+  $("browser").open = wide.matches;
+  const host = dock.matches ? $("workspace") : $("workbench");
+  if ($("create").parentNode !== host) host.append($("create"));
+  view(center, false);
+  browse();
 }
+function view(active, focus = true) {
+  if (active === "arrange" && portraitPhone.matches) active = "edit";
+  const pinned = dock.matches && !$("compose").hidden;
+  if (active !== "compose" || !pinned) center = active;
+  else if (center === "compose") center = "edit";
+  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create", library:"connections"})) {
+    const show = id === center || (pinned && id === "compose");
+    $(id).setAttribute("aria-pressed", String(show));
+    $(panel).hidden = !show;
+  }
+  if (center === "arrange") arrangement.paint();
+  if (!$("create").hidden && $("create").firstElementChild) $("create").firstElementChild.open = true;
+  if (focus && active === "compose") {
+    $("create").querySelector("[data-id=brief]")?.focus({preventScroll:true});
+    $("create").scrollTop = 0;
+    $("create").scrollIntoView({block:"nearest"});
+  }
+}
+wide.onchange = dock.onchange = layout;
+layout();
+function browse() {
+  if (!owner) return;
+  const query = $("find").value.trim().toLowerCase();
+  const available = !$("suno").hidden;
+  if (!available && scope === "Suno") scope = "All";
+  for (const button of $("filters").children) {
+    button.hidden = button.dataset.scope === "Suno" && !available;
+    button.setAttribute("aria-pressed", String(scope === button.dataset.scope));
+  }
+  const results = $("results");
+  results.replaceChildren();
+  let count = 0, group;
+  function add(kind, label, action) {
+    if ((scope !== "All" && scope !== kind) || !label.toLowerCase().includes(query)) return;
+    if (group !== kind) {
+      const heading = document.createElement("h3");
+      heading.textContent = group = kind;
+      results.append(heading);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = button.title = label;
+    button.onclick = () => {
+      check(generation);
+      if (!wide.matches) $("browser").open = false;
+      action();
+    };
+    results.append(button);
+    count++;
+  }
+  if (!$("add").disabled) add("Actions", "Import audio", () => { view("edit"); $("add").click(); });
+  add("Actions", "New mix", () => $("fresh").click());
+  if (!$("compose").hidden) {
+    add("Actions", "Create with an agent", () => view("compose"));
+    add("Actions", "Step sampler", () => {
+      view("compose");
+      $("steps").closest("details").open = true;
+      $("steps").firstElementChild.focus();
+    });
+  }
+  for (const row of rows) add("Projects", row.name, () => {
+    $("projects").value = row.slot;
+    $("open").click();
+  });
+  tracks.forEach((track, i) => add("Tracks", (i+1) + " · " + track.name, () => {
+    view("edit");
+    $("tracks").children[i].querySelector("input").focus();
+  }));
+  for (const option of $("clipList").options) add("Clips", option.textContent, () => {
+    view("arrange");
+    $("clipList").value = option.value;
+    $("clipList").dispatchEvent(new Event("change"));
+    if (portraitPhone.matches) say("Playhead moved. Rotate to edit the clip.");
+    else $("stage").focus();
+  });
+  for (const item of $("suno").querySelectorAll("li")) {
+    const use = item.querySelector("button");
+    if (use) add("Suno", use.dataset.song, () => {
+      view("library");
+      use.focus();
+    });
+  }
+  $("matches").textContent = count ? count + (count === 1 ? " result" : " results") :
+    scope === "Suno" ? "Show latest songs in Suno to search loaded titles." : "No matches";
+}
+new MutationObserver(browse).observe($("suno"), {childList:true, subtree:true, attributes:true, attributeFilter:["hidden"]});
+$("filters").onclick = event => {
+  if (!event.target.dataset.scope) return;
+  scope = event.target.dataset.scope;
+  browse();
+};
+$("find").oninput = browse;
+$("find").onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("results").querySelector("button")?.focus();
+  }
+};
+document.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || $("desk").hidden || busy) return;
+  event.preventDefault();
+  $("browser").open = true;
+  $("find").focus();
+  $("find").select();
+});
 for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () => {
   check(generation);
   view(id);
@@ -435,6 +555,7 @@ function setMix(mix = { name: "Untitled mix" }, next = []) {
   savedControls = controls();
   dirty = false;
   draw();
+  if (wide.matches && next.length) view("arrange");
 }
 function draw() {
   $("now").textContent = $("title").value || "Untitled mix";
@@ -478,6 +599,7 @@ function draw() {
     return card;
   }));
   arrangement.reset(tracks);
+  browse();
   refreshClock();
 }
 $("title").oninput = () => {
@@ -565,29 +687,125 @@ $("files").onchange = () => {
   const files = [...$("files").files];
   $("files").value = "";
   if (!files.length) return;
-  run(async epoch => {
-    if (tracks.length + files.length > trackLimit || files.reduce((n, f) => n + f.size, bytesUsed()) > budget)
-      throw Error("Use up to eight stems and 10 MiB per mix.");
-    const additions = [];
-    let seconds = tracks.reduce((sum, t) => sum + t.seconds, 0);
-    for (const file of files) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      check(epoch);
-      let audio = "";
-      for (let i = 0; i < bytes.length; i += 24576)
-        audio += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-      const decoded = await decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }, seconds, bytes);
-      check(epoch);
-      additions.push(decoded);
-      seconds += decoded.seconds;
-    }
-    pause(true);
-    previousLevels = savedControls = undefined;
-    tracks.push(...additions);
-    changed();
-    draw();
-  });
+  run(epoch => importAudio(files, epoch));
 };
+async function importAudio(files, epoch) {
+  if (tracks.length + files.length > trackLimit || files.reduce((n, f) => n + f.size, bytesUsed()) > budget)
+    throw Error("Use up to eight stems and 10 MiB per mix.");
+  const additions = [];
+  let seconds = tracks.reduce((sum, t) => sum + t.seconds, 0);
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    check(epoch);
+    let audio = "";
+    for (let i = 0; i < bytes.length; i += 24576)
+      audio += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
+    const decoded = await decode({ name: file.name.slice(0, 80), gain: 1, mute: false, solo: false, audio }, seconds, bytes);
+    check(epoch);
+    additions.push(decoded);
+    seconds += decoded.seconds;
+  }
+  pause(true);
+  previousLevels = savedControls = undefined;
+  tracks.push(...additions);
+  changed();
+  draw();
+}
+
+function mountSampler() {
+  const sampler = document.createElement("details");
+  sampler.className = "sampler";
+  sampler.innerHTML = '<summary>Step sampler</summary>' +
+    '<label>Source clip<select id="sampleSource"></select></label>' +
+    '<label>Tempo (BPM)<input id="tempo" type="number" min="40" max="240" value="120"></label>' +
+    '<p>Tap steps to trigger the dry clip. Each trigger cuts the last. One bar in 4/4.</p>' +
+    '<div id="steps" role="group" aria-label="Sixteenth notes"></div>' +
+    '<div class="row"><button id="renderPattern">Add pattern track</button><button id="resetSteps">Reset</button></div>' +
+    '<output id="patternStatus" role="status"></output>';
+  $("create").querySelector(".prompt-pane").prepend(sampler);
+  $("sampleSource").onchange = () => {
+    $("clipList").value = $("sampleSource").value;
+    $("clipList").dispatchEvent(new Event("change"));
+  };
+  $("tempo").oninput = () => { $("patternStatus").textContent = ""; };
+  for (let i = 1; i <= 16; i++) {
+    const pad = document.createElement("button");
+    pad.textContent = i;
+    pad.setAttribute("aria-pressed", "false");
+    pad.onclick = () => {
+      pad.setAttribute("aria-pressed", String(pad.getAttribute("aria-pressed") !== "true"));
+      $("patternStatus").textContent = "";
+    };
+    $("steps").append(pad);
+  }
+  $("resetSteps").onclick = resetPattern;
+  $("renderPattern").onclick = () => run(addPattern);
+  syncSampler();
+}
+function readPattern() {
+  return {
+    bpm: $("tempo").value,
+    steps: [...$("steps").children].flatMap((pad,i) => pad.getAttribute("aria-pressed") === "true" ? [i+1] : []),
+  };
+}
+function writePattern({bpm, steps}) {
+  $("tempo").value = bpm;
+  [...$("steps").children].forEach((pad,i) => pad.setAttribute("aria-pressed", String(steps.includes(i+1))));
+  $("patternStatus").textContent = "Review the steps and add a pattern track when ready.";
+  $("steps").closest("details").open = true;
+  $("steps").scrollIntoView({block:"nearest"});
+}
+function resetPattern() {
+  if (!$("steps")) return;
+  for (const pad of $("steps").children) pad.setAttribute("aria-pressed", "false");
+  $("tempo").value = "120";
+  $("patternStatus").textContent = "";
+}
+function syncSampler() {
+  if (!$("sampleSource")) return;
+  const clips = $("clipList");
+  $("sampleSource").replaceChildren(...Array.from(clips.options, option => new Option(option.text, option.value)));
+  $("sampleSource").value = clips.value;
+  $("sampleSource").disabled = $("renderPattern").disabled = !clips.length;
+  $("patternStatus").textContent = clips.length ? "" : "Import a stem or open a mix to start.";
+}
+new MutationObserver(syncSampler).observe($("clipList"), {childList:true});
+$("create").addEventListener("mixchange", resetPattern);
+
+// Render one dry bar. A short release avoids clicks at the next trigger.
+async function addPattern(epoch) {
+  const selected = arrangement.selection();
+  if (!selected || $("sampleSource").value !== selected.lane + "," + selected.index)
+    throw Error("Choose a source clip first.");
+  const steps = readPattern().steps.map(step => step - 1);
+  const bpm = $("tempo").valueAsNumber;
+  if (!steps.length || !Number.isInteger(bpm) || bpm < 40 || bpm > 240) {
+    $("patternStatus").textContent = "Select steps and a whole tempo from 40 to 240 BPM.";
+    return;
+  }
+  const { clip, lane } = selected;
+  const { buffer, name } = tracks[lane];
+  const rate = buffer.sampleRate;
+  const frames = Math.round(rate * 240 / bpm);
+  const bar = new AudioBuffer({length:frames, sampleRate:rate, numberOfChannels:2});
+  const at = step => Math.round(frames * step / 16);
+  const offset = Math.round(clip.offset * rate);
+  for (let channel = 0; channel < 2; channel++) {
+    const input = buffer.getChannelData(channel % buffer.numberOfChannels);
+    const output = bar.getChannelData(channel);
+    steps.forEach((step, i) => {
+      const start = at(step);
+      const length = Math.min(at(steps[i+1] ?? 16) - start, Math.floor(rate * clip.length), input.length - offset);
+      for (let n = 0; n < length; n++)
+        output[start+n] = input[offset+n] * Math.min(1, (length-n-1) / (rate * .003));
+    });
+  }
+  const file = new File([encode(bar)], bpm + " BPM · " + name.slice(0,54) + " pattern.wav", {type:"audio/wav"});
+  await importAudio([file], epoch);
+  view("edit");
+  $("tracks").lastElementChild.querySelector("input").focus();
+  say("Pattern added as a new track. Solo it to listen. Save to keep it.");
+}
 $("play").onclick = () => {
   if (playing) return pause();
   startPlayback();

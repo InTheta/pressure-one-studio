@@ -2,11 +2,25 @@
 
 This is a cloud-only audio editor for mobile browsers. The [mobile beta](https://mobile.pressureone.app/) is live. Email activation and sign-out have been checked in Chromium with a phone viewport. Google sign-in is limited to designated testers. Physical phone and tablet checks are pending. The native desktop workflow remains independent and offline-capable. Mobile mixes do not read or write native Suhina projects, plug-ins, MIDI or automation.
 
+## Workspace
+
+Press **Ctrl K** or **Command K** to search. On phones open **Browse & search**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. In portrait on phones, rotate to edit clips. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
+
+At 1024 CSS pixels and wider, the browser stays on the left and saved mixes open in Arrange. At 1280 and wider, Create stays beside the timeline or mixer. On smaller screens the same controls are available from the view buttons.
+
+## Step sampler
+
+Import a sample or open a mix, then open **Create** and **Step sampler**. Pick a clip, enter a whole tempo from 40 to 240 BPM and tap the sixteenth notes to trigger. The sampler reads the dry clip from its trimmed start. Each hit stops at the next hit, the end of the clip or the end of the bar, with a short fade at the cut.
+
+For an agent preview, type `pattern 120 1 7 10` in Brief and choose **Preview locally**. The first number is BPM and the rest are step numbers from 1 to 16. You can also select **Sampler steps** for a model-assisted preview. Review and apply to set the pads. Undo is available until the source or steps change.
+
+Choose **Add pattern track** to render one bar of 4/4 into a new stereo WAV at the source rate. The original stays in the mix. Solo the new track to hear it alone, duplicate the clip to extend it, and save to keep the audio. The track counts toward the normal mix limits. The pad settings are temporary. No samples go to a model.
+
 ## Connections and edits
 
 In **Suno**, connect in a new tab and return to check the connection. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
 
-In **Create**, try “mute 2” or “track 1 80%” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
+In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
 
 ## Using the mixer
 

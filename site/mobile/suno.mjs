@@ -57,6 +57,7 @@ export function mountSuno(root, api, onUseSong) {
           if (onUseSong) {
             const use = node("button", "Use in Create", item);
             use.type = "button";
+            use.dataset.song = title;
             use.setAttribute("aria-label", "Use in Create — " + title);
             use.onclick = () => onUseSong({ title, style, duration });
           }

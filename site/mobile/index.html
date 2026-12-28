@@ -52,6 +52,20 @@
 <button id="open">Open</button><button id="fresh">+ New</button>
 <button id="out" hidden title="Sign out" aria-label="Sign out"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 4H4v16h6 M10 12h11m-5-5 5 5-5 5"/></svg></button>
 </div>
+<div id="workspace">
+<details id="browser">
+<summary>Browse &amp; search</summary>
+<div id="views" role="group" aria-label="Studio views"></div>
+<label for="find">Search workspace <kbd>Ctrl K</kbd></label>
+<input id="find" type="search" placeholder="Find tracks, clips, songs…" autocomplete="off" maxlength="120" aria-keyshortcuts="Control+k Meta+k">
+<div id="filters" role="group" aria-label="Search in">
+<button data-scope="All" aria-pressed="true">All</button><button data-scope="Projects">Projects</button>
+<button data-scope="Tracks">Tracks</button><button data-scope="Clips">Clips</button><button data-scope="Suno" hidden>Suno</button>
+</div>
+<small id="matches" role="status"></small>
+<div id="results"></div>
+</details>
+<div id="workbench">
 <div class="console">
 <div class="identity"><h2 id="now"></h2><span id="summary"></span></div>
 <div class="transport row">
@@ -93,10 +107,13 @@
 <div id="stage"><div id="ruler"></div><div id="lanes"></div><div id="needle"></div></div>
 </div>
 </section>
-<section id="create" aria-label="Create" hidden></section>
+
 <section id="connections" aria-label="Suno library" hidden>
 <div id="suno" hidden></div>
 </section>
+</div>
+<section id="create" aria-label="Create" hidden></section>
+</div>
 <details id="settings">
 <summary>Manage account</summary><small id="account"></small>
 <form id="profile"><label>Display name<input id="name" required maxlength="60" autocomplete="nickname"></label><button>Save name</button></form>

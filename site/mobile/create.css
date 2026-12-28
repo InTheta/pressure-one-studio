@@ -29,3 +29,10 @@
 #create output{color:var(--warm);margin-left:10px;font-variant-numeric:tabular-nums}
 #create output[role=status]:not(:empty){display:block;margin:12px 0 0;font-size:14px;color:var(--accent)}
 @container (min-width:690px){#create .composer{grid-template-columns:minmax(0,4fr) minmax(0,5fr)}}
+
+#create .sampler{border-bottom:1px solid var(--line);margin-bottom:12px}
+#create .sampler summary{color:var(--accent);padding:5px 0 12px}
+#create #steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:12px}
+#create #steps button{padding:0;font-variant-numeric:tabular-nums}
+#create #steps button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+#create .sampler .row{margin-bottom:12px}

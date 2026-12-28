@@ -5,12 +5,30 @@ import { editedClips } from "./arrange.mjs";
 const timed = ["split", "trimIn", "trimOut", "move"];
 const songFields = ["title", "lyrics", "style", "negative_style", "weirdness", "style_influence"];
 const schema = {
+  pattern: 'Return {"bpm":integer,"steps":[integers]}. Use a whole tempo 40-240 BPM and one or more distinct steps numbered 1-16 for one 4/4 bar.',
   mix: 'Return {"mix":[{"track":1,"level":85,"mute":false,"solo":false}]}. Use one entry per affected track, numbered from 1. Include only changed fields. Level is an integer percentage from 0 to 150.',
   clip: 'Return {"action":"split","seconds":5}. Use split, trimIn, trimOut or move with absolute timeline seconds. For duplicate or delete omit seconds. This affects only the selected clip.',
   song: 'Return a JSON object containing only requested Suno draft changes. Allowed fields: title, lyrics, style, negative_style (strings), weirdness and style_influence (integer percentages 0-100). Write original material. Translate artist names into musical traits. Empty lyrics means instrumental.',
 };
 
 export function localEdit(brief) {
+  const pattern = /^pattern (\d+) (\d+(?: +\d+)*)$/i.exec(brief.trim());
+  if (pattern) return {bpm:Number(pattern[1]),steps:pattern[2].split(/ +/).map(Number)};
+  const lines = brief.trim().split(/[,;\n]+/);
+  if (lines.length === 1) return command(brief);
+  const changes = new Map();
+  for (const line of lines) {
+    const edit = command(line).mix?.[0];
+    if (!edit) throw Error("Preview clip edits separately.");
+    const previous = changes.get(edit.track) || {};
+    for (const key of Object.keys(edit)) {
+      if (key !== "track" && key in previous) throw Error("Give each control one value per preview.");
+    }
+    changes.set(edit.track, {...previous, ...edit});
+  }
+  return { mix: [...changes.values()] };
+}
+function command(brief) {
   const input = brief.trim().toLowerCase();
   const level = /^track (\d+) (\d+)%$/.exec(input);
   if (level) return { mix:[{ track:Number(level[1]), level:Number(level[2]) }] };
@@ -88,9 +106,9 @@ export function mount(root, options) {
   const el = id => root.querySelector('[data-id="'+id+'"]');
   const panel = document.createElement("section");
   panel.innerHTML = '<h3>Edit with an agent</h3>' +
-    '<p>Use the brief above. For a local preview try “track 1 80%”, “mute 2” or “split 4s” on a selected clip.</p>' +
+    '<p>Use the brief above. Preview several changes together, like “track 1 80%, mute 2”. For the selected clip try “split 4s” or “pattern 120 1 7 10” to set tempo and steps.</p>' +
     '<button type="button" data-id="local">Preview locally</button>' +
-    '<label>Edit with OpenRouter<select data-id="target"><option value="mix">Mix levels, mute and solo</option><option value="clip">Selected clip</option><option value="song">Suno song draft</option></select></label>' +
+    '<label>Edit with OpenRouter<select data-id="target"><option value="mix">Mix levels, mute and solo</option><option value="clip">Selected clip</option><option value="pattern">Sampler steps</option><option value="song">Suno song draft</option></select></label>' +
     '<button type="button" data-id="attach">Attach draft text</button>' +
     '<p>Ask sends the brief, edit type and attached text to the writing model above. Review Mix details and Context first. No audio. Up to 2,200 output tokens. Charges may apply.</p>' +
     '<button type="button" data-id="ask">Ask for a preview</button>' +
@@ -154,11 +172,24 @@ export function mount(root, options) {
     return identities.get(track);
   }
   function stamp(kind) {
+    if (kind === "pattern") return JSON.stringify([stamp("clip"),options.readPattern()]);
     if (kind === "song") return JSON.stringify([el("mode").value,song()]);
     return JSON.stringify([readTracks().map(t => [identity(t),t.name,t.gain,t.mute,t.solo,t.clips]),
       kind === "clip" && arrangement.selection()]);
   }
   function propose(kind, result) {
+    if (kind === "pattern") {
+      requireFields(result, ["bpm","steps"]);
+      const {bpm, steps} = result;
+      if (!Number.isInteger(bpm) || bpm < 40 || bpm > 240 || !Array.isArray(steps) ||
+          !steps.length || steps.length > 16 || new Set(steps).size !== steps.length ||
+          steps.some(step => !Number.isInteger(step) || step < 1 || step > 16))
+        throw Error("Use a whole tempo from 40 to 240 and distinct steps from 1 to 16.");
+      const before = options.readPattern();
+      const {lane,index} = arrangement.selection();
+      return {lines:[readTracks()[lane].name+" / Clip "+(index+1)+" · "+bpm+" BPM · Steps "+steps.join(", ")],
+        apply:() => options.writePattern(result), revert:() => options.writePattern(before)};
+    }
     if (kind === "mix") {
       const edits = mixEdits(result, readTracks());
       const write = side => {
@@ -195,10 +226,10 @@ export function mount(root, options) {
       clearPreview();
       const brief = el("brief").value.trim();
       let result = remote ? undefined : localEdit(brief);
-      const kind = remote ? el("target").value : result.mix ? "mix" : "clip";
+      const kind = remote ? el("target").value : result.mix ? "mix" : result.steps ? "pattern" : "clip";
       if (kind === "song" && el("mode").value !== "song") throw Error("Choose Suno song in Draft for first.");
       if (kind !== "song" && !readTracks().length) throw Error("Open a mix or add stems first.");
-      if (kind === "clip" && !arrangement.selection()?.clip) throw Error("Select a clip in Arrange first.");
+      if (["clip","pattern"].includes(kind) && !arrangement.selection()?.clip) throw Error("Select a clip in Arrange first.");
       const original = stamp(kind);
       if (remote) {
         const model = el("writer").value.trim(), key = el("key").value.trim();
@@ -242,7 +273,7 @@ export function mount(root, options) {
     if (edit.apply() === false) throw Error("Edit unavailable.");
     undo = {epoch:edit.epoch, kind:edit.kind, stamp:stamp(edit.kind), revert:edit.revert};
     el("revert").hidden = false;
-    status(edit.kind === "song" ? "Draft updated. Review before saving." : "Edit applied. Save the mix to keep it.");
+    status(edit.kind === "pattern" ? "Steps ready. Add a pattern track to render." : edit.kind === "song" ? "Draft updated. Review before saving." : "Edit applied. Save the mix to keep it.");
   });
   el("revert").onclick = localAction(() => undo, () => {
     clearPreview();

@@ -55,6 +55,17 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   const get = id => p.locator('[data-id="'+id+'"]');
   const click = id => get(id).click();
   await p.click("#compose");
+  await get("brief").fill("pattern 116 1 7 10");
+  await click("local");
+  await click("apply");
+  assert.equal(await p.inputValue("#tempo"), "116");
+  assert.equal(await p.locator('#steps [aria-pressed=true]').count(), 3);
+  await click("revert");
+  assert.equal(await p.locator('#steps [aria-pressed=true]').count(), 0);
+  await get("brief").fill("pattern 120 17");
+  await click("local");
+  await get("feedback").getByText(/distinct steps/).waitFor();
+  assert.equal(await get("apply").isVisible(), false);
   await get("brief").fill("track 1 85%");
   await click("local");
   assert.equal(await level(),"100");
@@ -103,12 +114,35 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   await p.click("#library");
   await p.getByText("Show latest songs").click();
+  await p.waitForSelector("#suno li");
+  await p.click("#browser summary");
+  await p.click('[data-scope="Suno"]');
+  await p.fill("#find","TRAIN");
+  await p.getByRole("button",{name:"Last train", exact:true}).click();
   await p.getByText("Use in Create").click();
   assert.match(await get("context").inputValue(), /Last train · two step · 123 seconds/);
   assert.equal(await get("target").inputValue(), "song");
   assert.equal(requests.length, 2, "attaching a song never sends it to a model");
+  await get("target").selectOption("pattern");
+  response = {bpm:138, steps:[2,8,15]};
+  await get("brief").fill("Make a pattern");
+  await get("key").fill("fixture-key");
+  await click("ask");
+  await click("apply");
+  assert.equal(await p.inputValue("#tempo"),"138");
+  await p.click("#steps button:nth-child(4)");
+  await click("revert");
+  assert.match(await get("feedback").textContent(),/Undo unavailable/);
   p.on("dialog",dialog => dialog.accept());
   await p.click("#out");
   assert.equal(await p.locator("#create *").count(),0);
   assert.deepEqual(errors,[]);
+});
+
+test("local mix batches reject conflicting or mixed actions", () => {
+  assert.deepEqual(localEdit("track 1 80%, mute 2\nsolo 1"), {
+    mix: [{track:1,level:80,solo:true},{track:2,mute:true}]
+  });
+  assert.throws(() => localEdit("mute 1, unmute 1"));
+  assert.throws(() => localEdit("solo 1, delete"));
 });

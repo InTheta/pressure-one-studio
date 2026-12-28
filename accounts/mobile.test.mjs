@@ -171,10 +171,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
       assert.equal(await page.isVisible("#" + id), false, id);
     }
-    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space", "create", "laneLabels", "lanes", "ruler"]) {
+    for (const id of ["results", "now", "summary", "projects", "tracks", "account", "clock", "space", "create", "laneLabels", "lanes", "ruler"]) {
       assert.equal(await page.textContent("#" + id), "", id);
     }
-    for (const field of ["title", "name", "newEmail", "addressCode", "resetCode", "newPassword"]) {
+    for (const field of ["find", "title", "name", "newEmail", "addressCode", "resetCode", "newPassword"]) {
       assert.equal(await page.inputValue("#" + field), "", field);
     }
   };
@@ -522,7 +522,40 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, label + ".png") });
   };
+  await shot(1440, 900, "desktop-mixer");
+  await page.waitForSelector("#views #compose");
+  await page.keyboard.press("Control+k");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "find");
+  await page.fill("#find", "night lines");
+  await page.click("#results button");
+  await page.waitForSelector("#desk:enabled");
+  await page.fill("#find", "percussion");
+  await page.click('[data-scope="Clips"]');
+  await page.click("#results button");
+  await page.waitForSelector("#stage");
+  assert.equal(await page.inputValue("#clipList"), "1,0");
+  await page.fill("#find", "");
+  await page.click('[data-scope="All"]');
+  await page.fill('#create [data-id="brief"]', "track 1 80%, mute 2");
+  await page.click('#create [data-id="local"]');
+  await page.click('#create [data-id="apply"]');
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.locator("#tracks input").first().inputValue(), "80");
+  assert.equal(await page.locator("#tracks .mute").nth(1).getAttribute("aria-pressed"), "true");
+  await page.click('#create [data-id="revert"]');
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.locator("#tracks input").first().inputValue(), "100");
+  await page.locator("#create").evaluate(el => el.scrollTop = 0);
+  await shot(1440, 900, "desktop-arrange");
+  await shot(1280, 800, "laptop-arrange");
+  await shot(1024, 768, "tablet-arrange");
+  await page.click("#edit");
   await shot(390, 844, "phone-mixer");
+  await page.click("#browser summary");
+  await page.fill("#find", "chords");
+  await page.click('[data-scope="Tracks"]');
+  await page.click("#results button");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Level for Chords.wav");
   assert.equal(await page.isVisible("#arrange"), false);
   await page.setViewportSize({width: 844, height: 390});
   await page.click("#arrange");
@@ -561,6 +594,36 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#editor");
   assert.equal(await page.isVisible("#arrangement"), false);
   assert.equal(await page.textContent("#play"), "Pause");
+  await page.click("#play");
+  await page.click("#compose");
+  await page.click(".sampler summary");
+  await page.selectOption("#sampleSource", "0,0");
+  await page.click("#renderPattern");
+  await page.waitForSelector("#patternStatus:has-text('Select steps')");
+  await page.click("#steps button:nth-child(5)");
+  await page.click("#steps button:nth-child(9)");
+  assert.equal(await page.textContent("#patternStatus"), "");
+  await page.setViewportSize({width:1440,height:900});
+  await page.waitForSelector("#views #compose");
+  await page.fill("#find", "");
+  await page.click('[data-scope="All"]');
+  await page.locator("#create").evaluate(el => el.scrollTop = 0);
+  await shot(1440, 900, "step-sampler");
+  const saved = page.waitForRequest(r => r.url().endsWith("/v1/mobile/save"));
+  await page.click("#renderPattern");
+  await page.waitForSelector("#tracks article:nth-child(5)");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  const pattern = (await saved).postDataJSON().tracks.at(-1);
+  const pcm = inspect(Buffer.from(pattern.audio, "base64"));
+  assert.equal(pcm.frames, 96000);
+  for (const frame of [0, 23999, 47999]) assert.equal(pcm.view.getInt16(44 + 4 * frame, true), 0);
+  for (const frame of [24010, 48010]) assert.ok(pcm.view.getInt16(44 + 4 * frame, true) > 1000);
+  await page.reload();
+  await page.selectOption("#projects", { label: "Night Lines" });
+  await page.click("#open");
+  await page.waitForSelector("#laneLabels strong:has-text('pattern.wav')");
+  await page.fill("#find", "kick");
   await page.click("#out");
   await page.waitForSelector("text=Signed out.");
   await locked();
