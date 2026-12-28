@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Pattern editor. A dialog in #desk, so it takes the studio's colors and is hidden with it. */
+#desk #midi{
+  position:fixed;inset:0;margin:auto;max-width:none;max-height:none;border:1px solid var(--line-strong);border-radius:12px;
+  width:min(1240px,100vw - 32px);height:min(860px,100dvh - 32px);
+  padding:10px;overflow:auto;background:var(--panel);color:var(--text);font-size:12px;box-shadow:0 16px 60px #000c;
+  --midi-control:44px
+}
+#desk #midi[open]{display:flex;flex-direction:column;gap:8px}
+#midi::backdrop{background:#000a}
+#midi .midi-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 8px;flex:none}
+#midi label{display:grid;gap:3px;margin:0;color:var(--muted);font-size:11px;font-weight:600;line-height:1.3}
+#desk #midi :is(button,select,:where(input:not([type=range]))){
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;height:var(--midi-control);min-height:0;margin:0;
+  padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font-size:13px
+}
+#desk #midi select{display:block;max-width:100%;text-overflow:ellipsis}
+#desk #midi [hidden]{display:none!important}
+#desk #midi input[type=number]{width:78px;background:var(--bg);font-variant-numeric:tabular-nums}
+#desk #midi button:not(.primary):not(:disabled):hover{background:var(--lit);filter:none}
+#desk #midi button:disabled{opacity:1;color:color-mix(in oklab,var(--panel),var(--text) 45%);background:none}
+#desk #midi .primary{background:var(--accent);color:var(--bg);border-color:transparent}
+#desk #midi .primary:disabled{background:var(--raised);color:color-mix(in oklab,var(--panel),var(--text) 50%)}
+#desk #midi :focus-visible{outline:2px solid var(--text);outline-offset:1px}
+#desk #midi [data-midi=pattern]{flex:1 1 150px;max-width:380px;font-weight:650}
+#desk #midi [data-midi=close]{margin-left:auto;width:var(--midi-control);padding:0;background:none;border-color:transparent}
+#desk #midi [data-midi=play]{min-width:72px}
+#desk #midi :is([data-midi=undo],[data-midi=redo],[data-midi=out],[data-midi=in]){width:var(--midi-control);padding:0;font-size:18px}
+#desk #midi [data-midi=undo]{margin-left:auto}
+#desk #midi :is([data-midi=source],[data-midi=part]){width:clamp(150px,26vw,300px)}
+#desk #midi [data-midi=slice-start]{width:92px}
+#midi .midi-slices{display:grid;gap:6px;flex:none;padding:8px 0;border-block:1px solid var(--line)}
+#midi [data-midi=wave]{display:block;width:100%;height:56px;background:var(--bg);border-radius:6px;touch-action:pan-y;cursor:pointer}
+#midi .midi-velocity{grid-template-columns:auto 1fr}
+#midi .midi-velocity output{margin:0;font-size:11px;color:var(--text)}
+#desk #midi [data-midi=velocity]{grid-column:1/-1;width:120px;height:calc(var(--midi-control) - 8px);min-height:0;margin:0;padding:0;border:0;background:none;accent-color:var(--accent)}
+#midi .midi-roll{flex:1 1 0;min-height:190px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);scrollbar-width:thin;overscroll-behavior:contain}
+#midi [data-midi=content]{position:relative}
+#midi [data-midi=roll]{display:block;position:sticky;left:0;top:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y}
+#desk #midi [data-midi=roll]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#desk #midi #midi-keys{margin:0;color:var(--muted);font-size:11px;line-height:1.4;flex:none}
+#midi .midi-hidden{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#midi .midi-foot{align-items:center}
+#midi .midi-foot>div{flex:1 1 220px;display:grid;gap:2px}
+#midi .midi-foot output{font:inherit;font-size:13px;color:var(--accent)}
+#midi .midi-foot small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+@media(pointer:fine){
+  #desk #midi{--midi-control:30px}
+  #desk #midi :is(button,select,:where(input:not([type=range]))){font-size:12px}
+}
+/* Safari zooms the page into smaller fields. */
+@media(pointer:coarse) and (max-width:719px){#desk #midi :is(select,input){font-size:16px}}
+@media(max-width:719px),(max-height:540px){
+  #desk #midi{
+    width:100vw;height:100dvh;border:0;border-radius:0;gap:6px;
+    padding:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))
+  }
+  #desk #midi #midi-keys{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #desk #midi .midi-bar{gap:4px 6px}
+  #desk #midi input[type=number]{width:70px;padding:0 6px}
+  #desk #midi :is(button,select){padding:0 8px}
+  #desk #midi input[data-midi=bars]{width:52px}
+  #desk #midi input[data-midi=bpm]{width:64px}
+}
+@media(max-width:719px) and (min-height:541px){
+  /* Transport on one line. The sound takes the room that is left. */
+  #midi .midi-transport{display:grid;grid-template-columns:56px minmax(0,1fr) auto auto auto}
+  #desk #midi .midi-transport :is(select,button){width:100%;min-width:0;padding:0 6px}
+  #desk #midi [data-midi=pattern]{flex-basis:90px}
+  #midi .midi-foot>div{flex-basis:100%}
+  #midi .midi-foot button{flex:1}
+}
+/* A phone on its side scrolls each tool row, which leaves the height to the notes. */
+@media(max-width:379px){
+  #desk #midi [data-midi=velocity]{width:96px}
+  #desk #midi :is([data-midi=undo],[data-midi=redo],[data-midi=out],[data-midi=in]){width:34px}
+  #midi .midi-transport{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #midi .midi-transport label:has([data-midi=sound]){grid-column:2/-1}
+  #desk #midi .midi-transport input{width:100%}
+  #desk #midi [data-midi=import] svg{display:none}
+}
+@media(max-height:620px){#midi .midi-roll{min-height:150px}}
+@media(max-height:540px){
+  #desk #midi{--midi-control:36px;gap:4px}
+  #midi .midi-roll{min-height:120px}
+  #midi .midi-bar>label:not(.midi-velocity){grid-template-columns:auto auto;align-items:center;gap:5px}
+  #desk #midi [data-midi=velocity]{height:20px}
+  #desk #midi [data-midi=undo]{margin-left:0}
+  #desk #midi .midi-bar:not(.midi-foot){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #desk #midi .midi-bar>*{flex:none}
+  #desk #midi .midi-foot{flex-wrap:nowrap}
+  #desk #midi .midi-foot>div{flex:1 1 0;min-width:0}
+}
