@@ -51,6 +51,8 @@ export async function googleCallback(req, res, handle) {
   return res.writeHead(303, { location: "/?login=failed" }).end();
 }
 
+import { browserAgent, desktopAgent } from "./paired.mjs";
+
 export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
@@ -83,8 +85,10 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
   if (!body || typeof body !== "object") return reply(400);
   const { action, email, code, slot, revision } = body;
-  // Only a reviewed lyrics/script draft needs the larger JSON envelope.
-  if (!save && action !== "sunoReview" && size > 2048) return reply(413);
+  // Only text drafts and paired agent envelopes can exceed 2 KiB.
+  if (!save && !["agentSubmit","agentComplete","agentPair","sunoReview"].includes(action) && size > 2048) return reply(413);
+  if (!save && ["agentPair","agentPoll","agentLeave","agentClaim","agentComplete","agentDecline"].includes(action))
+    return reply(200, desktopAgent(body));
   if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable });
   if (!save && action === "google" && handle.googleStart) {
     const result = await handle.googleStart(ip);
@@ -97,6 +101,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   }
   if (!save && ["request", "verify", "logout", "password", "forgot", "reset"].includes(action)) {
     if (action === "logout") {
+      browserAgent(token, 0, {action:"agentDisconnect"});
       set("");
       if (splice) await splice(token, null, 0, { action });
       if (suno) await suno(token, null, 0, { action });
@@ -112,6 +117,8 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!owner || !(expires > Date.now())) return reply(401);
   if (!save && action === "status") return reply(200, render && await render.allowed(owner) ? { ...identity, nativeRender: true } : identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
+  if (!save && typeof action === "string" && action.startsWith("agent"))
+    return reply(200, browserAgent(token, expires, body));
   if (!save && ["spliceStart", "spliceFinish", "spliceStatus", "spliceDisconnect"].includes(action)) {
     if (!splice) return action === "spliceStatus" ? reply(200, { available: false }) : reply(404);
     const result = await splice(token, owner, expires, body);

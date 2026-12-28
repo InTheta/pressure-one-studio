@@ -81,3 +81,7 @@
 #create .router-video canvas{height:48px;background:#101315;cursor:crosshair}
 #create .router-video a{color:var(--accent);display:block;margin-block:8px}
 #create .router-video [hidden]{display:none!important}
+
+#create [data-id=subscriptions] code{grid-column:1/-1;overflow-wrap:anywhere;user-select:all;color:var(--accent)}
+#create .model-bar[hidden],#create .model-bar [hidden]{display:none!important}
+#create [data-id=subscriptions]:has([data-id=pair-controls][hidden]){grid-template-columns:1fr}

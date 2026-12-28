@@ -3,6 +3,7 @@
 //! Optional first-run invitation. Only explicit buttons can start a worker.
 use super::*;
 use crate::app::App;
+mod pairing;
 
 const STEPS: [&str; 5] =
     ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples", "Review your first draft"];
@@ -21,6 +22,7 @@ pub(super) struct Guide {
     open: bool,
     step: usize,
     pending: Option<(&'static str, Receiver<Result<Value, String>>)>,
+    pairing: pairing::Pairing,
     writers: Option<Value>,
     suno: Option<Value>,
     copied: Option<bool>,
@@ -69,7 +71,7 @@ impl Guide {
         if self.pending.is_some() {
             return;
         }
-        if op == "status" {
+        if matches!(op, "status" | "codex_login" | "claude_login") {
             self.writers = None;
         } else {
             self.suno = None;
@@ -90,7 +92,7 @@ impl Guide {
     }
 
     fn receive(&mut self, op: &str, reply: Value) {
-        if op == "status" {
+        if matches!(op, "status" | "codex_login" | "claude_login") {
             self.writers = Some(reply);
         } else {
             self.suno = Some(reply);
@@ -152,6 +154,12 @@ impl Guide {
             } else {
                 ui.label(setup);
                 link(ui, get, url);
+                if name == "Codex" && click(ui, "Sign in with ChatGPT", self.pending.is_none()) {
+                    self.start(ui, "codex_login");
+                }
+                if name == "Claude Code" && click(ui, "Sign in with Claude", self.pending.is_none()) {
+                    self.start(ui, "claude_login");
+                }
                 if name == "OpenRouter" {
                     self.command(ui, "Copy key command", &key_command());
                 }
@@ -166,6 +174,7 @@ impl Guide {
         if click(ui, "Check writer status", self.pending.is_none()) {
             self.start(ui, "status");
         }
+        self.pairing.show(ui);
     }
 
     fn body(&mut self, ui: &mut Ui, access: bool, splice: &[BrowserItem]) {
@@ -250,6 +259,9 @@ impl Guide {
         }
         if let Some((op, _)) = &self.pending {
             ui.small(match *op {
+                "codex_login" | "claude_login" => {
+                    "Finish sign-in in your browser. If it does not open, use the CLI instructions above."
+                }
                 "status" => "Checking writer sign-ins…",
                 "suno_login" => "Complete Suno sign-in in the browser…",
                 _ => "Checking Suno plan…",

@@ -56,6 +56,16 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     if (url.origin !== "https://example.test") return route.abort();
     if (route.request().method() === "POST") {
       const {action, code} = route.request().postDataJSON();
+      if (action==="agentState") return route.fulfill({json:{ok:true,models:{Codex:["local-test"],"Claude Code":[]}}});
+      if (action==="agentSubmit") {
+        const b=route.request().postDataJSON();
+        assert.equal(b.effort,"high");
+        assert.equal(b.model,b.provider==="Codex"?"local-test":"");
+        assert.equal(Object.hasOwn(b,"key"),false);
+        return route.fulfill({json:{ok:true,id:b.provider}});
+      }
+      if (action==="agentResult") return route.fulfill({json:{ok:true,phase:"done",
+        result:route.request().postDataJSON().id==="Codex"?{title:"Desktop draft",style:"house",lyrics:"original"}:{mix:[{track:1,level:55}]}}});
       if (action === "sunoFinish") connected = code === "fixture";
       if (action === "sunoDisconnect") connected = false;
       const data = {options:{create:true},sunoStatus:{connected},
@@ -83,6 +93,20 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   const get = id => p.locator('[data-id="'+id+'"]');
   const click = id => get(id).click();
   await p.click("#compose");
+  await get("brief").fill("A synthetic draft");
+  await get("route").selectOption("Codex");
+  await get("local-model").selectOption("local-test");
+  await get("local-effort").selectOption("high");
+  await click("fill");
+  await get("undo").waitFor({timeout:8000});
+  assert.equal(await p.locator('[data-field="title"] input').inputValue(),"Desktop draft");
+  await click("undo");
+  await get("route").selectOption("Claude Code");
+  await click("ask");
+  await get("apply").waitFor({timeout:8000});
+  await click("apply");
+  await click("revert");
+  await get("route").selectOption("OpenRouter");
   await get("brief").fill("pattern 116 1 7 10");
   await click("local");
   await click("apply");

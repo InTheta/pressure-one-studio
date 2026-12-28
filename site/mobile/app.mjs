@@ -140,11 +140,11 @@ async function api(action, fields = {}) {
     });
     data = response.status === 429 ? {} : await response.json();
   } catch {
-    if (epoch === generation && !action.startsWith("suno") && !action.startsWith("splice")) lock("Connection lost. Reconnect to continue.");
+    if (epoch === generation && !action.startsWith("suno") && !action.startsWith("splice") && !action.startsWith("agent")) lock("Connection lost. Reconnect to continue.");
     throw Error();
   }
   if (epoch !== generation) throw Error();
-  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno") && !action.startsWith("splice"))) {
+  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno") && !action.startsWith("splice") && !action.startsWith("agent"))) {
     lock(owner ? "Session unavailable. Sign in again." : "");
     throw Error();
   }
