@@ -9,8 +9,15 @@ use super::*;
 pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "track.select",
-        label: "Select a track — what controllers, mappings and agents point at — and its first device; the already-selected track changes nothing",
-        params: &[DEVICE_TRACK],
+        label: "Select a track — what controllers, mappings and agents point at — and its first device; the already-selected track changes nothing; or clear the selection with off",
+        params: &[
+            optional(
+                "track",
+                ParamType::Track,
+                "track id or name, from project.tracks, or \"main\" for the main channel; not needed with off",
+            ),
+            optional("off", ParamType::Bool, "true selects nothing: no track, slot, clip or device; not with track"),
+        ],
         kind: CommandKind::on(Target::Project, Effect::Change),
         run: select_track,
         policy: Policy::DEFAULT,
@@ -171,6 +178,14 @@ fn selected_slot_json(session: &Session) -> Value {
 }
 
 fn select_track(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    let args = Args::new(params);
+    if args.flag("off")? {
+        if args.has("track") {
+            return Err("give off or track, not both".into());
+        }
+        session.selection.clear();
+        return Ok(selected_json(session));
+    }
     let track = track_or_main_id(&session.project, params)?;
     session.selection.prune(&session.project);
     session.selection.select_track(&session.project, track);

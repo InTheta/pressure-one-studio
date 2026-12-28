@@ -284,6 +284,14 @@ pub fn hover(ui: &Ui, response: &Response) -> f32 {
     motion::toward(ui.ctx(), response.id.with("hover"), response.hovered() || response.dragged(), motion::HOVER)
 }
 
+/// The Settings cog in `rect`, in `ink`: every button that opens settings draws this one.
+pub fn settings_icon(painter: &Painter, rect: Rect, ink: Color32) {
+    const COG: &str = include_str!("../../../../assets/icons/settings.svg");
+    if !crate::kit::skin::paint_icon(painter, rect, COG, ink) {
+        painter.circle_stroke(rect.center(), rect.width() * 0.3, Stroke::new(1.5, ink));
+    }
+}
+
 /// Shared track-button surface. Colors and focus outlines follow the active theme.
 /// Geometry stays inside the caller's hit target, including compact mixer strips.
 /// `el` is the button its caller entered (`button#solo`).

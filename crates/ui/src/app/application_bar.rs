@@ -44,13 +44,7 @@ pub(super) fn show(
         let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&prefs).enter();
         let ink = widgets::hover_face(ui, &painter, settings_rect, &face, &prefs, false, 6.);
         drop(face);
-        let pen = egui::Stroke::new(1.45, ink);
-        let center = settings_rect.center();
-        for (y, x) in [(-5., -3.), (0., 3.), (5., -1.)] {
-            let row = center + egui::vec2(0., y);
-            painter.line_segment([row - egui::vec2(7., 0.), row + egui::vec2(7., 0.)], pen);
-            painter.circle_filled(row + egui::vec2(x, 0.), 2., ink);
-        }
+        widgets::settings_icon(&painter, Rect::from_center_size(settings_rect.center(), egui::Vec2::splat(17.)), ink);
         prefs.clicked()
     } else {
         false
@@ -70,14 +64,19 @@ pub(super) fn show(
             .enter();
         let ink = widgets::hover_face(ui, &painter, button, &face, &response, on, 8.0);
         drop(face);
-        let at = button.center() - egui::vec2(18., 0.);
+        // The spark and its key, centered together in the button.
+        let font = theme::mono_font(theme::TEXT);
+        let (spark_width, gap) = (14., 6.);
+        let width = spark_width + gap + widgets::text_width(ui, "F10", font.clone());
+        let left = button.center().x - width / 2.;
+        let at = egui::pos2(left + spark_width / 2., button.center().y);
         let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
         painter.add(egui::Shape::closed_line(
             spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(),
             egui::Stroke::new(1.3, ink),
         ));
-        let shortcut = Rect::from_min_max(button.min + egui::vec2(19., 0.), button.max);
-        widgets::text_in(&painter, shortcut, Align2::CENTER_CENTER, "F10", theme::mono_font(theme::TEXT), ink);
+        let shortcut = Rect::from_min_max(egui::pos2(left + spark_width + gap, button.top()), button.max);
+        widgets::text_in(&painter, shortcut, Align2::LEFT_CENTER, "F10", font, ink);
         if response.clicked() {
             super::pressure::toggle(ui.ctx());
         }
@@ -171,7 +170,6 @@ pub(super) fn show(
             egui::vec2(CONTROL_WIDTH, controls.height()),
         )
         .intersect(style_class.input_clip(whole));
-        let glyph = ["−", "□", "×"].get(index).copied().unwrap_or("");
         let kind = ["minimize", "maximize", "close"].get(index).copied().unwrap_or("");
         let id = egui::Id::unique(("window-control", label));
         let response = widgets::button_area(ui, rect, id, format!("Window {label}")).on_hover_text(label);
@@ -185,7 +183,21 @@ pub(super) fn show(
             el.hover_fade(hovered, crate::kit::element::Look::background),
         );
         let ink = el.hover_fade(hovered, crate::kit::element::Look::color);
-        widgets::text_in(ui.painter(), rect, Align2::CENTER_CENTER, glyph, theme::ui_font(theme::TEXT), ink);
+        // Drawn, not typed: a font's box breaks up at some scales.
+        let pen = egui::Stroke::new(1., ink);
+        let mark = Rect::from_center_size(rect.center().round(), egui::Vec2::splat(9.));
+        match kind {
+            "minimize" => {
+                ui.painter().hline(mark.x_range(), mark.center().y, pen);
+            }
+            "maximize" => {
+                ui.painter().rect_stroke(mark, 1., pen, egui::StrokeKind::Inside);
+            }
+            _ => {
+                ui.painter().line_segment([mark.left_top(), mark.right_bottom()], pen);
+                ui.painter().line_segment([mark.right_top(), mark.left_bottom()], pen);
+            }
+        }
         if response.clicked() {
             ui.ctx().send_viewport_cmd(command);
         }
@@ -277,6 +289,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Settings is a cog, drawn from its artwork, centered in its button; the mix engineer's spark
+    /// and key are centered in theirs.
+    #[test]
+    fn the_title_actions_draw_a_cog_and_a_centered_key() {
+        let mut h = Harness::builder().allow_missing_glyphs().with_size((640., 48.)).build_ui(|ui| {
+            let bar = crate::kit::element::APPLICATION_BAR.enter();
+            show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", None);
+        });
+        h.run();
+        let (prefs, ai) = (h.get_by_label("Open Settings").rect(), h.get_by_label("Toggle Pressure AI").rect());
+        let shapes = &h.output().shapes;
+        let cog = shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.brush.is_some() && rect.rect != prefs && prefs.contains_rect(rect.rect) => {
+                Some(rect.rect)
+            }
+            _ => None,
+        });
+        let cog = cog.expect("the cog's artwork");
+        assert_eq!(cog.width(), cog.height());
+        assert!((cog.center() - prefs.center()).length() < 0.6, "{cog:?} in {prefs:?}");
+        // By its points: with no theme in this window, a path in no color has no bounds.
+        let spark = shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Path(path) => Some(Rect::from_points(&path.points)).filter(|rect| ai.contains_rect(*rect)),
+            _ => None,
+        });
+        let key = shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "F10" => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        });
+        let both = spark.expect("the spark").union(key.expect("the key"));
+        assert!((both.center().x - ai.center().x).abs() < 2., "{both:?} in {ai:?}");
     }
 
     /// The window's buttons are in the bar only where Suhina draws the title bar (Windows); where

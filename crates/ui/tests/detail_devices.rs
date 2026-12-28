@@ -313,6 +313,52 @@ fn a_double_click_on_the_channel_strip_shows_its_devices_and_keeps_the_slot_on_t
     assert_eq!(project_now(&harness), before);
 }
 
+/// A highlighted channel lets go on a double-click, in the Launcher's mixer and in the one docked
+/// under the Arrangement, and stays let go: the session's selection is cleared with the window's.
+#[test]
+fn a_double_click_on_a_highlighted_channel_lets_it_go() {
+    let docked = || {
+        let mut harness = window();
+        harness.get_by_label("Arrangement view").click();
+        harness.run();
+        if harness.query_by_label("Bass channel strip").is_none() {
+            harness.get_by_label("Toggle mixer").click();
+            harness.run();
+        }
+        harness
+    };
+    for (mut harness, labels) in [(window(), &["Bass strip"][..]), (docked(), &["Bass strip", "Mixer track Bass"][..])]
+    {
+        let before = project_now(&harness);
+        let session_track = |h: &Harness<'static, App>| h.state().session().and_then(Session::selected_track);
+        for label in labels {
+            let at = harness.get_by_label(label).rect().center();
+            // Clicked on its own first: the channel is highlighted.
+            harness.get_by_label("Drums strip");
+            harness.hover_at(at);
+            harness.drag_at(at);
+            harness.drop_at(at);
+            harness.run();
+            let bass = session_track(&harness);
+            assert!(bass.is_some(), "{label}: one click selects");
+            assert_eq!(harness.state().selected_tracks(), [bass.unwrap()], "{label}");
+
+            double_click_at(&mut harness, at);
+            assert!(harness.state().selected_tracks().is_empty(), "{label}: the double-click let go");
+            assert_eq!(session_track(&harness), None, "{label}: the session's selection too");
+            harness.run_steps(5);
+            assert!(harness.state().selected_tracks().is_empty(), "{label}: and it does not come back");
+
+            // One on a channel that is not highlighted still selects it.
+            double_click_at(&mut harness, at);
+            assert_eq!(session_track(&harness), bass, "{label}");
+            double_click_at(&mut harness, at);
+            assert_eq!(session_track(&harness), None, "{label}");
+        }
+        assert_eq!(project_now(&harness), before);
+    }
+}
+
 #[test]
 fn a_double_click_on_a_strip_control_is_the_controls_own() {
     let mut harness = window();
@@ -380,9 +426,15 @@ fn a_double_click_on_mains_launcher_header_or_strip_opens_its_devices() {
     assert!(shows_device(&harness, "Saturator"), "the header's double-click opened Main's devices");
 
     hide_detail_area(&mut harness);
+    harness.get_by_label("Track Bass").click();
+    harness.run();
     let strip = harness.get_all_by_label("Select Main").nth(1).unwrap().rect();
     double_click_at(&mut harness, Pos2::new(strip.left() + 4.0, strip.top() + 4.0));
     assert!(shows_device(&harness, "Saturator"), "the strip's double-click opened Main's devices");
+    // The detail area moved the strip; hidden again, it is back under the pointer.
+    hide_detail_area(&mut harness);
+    double_click_at(&mut harness, Pos2::new(strip.left() + 4.0, strip.top() + 4.0));
+    assert!(harness.state().selected_tracks().is_empty(), "and one on the highlighted Main lets it go");
 }
 
 /// The demo project's Drums track with the two NAM devices on its channel, each with its

@@ -1704,6 +1704,14 @@ impl App {
     /// `window_before` is what the window pointed at when the frame began, after following the
     /// session: only a change from that is the window's to publish.
     pub(super) fn publish_session_selection(&mut self, window_before: WindowSelection) {
+        // A channel let go in the mixer: the session lets go too, or the next frame would follow
+        // its selection and highlight the channel again.
+        if std::mem::take(&mut self.view.deselected) && self.selected_track().is_none() {
+            self.selected_device = None;
+            self.device_picks.clear();
+            self.run(&Action::new("track.select", json!({ "off": true })));
+            return;
+        }
         // A command the frame ran — a surface program's, the CLI's, MCP's — can move the
         // session's selection before the window has followed it. The window still shows the old
         // one, and publishing that would undo the command (a controller's Device arrow would

@@ -64,7 +64,7 @@ covers:
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `track.select` | `track` | Selects that track (id or name). A track that is not the selected one selects its first device (none when its chain is empty) and lets go of its clip; the already-selected track changes nothing. |
+| `track.select` | `track`; `off` | Selects that track (id or name), or nothing with `off`: no track, slot, clip or device. A track that is not the selected one selects its first device (none when its chain is empty) and lets go of its clip; the already-selected track changes nothing. |
 | `slot.select` | `track` with `scene`; `off` | Selects that Launcher slot, empty or filled, selecting its track too and its clip when it has one; `off` clears the slot and its clip and keeps the track and device. |
 | `clip.select` | `clip` or `track` with `scene`/`index`; `off` | Selects that clip, selecting its track too, or clears the clip with `off` and keeps the track and device. |
 | `track.selectNext`, `track.selectPrevious` | — | The next or previous track in the project's order; with nothing selected, the first (next) or last (previous) track. At either end nothing happens, and it is not an error — the mapping spec's rule for a relative target with nothing to point at. |
@@ -200,6 +200,9 @@ metadata, so they do not rebuild the playing graph.
   publishes that track and that device or clip together, not the track's first device.
 - Switching between the Launcher and the Arrangement does not clear the selected clip. A clip
   already picked in the shown view becomes the selection, and clearing its slot clears it.
+- A double-click on a highlighted mixer channel (its strip's background, its name in the docked
+  mixer, Main's strip) lets it go, and so does a Ctrl-click on the only selected one: the window
+  runs `track.select` with `off`, so nothing is selected.
 - An empty session selection clears the window's track highlight and device pick when the track
   it showed has gone; a window pick of a track that still exists, such as a folder, is the
   frame's own and stays until it publishes.

@@ -419,6 +419,38 @@ fn check_pressure_contrast(theme: &Theme) {
     }
 }
 
+/// Pressure Night's fader thumb, dark and light: its own artwork, readable against the strip and
+/// its rail in every state, no two states alike, and a ring while it has the keys.
+#[test]
+fn pressure_night_fader_thumbs_are_readable_and_distinct_in_every_state() {
+    use super::super::element::{FADER_CAP, MIXER, Muted};
+    let dark = built_in_themes().into_iter().find(|(id, _)| *id == "pressure-night").unwrap().1;
+    let light = built_in_variants().into_iter().find(|(id, _)| id == "pressure-night@light").unwrap().1;
+    for theme in [dark, light] {
+        assert!(theme.skin.assets.contains_key("fader.cap"), "the theme draws its own thumb");
+        let ctx = egui::Context::default();
+        crate::kit::skin::configure(&theme.skin);
+        use_colors(&ctx, &theme.colors);
+        let states = in_style_frame(&ctx, |_| {
+            let look = |muted: bool, hover: bool, held: bool| {
+                let mixer = MIXER.attr(Muted, muted).enter();
+                let color = FADER_CAP.pointer(hover, held, false).enter().color();
+                drop(mixer);
+                color
+            };
+            [look(false, false, false), look(false, true, false), look(false, true, true), look(true, false, false)]
+        });
+        crate::kit::skin::configure(&crate::kit::skin::Skin::default());
+        assert_eq!(states[0], theme.color("accent"), "at rest, the color of the lit buttons");
+        for (at, state) in states.iter().enumerate() {
+            for surface in ["window-background", "panel-background"] {
+                assert!(contrast(*state, theme.color(surface)) >= 3.0, "state {at} on {surface}: {state:?}");
+            }
+            assert!(!states[..at].contains(state), "state {at} looks like another");
+        }
+    }
+}
+
 #[test]
 fn studio_themes_keep_text_readable_and_round_trip() {
     for (id, theme) in built_in_themes().into_iter().filter(|(id, _)| id.starts_with("suhina-studio-")) {

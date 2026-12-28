@@ -330,10 +330,26 @@ fn malformed_selection_commands_change_nothing() {
         ("slot.select", json!({ "track": track.0, "scene": "zero" })),
         ("slot.select", json!({ "track": track.0, "scene": 99 })),
         ("slot.select", json!({ "off": true, "track": track.0 })),
+        ("track.select", json!({})),
+        ("track.select", json!({ "off": true, "track": track.0 })),
     ] {
         assert!(run(&mut session, id, params.clone()).is_err(), "{id} {params}");
         assert_eq!(selection(&mut session), before, "{id} {params}");
     }
+}
+
+/// `track.select` with `off` lets go of everything selected, and records no undo step.
+#[test]
+fn selecting_no_track_clears_the_whole_selection() {
+    let (mut session, track) = with_devices();
+    let before = session.project().clone();
+    run(&mut session, "slot.select", json!({ "track": track.0, "scene": 0 })).unwrap();
+    let cleared = run(&mut session, "track.select", json!({ "off": true })).unwrap();
+    for key in ["track", "track_name", "slot", "clip", "device"] {
+        assert_eq!(cleared[key], Value::Null, "{key}: {cleared}");
+    }
+    assert_eq!(selection(&mut session), cleared);
+    assert_eq!(session.project(), &before);
 }
 
 /// A clip made in the selected slot after its earlier clip was deleted is selected, even though
