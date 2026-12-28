@@ -331,7 +331,7 @@ fn load_more_keeps_the_place_and_adds_a_later_song_without_a_credit() {
     h.run();
     h.get_by_label("Browser Page Two").click();
     h.run();
-    h.get_by_label("Add to arrangement").click();
+    h.get_by_label("Add to arrangement · WAV").click();
     h.step();
     h.step();
     until(h, "the later song is in the project", |app| app.session().unwrap().has_unsaved_changes());
@@ -341,7 +341,7 @@ fn load_more_keeps_the_place_and_adds_a_later_song_without_a_credit() {
     assert!(app.browser.previewing.is_none(), "adding does not start a preview");
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 3);
-    assert_eq!(asked[2], json!({"op":"suno_play","audio_id":later}), "the free request, once");
+    assert_eq!(asked[2], json!({"op":"suno_play","audio_id":later,"format":"wav"}), "the free request, once");
 }
 
 #[test]
@@ -354,7 +354,7 @@ fn a_refused_add_changes_nothing_and_is_not_kept_for_later() {
         .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Needs 1 credit. No credit used."})));
     h.get_by_label("Browser Night Bus · aaaaaaaa").click();
     h.run();
-    h.get_by_label("Add to arrangement").click();
+    h.get_by_label("Add to arrangement · MP3").click();
     h.step();
     until(h, "the refusal shows", |app| status_of(app, FIRST) == "Needs credit");
     h.run();
@@ -362,7 +362,149 @@ fn a_refused_add_changes_nothing_and_is_not_kept_for_later() {
     assert!(app.engineer.explorer.adding.is_none());
     assert!(!app.session().unwrap().has_unsaved_changes());
     assert!(app.take_suno_audio_choice().is_none(), "a credit is only ever offered, never asked for by Add");
-    assert!(h.query_by_label("Add to arrangement").is_none());
+    assert!(h.query_by_label_contains("Add to arrangement").is_none());
+}
+
+/// Silence as MPEG-1 Layer III at 48 kHz and 128 kb/s.
+fn write_mp3(path: &std::path::Path) {
+    let mut frame = [0u8; 384];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x94, 0]);
+    std::fs::write(path, frame.repeat(40)).unwrap();
+}
+
+/// The audio files of the clips in the project's arrangement, by type.
+fn added(app: &App) -> Vec<String> {
+    let project = serde_json::to_string(app.session().unwrap().project()).unwrap();
+    ["mp3", "wav"].into_iter().filter(|e| project.contains(&format!(".{e}\""))).map(str::to_owned).collect()
+}
+
+fn tracks(app: &App) -> usize {
+    app.session().unwrap().project().tracks.len() - blank_project().tracks.len()
+}
+
+#[test]
+fn a_song_here_as_mp3_is_added_as_either_type_and_a_refused_wav_adds_nothing() {
+    let (mut f, _renderer) = heard("formats");
+    let (mp3, wav) = (f.dir.join("song.mp3"), f.dir.join("song.wav"));
+    write_mp3(&mp3);
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let h = &mut f.h;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    h.state_mut().engineer.studio.play_with(move |request| {
+        let mut log = log.lock().unwrap();
+        log.push(request);
+        Ok(match log.len() {
+            1 => json!({"ok":false,"code":"format_unavailable","format":"wav","message":"No WAV on this plan."}),
+            _ => json!({"ok":true,"path":wav,"format":"wav"}),
+        })
+    });
+    let app = h.state_mut();
+    app.engineer.explorer.remote.songs[0]["path"] = json!(mp3);
+    app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
+    h.run();
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click_secondary();
+    h.run();
+    h.get_by_label("Add to arrangement · WAV").click();
+    h.step();
+    until(h, "the refusal is told", |app| app.browser.studio.message == "No WAV on this plan.");
+    h.run();
+    assert_eq!(tracks(h.state()), 0, "the MP3 that is here is not added instead");
+    assert_eq!(status_of(h.state(), FIRST), "Ready", "the MP3 is still here");
+    assert_eq!(chosen(h).as_deref(), Some(FIRST));
+
+    // The type that is here needs no worker.
+    let add = |h: &mut Harness<'_, App>, action| {
+        let key = h.state().browser.selected[0].key.clone();
+        h.state_mut().browser.studio.action = Some((action, key));
+        h.step();
+    };
+    add(h, "add_mp3");
+    until(h, "the MP3 is in the project", |app| tracks(app) == 1);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(added(h.state()), ["mp3"]);
+
+    add(h, "add_wav");
+    until(h, "the WAV is in the project", |app| tracks(app) == 2);
+    assert_eq!(added(h.state()), ["mp3", "wav"]);
+    assert_eq!(chosen(h).as_deref(), Some(FIRST), "the same song stays selected as its file changes type");
+    let request = json!({"op":"suno_play","audio_id":FIRST,"format":"wav"});
+    assert_eq!(*asked.lock().unwrap(), [request.clone(), request]);
+}
+
+#[test]
+fn a_worker_that_ignores_the_choice_is_not_believed() {
+    let (mut f, _renderer) = heard("old-worker");
+    let mp3 = f.dir.join("song.mp3");
+    write_mp3(&mp3);
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(move |_| Ok(json!({"ok":true,"path":mp3})));
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Add to arrangement · WAV").click();
+    h.step();
+    until(h, "the wrong type is refused", |app| status_of(app, FIRST) == "No WAV");
+    h.run();
+    assert!(!h.state().session().unwrap().has_unsaved_changes());
+    assert!(h.query_by_label("Add to arrangement · MP3").is_some(), "the other type is a new choice");
+}
+
+#[test]
+fn an_existing_stem_is_listed_and_added_as_wav_and_create_sends_nothing() {
+    let (mut f, _renderer) = heard("stem-format");
+    let wav = f.dir.join("drums.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let stem = "eeeeeeee-0000-4000-8000-000000000005";
+    let group = "ffffffff-0000-4000-8000-000000000006";
+    let h = &mut f.h;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    h.state_mut().engineer.studio.play_with(move |request| {
+        log.lock().unwrap().push(request.clone());
+        Ok(match request["op"].as_str().unwrap() {
+            "suno_stems" => json!({"ok":true,"status":"complete","message":"Split","songs":[
+                {"id":stem,"audio_id":stem,"title":"Take 1 / drums","take":"1","status":"complete","path":null}]}),
+            "suno_play" => json!({"ok":true,"path":wav,"format":"wav"}),
+            op => panic!("{op} was never asked for"),
+        })
+    });
+
+    // Create stages the song as a reference in the editor. No worker runs.
+    let key = format!("{REMOTE_SONG}{FIRST}");
+    let app = h.state_mut();
+    app.engineer.studio.create_from_browser(FIRST, "Night Bus", "create").unwrap();
+    let draft = app.engineer.studio.generation_snapshot();
+    assert_eq!(draft["editor"]["suno"]["reference_audio_ids"], json!([FIRST]));
+    assert_eq!((&draft["job"], &draft["pending"]), (&Value::Null, &json!(false)));
+    assert!(asked.lock().unwrap().is_empty());
+
+    app.engineer.explorer.remote.songs[0]["group_ids"] = json!([group]);
+    app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
+    app.browser.studio.action = Some(("stems", key));
+    h.step();
+    until(h, "the split is listed", |app| app.browser.studio.songs.values().any(|id| id == stem));
+    h.run();
+    h.get_by_label("Browser Take 1 / drums").click();
+    h.run();
+    // The same choice over MCP, which names the listed ID and the type.
+    let app = h.state_mut();
+    assert!(app.explorer_command("studio.browser.add", &json!({"id":FIRST,"format":"wav"})).is_err(), "not listed");
+    assert!(app.explorer_command("studio.browser.add", &json!({"id":stem})).is_err(), "no type named");
+    let reply = app.explorer_command("studio.browser.add", &json!({"id":stem,"format":"wav"})).unwrap();
+    assert_eq!(reply["rows"][0]["id"], stem);
+    until(h, "the stem is in the project", |app| tracks(app) == 1);
+    assert_eq!(added(h.state()), ["wav"]);
+    let reply = h.state_mut().explorer_command("studio.browser.list", &json!({})).unwrap();
+    assert_eq!((&reply["rows"][0]["format"], &reply["rows"][0]["status"]), (&json!("wav"), &json!("Ready")));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            json!({"op":"suno_stems","audio_id":FIRST,"group_id":group}),
+            json!({"op":"suno_play","audio_id":stem,"format":"wav"})
+        ]
+    );
 }
 
 #[test]

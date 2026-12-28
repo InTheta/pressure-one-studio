@@ -1811,11 +1811,14 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
     let at = listen.len().min(1);
     listen.insert(at, details);
     for (action, label) in listen {
-        let (width, name) = match action {
-            "play" if label == "Play" => (44.0, "Play song"),
-            "details" => (84.0, "Show song details"),
-            "unlock" | "add" => (112.0, label),
-            _ => (88.0, label),
+        let (width, name, label) = match action {
+            "play" if label == "Play" => (44.0, "Play song", label),
+            "details" => (84.0, "Show song details", label),
+            "unlock" => (112.0, label, label),
+            // Short enough for both types to show; the full words are read out.
+            "add_mp3" => (60.0, label, "Add MP3"),
+            "add_wav" => (60.0, label, "Add WAV"),
+            _ => (88.0, label, label),
         };
         let room = row.right() - x;
         if x > row.left() && room < width {

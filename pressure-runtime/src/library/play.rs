@@ -7,6 +7,16 @@ fn refused(code: &str, message: &str) -> V {
     json!({"ok":false,"code":code,"message":message})
 }
 
+/// The file type asked for, or None when any is wanted. A misspelled one is never a default.
+fn wanted_format(v: &V) -> R<Option<&'static str>> {
+    match (&v["format"], v["format"].as_str()) {
+        (V::Null, _) => Ok(None),
+        (_, Some("mp3")) => Ok(Some("mp3")),
+        (_, Some("wav")) => Ok(Some("wav")),
+        _ => Err("Invalid audio format".into()),
+    }
+}
+
 /// Why Suno could not be read, told apart so each has its own next step.
 pub(super) fn explain(error: &str, other: &str) -> V {
     let (code, message) = match error {
@@ -86,7 +96,8 @@ pub(super) fn local_copy(root: &Path, v: &V) -> R<V> {
         if cache.is_symlink() || dir.canonicalize()?.parent() != Some(cache.canonicalize()?.as_path()) {
             return Err("Invalid destination".into());
         }
-        if let Some(path) = cached_in(root, &id, None) {
+        // A copy of the other type is not the file that was picked.
+        if let Some(path) = cached_in(root, &id, Some(&ext)) {
             return Ok(path);
         }
         let title = clean(source.file_stem().and_then(|s| s.to_str()).unwrap_or("Export"))
@@ -112,6 +123,10 @@ pub(super) fn unlock(
     let id = uid(&v["audio_id"])?;
     if v["approved_song"] != id || v["download_credits"].as_u64() != Some(1) {
         return Err("Review the song and its download credit first".into());
+    }
+    // The reviewed prompt names an MP3.
+    if !v["format"].is_null() {
+        return Err("An unlock saves MP3 only".into());
     }
     fs::create_dir_all(root)?;
     let lock = fs::File::options()
@@ -150,6 +165,8 @@ pub(super) fn unlock(
     result
 }
 
+/// Audio for one song: the format in `v`, or any local copy and else an MP3 without one. An
+/// explicit format is matched in the cache and at Suno, and never replaced by the other.
 pub(super) fn play(
     root: &Path,
     v: &V,
@@ -158,8 +175,12 @@ pub(super) fn play(
 ) -> R<V> {
     use jobs::ResultData;
     let id = uid(&v["audio_id"])?;
-    let ready = |path: PathBuf| json!({"ok":true,"id":id,"path":path,"message":"Ready to play."});
-    if let Some(path) = cached_in(root, &id, None) {
+    let format = wanted_format(v)?;
+    let ready = |path: PathBuf| {
+        let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_owned();
+        json!({"ok":true,"id":id,"path":path,"format":kind,"message":"Ready to play."})
+    };
+    if let Some(path) = cached_in(root, &id, format) {
         return Ok(ready(path));
     }
     let mut state = String::from("complete");
@@ -167,7 +188,7 @@ pub(super) fn play(
     let result = prepare(
         root,
         &id,
-        Some("mp3"),
+        Some(format.unwrap_or("mp3")),
         |tool, args| {
             let data = read(tool, args)?;
             if tool == "audio-retrieve" {
@@ -180,9 +201,9 @@ pub(super) fn play(
     );
     let mut reply = match result {
         Ok(ResultData::Audio(path, bytes)) => match jobs::publish_audio(path, bytes) {
-            Ok(_) => cached_in(root, &id, None).map(ready).ok_or("Missing audio")?,
+            Ok(_) => cached_in(root, &id, format).map(ready).ok_or("Missing audio")?,
             // Another window can publish the same song first.
-            Err(_) => cached_in(root, &id, None)
+            Err(_) => cached_in(root, &id, format)
                 .map(ready)
                 .unwrap_or_else(|| refused("audio_invalid", "Suno sent audio that could not be read. Try again.")),
         },
@@ -203,147 +224,14 @@ pub(super) fn play(
         reply["song_url"] = page;
     }
     reply["id"] = json!(id);
+    if reply["ok"] == false
+        && let Some(format) = format
+    {
+        reply["format"] = json!(format);
+    }
     Ok(reply)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    const URL: &str = "https://cdn1.suno.ai/fixture.mp3?signature=private";
-
-    // MPEG-1 Layer III silence at 48 kHz and 128 kb/s.
-    fn silence() -> Vec<u8> {
-        let mut frame = [0u8; 384];
-        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x94, 0]);
-        frame.repeat(20)
-    }
-
-    fn unlocked(tool: &str, args: V) -> R<V> {
-        assert!(args.get("confirm").is_none(), "a listen never confirms a credit");
-        Ok(match tool {
-            "audio-retrieve" => json!({"status":"complete","title":"Fixture: one/two"}),
-            "audio-download" => json!({"status":"ok","format":args["format"],"url":URL}),
-            _ => panic!("{tool} is not part of a listen"),
-        })
-    }
-
-    #[test]
-    fn unlocked_audio_is_validated_published_once_and_then_read_locally() {
-        let root = tempfile::tempdir().unwrap();
-        let id = Uuid::new_v4().to_string();
-        let v = json!({"audio_id":id});
-        let reply = play(root.path(), &v, unlocked, |url| {
-            assert_eq!(url, URL);
-            Ok(silence())
-        })
-        .unwrap();
-        assert_eq!(reply["ok"], true, "{reply}");
-        assert_eq!(reply["id"], id);
-        assert!(!reply.to_string().contains("signature"));
-        let path = PathBuf::from(reply["path"].as_str().unwrap());
-        assert_eq!(fs::read(&path).unwrap(), silence());
-        assert_eq!(path.file_name().unwrap(), "Suno - Fixture_ one_two.mp3");
-        let again = play(root.path(), &v, |_, _| panic!("asked again"), |_| panic!("fetched again")).unwrap();
-        assert_eq!(again, reply);
-        assert!(!root.path().join("GenerationJobs").exists());
-        // A damaged WAV must not mask a playable MP3.
-        let wav = path.with_extension("wav");
-        fs::write(&wav, [0; 64]).unwrap();
-        assert_eq!(cached_in(root.path(), &id, None), Some(path.clone()));
-        assert_eq!(cached_in(root.path(), &id, Some("mp3")), Some(path));
-    }
-
-    #[test]
-    fn unlock_is_bound_to_one_song_and_rechecks_price_and_disk() {
-        for locked in [false, true] {
-            let root = tempfile::tempdir().unwrap();
-            let id = Uuid::new_v4().to_string();
-            let mut v = json!({"audio_id":id,"approved_song":"another","download_credits":1});
-            assert!(unlock(root.path(), &v, |_, _| panic!(), |_| panic!()).is_err());
-            v["approved_song"] = json!(id);
-            let mut confirms = vec![];
-            let reply = unlock(
-                root.path(),
-                &v,
-                |tool, args| {
-                    if tool == "audio-retrieve" {
-                        return unlocked(tool, args);
-                    }
-                    assert_eq!(args["id"], id);
-                    let paid = args["confirm"] == true;
-                    confirms.push(paid);
-                    if locked && !paid {
-                        return Ok(json!({"status":"requires_credit"}));
-                    }
-                    Ok(json!({"status":"ok","format":"mp3","url":URL}))
-                },
-                |_| Ok(silence()),
-            )
-            .unwrap();
-            assert_eq!(reply["ok"], true);
-            assert_eq!(confirms, if locked { vec![false, true] } else { vec![false] });
-            assert_eq!(unlock(root.path(), &v, |_, _| panic!(), |_| panic!()).unwrap()["path"], reply["path"]);
-        }
-    }
-
-    #[test]
-    fn local_export_becomes_a_cached_preview_for_one_id_only() {
-        let root = tempfile::tempdir().unwrap();
-        let id = Uuid::new_v4().to_string();
-        let source = root.path().join("Twin.MP3");
-        let v = json!({"audio_id":id,"source":source});
-        fs::write(&source, [0; 96]).unwrap();
-        assert_eq!(local_copy(root.path(), &v).unwrap()["ok"], false);
-        fs::write(&source, silence()).unwrap();
-        let copy = local_copy(root.path(), &v).unwrap();
-        assert_eq!(copy["ok"], true);
-        assert_eq!(fs::read(source).unwrap(), silence());
-        let reply = play(root.path(), &v, |_, _| panic!("provider"), |_| panic!("network")).unwrap();
-        assert_eq!(copy["path"], reply["path"]);
-        let local = browser::list(root.path(), &json!({"source":"local","query":"twin"}), |_, _| panic!()).unwrap();
-        assert_eq!(local["songs"][0]["id"], id);
-        assert_eq!(local["songs"][0]["path"], copy["path"]);
-        assert!(cached_in(root.path(), &Uuid::new_v4().to_string(), None).is_none());
-    }
-
-    #[test]
-    fn locked_pending_and_failed_songs_say_why_and_leave_no_file() {
-        let root = tempfile::tempdir().unwrap();
-        let v = json!({"audio_id":Uuid::new_v4().to_string()});
-        for (status, download, code) in [
-            ("complete", json!({"status":"requires_credit"}), "audio_locked"),
-            ("complete", json!({"status":"processing"}), "preparing"),
-            ("complete", json!({"reason":"no_permission"}), "access_denied"),
-            ("complete", json!({"reason":"rate_limited"}), "quota_exhausted"),
-            ("complete", json!({"status":"ok","format":"mp3","url":"https://example.invalid/a.mp3"}), "suno_failed"),
-            ("error", V::Null, "unavailable"),
-            ("streaming", V::Null, "preparing"),
-        ] {
-            let reply = play(
-                root.path(),
-                &v,
-                |tool, args| {
-                    assert!(args.get("confirm").is_none());
-                    Ok(if tool == "audio-retrieve" { json!({"status":status}) } else { download.clone() })
-                },
-                |_| panic!("nothing to fetch"),
-            )
-            .unwrap();
-            assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!(code)), "{reply}");
-            assert!(reply["path"].is_null() && !reply["message"].as_str().unwrap().is_empty());
-        }
-        for (error, code) in
-            [("login", "sign_in_required"), ("Suno unavailable", "provider_missing"), ("Unavailable", "tool_missing")]
-        {
-            let reply = play(root.path(), &v, |_, _| Err(error.into()), |_| panic!("fetched")).unwrap();
-            assert_eq!(reply["code"], code);
-        }
-        // An error page, a truncated frame and a dropped transfer never become a playable file.
-        for body in [Ok(b"<html>expired</html>".to_vec()), Ok(silence()[..100].to_vec()), Err("dropped".into())] {
-            let reply = play(root.path(), &v, unlocked, |_| body).unwrap();
-            assert_eq!(reply["ok"], false, "{reply}");
-        }
-        assert!(cached_in(root.path(), v["audio_id"].as_str().unwrap(), None).is_none());
-        assert!(play(root.path(), &json!({"audio_id":"../x"}), unlocked, |_| panic!()).is_err());
-    }
-}
+#[path = "play_tests.rs"]
+mod tests;

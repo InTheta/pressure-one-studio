@@ -235,7 +235,14 @@ fn prepare(
         match data["reason"].as_str() {
             Some("plan_required" | "format_unsupported") if format.is_none() && fmt == "wav" => continue,
             Some("plan_required" | "format_unsupported") => {
-                return Ok(ResultData::Blocked("format_unavailable", "Format unavailable on this plan."));
+                return Ok(ResultData::Blocked(
+                    "format_unavailable",
+                    if fmt == "wav" {
+                        "Suno does not offer this song as WAV on this plan. No MP3 was used instead."
+                    } else {
+                        "Suno does not offer this song as MP3 on this plan. No WAV was used instead."
+                    },
+                ));
             }
             Some("no_permission") => {
                 return Ok(ResultData::Blocked("access_denied", "This account cannot download the song."));

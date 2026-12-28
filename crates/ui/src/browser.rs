@@ -468,15 +468,17 @@ impl StudioRows {
     }
 
     /// The ways to hear or add a song. One with no local file is asked for without a credit; only
-    /// a song Suno said needs one offers the unlock, after the local file.
+    /// a song Suno said needs one offers the unlock, after the local file. Each way to add names
+    /// its file type, whichever type is on this computer.
     pub(crate) fn listen_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
-        const ADD: (&str, &str) = ("add", "Add to arrangement");
+        const MP3: (&str, &str) = ("add_mp3", "Add to arrangement · MP3");
+        const WAV: (&str, &str) = ("add_wav", "Add to arrangement · WAV");
         const LOCAL: (&str, &str) = ("local_copy", "Use local file…");
         let Some(note) = self.notes.get(key) else { return Vec::new() };
         let mut actions = match note.access {
-            SongAccess::Ready => return vec![ADD],
             _ if self.loading.as_deref() == Some(key) => vec![("play", "Stop loading")],
-            SongAccess::Ask => vec![("play", "Play"), ADD, LOCAL],
+            SongAccess::Ready => return vec![MP3, WAV],
+            SongAccess::Ask => vec![("play", "Play"), MP3, WAV, LOCAL],
             SongAccess::NeedsCredit => vec![("play", "Check again"), LOCAL, ("unlock", "Unlock · 1 credit…")],
             SongAccess::Unavailable => vec![LOCAL],
             SongAccess::Preparing => Vec::new(),

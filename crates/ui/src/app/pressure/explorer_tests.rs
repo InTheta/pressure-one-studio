@@ -117,7 +117,9 @@ fn only_sunos_own_answer_says_a_song_needs_a_credit() {
         assert_eq!((note.access, note.why.as_str()), (access, "Why"));
         let actions: Vec<_> = view.listen_actions("studio:suno:a").iter().map(|a| a.0).collect();
         assert_eq!(actions.contains(&"unlock"), code == "audio_locked", "{code}");
-        assert_eq!(actions.contains(&"add"), access == SongAccess::Ask, "{code}");
+        for add in ["add_mp3", "add_wav"] {
+            assert_eq!(actions.contains(&add), access == SongAccess::Ask, "{code}");
+        }
         assert!(actions.contains(&"local_copy"), "{code}: a file the person has always works");
     }
 }

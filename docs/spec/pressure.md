@@ -408,8 +408,12 @@ when the library reports them.
 the worker (`suno_play`) for its audio. A local copy plays at once. Otherwise the worker
 fetches an MP3 the account has already unlocked, decodes all of it, keeps it in the local
 Suno cache and the browser's preview voice plays it. The row then is that local file. It
-never confirms a download credit. **Add to arrangement** asks the same way, then puts the
-song on a new track. Only a song Suno itself says needs a credit shows **Needs credit**. It
+never confirms a download credit. **Add to arrangement · MP3** and **Add to arrangement · WAV**
+(**Add MP3** and **Add WAV** under the list) put a song or an existing stem on a new track in that
+file type. A local copy of the type is used at once. Otherwise the worker asks for it the same
+free way, also when the other type is already here, and keeps both in the song's cache folder.
+A type Suno does not offer shows **No WAV** or **No MP3** and adds nothing: the other type is
+never used in its place. Only a song Suno itself says needs a credit shows **Needs credit**. It
 offers **Use local file…** first, then **Unlock**, which has its own confirmation. Other
 refusals say what they are: **No access**, **Sign in**, **Not connected**, **Limit reached** or
 **Unavailable**. **Play on Suno** opens the song's own page. Selecting a song fetches nothing, with Auto on or off.

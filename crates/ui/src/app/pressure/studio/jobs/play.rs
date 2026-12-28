@@ -7,9 +7,12 @@ use std::sync::Arc;
 
 type Run = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
 
+/// A song's ID and the file type asked for. None is any local copy, else an MP3.
+type Wanted = (String, Option<&'static str>);
+
 pub(super) struct Play {
-    worker: Option<(String, Receiver<Result<Value, String>>)>,
-    wanted: Option<String>,
+    worker: Option<(Wanted, Receiver<Result<Value, String>>)>,
+    wanted: Option<Wanted>,
     run: Run,
 }
 
@@ -29,11 +32,15 @@ impl Play {
         Arc::clone(&self.run)
     }
 
-    fn start(&mut self, id: &str) -> Result<(), String> {
-        self.launch(id, json!({"op":"suno_play","audio_id":id}))
+    fn start(&mut self, wanted: Wanted) -> Result<(), String> {
+        let mut request = json!({"op":"suno_play","audio_id":wanted.0});
+        if let Some(format) = wanted.1 {
+            request["format"] = json!(format);
+        }
+        self.launch(wanted, request)
     }
 
-    fn launch(&mut self, id: &str, payload: Value) -> Result<(), String> {
+    fn launch(&mut self, wanted: Wanted, payload: Value) -> Result<(), String> {
         let (tx, rx) = channel();
         let run = Arc::clone(&self.run);
 
@@ -43,16 +50,16 @@ impl Play {
                 let _ = tx.send(run(payload));
             })
             .map_err(|_| "Could not start Studio worker")?;
-        self.worker = Some((id.to_owned(), rx));
+        self.worker = Some((wanted, rx));
         Ok(())
     }
 
     fn poll(&mut self) -> Option<Played> {
         use std::sync::mpsc::TryRecvError;
-        let (id, rx) = self.worker.take()?;
-        let reply = match rx.try_recv() {
+        let (asked, rx) = self.worker.take()?;
+        let mut reply = match rx.try_recv() {
             Err(TryRecvError::Empty) => {
-                self.worker = Some((id, rx));
+                self.worker = Some((asked, rx));
                 return None;
             }
             Ok(Ok(reply)) if reply["ok"].is_boolean() => reply,
@@ -61,29 +68,39 @@ impl Play {
             }
             _ => json!({"ok":false,"code":"play_failed","message":"The worker stopped before replying. Try again."}),
         };
-        let wanted = self.wanted.as_deref() == Some(id.as_str());
+        // A worker from an older package does not know the choice and would hand back any copy.
+        if let Some(format) = asked.1
+            && reply["ok"] == true
+            && !reply["path"].as_str().is_some_and(|path| is_format(path, format))
+        {
+            reply = json!({"ok":false,"code":"format_unavailable","format":format,
+                "message":format!("Suno's audio did not arrive as {}. The other type was not used.", format.to_uppercase())});
+        }
+        let wanted = self.wanted.as_ref() == Some(&asked);
         if wanted {
             self.wanted = None;
         } else if let Some(next) = self.wanted.clone()
-            && self.start(&next).is_err()
+            && self.start(next).is_err()
         {
             self.wanted = None;
         }
-        Some((id, reply, wanted))
+        Some((asked.0, reply, wanted))
     }
 }
 
 impl Studio {
-    /// Asks for the audio of the song `id`. Free: the worker never confirms a credit.
-    pub(in crate::app) fn request_play(&mut self, id: &str) -> Result<(), String> {
+    /// Asks for the audio of the song `id`, in `format` when one was chosen. Free: the worker
+    /// never confirms a credit.
+    pub(in crate::app) fn request_play(&mut self, id: &str, format: Option<&'static str>) -> Result<(), String> {
         if self.destination.is_none() || self.take_preview {
             return Err("Select a live project".into());
         }
         let play = &mut self.jobs.play;
+        let wanted = (id.to_owned(), format);
         if play.worker.is_none() {
-            play.start(id)?;
+            play.start(wanted.clone())?;
         }
-        play.wanted = Some(id.to_owned());
+        play.wanted = Some(wanted);
         Ok(())
     }
 
@@ -96,8 +113,8 @@ impl Studio {
             Some(path) => json!({"op":"suno_local_copy","audio_id":id,"source":path}),
             None => json!({"op":"suno_unlock_mp3","audio_id":id,"approved_song":id,"download_credits":1}),
         };
-        self.jobs.play.launch(id, request)?;
-        self.jobs.play.wanted = Some(id.to_owned());
+        self.jobs.play.launch((id.to_owned(), None), request)?;
+        self.jobs.play.wanted = Some((id.to_owned(), None));
         Ok(())
     }
 
@@ -115,7 +132,7 @@ impl Studio {
 
     /// The song whose audio is on its way.
     pub(in crate::app) fn play_wanted(&self) -> Option<&str> {
-        self.jobs.play.wanted.as_deref()
+        self.jobs.play.wanted.as_ref().map(|(id, _)| id.as_str())
     }
 
     /// Nothing plays when the running request ends. Audio it finds is still listed.

@@ -260,6 +260,11 @@ fn song_file(raw: &str) -> Option<BrowserItem> {
     drop::system_file(path)
 }
 
+/// Whether the file at `path` is named as `format`.
+fn is_format(path: impl AsRef<std::path::Path>, format: &str) -> bool {
+    path.as_ref().extension().is_some_and(|e| e.eq_ignore_ascii_case(format))
+}
+
 #[derive(Default)]
 struct Suno {
     songs: Vec<Song>,

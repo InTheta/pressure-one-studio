@@ -3,7 +3,7 @@
 
 //! Adapters for Studio's inventory and provider worker. The ordinary Browser owns
 //! row rendering, selection, preview decoding, scrubbing and project drag.
-use super::{Context, Duration, Instant, Value, json, song_file, studio::Studio};
+use super::{Context, Duration, Instant, Value, is_format, json, song_file, studio::Studio};
 use crate::App;
 use crate::browser::{
     BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongAccess, SongNote, StudioRows, browser_view,
@@ -116,6 +116,7 @@ impl Remote {
             if let Some(known) = ids.get(id).and_then(|i| self.songs.get_mut(*i)) {
                 if known["path"].is_null() && song["path"].is_string() {
                     known["path"] = song["path"].clone();
+                    self.refused.remove(id);
                 }
             } else if self.songs.len() < MOST {
                 ids.insert(id.to_owned(), self.songs.len());
@@ -183,8 +184,9 @@ impl Remote {
             // has its own name, and can be asked again for nothing.
             let (status, access) = match (song["status"].as_str(), refused.map(|(code, _)| code.as_str())) {
                 _ if folder => ("Open", Ask),
+                // The other file type of a song that is here already can be on its way too.
+                _ if loading => ("Loading", if ready.is_some() { Ready } else { Ask }),
                 _ if ready.is_some() => ("Ready", Ready),
-                _ if loading => ("Loading", Ask),
                 (_, Some("audio_locked")) => ("Needs credit", NeedsCredit),
                 (_, Some("unavailable")) => ("Unavailable", Unavailable),
                 _ if song["can_use"] == false => ("Unavailable", Unavailable),
@@ -193,6 +195,7 @@ impl Remote {
                 (_, Some("preparing")) => ("Preparing", Ask),
                 (_, Some("access_denied" | "tool_missing")) => ("No access", Ask),
                 (_, Some("format_unavailable")) => ("No MP3", Ask),
+                (_, Some("wav_unavailable")) => ("No WAV", Ask),
                 (_, Some("quota_exhausted")) => ("Limit reached", Ask),
                 (_, Some("sign_in_required")) => ("Sign in", Ask),
                 (_, Some("provider_missing" | "worker_missing")) => ("Not connected", Ask),
@@ -200,9 +203,9 @@ impl Remote {
                 _ => ("Remote", Ask),
             };
             let why = match (status, refused) {
-                ("Ready", _) => "",
                 ("Loading", _) => "Getting audio from Suno…",
                 (_, Some((_, why))) => why.as_str(),
+                ("Ready", _) => "",
                 ("Preparing", _) => "Suno is still preparing this audio",
                 ("Unavailable", _) => "Unavailable on Suno · no local audio",
                 _ => "On Suno · no local audio",
@@ -286,7 +289,10 @@ impl Explorer {
             {
                 song["song_url"] = json!(link);
             }
-            let code = reply["code"].as_str().unwrap_or("play_failed");
+            let code = match reply["code"].as_str().unwrap_or("play_failed") {
+                "format_unavailable" if reply["format"] == "wav" => "wav_unavailable",
+                code => code,
+            };
             let message = reply["message"].as_str().unwrap_or("Could not get this audio from Suno. Try again.");
             self.remote.refused.insert(id, (code.into(), message.chars().take(180).collect()));
             return None;
@@ -299,6 +305,8 @@ impl Explorer {
 
     fn rebuild(&mut self, state: &mut BrowserState, studio: &Studio) {
         let view = &mut state.studio;
+        let chosen: HashMap<_, _> =
+            state.selected.iter().filter_map(|i| Some((i.key.clone(), view.songs.get(&i.key)?.clone()))).collect();
         view.entries.clear();
         view.songs.clear();
         view.groups.clear();
@@ -371,21 +379,22 @@ impl Explorer {
             state.select(Vec::new());
         }
         if self.shown == Some("suno") {
-            self.keep_selection(state);
+            self.keep_selection(state, &chosen);
         }
         state.invalidate_studio_rows();
     }
 
-    /// Keeps the same songs selected as their rows become files, and lets go of those a finished
-    /// list no longer has, so nothing out of sight is added or played. Starts no preview.
-    fn keep_selection(&self, state: &mut BrowserState) {
+    /// Keeps the same songs selected as their rows become files, or files of the other type, and
+    /// lets go of those a finished list no longer has, so nothing out of sight is added or played.
+    /// `chosen` holds the song of each selected row. Starts no preview.
+    fn keep_selection(&self, state: &mut BrowserState, chosen: &HashMap<String, String>) {
         let settled = self.awaiting.is_none() && self.search_at.is_none();
         let view = &state.studio;
         state.selected.retain_mut(|item| {
             if view.entries.iter().any(|r| r.item.key == item.key) {
                 return true;
             }
-            let id = item.key.strip_prefix(REMOTE_SONG);
+            let id = item.key.strip_prefix(REMOTE_SONG).or_else(|| chosen.get(&item.key).map(String::as_str));
             let row =
                 view.entries.iter().find(|r| id.is_some() && view.songs.get(&r.item.key).map(String::as_str) == id);
             match row {
@@ -551,18 +560,21 @@ impl App {
         // Audio on its way plays only while its row is still the one selected.
         if let Some(id) = studio.play_wanted()
             && (shown != Some("suno")
-                || !matches!(state.selected.as_slice(), [one] if one.key == format!("{REMOTE_SONG}{id}")))
+                || !matches!(state.selected.as_slice(), [one] if one.key == format!("{REMOTE_SONG}{id}")
+                    || state.studio.songs.get(&one.key).is_some_and(|song| song == id)))
         {
             studio.cancel_play();
             e.adding = None;
             dirty = true;
         }
         let mut play = None;
+        let mut notice = None;
         if let Some(done) = studio.poll_play(ctx) {
             let (id, wanted) = (done.0.clone(), done.2);
             play = e.played(done).map(|path| (path, e.adding.as_ref() == Some(&id)));
-            if wanted {
-                e.adding = None;
+            if wanted && e.adding.take().is_some() && play.is_none() {
+                // A song that is here in the other type has no place of its own for the reason.
+                notice = e.remote.refused.get(&id).map(|(_, why)| why.clone());
             }
             dirty = true;
         }
@@ -676,6 +688,9 @@ impl App {
         if dirty {
             e.query.clone_from(&state.search);
             e.rebuild(state, studio);
+            if let Some(why) = notice {
+                state.studio.message = why;
+            }
             ctx.request_repaint();
         }
         match play {
@@ -706,16 +721,15 @@ impl App {
         self.drop_items(&[item], DropTarget::NewTracks { beat: Some(beat), scene: None }, false);
     }
 
-    /// Adds the song at `key`. One with no local file is asked for first, never with a credit.
-    fn add_song(&mut self, key: &str, song: &str) -> Result<(), String> {
+    /// Adds the song or stem at `key` as `format`. Without a local file of that type it is asked
+    /// for first, never with a credit; the other type is never added in its place.
+    fn add_song(&mut self, key: &str, song: &str, format: &'static str) -> Result<(), String> {
         let row = self.browser.studio.entries.iter().find(|r| r.item.key == key);
-        if let Some(path) = row.and_then(|r| r.item.path()) {
+        if let Some(path) = row.and_then(|r| r.item.path()).filter(|path| is_format(path, format)) {
             self.add_fetched(&path.to_string_lossy());
             return Ok(());
         }
-        if self.engineer.studio.play_wanted() != Some(song) {
-            self.listen_remote(key, song)?;
-        }
+        self.fetch_song(key, song, Some(format))?;
         self.engineer.explorer.adding = Some(song.to_owned());
         Ok(())
     }
@@ -723,19 +737,24 @@ impl App {
     /// Plays the remote song at `key`, or stops waiting for it.
     fn listen_remote(&mut self, key: &str, song: &str) -> Result<(), String> {
         self.engineer.explorer.adding = None;
-        let studio = &mut self.engineer.studio;
-        if studio.play_wanted() == Some(song) {
-            studio.cancel_play();
-        } else {
-            let row = self.browser.studio.entries.iter().find(|r| r.item.key == key);
-            let item = row.map(|r| r.item.clone()).ok_or("Choose a listed song")?;
-            browser_view::can_preview(&self.projects)?;
-            studio.request_play(song)?;
-            self.engineer.explorer.remote.refused.remove(song);
-            self.browser.select(vec![item]);
-            self.browser.selection_changed = false;
-            browser_view::stop_preview(&mut self.browser, &mut self.projects);
+        if self.engineer.studio.play_wanted() != Some(song) {
+            return self.fetch_song(key, song, None);
         }
+        self.engineer.studio.cancel_play();
+        self.engineer.explorer.rebuild(&mut self.browser, &self.engineer.studio);
+        Ok(())
+    }
+
+    /// Asks for the audio of the song at `key` and selects its row, which keeps it wanted.
+    fn fetch_song(&mut self, key: &str, song: &str, format: Option<&'static str>) -> Result<(), String> {
+        let row = self.browser.studio.entries.iter().find(|r| r.item.key == key);
+        let item = row.map(|r| r.item.clone()).ok_or("Choose a listed song")?;
+        browser_view::can_preview(&self.projects)?;
+        self.engineer.studio.request_play(song, format)?;
+        self.engineer.explorer.remote.refused.remove(song);
+        self.browser.select(vec![item]);
+        self.browser.selection_changed = false;
+        browser_view::stop_preview(&mut self.browser, &mut self.projects);
         self.engineer.explorer.rebuild(&mut self.browser, &self.engineer.studio);
         Ok(())
     }
@@ -766,7 +785,8 @@ impl App {
                 view.entries.iter().find(|r| r.item.key == key).map(|r| r.item.name.clone()).unwrap_or_default();
             let result = match action {
                 "play" => self.listen_remote(&key, &song),
-                "add" => self.add_song(&key, &song),
+                "add_mp3" => self.add_song(&key, &song, "mp3"),
+                "add_wav" => self.add_song(&key, &song, "wav"),
                 "local_copy" | "unlock" if !song.is_empty() => {
                     self.engineer.explorer.audio_choice = Some((song, title, action == "unlock"));
                     Ok(())
@@ -892,6 +912,20 @@ impl App {
             } else if source.is_some() && !self.engineer.studio.browser_pending() {
                 self.engineer.studio.refresh_browser(&ctx)?;
             }
+        } else if id == "studio.browser.add" {
+            let format = match p["format"].as_str() {
+                Some("mp3") => "mp3",
+                Some("wav") => "wav",
+                _ => return Err("Choose mp3 or wav".into()),
+            };
+            let song = p["id"].as_str().unwrap_or_default();
+            let listed = self.engineer.explorer.shown == Some("suno")
+                && self.browser.studio_source() == Some("suno")
+                && self.engineer.explorer.target == self.studio_target();
+            let key =
+                self.browser.studio.songs.iter().find(|(_, id)| listed && *id == song).map(|(key, _)| key.clone());
+            let key = key.ok_or("List the song in the Suno browser first")?;
+            self.add_song(&key, song, format)?;
         } else if !matches!(id, "studio.browser.list" | "studio.browser.select") {
             return Err("Unknown browser command".into());
         }
@@ -917,9 +951,14 @@ impl App {
             if id == "studio.browser.select" && p["id"] == row_id {
                 selected = Some((i, r.item.clone(), parent.clone()));
             }
-            rows.push(json!({"id":row_id,"name":r.item.name,"status":r.context,"depth":r.depth,
+            let format = r.item.path().and_then(|p| Some(p.extension()?.to_str()?.to_ascii_lowercase()));
+            let code =
+                remote.filter(|_| source == "suno").and_then(|id| e.remote.refused.get(id)).map(|(code, _)| code);
+            rows.push(
+                json!({"id":row_id,"name":r.item.name,"status":r.context,"depth":r.depth,"format":format,"code":code,
                 "available":r.item.kind==ItemKind::Sample,"take":local.map(|(take,_)|take),
-                "group_id":state.studio.groups.get(key),"selected":state.selected.iter().any(|s|s.key==*key)}));
+                "group_id":state.studio.groups.get(key),"selected":state.selected.iter().any(|s|s.key==*key)}),
+            );
         }
         if id == "studio.browser.select" {
             let (index, item, parent) = selected.ok_or("Choose a listed browser ID")?;

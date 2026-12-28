@@ -66,6 +66,11 @@ fn specification(id: &str) -> Option<(&'static str, Value, Value)> {
             "action":choice(&["create","cover","extend","split","video","mashup","mashup_second","download","mp3","wav"])}),
             json!(["id", "action"]),
         ),
+        "studio.browser.add" => (
+            "Add a listed Suno song or existing stem on a new track as mp3 or wav. Uses a local copy of that type, else audio the account has already unlocked. Never spends a credit or substitutes the other type. Poll studio.browser.list for status and code.",
+            json!({"id":{"type":"string","format":"uuid","pattern":super::UUID_PATTERN},"format":choice(&["mp3","wav"])}),
+            json!(["id", "format"]),
+        ),
         "studio.editDraft" => (
             "Populate Create without submitting. Use provider and prompt or structured suno settings.",
             draft(),
@@ -94,6 +99,7 @@ pub(super) fn commands() -> Vec<Value> {
         "studio.browser.list",
         "studio.browser.select",
         "studio.browser.action",
+        "studio.browser.add",
         "studio.editDraft",
         "studio.saveDraft",
         "studio.savePreset",
@@ -103,7 +109,11 @@ pub(super) fn commands() -> Vec<Value> {
     .into_iter()
     .filter_map(|id| {
         let (label, properties, required) = specification(id)?;
-        let effect = if id == "studio.browser.list" { "read" } else { "change" };
+        let effect = match id {
+            "studio.browser.list" => "read",
+            "studio.browser.add" => "edit",
+            _ => "change",
+        };
         Some(json!({"id":id,"target":"project","effect":effect,"label":label,
                 "params":{"type":"object","additionalProperties":false,"properties":properties,"required":required}}))
     })
@@ -203,5 +213,21 @@ mod tests {
         assert!(valid("studio.browser.open", &json!({"source":"suno","location":"albums"})));
         assert!(valid("studio.browser.list", &json!({})));
         assert!(!valid("studio.browser.action", &json!({"id":"x","action":"submit"})));
+        // Adding names its file type. Nothing in the request can approve a credit.
+        let id = "12345678-1234-4321-8abc-0123456789ab";
+        for format in ["mp3", "wav"] {
+            assert!(valid("studio.browser.add", &json!({"id":id,"format":format})));
+        }
+        for p in [
+            json!({"id":id}),
+            json!({"id":id,"format":"flac"}),
+            json!({"id":"x","format":"wav"}),
+            json!({"id":id,"format":"wav","download_credits":1}),
+        ] {
+            assert!(!valid("studio.browser.add", &p), "{p}");
+        }
+        let add = commands().into_iter().find(|c| c["id"] == "studio.browser.add").unwrap();
+        assert_eq!(add["effect"], "edit");
+        assert_eq!(add["params"]["required"], json!(["id", "format"]));
     }
 }
