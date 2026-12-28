@@ -176,7 +176,11 @@ export function createMcpOAuth({ origin, projects, handle }) {
       if (!g || p.client_id !== g.client || p.redirect_uri !== g.uri ||
           !/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier ?? "") ||
           hash(p.code_verifier) !== g.challenge) return error("invalid_grant");
-      codes.delete(key); // Consume before any asynchronous session or project check.
+      // Keep the code digest until grant expiry. A verified replay after redemption
+      // invalidates its bearer. Never let two concurrent requests mint tokens.
+      if (g.tokenHash) { drop(g); return error("invalid_grant"); }
+      if (g.redeeming) return error("invalid_grant");
+      g.redeeming = true;
       if (!await valid(g, ip)) { drop(g); return error("invalid_grant"); }
       const access = secret();
       g.until = Math.min(g.expires, Date.now() + 60 * minute);

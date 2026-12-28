@@ -318,7 +318,7 @@ async function enter(epoch) {
   import("/assistant.mjs").then(({ mount }) => {
     check(epoch);
     $("compose").hidden = false;
-    releaseCreate = mount($("create"), { run, api, say, check, owner, arrangement, readPattern, writePattern,
+    releaseCreate = mount($("create"), { run, api, say, check, owner, mcp: !$("mcpGrants").hidden, arrangement, readPattern, writePattern,
       reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); },
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
@@ -1429,6 +1429,7 @@ if (loginResult === "google") channel.postMessage("changed");
 run(async epoch => {
   const options = await api("options");
   $("google").hidden = !options.google;
+  $("mcpGrants").hidden = !options.mcp;
   createAvailable = options.create;
   if (createAvailable) {
     const style = document.createElement("link");

@@ -12,6 +12,8 @@ import { mobile, googleCallback } from "./mobile.mjs";
 import { clientMetadata, sunoSessions } from "./suno.mjs";
 import { desktopStorage } from "./desktop.mjs";
 import { accounts } from "./auth.mjs";
+import { createMcpOAuth } from "./mcp-oauth.mjs";
+import { serveMcp } from "./mcp-tools.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
 async function post(url, headers, body) {
@@ -92,7 +94,8 @@ async function start() {
       _id: owner, expiresAt: { $gt: new Date() },
     }, { projection: { _id: 1 } }),
   } : undefined;
-  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render, spliceSessions(origin)).listen(Number(port), "127.0.0.1");
+  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render, spliceSessions(origin),
+    { mcp: process.env.PRESSURE_MCP_ENABLED === "1" }).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
@@ -122,7 +125,18 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render, splice) {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render, splice, { mcp = false } = {}) {
+  const oauth = mcp === true && projects ? createMcpOAuth({ origin, projects, handle }) : null;
+  const registrationBudget = new Map();
+  function admitRegistration(ip) {
+    const now = Date.now();
+    for (const [key, bucket] of registrationBudget) if (now >= bucket.until) registrationBudget.delete(key);
+    if (!registrationBudget.has(ip)) {
+      if (registrationBudget.size >= 4096) return false;
+      registrationBudget.set(ip, { count: 0, until: now + 300000 });
+    }
+    return ++registrationBudget.get(ip).count <= 30;
+  }
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -160,11 +174,41 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     }
     res.setHeader("content-type", "application/json");
     const ip = req.headers["cf-connecting-ip"];
+    // Keep the MCP bearer boundary separate from browser cookies and desktop accounts.
+    // The reverse proxy only forwards these exact paths to the loopback listener.
+    if (route === "/mcp" || route.startsWith("/mcp?") || route.startsWith("/oauth/") || route.startsWith("/.well-known/")) {
+      if (!oauth || !isIP(ip)) return res.writeHead(404).end("{}");
+      if (route.length > 8192) return res.writeHead(414).end("{}");
+      if (["authorization","origin","content-type","cf-connecting-ip"].some(k => req.headersDistinct[k]?.length > 1))
+        return res.writeHead(400).end("{}");
+      try {
+        if (route === "/oauth/connect.css" && ["GET", "HEAD"].includes(req.method)) {
+          const css = await readFile(new URL("./mcp-connect.css", import.meta.url));
+          return res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(css);
+        }
+        if (route === "/oauth/register" && req.method === "POST" && !admitRegistration(ip))
+          return res.writeHead(429, { "Retry-After": "300" }).end('{"error":"temporarily_unavailable"}');
+        if (route === "/mcp") {
+          if (req.headers.origin !== undefined && req.headers.origin !== origin)
+            return res.writeHead(403).end("{}");
+          return await serveMcp(req, res, { origin, projects, authorize: oauth.authorize });
+        }
+        if (route.startsWith("/oauth/")) {
+          res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+          res.setHeader("X-Frame-Options", "DENY");
+        }
+        if (await oauth.route(req, res, ip)) return;
+        return res.writeHead(404).end("{}");
+      } catch {
+        if (res.headersSent || res.destroyed) return res.destroy();
+        return res.writeHead(503).end('{"error":"temporarily_unavailable"}');
+      }
+    }
     if (projects && isIP(ip) && req.method === "GET" && req.url.startsWith("/api/auth/callback/google?")) {
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice, !!oauth).catch(() => res.writeHead(503).end("{}"));
     }
     if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
       try {

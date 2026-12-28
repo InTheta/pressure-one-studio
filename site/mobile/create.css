@@ -105,3 +105,8 @@
   #create .model-bar select{min-height:44px;font-size:16px}
   #create .model-bar button,#desk #create .agent-routes button{min-width:44px;min-height:44px}
 }
+
+#create .remote-options code,#create [data-id=pair-code]{display:block;overflow-wrap:anywhere;user-select:all;color:var(--accent);margin:8px 0}
+#create .remote-options a{color:var(--accent);display:inline-block;padding:8px}
+#create [data-id=pair-steps] ol{padding-left:20px;font-size:13px}
+#create [data-id=pair-steps] li{margin-bottom:6px}

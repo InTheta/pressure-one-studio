@@ -6,6 +6,15 @@ Reviewed codebase: `accounts/server.mjs`, `accounts/auth.mjs`, `accounts/mobile.
 
 ---
 
+## Implementation decisions for the single-process beta
+
+The assessment below records design options. Use the current deployment instructions in [README](README.md) for this build.
+
+- The approved project must still have the same revision or contain it in the bounded list of prior MCP revisions. One conditional MongoDB update advances the revision and that list. Saving a replacement from the app ends the grant. Undo uses the returned arguments with `project_set_mix`.
+- The service keeps clients, pending forms and grants in one process. It indexes codes and bearer tokens by digest, checks the original account session for each call and drops all grants on restart. No new MongoDB grant collections are used. Revisit shared revocation before scaling beyond a single instance.
+- The edge caps MCP JSON at 64 KiB and OAuth requests at 8 KiB. The application rate limits registration separately. Remote project grants cannot invoke Suno. Cloud Studio connects to Suno independently.
+- Run the integration suite and the Chromium consent test. Confirm a real client completes authorization in an isolated workspace. Check disabled routes and denial before enabling access.
+
 ## 1. Priority Design & Security Findings
 
 ### P0 — Token `revision` Binding vs. `project:edit` CAS (`mobileProjects`)

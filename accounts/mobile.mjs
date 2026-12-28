@@ -53,7 +53,7 @@ export async function googleCallback(req, res, handle) {
 
 import { browserAgent, desktopAgent } from "./paired.mjs";
 
-export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice) {
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice, mcp = false) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -89,7 +89,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!save && !["agentSubmit","agentComplete","agentPair","sunoReview"].includes(action) && size > 2048) return reply(413);
   if (!save && ["agentPair","agentPoll","agentLeave","agentClaim","agentComplete","agentDecline"].includes(action))
     return reply(200, desktopAgent(body));
-  if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable });
+  if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable, ...(mcp ? { mcp: true } : {}) });
   if (!save && action === "google" && handle.googleStart) {
     const result = await handle.googleStart(ip);
     if (!result) return reply(429);
@@ -150,7 +150,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!validSlot(slot)) return reply(400);
   const key = { _id: id(slot), owner };
   if (!save && action === "load") {
-    const row = await projects.findOne(key, { projection: { _id: 0, owner: 0 } });
+    const row = await projects.findOne(key, { projection: { _id: 0, owner: 0, mcpLineage: 0 } });
     if (!row) return reply(404);
     // Previous versions stored base64. Preserve the browser wire format for both.
     for (const track of row.tracks) {

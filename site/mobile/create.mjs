@@ -102,6 +102,13 @@ export function mount(root, options) {
         <p data-id="router-note">A key entered here clears after one request. A connected account stays in this tab until disconnect or sign-out. Set a spending limit, or revoke access, on OpenRouter.</p>
       </details>
     </div>
+    <details class="agent-card remote-options" data-id="remote-mcp" hidden>
+      <summary>Control a project from Claude or Codex</summary>
+      <p>In your agent’s MCP settings, add this remote server. Follow the link to Pressure One and approve one saved project.</p>
+      <code data-id="mcp-url"></code>
+      <button type="button" data-id="copy-mcp">Copy server URL</button>
+      <a href="/oauth/grants" target="_blank" rel="noopener noreferrer">Manage access ↗</a>
+    </details>
     <details class="agent-card desktop-options"><summary data-id="desktop-summary">Use a desktop subscription instead (optional)</summary>
       <p>Pair Pressure One on your computer to use a Codex or Claude Code sign-in. You approve each request there.</p>
       <div class="agent-routes" role="group" aria-label="Desktop subscription">
@@ -117,7 +124,16 @@ export function mount(root, options) {
         <button type="button" data-id="leave" hidden>Disconnect</button>
       </div>
       <small data-id="pair-note" role="status" hidden></small>
-      <code data-id="pair-code" hidden></code>
+      <div data-id="pair-steps" hidden>
+        <ol>
+          <li>Open Pressure One on your computer.</li>
+          <li>Go to <strong>Setup guide → Choose a writer</strong>. Check your sign-in.</li>
+          <li>Scroll to <strong>Cloud Studio · desktop agents</strong>. Paste the code, click <strong>Pair desktop</strong> and keep the guide open.</li>
+        </ol>
+        <button type="button" data-id="copy-pair">Copy private code</button>
+        <button type="button" data-id="show-pair">Show code</button>
+        <code data-id="pair-code" hidden></code>
+      </div>
       <button type="button" data-provider="OpenRouter" hidden>Switch to OpenRouter (API billing)</button>
     </details>
     <p data-id="fill-note"></p>
@@ -315,7 +331,25 @@ export function mount(root, options) {
   } catch { /* Private browsing can disable storage. */ }
   const desktop = () => route !== "OpenRouter";
   options.isDesktop = desktop;
-  let catalogLocal={}, polling, version=0;
+  let catalogLocal={}, polling, version=0, expiry=0;
+  el("remote-mcp").hidden=!options.mcp;
+  el("mcp-url").textContent=location.origin+"/mcp";
+  function copyButton(id,source) {
+    el(id).onclick=async()=>{
+      const value=el(source).textContent;
+      if (!value) return;
+      const initial=el(id).textContent;
+      try { await navigator.clipboard.writeText(value); el(id).textContent="Copied"; }
+      catch { el(id).textContent="Select and copy manually"; el(source).hidden=false; }
+      setTimeout(()=>{el(id).textContent=initial;},1800);
+    };
+  }
+  copyButton("copy-mcp","mcp-url");
+  copyButton("copy-pair","pair-code");
+  el("show-pair").onclick=()=>{
+    el("pair-code").hidden=!el("pair-code").hidden;
+    el("show-pair").textContent=el("pair-code").hidden?"Show code":"Hide code";
+  };
   const note=message=>{el("pair-note").textContent=message;};
   function showDesktop() {
     const active=desktop(), name=route;
@@ -336,10 +370,16 @@ export function mount(root, options) {
     el("local-model").replaceChildren(new Option("CLI default",""),...(list||[]).map(m=>new Option(m,m)));
     if (list?.includes(previous)) el("local-model").value=previous;
     el("leave").hidden=!Object.keys(catalogLocal).length && !el("pair-code").textContent;
-    el("pair-code").hidden=!active || !el("pair-code").textContent;
+    const waiting=active && !!el("pair-code").textContent;
+    el("pair-steps").hidden=!waiting;
+    if (!waiting) {
+      el("pair-code").hidden=true;
+      el("show-pair").textContent="Show code";
+    }
+    el("leave").textContent=waiting?"Cancel pairing":"Disconnect";
     el("pair").hidden=!!list || !!el("pair-code").textContent;
     note(list ? "Paired. Approve each request on desktop in Setup guide." :
-      (el("pair-code").textContent ? "Paste this private code in desktop Setup guide within 5 minutes. Keep the guide open." :
+      (el("pair-code").textContent ? "Waiting for desktop · "+Math.max(0,Math.ceil((expiry-Date.now())/1000))+"s left. This page updates automatically." :
         "Use your "+(name==="Codex"?"ChatGPT":"Claude")+" subscription. Sign in on desktop under Setup guide → Choose a writer, then pair this browser."));
   }
   // An existing pairing is offered, never selected. Only a click changes the provider.
@@ -383,8 +423,8 @@ export function mount(root, options) {
     if (!r.ok) throw Error("Unable to start pairing.");
     catalogLocal={};
     el("pair-code").textContent=r.code;
+    expiry=Date.now()+300000;
     showDesktop();
-    const expiry=Date.now()+300000;
     polling=setInterval(()=>{
       if (v!==version) return;
       if (Date.now()>=expiry) {

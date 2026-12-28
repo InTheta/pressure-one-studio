@@ -104,6 +104,19 @@ test("only one concurrent exchange wins and retained active checks observe revoc
   assert.equal(await grant.active(), false);
 });
 
+test("a verified replay after redemption also revokes the issued bearer", async () => {
+  const { code, redeem, authorize } = await fixture();
+  const value = await code();
+  const first = await redeem(value);
+  assert.equal(first.status, 200);
+  const { access_token } = JSON.parse(first.text);
+  const grant = await authorize(access_token);
+  assert.ok(await grant.active());
+  assert.equal((await redeem(value)).status, 400);
+  assert.equal(await grant.active(), false);
+  assert.equal(await authorize(access_token), null);
+});
+
 test("form, authorization code and bearer all expire independently", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1700000000000 });
   const { form, consent, code, redeem, authorize } = await fixture();

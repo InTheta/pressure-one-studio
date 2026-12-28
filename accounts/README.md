@@ -41,3 +41,24 @@ These routes use the same desktop feature flag, bearer authentication, edge prot
 - GET /v1/desktop/mixes/{slot}/{revision}/{track} returns source WAV or MP3 bytes, Content-Length and X-Project-Sha256. Slot and track indices start at zero. Missing, changed and other owners' tracks return HTTP 404.
 
 Run `node --test desktop-mixes.test.mjs` in accounts for isolated HTTP tests with synthetic identities and an in-memory collection using BSON serialization. With Node, the accounts dependencies and FFmpeg installed, run `cargo test --offline --locked desktop_to_web_to_desktop -- --ignored --nocapture` in pressure-runtime for a synthetic loopback transfer and decode.
+
+## Connect an external agent to a saved cloud mix
+
+Use **Manage account → Connect an MCP client or revoke access**. Add `https://mobile.pressureone.app/mcp` as a remote Streamable HTTP server in the client. Use automatic registration and the browser sign-in prompt. With the Codex CLI, run these commands on the agent host.
+
+```sh
+codex mcp add pressure-cloud --url https://mobile.pressureone.app/mcp
+codex mcp login pressure-cloud --scopes project:read
+```
+
+For Claude's remote connector choose automatic registration. Only approved Claude callback addresses and supported loopback callbacks are accepted. If the first page asks you to continue, sign in to Pressure One in that browser and return to the consent page. Check the callback address, select one saved project and approve. Deny unexpected requests.
+
+Ask the agent to list tracks or summarize the arrangement. It can read track names, clip positions, mix levels and the Main effects chain. For edits request both `project:read` and `project:edit` and tick the additional permission. This permits immediate saved changes to gain, mute or solo on up to eight tracks. Ask for the returned undo arguments and use them before the next edit. Reload the saved project to see changes. Reloading can lose unsaved work.
+
+Grants end on disconnect, sign-out, session expiry, service restart or after one hour at most. Saving a new project revision in the app or replacing the project also ends access. Return to [project connections](https://mobile.pressureone.app/oauth/grants) to disconnect. Agents receive no raw audio, provider credentials, spending tools or general file access. Suno uses a separate connection in the cloud library. Desktop pairing is only needed to run an in-app prompt through a desktop subscription.
+
+### Operator notes
+
+Enable only on a single trusted account service with `PRESSURE_MCP_ENABLED=1`. The default is disabled. Review [the ingress example](mcp-ingress.conf), substitute the loopback port, and route only the listed paths. Require a trusted tunnel that replaces the client IP header. Keep access logs disabled and exclude request bodies, cookies, query strings, response headers and authorization headers from diagnostics. The MCP transport accepts bearer tokens only. Its issuer is fixed to the cloud app origin. Browser consent requires the normal authenticated session. The server keeps temporary grants in memory and does not issue refresh tokens.
+
+Run `node --test mcp*.test.mjs` in accounts with PLAYWRIGHT_MODULE set to the local Playwright module URI. Check the OAuth metadata and a 401 challenge without transmitting credentials. To roll back, remove these proxy paths, disable the flag and restart the service to invalidate its in-memory grants.
