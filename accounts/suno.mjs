@@ -180,10 +180,15 @@ export function sunoSessions(origin, request = fetch) {
         if (records.get(id) === current) records.delete(id);
       }
     }
-    if (action === "sunoLibrary" && current?.token && !(current.next > Date.now())) {
-      current.next = Date.now() + 6000;
+    if (action === "sunoLibrary" && current?.token) {
+      // The original studio and OAuth return tab can open together. Share the
+      // same bounded read during cooldown, scoped to this exact grant.
+      if (!current.libraryRead || current.next <= Date.now()) {
+        current.next = Date.now() + 6000;
+        current.libraryRead = library(request, current.token);
+      }
       try {
-        const songs = await library(request, current.token);
+        const songs = await current.libraryRead;
         if (records.get(id) === current && current.until > Date.now()) {
           for (const song of songs) if (song.id) remember(current, song);
           return { songs, ...grant };

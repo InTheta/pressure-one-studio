@@ -90,6 +90,8 @@ test("authenticated mobile PKCE, read-only MCP, 10-song sanitization, revocation
   assert.equal((await post("sunoLibrary", {}, "two")).status, 400);
   const { songs } = await (await post("sunoLibrary")).json();
   assert.equal(songs.length, 10);
+  // A newly opened callback tab can ask for the same library during cooldown.
+  assert.deepEqual(await (await post("sunoLibrary")).json(),{songs});
   assert.deepEqual(songs.slice(0, 2), [
     { title: "Example", style: "Dub", duration: 61.5, url: "https://suno.com/song/song-1" },
     { title: "Other", style: null, duration: null, url: null },
@@ -131,10 +133,12 @@ test("logout discards a late library response even when revocation fails", async
   const state = new URL((await call({ action: "sunoStart", apiAccess: true })).url).searchParams.get("state");
   assert.equal((await call({ action: "sunoFinish", state, code: "code" })).connected, true);
   const read = call({ action: "sunoLibrary" });
+  const second = call({ action: "sunoLibrary" });
   await started.promise;
   assert.equal((await call({ action: "logout" })).revoked, false);
   resume.resolve();
   assert.deepEqual(await read, { error: "suno" });
+  assert.deepEqual(await second, { error: "suno" });
 });
 
 test("library distinguishes rejected grants from transient failures without disclosing bodies", async () => {
@@ -343,6 +347,55 @@ test("client requires informed opt-in, auto-loads latest songs on connect and op
   assert.equal(autoFetched, 1);
 });
 
+test("Suno reserves its popup in the click, keeps the fallback and recovers after a failed focus check", async t => {
+  const dom = domFixture(), saved = globalThis.open;
+  const start = Promise.withResolvers();
+  let connected = false, fail = false, reads = 0, destination, marker;
+  const popup = {
+    opener: {}, document: {body:{}}, sessionStorage:{setItem:(k,v)=>{marker=[k,v];}},
+    location:{replace:url=>{destination=url;}},
+  };
+  globalThis.open = () => popup;
+  const suno = mountSuno(dom.root,async action=>{
+    if (action === "sunoStart") return start.promise;
+    if (action === "sunoStatus") {
+      if (fail) throw Error();
+      return {available:true, connected};
+    }
+    if (action === "sunoLibrary") {
+      reads++;
+      return {connected:true,songs:[{title:"Fixture song"}]};
+    }
+    throw Error(action);
+  });
+  t.after(()=>{suno.reset();dom.restore();if(saved)globalThis.open=saved;else delete globalThis.open;});
+  await suno.load();
+  dom.root.querySelector("input").checked=true;
+  const button = text=>dom.root.querySelectorAll("button").find(b=>b.textContent===text);
+  const waiting=button("Connect Suno").onclick();
+  assert.equal(popup.opener,null);
+  assert.deepEqual(marker,["pressure-suno-popup","1"]);
+  assert.equal(dom.root.dataset.state,"Connecting");
+  assert.match(dom.root.textContent,/Opening Suno/);
+  const url="https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=fixture";
+  start.resolve({url});
+  await waiting;
+  assert.equal(destination,url);
+  await button("Check connection").onclick();
+  assert.equal(dom.root.querySelector("a").href,url);
+  connected=true;
+  await suno.refresh();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(dom.root.querySelectorAll("li").length,1);
+  fail=true;
+  await suno.refresh();
+  assert.equal(dom.root.querySelectorAll("li").length,1);
+  fail=false;
+  await suno.refresh();
+  assert.equal(reads,1);
+  assert.equal(dom.root.dataset.state,"Connected");
+});
+
 test("suno-callback exchanges code and broadcasts refresh, and handles access_denied cleanly", async t => {
   const dom = domFixture();
   t.after(() => dom.restore());
@@ -372,7 +425,9 @@ test("suno-callback exchanges code and broadcasts refresh, and handles access_de
   const listener = new dom.FakeBroadcastChannel("pressure-suno");
   listener.onmessage = msg => { if (msg.data === "refresh") refreshed++; };
 
-  globalThis.location = { search };
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let returned;
+  globalThis.location = { search, replace:url=>{returned=url;} };
   await import("../site/mobile/suno-callback.mjs?run=1");
   assert.equal(replaced, "/api/auth/callback/suno");
   assert.deepEqual(posted, [
@@ -382,6 +437,8 @@ test("suno-callback exchanges code and broadcasts refresh, and handles access_de
   assert.match(statusP.textContent, /Suno connected/);
   assert.equal(afterNode.textContent, "Open Pressure One here");
   assert.equal(refreshed, 1);
+  t.mock.timers.tick(750);
+  assert.equal(returned, "/#suno");
 
   globalThis.location = { search: "?error=access_denied" };
   await import("../site/mobile/suno-callback.mjs?run=2");

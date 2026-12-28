@@ -16,8 +16,30 @@ export function mountSuno(root, api, onUseSong) {
     if (busy) { queued = true; return; }
     await run("sunoStatus", true);
   }
-  const updates = new BroadcastChannel("pressure-suno");
-  updates.onmessage = () => refresh();
+  let updates;
+  try {
+    updates = new BroadcastChannel("pressure-suno");
+    updates.onmessage = () => refresh();
+  } catch { /* The focus handler and Check connection also cover private browsers. */ }
+  nav?.addEventListener?.("click", () => {
+    if (["Waiting", "Check connection"].includes(root.dataset.state)) refresh();
+  });
+  function openSignIn() {
+    let popup;
+    try {
+      popup = globalThis.open?.("about:blank", "_blank");
+      if (popup) {
+        popup.opener = null;
+        try { popup.sessionStorage.setItem("pressure-suno-popup","1"); }
+        catch { /* The callback can reopen the library if storage is blocked. */ }
+        popup.document.title = "Connect Suno";
+        popup.document.body.textContent = "Opening Suno… Return to Pressure One if this tab stays open.";
+      }
+      return popup;
+    } catch {
+      popup?.close();
+    }
+  }
   const container = root.parentElement;
   if (container && typeof MutationObserver === "function") {
     new MutationObserver(() => {
@@ -58,10 +80,26 @@ export function mountSuno(root, api, onUseSong) {
       }
       nextLibraryAt = Date.now() + 6000;
     }
-    if (!passive) clearTimeout(timer);
+    const prior = root.dataset.state;
+    const popup = action === "sunoStart" ? openSignIn() : null;
+    // Keep the original consent expiry while the user checks a pending sign-in.
+    if (!passive && !(action === "sunoStatus" && prior === "Waiting")) clearTimeout(timer);
+    if (!passive || action === "sunoLibrary") {
+      const status = root.querySelector("p");
+      if (status) status.textContent = ({
+        sunoStart: "Opening Suno…",
+        sunoStatus: "Checking Suno connection…",
+        sunoLibrary: "Suno connected · Loading latest songs…",
+        sunoDisconnect: "Disconnecting Suno…",
+      })[action];
+      if (action === "sunoStart") indicator("Connecting");
+    }
     busy = true;
     const active = ++epoch;
-    if (!passive) for (const button of root.querySelectorAll("button")) button.disabled = true;
+    if (!passive) for (const button of root.querySelectorAll("button")) {
+      button.disabled = true;
+      if (action === "sunoStart" && button.textContent.includes("Connect")) button.textContent = "Connecting…";
+    }
     const button = (label, next, onClick, parent = root) => {
       const control = node("button", label, parent);
       control.type = "button";
@@ -75,16 +113,24 @@ export function mountSuno(root, api, onUseSong) {
     };
     let result;
     try { result = await api(action, fields); } catch { /* Show recovery without exposing provider errors. */ }
+    if (popup) {
+      try {
+        if (active === epoch && !popup.closed &&
+            result?.url?.startsWith("https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?")) {
+          popup.location.replace(result.url);
+        } else popup.close();
+      } catch { /* Always offer the explicit link in this tab. */ }
+    }
     if (active !== epoch) return;
     busy = false;
     if (queued) {
       queued = false;
       queueMicrotask(refresh);
     }
-    const prior = root.dataset.state;
-    if (action === "sunoDisconnect" || result?.issue === "reconnect") {
+    if ((action === "sunoDisconnect" && result?.connected === false) || result?.issue === "reconnect") {
+      nextLibraryAt = 0;
       songsLoaded = false;
-      updates.postMessage("refresh");
+      updates?.postMessage("refresh");
     }
     if ((!result || result.issue === "provider" || result.issue === "response") && action === "sunoLibrary") {
       for (const control of root.querySelectorAll("button")) control.disabled = false;
@@ -101,9 +147,20 @@ export function mountSuno(root, api, onUseSong) {
       return;
     }
     // Focus can return before consent finishes. Keep the link and loaded library intact.
-    if (passive && result?.connected && prior === "Connected") {
+    if (passive && action === "sunoStatus" && !result && prior === "Waiting") return;
+    if (passive && action === "sunoStatus" && !result && prior === "Connected") {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 15000);
+      const status = root.querySelector("p");
+      if (status) status.textContent = "Couldn’t check Suno. Retrying shortly…";
+      return;
+    }
+    if (passive && action === "sunoStatus" && result?.connected && prior === "Connected") {
       clearTimeout(timer);
       timer = setTimeout(refresh, 60000);
+      const status = root.querySelector("p");
+      if (songsLoaded && status?.textContent.includes("Retrying shortly"))
+        status.textContent = "Suno connected · Showing latest songs.";
       if (!songsLoaded && container && !container.hidden && Date.now() >= nextLibraryAt) {
         queueMicrotask(() => {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
@@ -111,9 +168,15 @@ export function mountSuno(root, api, onUseSong) {
       }
       return;
     }
-    if (passive && result?.available !== false &&
+    if (passive && action === "sunoStatus" && result?.available !== false &&
         result && !result.connected && ["Waiting", "Disconnected"].includes(prior)) return;
+    if (action === "sunoStatus" && !passive && prior === "Waiting" && !result?.connected && result?.available !== false) {
+      for (const control of root.querySelectorAll("button")) control.disabled = false;
+      root.querySelector("p").textContent = "Waiting for Suno. Finish sign-in in the other tab, or use the link below.";
+      return;
+    }
     clearTimeout(timer);
+    songsLoaded = false;
     root.replaceChildren();
     indicator("Disconnected");
     if (result?.available === false) { root.hidden = true; return; }
@@ -195,7 +258,7 @@ export function mountSuno(root, api, onUseSong) {
           consent.focus();
           return;
         }
-        run("sunoStart", false, { apiAccess: true });
+        return run("sunoStart", false, { apiAccess: true });
       });
       mountSunoActions(root,api,{start:()=>run("sunoStart",false,{apiAccess:true,creditAccess:true})});
     }
