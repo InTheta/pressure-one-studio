@@ -4744,6 +4744,7 @@ impl App {
             (false, false) => Some((dropped, true)),
             (false, true) => Some((self.hovered_files(ui), false)).filter(|(items, _)| !items.is_empty()),
         };
+        let over_editor;
         // No files from the system over the window: the next drag starts with the keys as they are.
         if system.is_none() {
             self.system_separate = None;
@@ -4782,6 +4783,13 @@ impl App {
                 });
             }
             self.frame_trace.mark("browser");
+            // Include a drag begun this frame. Suppress lane probes as well as dispatch.
+            over_editor = (self.browser.drag.is_some() || system.is_some())
+                && self.window.is_some()
+                && (suhina_plugins::over_plugin_editor()
+                    || (self.browser.drag.is_some()
+                        && self.map_window.drag.is_none()
+                        && drops::released_over_editor(ui)));
             self.detail_drop = None;
             self.sample_drops.clear();
             self.pad_drops.clear();
@@ -4905,7 +4913,7 @@ impl App {
                 && let Some((track, clip)) = self.arrangement.dragged_clip()
                 && ui.input(|i| i.pointer.primary_down() || i.pointer.primary_released())
                 && ui.input(|i| i.viewport().inner_rect.is_some())
-                && (suhina_plugins::over_break_lab()
+                && (suhina_plugins::over_plugin_editor()
                     || (cfg!(any(windows, target_os = "macos"))
                         && ui
                             .input(|i| i.pointer.primary_down() && i.modifiers.is_none() && i.key_down(egui::Key::F4))))
@@ -4924,7 +4932,11 @@ impl App {
             self.begin_clip_carry(ui.ctx());
             // A drag from the browser, or files from the system: the views say what is under the
             // pointer.
-            let dragged = self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()));
+            let dragged = if over_editor {
+                None
+            } else {
+                self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()))
+            };
             let dropped = dragged.as_deref().map(|items| self.carried_files(items)).unwrap_or_default();
             // The tracks a drop turns to its first file's kind, for the files to be drawn there.
             let empty_tracks = if dropped.is_empty() {
@@ -5339,11 +5351,11 @@ impl App {
                 .unwrap_or_default();
             drop_overlay(ui, view_area);
         }
-        self.browser_drag(ui);
+        self.browser_drag(ui, over_editor);
         self.tag_drag(ui);
         self.device_drag(ui);
         if let Some((items, dropped)) = system {
-            self.system_drag(ui, items, dropped);
+            self.system_drag(ui, items, dropped, over_editor);
         }
         self.frame_trace.mark("views");
         self.sync_pad_controller(ui.ctx(), true);
