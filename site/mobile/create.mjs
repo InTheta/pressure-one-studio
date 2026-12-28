@@ -163,7 +163,7 @@ export function mount(root, { run, check, say }) {
   };
   el("snapshot").onclick = () => {
     const tracks = Array.from(document.querySelectorAll("#tracks article"), card =>
-      [card.querySelector("strong")?.textContent, card.querySelector("output")?.textContent,
+      [card.querySelector("strong")?.textContent, card.querySelector("input")?.value + "%",
         ...Array.from(card.querySelectorAll('button[aria-pressed="true"]'), b => b.textContent)].join(" "));
     el("mix-label").hidden = false;
     contextShown(true);

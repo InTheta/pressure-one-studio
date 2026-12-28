@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mountSuno } from "./suno.mjs";
-import { trackColor, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
+import { trackColor, trackName, decibels, audioIcon, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
@@ -47,7 +47,7 @@ const expired = () => !owner || Date.now() >= expiry || !navigator.onLine;
 function pause(reset = false) {
   offset = reset ? 0 : position();
   if (playing) for (const { sources } of playing) for (const source of sources) source.stop();
-  if (playing) for (const meter of $("tracks").querySelectorAll(".signal")) meter.style.height = "0%";
+  if (playing) for (const meter of document.querySelectorAll("#workbench .signal")) meter.style.setProperty("--peak", "0%");
   playing = null;
   auditionEnd = undefined;
   $("play").textContent = "Play";
@@ -75,6 +75,8 @@ function lock(message = "") {
   dirty = busy = false;
   $("tracks").replaceChildren();
   $("projects").replaceChildren();
+  $("tabs").replaceChildren();
+  $("peak").textContent = "";
   $("account").textContent = $("space").textContent = $("clock").textContent = "";
   $("title").value = $("files").value = "";
   $("seek").max = $("seek").value = 0;
@@ -157,7 +159,26 @@ async function list(epoch) {
   $("projects").disabled = !rows.length;
   if (slot !== undefined) $("projects").value = slot;
   $("open").disabled = !rows.length;
+  drawTabs();
   browse();
+}
+// Saved cloud mixes as project tabs, after an unsaved mix when one is open.
+function drawTabs() {
+  const tab = (name, current, open) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = button.title = name;
+    if (current) button.setAttribute("aria-current", "true");
+    else button.onclick = open;
+    return button;
+  };
+  const title = $("title").value || "Untitled mix";
+  const tabs = rows.map(row => tab(row.slot === slot ? title : row.name, row.slot === slot, () => {
+    $("projects").value = row.slot;
+    $("open").click();
+  }));
+  if (!rows.some(row => row.slot === slot)) tabs.unshift(tab(title, true));
+  $("tabs").replaceChildren(...tabs);
 }
 async function enter(epoch) {
   const identity = await verify();
@@ -388,20 +409,35 @@ async function decode(track, seconds, bytes) {
 function level(track) {
   return track.mute || (!track.solo && tracks.some(t => t.solo)) ? 0 : track.gain;
 }
+let mainMeters, mainPeak = 0;
 function connect(context, from, only, clip) {
-  const when = context.currentTime;
+  const when = context.currentTime, live = context === audio;
+  // Meters tap the live signal in stereo. Exports never pass through them.
+  const tap = node => {
+    node.channelCount = 2;
+    node.channelCountMode = "explicit";
+    const split = context.createChannelSplitter(2);
+    node.connect(split);
+    return [0, 1].map(channel => {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      split.connect(analyser, channel);
+      return analyser;
+    });
+  };
+  const main = live ? context.createGain() : context.destination;
+  if (live) {
+    main.connect(context.destination);
+    mainMeters = tap(main);
+    mainPeak = 0;
+  }
   const nodes = tracks.map(track => {
     const gain = context.createGain();
     gain.gain.value = level(track);
-    gain.connect(context.destination);
+    gain.connect(main);
     const sources = only && only !== track ? [] :
       schedule(context, clip ? { ...track, clips: [clip] } : track, gain, when, from);
-    // A parallel analysis tap keeps metering out of the render and export paths.
-    if (context !== audio) return { sources, gain };
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    gain.connect(analyser);
-    return { sources, gain, analyser, samples: new Float32Array(analyser.fftSize) };
+    return live ? { sources, gain, meters: tap(gain) } : { sources, gain };
   });
   return { nodes, when };
 }
@@ -434,6 +470,11 @@ const arrangement = timeline({ position, duration, level, seek,
     changed();
     $("tracks").querySelectorAll("canvas").forEach((canvas, i) => waveform(canvas, tracks[i], i, duration()));
   },
+  setLevel(i, value) {
+    const slider = $("tracks").children[i].querySelector("input");
+    slider.value = value;
+    slider.dispatchEvent(new Event("input"));
+  },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
 const agentHint = "Try “mute 2”, “track 1 80%” or “split 4s”";
 let scope = "All", center = "edit", mixer = true, docked = false, arranged;
@@ -446,17 +487,26 @@ function layout() {
       mixer = taller(640);
       bar.querySelector(".mark").after($("menu"));
       session.prepend($("wav"), $("save"));
-      $("laneLabels").after($("add"));
+      $("desk").querySelector(".console").before($("sidebar"));
+      $("lanes").after($("add"));
       $("results").before($("connections"));
+      $("stage").after($("desk").querySelector(".heads"));
+      $("desk").querySelector(".laneHead").append(nav.querySelector(".zoom"));
+      $("desk").querySelector(".tabbar").append($("fresh"));
+      $("desk").querySelector(".status").append($("space"));
     } else {
       transport.before($("menu"));
       transport.append($("wav"));
-      nav.insertBefore($("save"), nav.querySelector(".zoom"));
+      nav.append($("save"), $("desk").querySelector(".zoom"));
+      $("stage").before($("desk").querySelector(".heads"));
+      $("open").after($("fresh"));
+      $("editor").querySelector(".tools").append($("space"));
       $("editor").querySelector(".tools").prepend($("add"));
       $("workbench").append($("connections"));
       if (arranged) center = "arrange";
     }
     if (wide && center === "compose") docked = true;
+    $("add").textContent = wide ? "+ Audio track" : "+ Add stems";
     arranged = wide;
   }
   $("browser").open = inline.matches;
@@ -676,15 +726,18 @@ function draw() {
   $("seek").max = duration();
   $("save").disabled = !tracks.length || !$("title").value.trim();
   $("remove").disabled = slot === undefined;
-  $("rewind").disabled = $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
+  $("rewind").disabled = $("stop").disabled = $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
   $("choose").disabled = $("add").disabled = tracks.length >= trackLimit || bytesUsed() >= budget;
+  $("dropHint").hidden = !tracks.length || $("add").disabled;
   $("space").textContent = tracks.length + " / 8 stems · " + (bytesUsed() / 1048576).toFixed(2) + " / 10 MiB";
   $("tracks").replaceChildren(...tracks.map((track, i) => {
     const card = document.createElement("article");
-    card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button class="mute">Mute</button><button class="solo">Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
+    card.innerHTML = '<div class="row">' + audioIcon + '<strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button class="mute"><b></b><span>Mute</span></button><button class="solo"><b>S</b><span>Solo</span></button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
     card.tabIndex = -1;
-    card.style.setProperty("--strip", trackColor(i));
-    card.querySelector("strong").textContent = track.name;
+    card.style.setProperty("--strip", trackColor);
+    card.onpointerdown = card.onfocus = () => arrangement.select(i);
+    card.querySelector(".mute b").textContent = i + 1;
+    card.querySelector("strong").textContent = trackName(track);
     card.querySelector("strong").title = track.name;
     const drop = card.querySelector("button");
     drop.title = "Remove " + track.name;
@@ -696,6 +749,8 @@ function draw() {
     remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
+      button.title = key === "mute" ? "Mute" : "Solo";
+      button.setAttribute("aria-label", button.title + " " + track.name);
       button.onclick = () => run(() => {
         track[key] = !track[key];
         button.setAttribute("aria-pressed", track[key]);
@@ -706,27 +761,39 @@ function draw() {
     const meter = document.createElement("span");
     meter.className = "meter";
     meter.setAttribute("aria-hidden","true");
-    meter.innerHTML = '<span class="signal"></span>';
-    slider.after(meter);
+    meter.innerHTML = '<i class="signal"></i><i class="signal"></i>';
+    const scale = document.createElement("span");
+    scale.className = "scale";
+    scale.setAttribute("aria-hidden", "true");
+    scale.innerHTML = "<i>0</i><i>−6</i><i>−12</i><i>−∞</i>";
+    slider.after(meter, scale);
     slider.setAttribute("aria-orientation", "vertical");
     slider.value = Math.round(track.gain * 100);
-    value.textContent = slider.value + "%";
+    const show = () => {
+      value.textContent = decibels(track.gain);
+      value.title = slider.value + "%";
+      slider.setAttribute("aria-valuetext", value.textContent + " dB");
+    };
+    show();
+    slider.ondblclick = () => { slider.value = 100; slider.oninput(); };
     slider.oninput = () => {
       check(generation);
       track.gain = slider.value / 100;
-      value.textContent = slider.value + "%";
+      show();
       changed();
     };
     waveform(card.querySelector("canvas"), track, i, duration());
     return card;
   }));
   arrangement.reset(tracks);
+  drawTabs();
   browse();
   refreshClock();
 }
 $("title").oninput = () => {
   check(generation);
   $("now").textContent = $("title").value || "Untitled mix";
+  drawTabs();
   $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
   changed();
 };
@@ -1002,8 +1069,27 @@ function seek(seconds) {
   refreshClock();
 }
 $("rewind").onclick = () => seek(0);
+$("stop").onclick = () => {
+  check(generation);
+  pause(true);
+  arrangement.tick(true);
+  refreshClock();
+};
 $("seek").oninput = () => seek(Number($("seek").value));
 const time = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+const samples = new Float32Array(2048);
+function peakOf(analyser) {
+  analyser.getFloatTimeDomainData(samples);
+  let peak = 0;
+  for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+  return peak;
+}
+function showPeaks(host, peaks) {
+  host?.querySelectorAll(".signal").forEach((bar, channel) => {
+    const fraction = Math.min(1, Math.max(0, 1 + Math.log10(peaks[channel]) / 3));
+    bar.style.setProperty("--peak", Math.round(fraction * 100) + "%");
+  });
+}
 function refreshClock() {
   if (!owner) return;
   if (expired()) return lock("Session ended.");
@@ -1012,16 +1098,17 @@ function refreshClock() {
     pause();
     offset = end;
   } else if (playing && position() >= duration()) pause(true);
-  if (playing && !$("editor").hidden && !portraitPhone.matches) {
-    playing.forEach(({analyser, samples}, i) => {
-      const meter = $("tracks").children[i]?.querySelector(".signal");
-      if (!meter) return;
-      analyser.getFloatTimeDomainData(samples);
-      let peak = 0;
-      for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-      const fraction = Math.min(1, Math.max(0, 1 + Math.log10(peak) / 3));
-      meter.style.height = Math.round(fraction * 100) + "%";
+  if (playing && !portraitPhone.matches) {
+    playing.forEach(({ meters }, i) => {
+      const peaks = meters.map(peakOf);
+      showPeaks($("tracks").children[i], peaks);
+      showPeaks($("laneLabels").children[i], peaks);
     });
+    const peaks = mainMeters.map(peakOf);
+    showPeaks($("main"), peaks);
+    mainPeak = Math.max(mainPeak, ...peaks);
+    $("peak").textContent = decibels(mainPeak);
+    $("peak").classList.toggle("over", mainPeak > 1);
   }
   $("seek").value = position();
   $("desk").classList.toggle("dirty", !!dirty);

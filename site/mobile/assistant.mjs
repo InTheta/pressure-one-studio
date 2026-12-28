@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mount as composer, draft } from "./create.mjs";
-import { editedClips } from "./arrange.mjs";
+import { decibels, editedClips } from "./arrange.mjs";
 
 const timed = ["split", "trimIn", "trimOut", "move"];
 const songFields = ["title", "lyrics", "style", "negative_style", "weirdness", "style_influence"];
@@ -32,12 +32,14 @@ function command(brief) {
   const input = brief.trim().toLowerCase();
   const level = /^track (\d+) (\d+)%$/.exec(input);
   if (level) return { mix:[{ track:Number(level[1]), level:Number(level[2]) }] };
+  const loud = /^track (\d+) ([+-−]?\d+(?:\.\d+)?) ?db$/.exec(input);
+  if (loud) return { mix:[{ track:Number(loud[1]), level:Math.round(100 * 10 ** (Number(loud[2].replace("−","-")) / 20)) }] };
   const toggle = /^(un)?(mute|solo) (?:track )?(\d+)$/.exec(input);
   if (toggle) return { mix:[{ track:Number(toggle[3]), [toggle[2]]:!toggle[1] }] };
   const clip = /^(split|trim in|trim out|move) (?:at |to )?(\d+(?:\.\d+)?)s?$/.exec(input);
   if (clip) return { action:({"trim in":"trimIn","trim out":"trimOut"})[clip[1]] || clip[1], seconds:Number(clip[2]) };
   if (["duplicate","delete"].includes(input)) return { action:input };
-  throw Error("Try “track 1 80%”, “mute 2”, “solo 1”, “split 4s”, “trim in 3s”, “move 8s”, “duplicate” or “delete”.");
+  throw Error("Try “track 1 −6 dB”, “track 1 80%”, “mute 2”, “solo 1”, “split 4s”, “trim in 3s”, “move 8s”, “duplicate” or “delete”.");
 }
 
 function requireFields(value, allowed) {
@@ -65,7 +67,7 @@ export function mixEdits(result, tracks) {
     const after = {gain:level === undefined ? current.gain : level/100,
       mute:mute ?? before.mute, solo:solo ?? before.solo};
     if (Object.keys(before).every(k => before[k] === after[k])) throw Error("Track " + track + " already matches.");
-    const label = t => [Math.round(t.gain*100)+"%", t.mute && "muted", t.solo && "solo"].filter(Boolean).join(" ");
+    const label = t => [decibels(t.gain)+" dB ("+Math.round(t.gain*100)+"%)", t.mute && "muted", t.solo && "solo"].filter(Boolean).join(" ");
     return { index:track-1, before, after, text:track+" · "+current.name+" · "+label(before)+" → "+label(after) };
   });
 }

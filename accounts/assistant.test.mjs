@@ -10,6 +10,7 @@ test("local commands, validated mixes and strict song patches", () => {
   assert.deepEqual(localEdit("split 4.5s"), {action:"split",seconds:4.5});
   assert.deepEqual(localEdit("unmute track 2"), {mix:[{track:2,mute:false}]});
   assert.throws(() => localEdit("delete project"));
+  assert.deepEqual(localEdit("track 1 −6 dB"), {mix:[{track:1,level:50}]});
   assert.equal(mixEdits(localEdit("track 1 80%"),tracks)[0].after.gain,0.8);
   assert.equal(tracks[0].gain,1);
   for (const item of [{track:2,mute:true},{track:1,level:151},{track:1,gain:-2},

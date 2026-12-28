@@ -3,23 +3,52 @@ import { validateClips, secondsLimit } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
 const peaks = new WeakMap();
-const colors = ["#ff9c48", "#50deb0", "#8db6ff", "#d5a3ff", "#f4c75b", "#68d6e7", "#ff879b", "#b4dc74"];
-export const trackColor = index => colors[index % colors.length];
+// The desktop's default track color and its clip body over the dark grid.
+export const trackColor = "#ff9939";
+const clipBody = "#d48132", clipSelected = "#f0a05c";
+// Low, middle and high band inks that stay readable on a clip's body. The split
+// points and weights match the desktop's frequency colors.
+const inks = [[109, 42, 38], [26, 77, 57], [38, 63, 112]];
+const weights = [1, 1.96, 4.84];
+
+export const trackName = track => track.name.replace(/\.(wav|mp3)$/i, "") || track.name;
+export const decibels = gain => gain > 0 ? (20 * Math.log10(gain)).toFixed(1).replace("-", "−") : "−∞";
+export const audioIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 6v4M5 4v8M8 2v12M11 5v6M14 7v2"/></svg>';
 
 // Bound redraw work independently of stem length and zoom. Keep both channels.
 function envelope(buffer) {
   if (peaks.has(buffer)) return peaks.get(buffer);
   const bins = new Float32Array(Math.min(8192, buffer.length));
+  const bands = new Float32Array(bins.length * 3);
+  const [slow, fast] = [250, 2500].map(hz => 1 - Math.exp(-2 * Math.PI * hz / buffer.sampleRate));
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const samples = buffer.getChannelData(c);
     const scale = bins.length / samples.length;
+    let low = 0, low2 = 0, mid = 0, mid2 = 0;
     for (let i = 0; i < samples.length; i++) {
       const bin = Math.floor(i * scale);
       bins[bin] = Math.max(bins[bin], Math.abs(samples[i]));
+      low += slow * (samples[i] - low);
+      low2 += slow * (low - low2);
+      const rest = samples[i] - low2;
+      mid += fast * (rest - mid);
+      mid2 += fast * (mid - mid2);
+      bands[bin * 3] += low2 * low2;
+      bands[bin * 3 + 1] += mid2 * mid2;
+      bands[bin * 3 + 2] += (rest - mid2) ** 2;
     }
   }
-  peaks.set(buffer, bins);
-  return bins;
+  const found = { bins, bands };
+  peaks.set(buffer, found);
+  return found;
+}
+function ink(bands, from, to) {
+  const shares = [0, 0, 0];
+  for (let i = from; i < to; i++)
+    for (let band = 0; band < 3; band++) shares[band] += bands[i * 3 + band] * weights[band];
+  const all = shares[0] + shares[1] + shares[2];
+  if (!all) return "#2b1c0f";
+  return "rgb(" + [0, 1, 2].map(c => Math.round(shares.reduce((sum, share, band) => sum + share * inks[band][c], 0) / all)) + ")";
 }
 
 export const clipsFor = track => track.clips ?? [{ start: 0, offset: 0, length: track.buffer.duration }];
@@ -75,12 +104,11 @@ export function editedClips(track, index, action, value) {
 
 export function waveform(canvas, track, index, total, zoom = 1, left = 0, selected = -1, preview) {
   const ctx = canvas.getContext("2d");
-  const bins = envelope(track.buffer);
+  const { bins, bands } = envelope(track.buffer);
   const width = canvas.width, height = canvas.height;
   const pixels = width * zoom / total;
   const step = bins.length / (pixels * track.buffer.duration);
-  const color = trackColor(index);
-  const labels = height > 80;
+  const labels = height >= 80;
   ctx.clearRect(0, 0, width, height);
   (preview || clipsFor(track)).forEach((clip, i) => {
     const origin = clip.start * pixels - left * width;
@@ -88,31 +116,34 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
     if (x2 <= x1) return;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x1, 0, x2 - x1, height);
+    ctx.roundRect(origin, 0, clip.length * pixels - 1, height, 8);
     ctx.clip();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = i === selected ? .27 : .12;
+    ctx.fillStyle = i === selected ? clipSelected : clipBody;
     ctx.fillRect(x1, 0, x2 - x1, height);
-    ctx.globalAlpha = 1;
-    const top = labels ? 36 : 0, mid = (height + top) / 2;
+    const top = labels ? 26 : 0, mid = (height + top) / 2;
+    ctx.fillStyle = "#0b0e0d66";
+    ctx.fillRect(x1, mid - 1, x2 - x1, 1);
     for (let x = x1; x < x2; x += 3) {
       const from = (x - origin + clip.offset * pixels) * step;
+      const first = Math.max(0, Math.floor(from)), last = Math.min(bins.length, Math.ceil(from + step * 3));
       let peak = 0;
-      for (let j = Math.floor(from); j < Math.min(bins.length, Math.ceil(from + step * 3)); j++)
-        peak = Math.max(peak, bins[j]);
-      const h = Math.max(1, Math.sqrt(peak) * (height - mid - 3));
-      ctx.fillRect(x, mid - h, 2, h * 2);
+      for (let j = first; j < last; j++) peak = Math.max(peak, bins[j]);
+      const h = Math.sqrt(peak) * (height - mid - 3);
+      if (h < 1) continue;
+      ctx.fillStyle = ink(bands, first, last);
+      ctx.fillRect(x, mid - h, 3, h * 2);
     }
     if (labels) {
-      ctx.globalAlpha = i === selected ? 1 : .83;
-      ctx.fillRect(x1, 0, x2 - x1, top);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "#10181b";
-      ctx.font = "bold 22px system-ui";
-      ctx.fillText((i + 1) + "   " + track.name, x1 + 12, 26);
-      ctx.strokeStyle = i === selected ? "#ffffff" : color;
-      ctx.lineWidth = i === selected ? 5 : 2;
-      ctx.strokeRect(x1, 0, x2 - x1, height);
+      ctx.fillStyle = "#0b0e0d";
+      ctx.font = "600 22px Manrope, system-ui";
+      ctx.fillText(trackName(track), Math.max(origin, 0) + 12, 23);
+      if (i === selected) {
+        ctx.beginPath();
+        ctx.roundRect(origin + 1, 1, clip.length * pixels - 3, height - 2, 7);
+        ctx.strokeStyle = "#edf2ef";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
     }
     ctx.restore();
   });
@@ -126,7 +157,7 @@ function stamp(seconds, fine) {
 }
 
 // The span is the time across the stage at 1x. It can exceed the mix duration.
-export function timeline({ position, duration, span = duration, seek, check, toggle, level, edited, audition }) {
+export function timeline({ position, duration, span = duration, seek, check, toggle, setLevel, level, edited, audition }) {
   let tracks = [], zoom = 1, left = 0, drag;
   const stage = $("stage"), labels = $("laneLabels");
   const clamp = x => Math.max(0, Math.min(x, zoom - 1));
@@ -156,6 +187,13 @@ export function timeline({ position, duration, span = duration, seek, check, tog
   help.id = "clipHelp";
   $("arrangement").prepend(tools);
   $("arrangement").append(inspector, help);
+  // The floating prompt sits above the clip tools, however many rows they take.
+  const clipSpace = new ResizeObserver(() => {
+    $("arrangement").classList.toggle("roomy", $("arrangement").clientWidth >= 1010);
+    const height = $("arrangement").getBoundingClientRect().bottom - tools.getBoundingClientRect().top;
+    $("workspace").style.setProperty("--tools", tools.offsetHeight ? Math.max(0, height) + "px" : "0px");
+  });
+  for (const element of [$("arrangement"), tools, inspector]) clipSpace.observe(element);
   let lane = 0, index = 0, moving = false, preview, previous = [], future = [];
   function mode(value) {
     moving = value;
@@ -194,7 +232,19 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     $("redoClip").disabled = !future.length;
     for (const action of ["duplicate", "delete", "restore"])
       $(action).disabled = !editedClips(tracks[lane], index, action);
+    mark();
+  }
+  // The selected track is lit in its header and its channel strip.
+  function mark() {
     [...labels.children].forEach((row, i) => row.classList.toggle("selected", i === lane));
+    [...$("tracks").children].forEach((strip, i) => strip.classList.toggle("selected", i === lane));
+  }
+  function select(next) {
+    if (next === lane || !tracks[next]) return;
+    lane = next;
+    index = 0;
+    describe();
+    paint();
   }
   $("clipList").onchange = () => {
     check();
@@ -258,10 +308,10 @@ export function timeline({ position, duration, span = duration, seek, check, tog
   stage.setAttribute("aria-describedby", "clipHelp clipKeys");
   const keys = document.createElement("p");
   keys.id = "clipKeys";
-  keys.textContent = "With the timeline focused, use Space to play or pause, arrows to seek, A to audition, S to split, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
+  keys.textContent = "With the timeline focused, use Space to play or pause, Left and Right to seek, Up and Down to choose a track, A to audition, S to split, Delete to remove a clip, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
   $("arrangement").append(keys);
   stage.onkeydown = event => {
-    if (event.altKey || $("desk").disabled || !tracks.length || drag) return;
+    if (event.target !== stage || event.altKey || $("desk").disabled || !tracks.length || drag) return;
     const key = event.key.toLowerCase();
     let action;
     if (event.metaKey || event.ctrlKey) {
@@ -272,6 +322,9 @@ export function timeline({ position, duration, span = duration, seek, check, tog
         " ": () => $("play").click(),
         arrowleft: () => seek(position() - step),
         arrowright: () => seek(position() + step),
+        arrowup: () => select(lane - 1),
+        arrowdown: () => select(lane + 1),
+        delete: () => $("delete").click(),
         home: () => seek(0),
         end: () => seek(duration()),
         a: () => $("audition").click(),
@@ -310,7 +363,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     }
     stage.querySelectorAll("canvas").forEach((canvas, i) => {
       canvas.width = Math.min(4096, Math.max(300, width * 2));
-      canvas.height = Math.max(100, canvas.clientHeight * 2);
+      canvas.height = canvas.clientHeight * 2;
       waveform(canvas, tracks[i], i, total, zoom, left, i === lane ? index : -1, i === lane && preview);
     });
     tick(false);
@@ -337,13 +390,18 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     syncAudition();
     [...labels.children].forEach((row, i) => {
       const track = tracks[i];
-      row.querySelector("output").textContent = Math.round(track.gain * 100) + "%";
+      const volume = row.querySelector("input");
+      volume.value = Math.round(track.gain * 100);
+      volume.style.setProperty("--level", volume.value / 1.5 + "%");
+      volume.setAttribute("aria-valuetext", decibels(track.gain) + " dB");
+      row.querySelector("output").textContent = decibels(track.gain);
       for (const key of ["mute", "solo"]) row.querySelector("." + key).setAttribute("aria-pressed", track[key]);
       $("lanes").children[i].classList.toggle("silent", !level(track));
     });
   }
   function reset(next = []) {
     if (tracks.length === next.length && tracks.length && tracks.every((t, i) => t === next[i])) {
+      mark();
       sync();
       paint();
       return;
@@ -365,12 +423,20 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     $("arrangement").classList.toggle("empty", !tracks.length);
     tracks.forEach((track, i) => {
       const row = document.createElement("div");
-      row.innerHTML = '<strong></strong><div class="row"><button class="mute">M</button><button class="solo">S</button><output></output></div>';
-      row.querySelector("strong").textContent = track.name;
-      row.style.setProperty("--track", colors[i % colors.length]);
+      row.innerHTML = '<div class="name">' + audioIcon + '<strong></strong></div><div class="row"><button class="mute"><b></b><span>M</span></button><button class="solo">S</button>' +
+        '<label><input type="range" min="0" max="150"><output></output></label></div><span class="meter" aria-hidden="true"><i class="signal"></i><i class="signal"></i></span>';
+      row.querySelector("strong").textContent = trackName(track);
+      row.querySelector("strong").title = track.name;
+      row.querySelector("b").textContent = i + 1;
+      row.onpointerdown = () => select(i);
+      const volume = row.querySelector("input");
+      volume.setAttribute("aria-label", "Track level for " + track.name);
+      volume.oninput = () => setLevel(i, volume.value);
+      volume.ondblclick = () => setLevel(i, 100);
       for (const key of ["mute", "solo"]) {
         const button = row.querySelector("." + key);
-        button.setAttribute("aria-label", key + " " + track.name);
+        button.title = key === "mute" ? "Mute" : "Solo";
+        button.setAttribute("aria-label", button.title + " " + track.name);
         button.onclick = () => toggle(i, key);
       }
       labels.append(row);
@@ -397,7 +463,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     return (left + fraction) * span() / zoom;
   }
   stage.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0 || $("desk").disabled || !tracks.length) return;
+    if (event.target.closest("button") || !event.isPrimary || event.button !== 0 || $("desk").disabled || !tracks.length) return;
     check();
     stage.focus({ preventScroll: true });
     const i = [...$("lanes").children].indexOf(event.target);
@@ -432,5 +498,5 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     paint();
   };
   new ResizeObserver(paint).observe(stage);
-  return { reset, sync, tick, paint, edit, undo, redo, selection };
+  return { reset, sync, tick, paint, edit, undo, redo, selection, select };
 }

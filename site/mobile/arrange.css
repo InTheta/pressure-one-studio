@@ -1,9 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Cloud studio. Phones scroll one view at a time. From 720 x 541 CSS pixels
    the timeline fills the viewport between the transport and the status bar. */
-body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right))}
+body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right))}
 #desk{
-  --bg:#0f1112;--panel:#17191b;--raised:#22262a;--line:#2b3034;--accent:#50deb0;
+  /* The desktop's own theme values (crates/ui/themes/pressure-night). */
+  --bg:#101114;--panel:#1a1c20;--text:#edf2ef;--accent:#4fe0a6;--warm:#ffac76;
+  --chrome:color-mix(in oklab,var(--bg),var(--panel) 45%);
+  --raised:color-mix(in oklab,var(--panel),var(--text) 9%);
+  --lit:color-mix(in oklab,var(--panel),var(--text) 17%);
+  --float:color-mix(in oklab,var(--panel),var(--text) 4%);
+  --line:color-mix(in oklab,var(--panel),var(--text) 10%);
+  --line-strong:color-mix(in oklab,var(--panel),var(--text) 26%);
+  --muted:color-mix(in oklab,var(--text),var(--panel) 28%);
+  color:var(--text);
   --lane:84px;--control:44px;--heads:150px;
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;font-size:13px
 }
@@ -20,7 +29,8 @@ body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area
 /* Project strip and transport */
 #desk .library{grid-column:1;padding-top:max(6px,env(safe-area-inset-top));gap:5px}
 #desk .session{grid-column:2;padding-top:max(6px,env(safe-area-inset-top));gap:5px}
-#sidebar{display:none!important}
+:is(#sidebar,#stop,.tabbar,.status,#dropHint,#main,.scale){display:none!important}
+:is(.mute,.solo) b,#laneLabels .meter,#laneLabels .name svg,#tracks .row:first-child svg,#laneLabels input{display:none}
 .mark{border-radius:27%;flex:none}
 .library button{flex:none}
 #projects{flex:1;text-overflow:ellipsis}
@@ -99,11 +109,12 @@ body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area
 #ruler{position:relative;overflow:hidden;font:11px/25px ui-monospace,monospace;color:var(--muted)}
 #ruler span{position:absolute;top:0;padding-left:5px;border-left:1px solid #596166;white-space:nowrap}
 #laneLabels>div,#lanes canvas{height:var(--lane);border-bottom:1px solid var(--line)}
-#laneLabels>div{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:2px 6px;border-left:4px solid var(--track)}
-#laneLabels>.selected{background:color-mix(in srgb,var(--track) 16%,var(--panel))}
+#laneLabels>div{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:2px 6px;border-left:4px solid var(--track,#ff9939)}
+#laneLabels>.selected{background:color-mix(in srgb,#ff9939 16%,var(--panel))}
 #laneLabels strong{font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #laneLabels .row{gap:4px}
 #desk #laneLabels button{min-width:var(--control);padding:0}
+#laneLabels label{display:contents}
 #laneLabels output{margin-left:auto;font-size:11px;color:var(--muted)}
 #stage{
   position:relative;min-height:180px;touch-action:pan-y;cursor:crosshair;user-select:none;
@@ -117,8 +128,8 @@ body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area
 #stage.moving:active{cursor:grabbing}
 #lanes canvas{display:block;width:100%;padding-block:1px}
 #lanes .silent{opacity:.3}
-#needle{position:absolute;top:0;bottom:0;width:1px;background:var(--warm);pointer-events:none;z-index:2}
-#needle:before{content:"";position:absolute;left:-5px;border:5px solid transparent;border-top:8px solid var(--warm)}
+#needle{position:absolute;top:0;bottom:0;width:1px;background:var(--accent);pointer-events:none;z-index:2}
+#needle:before{content:"";position:absolute;left:-5px;border:5px solid transparent;border-top:8px solid var(--text)}
 #arrangement.empty :is(.clipTools,.clipInfo,#clipHelp){display:none}
 #empty{position:absolute;inset:26px 0 0 var(--heads);display:grid;place-content:center;justify-items:center;text-align:center;pointer-events:none}
 #arrangement:not(.empty) #empty{display:none}
@@ -151,11 +162,13 @@ body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area
   width:44px;height:var(--fader,120px);min-height:0;margin:5px auto;border:0;border-radius:0;
   background:linear-gradient(#0a0d0e,#0a0d0e) center/5px 100% no-repeat,repeating-linear-gradient(to top,#65696d 0 1px,transparent 1px 10%) left/6px 100% no-repeat
 }
-#tracks input[type=range]::-webkit-slider-thumb{appearance:none;width:29px;height:16px;border-radius:4px;background:linear-gradient(#454c51 42%,var(--strip) 42% 58%,#343a3f 58%);border:1px solid #646e75;box-shadow:0 2px 4px #0009}
-#tracks input[type=range]::-moz-range-thumb{width:29px;height:16px;border-radius:4px;background:var(--strip)}
+/* A flat mint cap with a dash, as on the desktop. */
+#tracks input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:22px;border:0;border-radius:5px;background:linear-gradient(var(--bg),var(--bg)) center/8px 2px no-repeat var(--accent)}
+#tracks input[type=range]::-moz-range-thumb{width:18px;height:22px;border:0;border-radius:5px;background:linear-gradient(var(--bg),var(--bg)) center/8px 2px no-repeat var(--accent)}
+#tracks input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 3px #4fe0a64d}
 .meter{position:absolute;right:14%;bottom:5px;height:var(--fader,120px);width:7px;overflow:hidden;background:#0a0d0e;border-radius:2px}
-.meter .signal{display:block;position:absolute;bottom:0;width:100%;height:0;background:var(--accent)}
-.meter:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#101214 0 1px,transparent 1px 5px)}
+.meter .signal{position:absolute;bottom:0;left:0;width:45%;height:var(--peak,0%);background:var(--accent)}
+.meter .signal+.signal{left:auto;right:0}
 
 /* Agent */
 #create{overflow-wrap:anywhere}
@@ -201,88 +214,231 @@ body:has(#login[hidden]){background:#0f1112;padding-inline:max(8px,env(safe-area
   .clipTools button{padding-inline:6px}
 }
 
-/* Studio */
+/* Studio: the desktop's geometry. Bars share one chrome color, panels are cards on it.
+   --control sizes every bar and tool button, --toggle every track switch and field. */
 @media(min-width:720px) and (min-height:541px){
   body:has(#login[hidden]){padding:0;height:100dvh;overflow:hidden}
   body:has(#login[hidden]) main{height:100%}
   #desk{
-    --heads:168px;--lane:74px;--fader:clamp(56px,100dvh - 640px,110px);height:100%;gap:0;
+    --control:36px;--toggle:32px;--ruler:32px;--lane:60px;--band:5px;--gap:6px;
+    --heads:clamp(224px,21vw,336px);--strip-width:116px;--fader:clamp(64px,100dvh - 640px,132px);
+    height:100%;gap:0;font-size:12px;line-height:1.35;background:var(--chrome);
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    grid-template:"library session" auto "console console" auto "work work" minmax(0,1fr) "status status" auto/minmax(0,1fr) auto
+    grid-template:"library library session" auto "tabs tabs tabs" auto "side console views" auto "work work work" minmax(0,1fr) "status status status" auto/minmax(0,1fr) auto minmax(0,1fr)
   }
-  #sidebar{display:inline-flex!important}
-  #desk .library{grid-area:library;position:relative;padding:3px 6px}
-  #desk .session{grid-area:session;padding:3px 6px;justify-content:flex-end}
-  #desk #save{min-width:78px}
-  #desk .console{grid-area:console;display:flex;align-items:center;justify-content:center;border-width:0 0 1px;border-radius:0;padding:0 8px 3px}
-  #desk :is(.library,.session,.console,nav){background:#141618}
-  #projects{flex:0 4 190px}
-  #menu{flex:0 1 auto;min-width:120px;max-width:300px;margin-right:4px}
-  #now{font-size:14px}
-  .sheet{left:6px;right:auto;width:min(380px,100vw - 24px);max-height:calc(100dvh - 110px)}
-  #clock{flex:none;min-width:116px}
-  #desk #seek{width:clamp(110px,16vw,240px)}
-  #desk nav{grid-area:status;flex-wrap:nowrap;border-top:1px solid var(--line);padding:2px 6px}
-  #desk nav .zoom{margin-left:auto}
-  #arrange{display:none!important}
-  /* Messages share the status bar so that they never cover the timeline. */
-  body:has(#login[hidden]) #message:not(:empty,.compact){position:fixed;top:auto;bottom:calc(4px + env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:max-content;max-width:min(36vw,560px);padding:4px 10px;border-radius:5px;font-size:12px;line-height:1.35;text-align:center}
+  #desk :is(button,select,input:not([type=range],[type=checkbox])){height:var(--control);min-height:0;border-radius:5px;border-color:transparent;padding:0 9px;font-weight:550}
+  #desk :is(button,select,p,details,summary,h3,label){font-size:12px}
+  #desk button:not(:disabled):hover{filter:none}
+  #desk button:not(:disabled,.primary,[aria-pressed=true]):hover{background:var(--lit)}
+  #desk button:disabled{opacity:1;color:color-mix(in oklab,var(--panel),var(--text) 42%)}
+  #desk button svg{width:16px;height:16px}
+  #desk :focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+  #desk .primary{background:var(--accent);color:var(--bg)}
+  #desk .primary:not(:disabled):hover{background:color-mix(in oklab,var(--accent),var(--text) 25%)}
+  #desk .primary:disabled{background:var(--raised)}
+  :is(#stop,#sidebar){display:inline-flex!important;align-items:center;justify-content:center}
+  #desk :is(.tabbar,.status){display:flex!important}
+  :is(#arrange,#projects,#open){display:none!important}
 
-  #workspace{grid-area:work;position:relative;min-height:0;display:grid;grid-template:minmax(0,1fr) auto/auto minmax(0,1fr) auto}
+  /* Application bar, project tabs, control bar */
+  #desk .library{grid-area:library;position:relative;padding:4px 8px 2px;gap:8px}
+  .mark{width:20px;height:20px}
+  #menu{min-width:0;max-width:100%}
+  #menu>summary{height:var(--control);padding:0 6px;border-radius:5px}
+  #menu>summary:hover{background:var(--raised)}
+  #now{font-size:12px;font-weight:600;letter-spacing:0}
+  #summary{font-size:12px}
+  .sheet{left:8px;right:auto;width:min(360px,100vw - 24px);max-height:calc(100dvh - 90px);background:var(--float);border-color:var(--line-strong)}
+  #desk .session{grid-area:session;padding:4px 8px 2px;gap:4px;justify-content:flex-end}
+  .tabbar{grid-area:tabs;padding:0 8px;gap:2px;overflow:hidden}
+  #tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+  #desk #tabs button{flex:0 1 auto;max-width:220px;overflow:hidden;text-overflow:ellipsis;background:none;color:var(--muted)}
+  #desk #tabs button:hover{background:var(--raised)}
+  #desk #tabs [aria-current]{background:var(--raised);color:var(--text)}
+  #desk.dirty #tabs [aria-current]:after{content:" •";color:var(--warm)}
+  #desk #fresh{background:none;color:var(--muted);flex:none}
+  #sidebar{grid-area:side;justify-self:start;margin:0 0 0 8px;align-self:center}
+  #desk .console{grid-area:console;display:flex;align-items:center;gap:8px;border:0;background:none;padding:6px 8px}
+  .transport{background:var(--bg);border-radius:10px;padding:0 4px;gap:2px}
+  #desk .transport button{width:var(--control);min-width:0;padding:0;background:none;color:var(--text)}
+  #desk .transport button:not(:disabled):hover{background:var(--raised)}
+  #desk .transport button:disabled{background:none;color:color-mix(in oklab,var(--panel),var(--text) 36%)}
+  #desk #play{display:inline-flex;align-items:center;justify-content:center;font-size:0}
+  #play:before{margin:0;border-width:5px 0 5px 9px}
+  #play.running:before{border-width:0 3px;height:11px;width:9px}
+  #desk #play.running{color:var(--accent)}
+  #clock{flex:none;min-width:98px;padding:0 8px;font-size:12px;font-weight:500}
+  #desk #seek{appearance:none;width:clamp(64px,9vw,180px);height:var(--control);background:linear-gradient(var(--line-strong),var(--line-strong)) center/100% 2px no-repeat}
+  #seek::-webkit-slider-thumb{appearance:none;width:8px;height:14px;border-radius:3px;background:var(--text)}
+  #seek::-moz-range-thumb{width:8px;height:14px;border:0;border-radius:3px;background:var(--text)}
+  #seek:disabled::-webkit-slider-thumb{background:var(--line-strong)}
+  #desk nav{grid-area:views;flex-wrap:nowrap;justify-content:flex-end;align-self:center;gap:4px;padding:0 8px}
+  #desk nav>button:not(#save){width:var(--control);padding:0;color:var(--text)}
+  #desk nav>button span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #desk nav>button[aria-pressed=true]:not(#save),#desk #sidebar[aria-expanded=true]{background:var(--accent);color:var(--bg)}
+  #desk #save{min-width:0;padding:0 10px}
+
+  /* Status bar. Messages use it so that they never cover the timeline. */
+  .status{grid-area:status;height:22px;padding:0 10px;justify-content:flex-end;font-size:11px}
+  #space{margin:0;font-size:11px}
+  body:has(#login[hidden]) #message:not(:empty,.compact){position:fixed;top:auto;left:0;bottom:env(safe-area-inset-bottom);max-width:min(70vw,900px);min-height:22px;padding:3px 10px;border-radius:0 5px 0 0;background:#15161a;font-size:11px;line-height:16px}
+
+  /* Panels */
+  #workspace{grid-area:work;position:relative;min-height:0;padding:0 var(--gap);display:grid;grid-template:minmax(0,1fr) auto/auto minmax(0,1fr) auto}
   #workbench{display:contents}
-  #arrangement{grid-area:1/2;min-height:0;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) auto;container-type:inline-size}
-  .clipTools{padding:3px 6px;background:var(--panel);grid-area:1/1/2/3}
-  .clipInfo{padding:3px 6px;background:var(--panel);grid-area:2/1/3/3;border-top:1px solid var(--line)}
-  #clipHelp,#clipKeys{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;margin:0}
-  #arrangement:has(#stage:focus-visible) #clipKeys{clip-path:none;width:auto;height:auto;right:8px;top:70px;left:calc(var(--heads) + 8px);z-index:4;padding:5px 9px;background:var(--raised);border-radius:5px}
-  .timeline{grid-area:3/1/4/3;min-height:0;overflow:hidden auto;scrollbar-width:thin;grid-template-rows:minmax(100%,max-content);border-width:1px 0 0}
-  .laneHead,#ruler{position:sticky;top:0;z-index:2}
-  #desk #add{display:block;width:calc(100% - 16px);margin:8px;background:none;border:1px dashed #47665b}
-  #workspace:not(.docked):has(>#create:not([hidden])) #lanes{padding-bottom:140px}
+  #browser,#workspace.docked>#create{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:auto;scrollbar-width:thin}
+  #arrangement{grid-area:1/2;min-height:0;display:grid;grid-template:minmax(0,1fr) auto auto/minmax(0,1fr) auto;overflow:hidden;background:var(--bg);border:1px solid var(--line);border-radius:10px 10px 0 0}
+  #workspace:has(#editor[hidden]) #arrangement{border-radius:10px}
+
+  /* Timeline, with the track headers on the right */
+  .timeline{grid-area:1/1/2/3;min-height:0;overflow:hidden auto;scrollbar-width:thin;grid-template:minmax(100%,max-content)/minmax(0,1fr) var(--heads);border:0}
+  .heads{border:0;border-left:1px solid var(--line);background:var(--bg)}
+  .laneHead,#ruler{position:sticky;top:0;z-index:2;height:var(--ruler);background:var(--bg)}
+  .laneHead{padding:0 4px 0 11px;font-size:11px;z-index:3}
+  #ruler{font-size:11px;line-height:calc(var(--ruler) - 1px)}
+  #desk .laneHead .zoom{display:flex;margin-left:auto;gap:0}
+  #desk .zoom button{width:var(--toggle);height:calc(var(--ruler) - 2px);min-width:0;font-size:14px;color:var(--text)}
+  #desk .zoom button:disabled{color:color-mix(in oklab,var(--panel),var(--text) 36%)}
+  #scale{min-width:22px;font-size:11px}
+  #stage{min-height:0;padding-bottom:70px;background:
+    linear-gradient(90deg,color-mix(in oklab,var(--bg),var(--text) 13%) 1px,transparent 1px) var(--shift,0) 0/var(--step,80px) 100%,
+    linear-gradient(90deg,color-mix(in oklab,var(--bg),var(--text) 6%) 1px,transparent 1px) var(--shift,0) 0/calc(var(--step,80px)/4) 100%}
+  #lanes canvas{padding:0 0 1px;border-color:var(--bg)}
+  #laneLabels>div{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 9px;gap:0 6px;align-content:space-evenly;padding:1px 5px 1px 8px;border-left-width:var(--band);border-bottom-color:var(--bg);background:color-mix(in oklab,var(--panel),#ff9939 10%)}
+  #laneLabels>.selected{background:color-mix(in oklab,var(--panel),var(--warm) 20%);box-shadow:inset 0 0 0 1px var(--warm)}
+  .name{display:flex;align-items:center;gap:5px;cursor:pointer}
+  #laneLabels .name svg,#tracks .row:first-child svg{display:block;flex:none;width:12px;height:12px}
+  #laneLabels strong{font-size:12px;font-weight:600;line-height:16px}
+  #laneLabels .row{gap:4px}
+  :is(.mute,.solo) b{display:inline;font:600 11px ui-monospace,monospace}
+  :is(.mute,.solo) b+span{display:none}
+  #desk :is(#laneLabels,#tracks) :is(.mute,.solo){position:relative;height:var(--toggle);min-width:0;padding:0;font-size:11px;color:var(--muted)}
+  #desk #laneLabels .mute{width:32px;flex:none}
+  #desk #laneLabels .solo{width:28px;flex:none}
+  /* As on the desktop, a lit track number means the track is on. */
+  #desk :is(#laneLabels,#tracks) .mute[aria-pressed=false],#desk :is(#laneLabels,#tracks) .solo[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+  #desk :is(#laneLabels,#tracks) .mute[aria-pressed=true]{background:var(--raised);color:var(--muted)}
+  #laneLabels label{display:block;position:relative;flex:1;height:var(--toggle)}
+  #laneLabels input{display:block;appearance:none;width:100%;height:100%;min-height:0;margin:0;padding:0;border:0;border-radius:4px;touch-action:pan-y;cursor:ew-resize;
+    background:linear-gradient(90deg,color-mix(in oklab,var(--panel),var(--accent) 35%) var(--level,66%),var(--raised) 0)}
+  #laneLabels input::-webkit-slider-thumb{appearance:none;width:2px;height:var(--toggle);background:var(--accent)}
+  #laneLabels input::-moz-range-thumb{width:2px;height:var(--toggle);border:0;border-radius:0;background:var(--accent)}
+  #laneLabels output{position:absolute;right:6px;top:50%;translate:0 -50%;pointer-events:none;font-size:11px;color:var(--text)}
+  #laneLabels .meter{display:block;position:relative;inset:auto;grid-area:1/2/3/3;width:9px;height:auto;margin:2px 0}
+  #desk #add{display:block;margin:6px;height:var(--toggle);background:var(--raised);color:var(--text)}
+  #dropHint:not([hidden]){display:block!important;margin:28px 0;text-align:center;color:var(--muted);pointer-events:none}
+  #workspace:not(.docked):has(>#create:not([hidden])) #stage{padding-bottom:150px}
+  #empty{inset:var(--ruler) var(--heads) 0 0}
+  #empty strong{font-size:13px}
   #workspace:not(.docked):has(>#create:not([hidden])) #empty{bottom:120px}
 
-  #editor{grid-area:2/2;background:var(--panel);border-top:1px solid #3a4145}
-  .tools{padding:2px 8px;border-bottom:1px solid var(--line)}
-  .tools:before{content:"Mixer";font-weight:750;font-size:12px;margin-right:6px}
-  #desk .tools button{background:none}
-  #tracks{margin:0;padding:3px}
-  #tracks article{flex:0 0 104px;border-radius:3px;background:#1c1f21}
-  #tracks article .row:first-child{border-radius:2px 2px 0 0}
-  #tracks canvas{display:none}
+  /* Clip tools: one flat row under the timeline, two when narrow */
+  .clipTools{grid-area:2/1/3/3;padding:3px 6px;gap:2px;background:var(--panel);border-top:1px solid var(--line)}
+  .clipInfo{grid-area:3/1/4/3;padding:0 6px 3px;gap:4px;background:var(--panel)}
+  #desk :is(.clipTools,.clipInfo) :is(button,select,input){height:var(--toggle)}
+  #desk .clipTools button{background:none}
+  #desk .clipTools button:not(:disabled):hover{background:var(--raised)}
+  #desk #moveMode[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+  #desk :is(#undoClip,#redoClip){width:var(--toggle);min-width:0;font-size:16px}
+  #desk #clipStart{width:72px;padding:0 6px}
+  #clipHelp,#clipKeys{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;margin:0}
+  #arrangement:has(#stage:focus-visible) #clipKeys{clip-path:none;width:auto;height:auto;right:calc(var(--heads) + 8px);top:calc(var(--ruler) + 6px);left:8px;z-index:4;padding:5px 9px;background:var(--float);border-radius:6px}
 
-  #browser{grid-area:1/1/3/2;width:236px;margin:0;border-width:0 1px 0 0;border-radius:0;overflow:auto;scrollbar-width:thin;padding-top:8px}
-  #browser:not([open]){display:none}
-  #browser>summary{display:none}
+  /* Mixer */
+  #editor{grid-area:2/2;min-width:0;background:var(--bg);border:solid var(--line);border-width:0 1px 1px;border-radius:0 0 10px 10px;overflow:hidden}
+  .tools{padding:3px 6px;gap:2px;background:var(--panel);border-top:1px solid var(--line)}
+  .tools:before{content:"Mixer";padding:0 5px;font-weight:600}
+  #desk .tools button{height:var(--toggle);background:none}
+  .strips{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--line)}
+  #tracks{margin:0;gap:1px}
+  #tracks article{flex:0 0 var(--strip-width);max-width:none;border:0;border-left:var(--band) solid var(--strip);border-radius:0;padding:0 5px 6px;background:var(--panel)}
+  #tracks article.selected{background:color-mix(in oklab,var(--panel),var(--warm) 10%)}
+  #tracks article .row:first-child{height:var(--toggle);margin:0 -5px 0 calc(-5px - var(--band));padding:0 0 0 7px;gap:5px;border-radius:0}
+  #tracks article.selected .row:first-child{background:var(--warm)}
+  #tracks strong{font-size:12px;font-weight:600}
+  #desk #tracks .row:first-child button{width:var(--toggle);height:var(--toggle);min-width:0;min-height:0;font-size:14px}
+  #desk #tracks .row:first-child button:hover{background:#0003}
+  #tracks canvas{display:none}
+  #tracks .row:last-child{grid-template-columns:minmax(0,1fr) 28px;gap:4px}
+  #tracks label{display:block;height:calc(var(--fader) + 26px);padding:0;font-size:0}
+  #tracks output,#peak{position:absolute;top:5px;left:50%;translate:-50% 0;width:42px;height:14px;border-radius:3px;background:var(--bg);text-align:center;font:500 11px/14px ui-monospace,monospace;color:var(--text)}
+  #tracks input[type=range]{position:absolute;bottom:0;left:50%;translate:-50% 0;width:28px;height:var(--fader);margin:0;background:linear-gradient(var(--bg),var(--bg)) center/4px 100% no-repeat}
+  #tracks .mute[aria-pressed=true]~label input{filter:grayscale(1) brightness(.75)}
+  #tracks .meter{right:17px;bottom:0;width:14px;border-radius:0}
+  .meter{background:none}
+  .meter .signal{background:linear-gradient(var(--accent),var(--accent)) bottom/100% var(--peak,0%) no-repeat var(--bg);height:100%}
+  #desk .scale{display:block!important;position:absolute;left:0;bottom:0;width:30px;height:var(--fader);font:500 11px/11px ui-monospace,monospace;color:var(--muted)}
+  .scale i{position:absolute;right:0;font-style:normal;bottom:calc((100% - 22px)*var(--at) + 6px)}
+  .scale i:nth-child(1){--at:.667}
+  .scale i:nth-child(2){--at:.334}
+  .scale i:nth-child(3){--at:.167}
+  .scale i:nth-child(4){--at:0}
+  #main{display:block!important;position:relative;width:var(--strip-width);border-left:1px solid var(--line);background:var(--panel)}
+  #main strong{display:block;height:var(--toggle);line-height:var(--toggle);padding:0 8px;background:var(--raised);font-size:12px;font-weight:600}
+  #peak{top:calc(var(--toggle) + 5px)}
+  #peak:empty:before{content:"−∞"}
+  #peak.over{background:#ff6472;color:var(--bg)}
+  #main .meter{left:50%;right:auto;translate:-50% 0;top:calc(var(--toggle) + 26px);bottom:auto;width:22px}
+  .strips:has(#tracks:empty){display:none}
+
+  /* Library */
+  #browser{grid-area:1/1/3/2;width:clamp(232px,19vw,320px);margin:0 var(--gap) 0 0;padding:8px}
+  #browser:not([open]),#browser>summary{display:none}
+  #browser label{position:relative;display:block;height:0;font-size:0}
+  #browser kbd{float:none;position:absolute;right:10px;top:0;line-height:var(--control);font-size:11px;font-weight:400}
+  #desk #find{margin:0 0 8px;padding:0 56px 0 28px;border:1px solid var(--line);border-radius:12px;background:color-mix(in oklab,var(--panel),var(--text) 7%)}
+  /* A magnifier drawn in CSS: a ring and its handle. */
+  #browser label:before{content:"";position:absolute;left:10px;top:calc(var(--control)/2 - 6px);width:7px;height:7px;border:1.5px solid var(--muted);border-radius:50%;pointer-events:none}
+  #browser label:after{content:"";position:absolute;left:18px;top:calc(var(--control)/2 + 3px);width:5px;height:1.5px;rotate:45deg;background:var(--muted);pointer-events:none}
+  #desk #filters button{height:calc(var(--toggle) - 2px);min-height:0;padding:0 9px;border-radius:9px;font-size:11px}
+  #matches{margin:8px 2px 0;font-size:11px}
   #results{max-height:none;overflow:visible}
+  #results h3{margin:10px 7px 2px;font-size:11px;font-weight:600}
+  #desk #results button{height:var(--row,36px);padding:0 7px;font-weight:500}
   #connections{margin-top:8px}
   #desk #suno{padding:0;background:none;border:0}
-  #desk #suno h3{font-size:14px}
-  #desk #suno p{font-size:12px}
+  #desk #suno h3{display:none}
+  #desk #suno p{margin:6px 2px;font-size:11px}
+  #desk #suno :is(button,a){margin:2px 4px 2px 0}
+  #suno ol{list-style:none;padding:0}
+  #suno li{padding:4px 2px}
+  #suno a{min-height:0}
 
-  #workspace.docked>#create{grid-area:1/3/3/4;width:clamp(300px,25vw,400px);overflow:auto;scrollbar-width:thin;background:var(--panel);border-left:1px solid var(--line);padding:0 12px 12px}
+  /* Agent dock */
+  #workspace.docked>#create{grid-area:1/3/3/4;width:clamp(300px,23vw,380px);margin-left:var(--gap);padding:0 12px 12px}
   #desk .docked>#create :is(.prompt-pane,.review-pane){padding:4px 0;border:0;background:none}
   .docked>#create .composer{grid-template-columns:1fr!important}
+  #desk .docked>#create .row{flex-wrap:wrap}
+  #desk #create :is(button,select,input:not([type=range],[type=checkbox])){height:var(--control);min-height:0;border-radius:5px;padding:0 9px;font-size:12px}
+  #desk #create :is(textarea,select,input:not([type=range],[type=checkbox])){border:1px solid var(--line);background-color:var(--bg)}
+  #desk #create textarea{border-radius:5px;padding:6px 8px;min-height:64px;font-size:12px}
+  #desk #create label{margin:9px 0;font-size:11px}
+  #desk #create p{margin:8px 0;font-size:11px}
+  #desk #create summary{padding:8px 0;font-size:12px}
+  #desk #create output[role=status]{font-size:12px}
+  #needle{width:2px;margin-left:-1px}
+  #desk #create h3{font-size:12px;font-weight:600;letter-spacing:0;color:var(--text)}
+  #desk #create .prompt-pane section{margin-top:10px;padding-top:10px}
+  #desk #create [data-id=local]{background:color-mix(in oklab,var(--panel),var(--accent) 24%)}
 }
+/* Pointer precision decides density, not screen width: tablets keep larger targets. */
 @media(min-width:720px) and (min-height:541px) and (pointer:fine){
-  #desk{--control:30px;--lane:66px}
-  #desk #create :is(button,select,input:not([type=range],[type=checkbox])){min-height:32px}
-  #desk #create :is(textarea,select,input:not([type=range],[type=checkbox])){font-size:13px;padding:6px 10px}
-  #desk #filters button{min-height:26px}
+  #desk{--control:26px;--toggle:20px;--ruler:22px;--lane:42px;--row:22px}
+}
+@media(min-width:720px) and (min-height:541px) and (pointer:coarse){
+  /* Extend touches past the drawn edge of tightly packed controls. */
+  #desk :is(.transport,nav,.session,.clipTools,#laneLabels .row,.tools) button{position:relative}
+  #desk :is(.transport,nav,.session,.clipTools,#laneLabels .row,.tools) button:after{content:"";position:absolute;inset:-5px -2px}
+  #desk :is(select,textarea,input:not([type=range])),#desk #create :is(select,textarea,input:not([type=range],[type=checkbox])){font-size:13px}
 }
 @media(min-width:720px) and (max-width:1023px) and (min-height:541px){
   /* Side panels slide over the timeline instead of squeezing it. */
-  #browser{grid-column:1/-1;z-index:5;width:290px;box-shadow:8px 0 30px #000a}
-  #workspace.docked>#create{grid-column:1/-1;justify-self:end;z-index:5;width:min(380px,100%);box-shadow:-8px 0 30px #000a}
+  #browser{grid-column:1/-1;z-index:5;width:290px;box-shadow:0 8px 24px #0009}
+  #workspace.docked>#create{grid-column:1/-1;justify-self:end;z-index:5;width:min(380px,100%);box-shadow:0 8px 24px #0009}
 }
-@media(min-width:1024px) and (min-height:541px){
-  #desk{grid-template:"library console session" auto "work work work" minmax(0,1fr) "status status status" auto/minmax(0,1fr) auto auto}
-  #desk .console{padding:3px 6px}
-  #desk #seek{width:clamp(90px,9vw,240px)}
-  #desk :is(.library,.session){border-bottom:1px solid var(--line)}
-}
-@media(min-width:1400px) and (min-height:541px){#desk{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}}
-@container(min-width:1130px){
-  .clipTools{grid-area:1/1}
-  .clipInfo{grid-area:1/2;border:0;flex-wrap:nowrap}
-  #clipList{flex:0 1 200px}
+/* Set by the timeline when its panel fits both clip tool groups on one row. */
+@media(min-width:720px) and (min-height:541px){
+  .roomy .clipTools{grid-area:2/1}
+  .roomy .clipInfo{grid-area:2/2;padding:3px 6px;border-top:1px solid var(--line);flex-wrap:nowrap}
+  .roomy #clipList{flex:0 1 180px}
 }

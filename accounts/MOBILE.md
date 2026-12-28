@@ -4,16 +4,19 @@ This is a cloud-only audio editor for mobile browsers. The [mobile beta](https:/
 
 ## Workspace
 
-From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. The timeline stays in the center with the mixer docked below it. The ruler and grid use seconds and work before any audio is added. Drop WAV or MP3 files on the page, choose **Choose files** on an empty timeline, or use **Add stems** under the track names. The timeline leaves a quarter of the mix length free after the last clip.
+From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. It follows the desktop editor: project tabs, a centered transport, the library on the left, track headers on the right and channel strips with Main below. Bars and track controls each use one shared height, 26 and 20 pixels with a mouse, 36 and 32 with touch. The ruler and grid use seconds and work before any audio is added. Drop WAV or MP3 files on the page, choose **Choose files** on an empty timeline, or use **+ Audio track** under the last clip. The timeline leaves a quarter of the mix length free after the last clip.
 
-- The top bar holds the library toggle, mix menu, cloud projects, transport, WAV export and Save. Open the mix menu from the mix name to rename, copy or delete a mix, and to manage your account.
-- The status bar toggles **Mixer**, **Create** and **Suno**, shows messages, and pans and zooms the timeline.
+- Saved mixes are tabs. Choose one to open it, or **+ New** for an empty mix. The control bar holds the library toggle, the transport and the **Mixer**, **Create** and **Suno** switches. Open the mix menu from the mix name to rename, copy or delete a mix, and to manage your account.
+- Pan and zoom from the corner above the track headers. The status bar shows messages and the space used.
+- A lit track number means the track is on. Press it to mute. The header bar and the channel fader set the same level, shown in dB. Double-click either for 0 dB. Press a header or strip to select its track.
+- **Main** meters the summed output. Its readout keeps the highest peak since playback started and turns red above 0 dB. It is not a level control.
+- With the timeline focused, Up and Down choose a track and Delete removes the selected clip.
 - The compact **Pressure Agent** prompt floats over the timeline. Press Enter to preview a local edit such as “mute 2”, then apply it. It makes no network model request. Choose **Models and drafts** or **Create** to dock the full panel for model requests, drafts and the step sampler. Collapse the panel to return to the prompt. It starts as a pill on screens under 860 pixels high. The mixer starts closed under 640.
 - From 1024 pixels the library and agent sit beside the timeline. Below that they slide over it.
 
 Press **Ctrl K** or **Command K** to search. On phones open **Library**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. Phone portrait shows a stem list with waveforms, import, transport and Create. Rotate to landscape and switch between **Mixer** and **Arrange**. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
 
-Channel colors follow each stem between the timeline and mixer. Meters show recent post-gain sample peaks during playback. They do not affect WAV export.
+Clips use the desktop track color. Waveforms are tinted by their low, middle and high frequencies. Meters show recent post-gain sample peaks during playback. They do not affect WAV export.
 
 ## Step sampler
 

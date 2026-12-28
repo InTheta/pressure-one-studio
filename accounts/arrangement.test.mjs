@@ -139,9 +139,13 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
   await page.click("#redoClip");
   await page.click("#delete");
   await page.click("#save");
-  await page.waitForSelector("#open:enabled");
+  await page.waitForSelector("#desk:enabled");
   assert.equal(saved.tracks[0].clips.length, 2);
-  await page.click("#open");
+  // Reopen the saved tab from a new mix.
+  await page.click("#fresh");
+  await page.waitForSelector("#desk:enabled");
+  await page.locator("#tabs button").getByText(saved.name, { exact: true }).last().click();
+  await page.waitForSelector("#tracks article");
   await page.waitForSelector("#editor");
   await page.waitForSelector("#desk:enabled");
   assert.equal(await page.locator("#clipList option").count(), 2);
