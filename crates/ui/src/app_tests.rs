@@ -4809,13 +4809,13 @@ fn studio_workspaces_navigate_and_change_main() {
     crate::kit::theme::install(&h.ctx);
     h.run();
     for (page, content) in
-        [("Generation", "Load latest MCP draft"), ("Agents", "Allow this task"), ("Mastering", "Stereo width")]
+        [("Generation", "Load latest MCP draft"), ("Agents", "Allow this task"), ("Mastering", "Utility")]
     {
         h.get_by_label(page).click();
         h.run();
         assert!(h.query_by_label(content).is_some(), "{page}");
     }
-    h.get_by_label("Stereo width").click();
+    h.get_by_label("Utility").click();
     h.run();
     assert_eq!(h.state().session().unwrap().project().main_channel().unwrap().devices.len(), 1);
     h.get_by_label("On").click();

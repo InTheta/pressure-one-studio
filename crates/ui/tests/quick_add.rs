@@ -560,7 +560,7 @@ fn pressure_studio_switches_sources_and_inserts_on_main() {
     assert!(h.query_by_label("Load latest MCP draft").is_some());
     h.get_by_label("Master").click();
     h.run();
-    h.get_by_label("Stereo width").click();
+    h.get_by_label("Utility").click();
     h.run();
     let main = h.state().session().unwrap().project().main_channel().unwrap();
     assert_eq!(main.devices.len(), 1);
