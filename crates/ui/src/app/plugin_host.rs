@@ -322,6 +322,7 @@ impl App {
     pub(super) fn over_the_window(&self) -> bool {
         (self.settings_open && !self.page.window)
             || (!self.audio_preparation_hidden && self.session().is_some_and(Session::audio_preparing))
+            || self.separation.open
             || self.about_open
             || self.theme_import.is_some()
             || self.updates.open

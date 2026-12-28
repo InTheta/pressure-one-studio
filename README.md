@@ -8,8 +8,14 @@
 <p align="center">
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
-  <a href="https://intheta.github.io/suhina-daw/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
+  <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
+
+[![Pressure Night arrangement with four color-coded tracks, grouped transport and two returns](assets/pressure-one/night-arrangement.png)](https://www.pressureone.app/#editor)
+
+**Source preview** · [Explore six native screenshots](https://www.pressureone.app/#editor). These screens use sample projects and simulated provider states. The downloadable Windows beta 2 predates this interface.
+
+### Watch the original session
 
 [![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
 
@@ -19,42 +25,176 @@
 
 The video records the first Windows beta, then named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
 
+### Watch the other sessions
+
+[Play all three demos](https://www.pressureone.app/#sessions) in your browser. The two shorter films replay edits with rendered audio and a command timeline.
+
+| Session | Length | Listen for |
+| --- | --- | --- |
+| [Bring It](https://www.pressureone.app/#bring-it) | 1:04 | The bass pickup before the downbeat, then a vocal break and the return of the drums. |
+| [Orbit](https://www.pressureone.app/#orbit) | 0:49 | The drum fill just before the cut, and how the groove returns without losing the pickup. |
+
 ## Try it in two minutes
 
 1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
-2. Choose **2 min demo** to open *Night Signal* offline. No provider account, plug-in purchase or audio upload is needed.
+2. In the beta 2 ZIP, choose **2 min demo**. In the current source build, use **Help → Open Night Signal demo**. This opens six offline stems in a new tab. No account or upload is needed.
 3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
+## Pressure One and Ableton Live 12 Standard
+
+Both support launching clips and arranging on a timeline. [Live](https://www.ableton.com/en/live-manual/12/live-concepts/) edits its native Sets. Pressure One imports supported parts of a Set and saves a separate project. Render tracks that depend on Live devices before moving them. Pressure One also exposes agent controls through MCP.
+
+| Task | Pressure One source build | Live 12 Standard |
+| --- | --- | --- |
+| Built-in assistant | Choose Codex, Claude Code or OpenRouter and approve each task | No built-in editing assistant identified. [Ableton Knowledge](https://claude.com/connectors/ableton-knowledge) searches product documentation |
+| External AI control | Attach an MCP client to the editor’s built-in server | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
+| Add Suno audio | Connect Codex to Suno, then import available audio and stems | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) uploads the project to Suno and places generated clips in Live 12+ on Mac only, with Premier and credits |
+| Find Splice samples | Browse locally synced WAVs | [Integrated catalog and Search with Sound](https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ) from Live 12.3 |
+| Separate stems | Frequency split or a compatible user-supplied ONNX model | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
+
+**Preview before importing (source build).** In the Suno browser choose Play on one of your own songs. A cached copy plays locally. Otherwise the worker requests an already unlocked MP3, validates it and caches it before playback. Locked songs stay locked. This is a download, so allow time for the first play. In Splice, point the browser at your synced samples folder to preview or drag files into a project. No Splice subscription catalogue is bundled.
+
+The Windows beta 2 download does not include the Splice folder browser or either stem separation option. [Compare the same tasks with Splice Create (beta) and Suno Studio 2.1](https://www.pressureone.app/#compare). The Windows Live listener check in Pressure One does not control Live.
+
+| Windows benchmark | Pressure One | Ableton Live 12 Standard |
+| --- | --- | --- |
+| Main executable, decimal MB | 93.04 (beta 2) | 151.39 (12.4.17) |
+| Import a Live Set and export 11 seconds of WAV | 3.60 s median (beta 2 CLI) | No matched timing |
+
+One Windows 11 Pro workstation, i9-10900K, 128 GiB RAM. One file-size reading per application excludes companion programs and libraries. The beta 2 export test used one warm-up and five fresh processes (2.69–6.91 s). Each produced identical 48 kHz stereo float32 WAV bytes. Background load varied. [Full comparison and test limits](https://www.pressureone.app/#bench). No comparative speed, memory or latency result.
+
+## Mix, master and split stems
+
+These effects are built in. Use them on any track or on Main, automate them, or ask your agent to set them up. **Beta 2** marks what is in the Windows download. **Source** means you need the current source build.
+
+| Effect | Use it to | Build |
+| --- | --- | --- |
+| [EQ](docs/spec/eq.md) | Shape up to 24 bands. Dynamic bands follow level, and Spectral bands turn down only the frequencies that stick out. Place bands on left, right, mid or side | Beta 2 |
+| [Compressor](docs/spec/compressor.md) | Control peaks, or key it from a kick to make room in the bass | Beta 2 |
+| [Multiband](docs/spec/multiband.md) | Hold peaks and lift quiet parts separately in the lows, mids and highs | Beta 2 |
+| [Saturator](docs/spec/saturator.md) | Add color with eight drive curves | Beta 2 |
+| [Limiter](devices/limiter/src/lib.rs) | Hold sample peaks under a ceiling | Beta 2 |
+| [True Peak Maximizer](docs/spec/mastering-dsp.md) | Set a final ceiling that also checks between samples | Source |
+| [Stereo Imager](docs/spec/mastering-dsp.md) | Set width in three bands and fold the lows to mono | Source |
+| [Bass Control, De-Esser, Stereo Gate and Transient Shaper](devices/master-tools/README.md) | Steady the lows, soften S sounds, quiet the gaps and sharpen drums | Source |
+| [Six-Band Dynamics](devices/six-band/README.md) | Choose a separate trigger range for each band and set up to 20 ms lookahead | Source |
+| [Match EQ, Clarity and Spectral Balance](devices/spectral-master/README.md) | Follow a reference, reduce low-mid buildup or move towards a target slope | Source |
+| [Exciter and Unlimiter](devices/harmonics/README.md) | Add saturation by band or bring out surviving attacks in a limited recording | Source |
+| [Vintage Compressor, EQ, Tape and Limiter](devices/vintage-master/README.md) | Shape release, overlapping boosts and cuts, tape colour and the final ceiling | Source |
+| [Stem EQ and Master Rebalance](devices/stem-eq/README.md) | Set the level and three EQ gains on each track during a local split | Source |
+
+**Work on the centre or the sides.** Stereo Gate, De-Esser, Bass Control and Transient Shaper have a Channels selector. Try De-Esser in Mid to soften a centred vocal while preserving the side signal, or Bass Control in Side to steady wide lows. Stereo remains the default. [How the detector works](devices/master-tools/README.md)
+
+**Build a chain with the native Rust effects.** For a vocal that gets sharp only on loud words, put De-Esser on the vocal track. On Main, use Stereo Imager to narrow the low band, then place True Peak Maximizer last. Start with Character at zero and lower Threshold while listening to the kick. If it loses its attack, back off and compare at matched loudness. [See the signal path, tests and limits](docs/spec/mastering-dsp.md#building-a-native-master).
+
+**Try reference matching.** On a separate track, route a reference to Match EQ as a pre-fader sidechain and turn down the reference fader. Play both tracks together. Use Amount and Range to limit how much the five bands move. [Mastering workflow and limitations](docs/spec/mastering-dsp.md#working-with-the-new-inserts)
+
+**Try a master.** In Mastering, stage the built-in chain or ask Codex or Claude Code for a proposal. The agent sees measurements and settings, not your audio. Compare both versions at matched loudness, use the blind test, then apply the change as one undo step. [How the review works](docs/spec/pressure.md#review-a-mastering-proposal).
+
+### Split a recording into stems
+
+*Source build only.* Turn one audio clip into aligned **Drums**, **Bass**, **Other** and **Vocals** tracks. Separation runs on your processor, so the audio stays on your computer.
+
+1. Download the [supported HTDemucs file](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx) (166 MB). The publisher lists MIT terms, so read them first. No model ships with Pressure One.
+2. Install it once under **Options → Separation models…**
+3. Stop playback, right-click an audio clip in the arrangement and choose **Separate stems…** One undo takes it back.
+
+Clips can be up to 30 minutes long. Separation can take several times the length of the clip, and parts may bleed into each other. We tested the model with synthetic audio and have not rated its sound on real songs. Without a model, the built-in splitter makes Low, Mid and High bands, not instruments. [Full guide](docs/spec/stem-separation.md#htdemucs-four-stem-quick-start).
+
+### The same jobs in Ozone and FabFilter
+
+[All 20 Ozone 12 modules and 14 FabFilter products](docs/spec/mastering-dsp.md#coverage-and-next-tests) are mapped to native workflows and missing controls. For example, the source build can use a kick to duck only the sides of the bass band. [Set up the route](docs/spec/multiband.md#duck-bass-from-a-kick).
+
+This compares documented features, not sound quality. The Pressure One column describes the source build.
+
+| Job | Pressure One | iZotope Ozone 12 | FabFilter |
+| --- | --- | --- | --- |
+| Tame a harsh resonance | Dynamic and Spectral EQ. Match EQ follows a routed reference across five broad bands in source | [Dynamic EQ](https://docs.izotope.com/ozone12/en/dynamic-eq.html), [Stabilizer](https://docs.izotope.com/ozone12/en/stabilizer.html) and [Match EQ](https://docs.izotope.com/ozone12/en/match-eq.html) | [Pro-Q 4](https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in) with dynamic and spectral bands, plus EQ Match |
+| Compress by frequency | [Three bands with Mid/Side gain](docs/spec/multiband.md#duck-bass-from-a-kick) or [six with free detector ranges and lookahead](devices/six-band/README.md) in source. No linear phase | [Dynamics](https://docs.izotope.com/ozone12/en/dynamics.html), up to four bands | [Pro-MB](https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in), up to six bands with sidechain and linear phase |
+| Adjust width | Three bands and Bass Mono. No live meter | [Imager](https://docs.izotope.com/ozone12/en/imager.html), up to four bands | No dedicated imager listed. Pro-Q 4 can EQ the sides |
+| Limit the final level | One true peak method with soft clipping | [Maximizer](https://docs.izotope.com/ozone12/en/maximizer.html) with several IRC modes and a LUFS target | [Pro-L 2](https://www.fabfilter.com/products/pro-l-2-limiter-plug-in) with eight algorithms, loudness metering and dithering |
+| Get a starting point | Built-in chain, or a Codex or Claude Code proposal | [Master Assistant](https://docs.izotope.com/ozone12/en/master-assistant.html) with genre and custom targets | Presets in each plug-in |
+| Work on parts of a stereo file | Editable tracks with optional Stem EQ and level controls from a model you install | [Stem EQ](https://docs.izotope.com/ozone12/en/stem-eq.html) inside the stereo mix, [Advanced edition only](https://izotope.com/products/ozone-advanced) | No stem separation listed |
+| Use it in another DAW | No | Yes | Yes |
+
+You can also load compatible Ozone or FabFilter plug-ins beside the built-in effects if you own them. We have not certified individual plug-ins. [See the full comparison](https://www.pressureone.app/#tools), including de-essing and reference checks. Checked 27 December 2026 against the linked pages. Pressure One is not affiliated with iZotope or FabFilter.
+
+### More to play with
+
+- **[Sample map](docs/spec/sample-map.md).** See your library arranged by sound. Point to listen, then find 16 more like it. *Beta 2*
+- **[Take lanes](docs/spec/recording.md).** Loop a part, keep every pass and build one take from the best phrases. *Beta 2*
+- **[Drum kits](docs/spec/drum-kit.md) and [Sampler](docs/spec/sampler.md).** Use 128 pads with their own effects and choke groups, slice a loop or play it as grains. *Beta 2*
+- **[Guitar amps and cabs](docs/spec/nam-amp-and-cab.md).** Start with the included NAM models or load your own captures. *Beta 2*
+- **[FM Synth](docs/spec/fm-synth.md).** Load DX7 `.syx` voices and shape them with six operators. *Beta 2*
+- **[Violin, viola, cello and double bass](docs/spec/violin.md).** Play with vibrato, mutes, harmonics and pizzicato. *Source*
+- **[LFO](docs/spec/lfo.md).** Move up to eight controls on a track, including those of a hosted plug-in. *Source*
+
 ## Why Pressure One
+**Keep the session editable.** Ask an agent to cut a vocal or automate a filter. Inspect the resulting clips and envelopes, adjust them by hand or undo the change. You control the scope of each task.
 
-- **Pure Rust real-time engine.** Zero-allocation audio callback, lock-free graph swaps, one render path for live playback and offline WAV export, and native Windows WASAPI and ASIO support.
-- **Sandboxed out-of-process plug-in host.** CLAP, VST3 and VST2 plug-ins run in an isolated host process over shared-memory IPC, so a crashing plug-in never takes down your session.
-- **AI Agents & External MCP Bridge.** Bring Codex, Claude Code, OpenRouter, T3 Code or another MCP client with scoped approval. Newly built in source for the next beta: model presets, custom model IDs and reasoning effort (`low`/`medium`/`high`), a dedicated External MCP view with one-click Copy MCP config, per-song Idea Threads and a voice dictation focus helper.
-- **Timing, Key & Warp.** Check drum and bass attacks before cutting, align stems cleanly to the bar, and time-stretch audio in real time along warp markers and tempo changes. Newly built in source: pure-Rust Key + 24-key Camelot detection (`clip.beatGrid`) with tempo octave disambiguation.
-- **Mastering & Release Pack Delivery Preflight.** Built-in EQ → Utility → Multiband → Limiter chain with LUFS-matched A/B playback and sample-accurate delay compensation, while exported masters keep full level. Newly built in source: zero-allocation Rust `MultibandImager` and 4× oversampled `TruePeakMaximizer` DSP blocks, plus Release Pack Delivery Preflight (Streaming −14 LUFS, Apple −16 LUFS and Club −9 LUFS checks with true-peak and channel validation).
-- **Open stems & local sources (GPL-3.0-or-later).** Edit and render locally with no cloud lock-in. Open `.als`, `.flp` and `.dawproject` files, load Suno stems or `.stem.mp4`, and build custom `.sd` devices with the Rust Device SDK. Newly built in source: local Splice folder quick-connect, native 3-band split (`separation.splitBands`) and a pure-Rust `tract-onnx` local model registry (`separation.addModel`) for user-supplied GPL-compatible ONNX models with SHA-256 verification and zero bundled non-commercial weights.
-- **Themes.** Ships with `Suhina Studio` and CSS `.theme.suhina` support, plus an opt-in VS Code-inspired `Pressure Night` dark theme (`oklab` mixes, WCAG-tested contrast) newly built in source.
+**Work locally.** Record audio, load stems or import a project. The Rust engine handles playback and offline export. CLAP, VST3 and VST2 plug-ins run in a separate host process. You can save and export without a Pressure One login.
 
-**Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). Pressure One includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
+**Compare what changed.** Switch between loudness-matched renders in Mastering. The preview level adjustment leaves the exported master at its original level.
+
+**Measured on Windows x64:** the 94.23-second built-in demo rendered offline in **2.20 s** at the median, **42.91× real-time** (range 2.00–4.00 s, N=5, all 5 WAVs byte-identical). A fresh `suhina-cli --help` took **102.32 ms** at the median (range 77.87–186.37 ms, N=5). The measured beta 2 build includes **20 built-in Rust devices** and a Device SDK for data-only `.sd` files.
 
 *Scope: Windows 11 Pro, Intel Core i9-10900K, beta 2 `suhina-cli.exe`, 48-bar demo at 48 kHz stereo float32, 26 December 2026. One warm-up run excluded per test, background load not controlled. Offline throughput only, with no audio hardware or driver latency claim.*
 
-### On the roadmap
+### What you can try in the source build
 
-Items noted as *built in source* above are merged on the `pressure` branch for the next Windows beta package. Planned work beyond the current source branch:
+The [development build](https://github.com/InTheta/suhina-daw/pull/32) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
-- **SoundCloud drafts** — Sign in with OAuth and export a draft directly from a session.
-- **macOS & Linux installers** — Signed native packages alongside the Windows x64 release.
-- **Native neural stem UI** — In-app model manager and stem-split workflow on top of the local `tract-onnx` registry.
-- **Main RGB waveform polish** — Frequency-colored Main and arrangement waveform rendering.
+- **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
+- **[Pressure One Mobile](https://mobile.pressureone.app/) (live beta).** Use an email code to get started. Google sign-in is limited to test accounts. [Mobile guide](accounts/MOBILE.md). Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Phones start with a player and an expandable mixer. Tablets show both side by side. Try a level balance, undo it or save a separate cloud copy. Import up to eight files, including downloaded Suno MP3s and licensed Splice WAVs. The mixer supports 16-bit and 24-bit PCM WAV and MPEG-1 Layer III at 44.1 or 48 kHz, with 10 MiB and six minutes of combined audio per mix. Direct provider browsing remains a desktop workflow. Native desktop sessions, plug-ins and automation stay on desktop.
+- **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
+- **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
+- **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the sliders in the Windows title bar or press `Ctrl+,`.
+- **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
+- **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for reverse swells, throws and flutter. Leave headroom for its wet signal.
+- **Playback review.** After stopping, review sustained renderer load, missed plug-in deadlines and peaks. The assistant suggests next steps without changing tracks. For a recorded set, choose a marker and preview a phrase before splitting it or preparing a scoped request.
+- **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
+- **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source build has 45 built-in devices, up from 20 in beta 2. New effects include a resonant [Vintage Filter](devices/vintage-filter/src/lib.rs) and the [mastering tools above](#mix-master-and-split-stems).
+- **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
+- **Four-stem separation.** [Install a model once](#split-a-recording-into-stems), then split a clip into drums, bass, other and vocals on your own computer.
+- **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
+- **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
+
+### Connecting other music tools
+
+You can open, edit and export local projects without a Pressure One account. Export remains free offline. The [optional email account](accounts/README.md) is in source and awaits service activation. Connected services still use their own sign-in.
+
+- [Splice](pressure-runtime/splice.md) — In the source build, open **Browser → Splice** to search, preview and drag downloaded samples into a project. It looks in the usual places on Windows, macOS and Linux, or you choose the folder, and it lists what to install. Catalogue search, downloads and licensing stay in Splice.
+- [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.
+
+### Next on the roadmap
+
+1. **Mastering devices.** Qualify the new inserts against independent meters, check delay compensation on real sessions and measure CPU use across buffer sizes.
+2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
+3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets before wider rollout. Desktop export stays free offline.
+4. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
+
+## Writing and Suno capabilities
+
+In **Create**, switch between Simple and Advanced to edit lyrics, styles and influence. **Visuals** uses the provider catalog for image and video settings. Review the draft and approve the price separately. Live generation still needs verification.
+
+Use the [Pressure writing skill](skills/pressure-writing/SKILL.md) for original lyric and style drafts. The worker supports Codex, Claude Code and OpenRouter, including custom OpenRouter model IDs. Review the brief before sending it. Text generation uses the selected writing provider and does not create a Suno song.
+
+The [Suno capability matrix](pressure-runtime/suno-capabilities.md) distinguishes supported worker operations from controls available in the editor. An existing song can supply analysis and answers to specific questions. Sounds can generate short loops with tempo and key guidance on eligible plans. This does not reproduce Studio’s timeline-aware single-stem generation.
 
 ## From Suno to an editable arrangement
 
-Open **Generation** and search your Suno library in the side browser. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
+In the source build, open **Create** and choose **Suno** in the browser to find an existing take. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
 
-![Pressure's native Suno browser listing the Sunshine Motel stems alongside the Codex command feed](assets/pressure-one/suno.png)
+![Create with a song draft, style controls and the clip launcher](assets/pressure-one/night-create.png)
+
+**Working with local samples?** Press `Ctrl+Alt+B` to switch views. Wave shows audio shapes and MIDI notes. Image uses embedded or folder artwork when available.
+
+<p>
+  <a href="assets/pressure-one/night-wave.png"><img src="assets/pressure-one/night-wave.png" width="31%" alt="Wave view with drum transients and a MIDI note preview"></a>
+  <a href="assets/pressure-one/night-artwork.png"><img src="assets/pressure-one/night-artwork.png" width="53%" alt="Image view with local cover art and fallback previews"></a>
+</p>
 
 For *Sunshine Motel*, we used an existing Suno export and verified all 12 WAVs against Take 1 in the original ZIP. The agent removed the stereo guide before loading the stems. The video uses no new generation or paid split. Online generation, stem access and downloads depend on your provider account and may use credits.
 
@@ -81,7 +221,9 @@ Pressure exposes the open session through the **Model Context Protocol (MCP)**. 
 
 **Inside Pressure**, enable agent access in Settings and open **Agents**. Choose Codex, Claude Code or OpenRouter. Read what the task will share, approve the scope and review the result. Codex and Claude Code need their own installed, signed-in clients. OpenRouter requires a key. Local analysis and sharing audio are separate choices.
 
-<img src="assets/pressure-one/agents.png" alt="Native Agents panel showing Codex connected to Sunshine Motel, the task input and the Allow this task control" width="720">
+![Agents with a bass-level request, approval controls, track levels and mix review](assets/pressure-one/night-agents.png)
+
+*Native UI preview with simulated provider status. In your own session, right-click a track or clip to focus a request before granting access.*
 
 **From an external MCP client**, register the bundled CLI as a stdio server. Use the absolute path where you extracted the beta. For clients that accept JSON, an example is below.
 
@@ -108,7 +250,9 @@ The client can use `command_list` to discover supported commands and `command_ru
 
 The *Sunshine Motel* chain uses the built-in **EQ → Utility → Multiband → Limiter**. It keeps the low end mono below 115 Hz and widens the rest. You can also load compatible plug-ins such as Ozone if you own and install them separately.
 
-![Mastering workspace comparing the two rendered WAV files with matched playback enabled](assets/pressure-one/master.png)
+![Mastering with the signal chain, multiband controls and meter validation](assets/pressure-one/night-master.png)
+
+The screenshot shows a sample project. The measurements below come from the original *Sunshine Motel* renders.
 
 | Full render | Integrated loudness | True peak |
 | --- | ---: | ---: |
@@ -121,7 +265,7 @@ The master was **6.33 dB louder**. Pressure turned it down for playback and comp
 
 ## Build the fork
 
-Use this repository’s **pressure** branch and the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
+For the source-build features above, use the **feature/pressure-roadmap** branch until [PR #32](https://github.com/InTheta/suhina-daw/pull/32) merges into **pressure**. Install the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
 
 ```sh
 cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
@@ -245,10 +389,11 @@ What comes next, and in what order: [`ROADMAP.md`](ROADMAP.md) and
   take lanes and comping for recorded audio; real-time time-stretching that follows warp markers and
   the song's tempo.
 - **Instruments and effects.** FM Synth (six operators, reads DX7 voices), Subtractive (two
-  oscillators, sub oscillator, 24 dB low-pass, two LFOs, envelopes, modulation matrix and MPE), Sampler (sample, slice
+  oscillators, sub oscillator, 24 dB low-pass, two LFOs, envelopes, modulation matrix and MPE), Violin, Viola, Cello and Double Bass (bowed-string instruments powered by the vendored Spectral FFT engine, with always-on simple four-voice polyphony, sounding point, bow noise, vibrato, articulation, harmonics, mute, expression and room/finish), Sampler (sample, slice
   and grain playback), EQ, Compressor, Multiband, Limiter, Delay, Reverb, Saturator, Overdrive,
-  Vinyl Distortion, DJ EQ, Auto Pan, Utility, NAM Amp Modeler, NAM Cab Loader and the Pitch MIDI
-  effect. Every change to a control is one undo step, and automation can take it over.
+  Vinyl Distortion, DJ EQ, Auto Pan, Utility, LFO with up to eight parameter mappings, NAM Amp
+  Modeler, NAM Cab Loader and the Pitch MIDI effect. Every change to a control is one undo step,
+  and automation can take it over.
 - **Plug-ins.** CLAP, VST3 and VST2 instruments and effects run in a plug-in host process of their
   own: a plug-in that crashes or hangs never takes the project down. Experimental ARA support.
 - **Sample map.** Your sample library laid out by sound, as a cloud or a grid: similar sounds

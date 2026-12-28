@@ -4,16 +4,19 @@
 use super::{BrowserItem, Duration, Receiver, Session, Ui, Value, channel, json, review, song_file};
 use crate::kit::{
     controls::{HEIGHT, button, button_if, check_box, choice, choice_word},
-    element::BUTTON,
+    element::{BUTTON, Checked, LABEL},
     table::middle_cut,
     theme, widgets,
-    widgets::text_input,
+    widgets::{text_area, text_input},
 };
 use std::{collections::BTreeMap, path::PathBuf, time::SystemTime};
 
+mod context;
 mod jobs;
 mod takes;
 mod waves;
+pub(in crate::app) use context::Context;
+pub(super) use takes::Checklist;
 use takes::{Take, TakeFile};
 
 type TakeImport = (Vec<BrowserItem>, Vec<(u64, SystemTime)>);
@@ -42,13 +45,23 @@ pub(super) enum Action {
     Search,
     Link,
     Dictate,
+    Send,
+    Cancel,
+    NewIdea,
+    Rename,
+    CheckMcp,
+    Connection,
+    Scope,
+    Measure,
+    Focus,
+    ClearFocus,
 }
 
 impl Action {
     pub(super) const WIDTH: f32 = 30.;
 
-    pub(super) fn draw(self, ui: &mut Ui, enabled: bool) -> egui::Response {
-        let (label, hint) = match self {
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
             Self::Add => ("Add to arrangement", "Add to arrangement, one new track per file, warp off"),
             Self::Refresh => ("Refresh", "Refresh local takes"),
             Self::RefreshProvider => ("Refresh provider status", "Refresh provider status"),
@@ -56,14 +69,59 @@ impl Action {
             Self::Search => ("Search", "Search Suno songs"),
             Self::Link => ("Link file", "Show or hide the local audio file path"),
             Self::Dictate => ("Dictate prompt", "Focus prompt for Windows voice typing (Win+H) or dictation"),
-        };
-        let id = ui.scope_id().with(("source-action", label));
+            Self::Send => ("Send request", "Send request"),
+            Self::Cancel => ("Cancel task", "Stop future edits. Completed edits stay."),
+            Self::NewIdea => {
+                ("New idea", "Start another prompt thread for this project. Threads last until the project closes.")
+            }
+            Self::Rename => ("Rename thread", "Rename the open thread"),
+            Self::CheckMcp => (
+                "Check local MCP",
+                "Check local MCP. Reads this tab and local takes once, with no provider call or edits.",
+            ),
+            Self::Connection => ("Connection details", "Show or hide the editor's connection details"),
+            Self::Scope => ("Task scope and data", "Show or hide what is shared and what a task may change"),
+            Self::Focus => ("Focus on selection", "Limit the next task to what is selected"),
+            Self::ClearFocus => ("Remove focus", "Remove the focus and work on the whole project"),
+            Self::Measure => ("Measure again", "Discard these readings and measure again"),
+        }
+    }
+
+    pub(super) fn draw(self, ui: &mut Ui, enabled: bool) -> egui::Response {
+        let (label, hint) = self.words();
+        self.paint(ui, enabled, false, (label, hint))
+    }
+
+    /// [`Self::draw`] with a name that says who it is for ("Run with Codex").
+    pub(super) fn draw_named(self, ui: &mut Ui, enabled: bool, label: &str, hint: &str) -> egui::Response {
+        self.paint(ui, enabled, false, (label, hint))
+    }
+
+    /// A button that shows and hides details, selected for a reader while they are `open`.
+    pub(super) fn draw_toggle(self, ui: &mut Ui, open: bool) -> egui::Response {
+        let (label, hint) = self.words();
+        let response = self.paint(ui, true, open, (label, hint));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, label));
+        response
+    }
+
+    fn paint(self, ui: &mut Ui, enabled: bool, open: bool, (label, hint): (&str, &str)) -> egui::Response {
+        // Its own words, not `label`: the button keeps the keys when the provider in its name changes.
+        let id = ui.scope_id().with(("source-action", self.words().0));
         let (_, rect) = ui.allocate_space(egui::vec2(Self::WIDTH, 26.));
         let cell = widgets::cell(ui, rect, enabled);
         let response = widgets::button_area(&cell, rect, id, label);
-        let el = BUTTON.attribute("kind", "push").response(&response).enter();
         let painter = cell.painter();
-        let ink = widgets::hover_face(&cell, painter, rect, &el, &response, false, 4.);
+        // Only a request that can go out stands forward.
+        let primary = matches!(self, Self::Send) && cell.is_enabled();
+        let mut el = None;
+        let ink = if primary {
+            widgets::push_face(&cell, painter, rect, &response, ("", widgets::Push::Primary), None);
+            LABEL.attribute("kind", "inverse").look().color()
+        } else {
+            let el = el.insert(BUTTON.attribute("kind", "push").response(&response).attr(Checked, open).enter());
+            widgets::hover_face(&cell, painter, rect, el, &response, open, 4.)
+        };
         let stroke = egui::Stroke::new(1.6, ink);
         let point = |x, y| rect.center() + egui::vec2(x, y);
         let line = |x, y, u, v| {
@@ -77,11 +135,11 @@ impl Action {
                 line(1., 3., 8., 3.);
                 line(4.5, -0.5, 4.5, 6.5);
             }
-            Self::ClearDraft => {
+            Self::ClearDraft | Self::ClearFocus => {
                 line(-5., -5., 5., 5.);
                 line(-5., 5., 5., -5.);
             }
-            Self::Refresh | Self::RefreshProvider => {
+            Self::Refresh | Self::RefreshProvider | Self::Measure => {
                 let arc = (0..=24)
                     .map(|i| {
                         let angle = i as f32 * 0.22;
@@ -116,11 +174,91 @@ impl Action {
                 line(0., 4., 0., 7.);
                 line(-3., 7., 3., 7.);
             }
+            Self::Send => {
+                line(0., 6., 0., -5.);
+                painter.add(egui::Shape::line(vec![point(-4.5, -1.), point(0., -5.5), point(4.5, -1.)], stroke));
+            }
+            Self::Cancel => {
+                // Ringed, so it is not read as the transport's stop.
+                painter.circle_stroke(rect.center(), 7., stroke);
+                painter.rect_filled(egui::Rect::from_center_size(rect.center(), egui::vec2(5., 5.)), 0.5, ink);
+            }
+            Self::NewIdea => {
+                line(-5., 0., 5., 0.);
+                line(0., -5., 0., 5.);
+            }
+            Self::Rename => {
+                let outline = [(-5.5, 5.5), (-4.5, 1.5), (3., -6.), (6., -3.), (-1.5, 4.5)];
+                painter.add(egui::Shape::closed_line(outline.map(|(x, y)| point(x, y)).to_vec(), stroke));
+            }
+            Self::CheckMcp => {
+                let pulse = [(-7.5, 0.), (-3.5, 0.), (-1., -5.5), (2., 5.5), (4., 0.), (7.5, 0.)];
+                painter.add(egui::Shape::line(pulse.map(|(x, y)| point(x, y)).to_vec(), stroke));
+            }
+            Self::Focus => {
+                painter.circle_stroke(rect.center(), 5., stroke);
+                for (x, y) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+                    line(3. * x, 3. * y, 7.5 * x, 7.5 * y);
+                }
+            }
+            Self::Connection => widgets::chevron(painter, rect.center(), open, ink),
+            Self::Scope => {
+                painter.circle_stroke(rect.center(), 6.5, stroke);
+                painter.circle_filled(point(0., -3.), 1., ink);
+                line(0., -0.5, 0., 3.5);
+            }
         }
         drop(el);
         show_focus(ui, &response);
         response.on_hover_text(hint)
     }
+}
+
+/// A workspace's switch as an icon, named `name` and selected while `on`.
+pub(super) fn page_icon(ui: &mut Ui, name: &str, on: bool) -> egui::Response {
+    let (_, rect) = ui.allocate_space(egui::vec2(34., 26.));
+    let response = ui.interact(rect, ui.scope_id().with(("workspace", name)), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+    let el = BUTTON.attribute("kind", "entry").attr(Checked, on).response(&response).enter();
+    let painter = ui.painter();
+    let ink = widgets::hover_face(ui, painter, rect, &el, &response, on, 7.);
+    let stroke = egui::Stroke::new(1.6, ink);
+    let point = |x, y| rect.center() + egui::vec2(x, y);
+    let bar = |x: f32, y: f32, w: f32| {
+        painter.rect_filled(egui::Rect::from_min_size(point(x, y), egui::vec2(w, 3.)), 1., ink);
+    };
+    match name {
+        // Clips on their tracks.
+        "Arrangement" => {
+            bar(-8., -6., 8.);
+            bar(-3., -1.5, 11.);
+            bar(-8., 3., 6.);
+            bar(1., 3., 5.);
+        }
+        // A spark.
+        "Generation" => {
+            let star = (0..8).map(|i| {
+                let angle = i as f32 * std::f32::consts::FRAC_PI_4 - std::f32::consts::FRAC_PI_2;
+                let radius = if i % 2 == 0 { 7.5 } else { 2.6 };
+                point(radius * angle.cos(), radius * angle.sin())
+            });
+            painter.add(egui::Shape::closed_line(star.collect(), stroke));
+        }
+        // A speech bubble.
+        "Agents" => {
+            let bubble = [(-7., -6.), (7., -6.), (7., 3.), (0., 3.), (-3.5, 6.5), (-3.5, 3.), (-7., 3.)];
+            painter.add(egui::Shape::closed_line(bubble.map(|(x, y)| point(x, y)).to_vec(), stroke));
+        }
+        // Faders.
+        _ => {
+            for (x, y) in [(-6., 2.), (0., -3.), (6., 0.)] {
+                painter.line_segment([point(x, -7.), point(x, 7.)], egui::Stroke::new(1.2, ink));
+                painter.rect_filled(egui::Rect::from_center_size(point(x, y), egui::vec2(5., 3.5)), 1., ink);
+            }
+        }
+    }
+    drop(el);
+    response
 }
 
 #[derive(Default, Copy, Clone, PartialEq, Eq)]
@@ -157,6 +295,9 @@ pub(in crate::app) struct Studio {
     takes: BTreeMap<Take, Vec<TakeFile>>,
     active: Take,
     jobs: jobs::Jobs,
+    pub(super) reveal_brief: bool,
+    /// What the open project says about its music, read again each frame.
+    pub(super) context: Option<Context>,
     prompt: String,
     confirmed: bool,
     pending: Option<Receiver<Result<Value, String>>>,
@@ -297,26 +438,63 @@ impl Studio {
     }
     pub(super) fn builtins(&mut self, ui: &mut Ui, track: u32) {
         ui.strong("Add a built-in effect");
-        ui.vertical(|ui| {
-            for (name, id, help) in [
-                ("EQ", "eq", "Shape tone by frequency"),
-                ("Stereo width", "utility", "Adjust width and centre the bass"),
-                ("Multiband", "multiband", "Control dynamics by band"),
-                ("Limiter", "limiter", "Catch peaks at the end of the chain"),
-            ] {
-                let add = ui
-                    .horizontal_wrapped(|ui| {
-                        let b = button(ui, name);
-                        show_focus(ui, &b);
-                        ui.small(help);
-                        b.clicked()
-                    })
-                    .inner;
-                if add {
-                    self.insert = Some(("device.add", json!({"track":track,"id":id})));
+        for (section, ids) in [
+            ("Tone", &["eq", "stem-eq", "match-eq", "clarity", "spectral-balance"][..]),
+            (
+                "Dynamics",
+                &[
+                    "compressor",
+                    "multiband",
+                    "six-band",
+                    "de-esser",
+                    "bass-control",
+                    "transient-shaper",
+                    "gate",
+                    "unlimiter",
+                ][..],
+            ),
+            ("Colour", &["exciter", "vintage-filter", "vintage-compressor", "vintage-eq", "vintage-tape"][..]),
+            ("Width & output", &["utility", "imager", "limiter", "maximizer", "vintage-limiter"][..]),
+        ] {
+            ui.small(section);
+            ui.horizontal_wrapped(|ui| {
+                for &id in ids {
+                    let Some(info) = suhina_device_registry::info(id) else { continue };
+                    let response = button(ui, &info.name);
+                    show_focus(ui, &response);
+                    if response.clicked() {
+                        self.insert = Some(("device.add", json!({"track":track,"id":id})));
+                    }
+                    response.on_hover_text(match id {
+                        "six-band" => {
+                            "Set each detector range, then route an optional sidechain. Lookahead adds delay."
+                        }
+                        "match-eq" => "Route a reference to the sidechain and play both together.",
+                        "stem-eq" => "Adjust one source after separation. On Main this affects the whole mix.",
+                        "clarity" => "Reduce low-mid buildup as the spectrum changes.",
+                        "spectral-balance" => "Move five broad bands toward a target slope.",
+                        "exciter" => "Add saturation independently to lows, mids and highs.",
+                        "unlimiter" => "Lift surviving attacks. Leave headroom for peaks.",
+                        "imager" => "Set width by band and centre low frequencies.",
+                        "utility" => "Adjust width and centre the bass.",
+                        "limiter" => "Catch sample peaks at the end of the chain.",
+                        "maximizer" => "Limit peaks with oversampled detection and lookahead.",
+                        "vintage-limiter" => "Limit the output with a coloured response.",
+                        "vintage-tape" => "Add tape saturation and memory.",
+                        "vintage-compressor" => "Compress with programme-dependent timing.",
+                        "vintage-eq" => "Combine overlapping boosts and cuts.",
+                        "vintage-filter" => "Sweep a resonant four-pole low-pass with drive.",
+                        "gate" => "Attenuate quiet passages with linked detection.",
+                        "transient-shaper" => "Balance attack and body.",
+                        "bass-control" => "Tame bass peaks below a crossover.",
+                        "de-esser" => "Soften sharp consonants in a frequency band.",
+                        "multiband" => "Apply dynamics and Mid/Side gain in three bands.",
+                        "compressor" => "Control dynamics with an optional sidechain.",
+                        _ => "Shape tone by frequency.",
+                    });
                 }
-            }
-        });
+            });
+        }
         ui.label(&self.notice);
         ui.separator();
     }
@@ -345,5 +523,37 @@ impl Studio {
                 ui.label("No matches. Check plug-in settings or clear the search.");
             }
         });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mastering_palette_routes_the_new_devices_to_the_chosen_track() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(440., 900.)).build_ui_state(
+        |ui, studio: &mut Studio| {
+            crate::kit::theme::install(ui.ctx());
+            studio.builtins(ui, 7);
+        },
+        Studio::default(),
+    );
+    h.run();
+    for id in [
+        "stem-eq",
+        "six-band",
+        "match-eq",
+        "clarity",
+        "spectral-balance",
+        "exciter",
+        "unlimiter",
+        "vintage-compressor",
+        "vintage-eq",
+        "vintage-limiter",
+        "vintage-tape",
+    ] {
+        let info = suhina_device_registry::info(id).unwrap();
+        h.get_by_label(&info.name).click();
+        h.run();
+        assert_eq!(h.state_mut().insert.take(), Some(("device.add", json!({"track":7,"id":id}))));
     }
 }

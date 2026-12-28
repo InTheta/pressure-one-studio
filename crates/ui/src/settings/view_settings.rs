@@ -37,11 +37,52 @@ impl WaveformColor {
 pub struct WaveformAppearance {
     pub mode: WaveformColor,
     pub custom: egui::Color32,
+    /// What clips colored by frequency are drawn on.
+    pub backing: RgbBacking,
+}
+
+/// What an Arrangement clip's frequency colors are drawn on (Settings › Arrangement › View › RGB
+/// waveform background).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RgbBacking {
+    /// The clip's own color on a compact lane, the dark plate on an expanded one.
+    #[default]
+    Auto,
+    /// The clip's own color.
+    Clip,
+    /// The dark plate.
+    Dark,
+}
+
+impl RgbBacking {
+    /// The height from which a clip counts as expanded: between the Small and the Medium track.
+    pub const EXPANDED: f32 = 52.0;
+
+    /// Whether a clip `height` points tall has the dark plate.
+    pub fn is_dark(self, height: f32) -> bool {
+        match self {
+            Self::Auto => height >= Self::EXPANDED,
+            Self::Clip => false,
+            Self::Dark => true,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Clip => "clip",
+            Self::Dark => "dark",
+        }
+    }
 }
 
 impl Default for WaveformAppearance {
     fn default() -> Self {
-        Self { mode: WaveformColor::Theme, custom: egui::Color32::from_rgb(232, 228, 221) }
+        Self {
+            mode: WaveformColor::Theme,
+            custom: egui::Color32::from_rgb(232, 228, 221),
+            backing: RgbBacking::default(),
+        }
     }
 }
 
@@ -112,6 +153,57 @@ impl DetailLayout {
             Self::Beside => "beside",
             Self::FullWidth => "full_width",
         }
+    }
+}
+
+/// How the browser shows its results (`docs/spec/browser.md` › Views).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BrowserView {
+    /// One line a row.
+    #[default]
+    List,
+    /// A picture, the name and what is known of the file.
+    Detail,
+    /// A picture, the name and the waveform.
+    Wave,
+    /// Tiles with the picture large.
+    Image,
+}
+
+impl BrowserView {
+    pub const ALL: [Self; 4] = [Self::List, Self::Detail, Self::Wave, Self::Image];
+
+    /// The name it shows under.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Detail => "Detail",
+            Self::Wave => "Wave",
+            Self::Image => "Image",
+        }
+    }
+
+    /// The view after this one, the first after the last.
+    pub fn next(self) -> Self {
+        match self {
+            Self::List => Self::Detail,
+            Self::Detail => Self::Wave,
+            Self::Wave => Self::Image,
+            Self::Image => Self::List,
+        }
+    }
+
+    fn param(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Detail => "detail",
+            Self::Wave => "wave",
+            Self::Image => "image",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|view| view.param() == value)
     }
 }
 
@@ -230,6 +322,9 @@ pub struct ViewSettings {
     /// Which buttons the Arrangement's track headers show.
     pub track_buttons: TrackButtons,
     pub waveform: WaveformAppearance,
+    /// Clips and waveforms are colored by frequency, over the color `waveform` gives (the
+    /// Arrangement's Toggle RGB clip waveforms button).
+    pub rgb_waveforms: bool,
     /// The audio editor's waveform in the theme's `clip-waveform` color; off, in the clip's
     /// color (its own, else its track's), as the Arrangement colors the clip.
     pub audio_editor_theme_waveform: bool,
@@ -345,6 +440,8 @@ pub struct ViewSettings {
     /// The browser shows Recent's kinds as chips over its list rather than as items indented
     /// under it in the sidebar (#711).
     pub recent_chips: bool,
+    /// How the browser shows its results.
+    pub browser_view: BrowserView,
     /// The Arrangement view leaves out the return tracks' rows (its "Hide returns" button).
     pub returns_hidden: bool,
     /// A new blank project gets the A and B return tracks (on by default); off, it starts with
@@ -394,6 +491,7 @@ impl Default for ViewSettings {
             track_sizes: super::track_sizes::TrackSizes::default(),
             track_buttons: TrackButtons::default(),
             waveform: WaveformAppearance::default(),
+            rgb_waveforms: false,
             audio_editor_theme_waveform: false,
             audio_editor_line_drag: false,
             automation: AutomationAppearance::default(),
@@ -440,6 +538,7 @@ impl Default for ViewSettings {
             fixed_track_color: false,
             new_clip_track_color: true,
             recent_chips: false,
+            browser_view: BrowserView::List,
             returns_hidden: false,
             new_returns: true,
             copy_wrapped: true,
@@ -467,7 +566,7 @@ impl ViewSettings {
     /// The lines this module adds to the settings file.
     pub fn to_text(&self) -> String {
         format!(
-            "device_list_scroll = {}\nsession_mixer_height = {}\nsession_strip_fader = {}\nsession_mixer_io = {}\nsession_mixer_io_restore = {}\ndetail_layout = {}\ndouble_click_clip = {}\nmenu_name_field = {}\nnotes_replace = {}\ncovered_notes = {}\ntime_select = {}\nstretch_alt_drag = {}\nrename_selected_clips = {}\nplay_from_selected_clip = {}\nnew_track_color = {}\nnew_clip_color = {}\nbrowser_recent = {}\narrangement_returns = {}\nnew_project_returns = {}\ncopy_names = {}\nalt_wheel = {}\nbrowser_folder_drop = {}\narrangement_toolbar = {}\nclip_drag = {}\nclip_grid = {}\nwaveform_zoom = {}\nautomation_click = {}\nautomation_group = {}\nautomation_top_lane = {}\n",
+            "device_list_scroll = {}\nsession_mixer_height = {}\nsession_strip_fader = {}\nsession_mixer_io = {}\nsession_mixer_io_restore = {}\ndetail_layout = {}\ndouble_click_clip = {}\nmenu_name_field = {}\nnotes_replace = {}\ncovered_notes = {}\ntime_select = {}\nstretch_alt_drag = {}\nrename_selected_clips = {}\nplay_from_selected_clip = {}\nnew_track_color = {}\nnew_clip_color = {}\nbrowser_recent = {}\nbrowser_view = {}\narrangement_returns = {}\nnew_project_returns = {}\ncopy_names = {}\nalt_wheel = {}\nbrowser_folder_drop = {}\narrangement_toolbar = {}\nclip_drag = {}\nclip_grid = {}\nwaveform_zoom = {}\nautomation_click = {}\nautomation_group = {}\nautomation_top_lane = {}\n",
             if self.device_list_vertical { "vertical" } else { "horizontal" },
             self.mixer_height,
             self.strip_fader,
@@ -485,6 +584,7 @@ impl ViewSettings {
             if self.fixed_track_color { "fixed" } else { "alternating" },
             if self.new_clip_track_color { "track" } else { "theme" },
             if self.recent_chips { "chips" } else { "indented" },
+            self.browser_view.param(),
             if self.returns_hidden { "hidden" } else { "shown" },
             if self.new_returns { "two" } else { "none" },
             self.copy_suffix(),
@@ -534,6 +634,8 @@ selection_custom_color = {}
                 "liquid_panel_strength = {}\nliquid_track_strength = {}\nliquid_clip_strength = {}\n",
                 self.liquid.panels, self.liquid.tracks, self.liquid.clips,
             )
+            + &format!("rgb_waveforms = {}\n", if self.rgb_waveforms { "on" } else { "off" })
+            + &format!("rgb_waveform_background = {}\n", self.waveform.backing.name())
             + &format!("replace_clip = {}\n", if self.replace_clip { "on" } else { "off" })
             + &format!("stack_in_piano_roll = {}\n", if self.stack_in_piano_roll { "on" } else { "off" })
             + &format!(
@@ -590,6 +692,10 @@ selection_custom_color = {}
                     _ => self.bar_project_centered = on,
                 }
             }
+            ("rgb_waveforms", "on" | "off") => self.rgb_waveforms = value == "on",
+            ("rgb_waveform_background", "auto") => self.waveform.backing = RgbBacking::Auto,
+            ("rgb_waveform_background", "clip") => self.waveform.backing = RgbBacking::Clip,
+            ("rgb_waveform_background", "dark") => self.waveform.backing = RgbBacking::Dark,
             ("replace_clip", "on" | "off") => self.replace_clip = value == "on",
             ("take_crossfade", "custom") => self.take_crossfade = 0,
             ("take_crossfade", "10" | "20" | "40") => self.take_crossfade = value.parse().unwrap_or(10),
@@ -702,6 +808,9 @@ selection_custom_color = {}
             ("new_track_color", "fixed" | "alternating") => self.fixed_track_color = value == "fixed",
             ("new_clip_color", "track" | "theme") => self.new_clip_track_color = value == "track",
             ("browser_recent", "chips" | "indented") => self.recent_chips = value == "chips",
+            ("browser_view", view) if BrowserView::parse(view).is_some() => {
+                self.browser_view = BrowserView::parse(view).unwrap_or_default();
+            }
             ("arrangement_returns", "hidden" | "shown") => self.returns_hidden = value == "hidden",
             ("new_project_returns", "two" | "none") => self.new_returns = value == "two",
             ("copy_names", "wrapped" | "hash") => self.copy_wrapped = value == "wrapped",

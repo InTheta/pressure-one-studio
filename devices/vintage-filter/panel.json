@@ -1,0 +1,129 @@
+{
+  "ui": {
+    "size": [
+      272.0,
+      168.0
+    ],
+    "viewport_size": null,
+    "background": [
+      37,
+      36,
+      33,
+      255
+    ],
+    "assets": [],
+    "layers": [],
+    "controls": [
+      {
+        "widget": {
+          "kind": "dial",
+          "label": "Cutoff",
+          "decimals": 0,
+          "format": "number"
+        },
+        "visible_when": null,
+        "id": "cutoff",
+        "name": "Cutoff",
+        "tooltip": "Low-pass cutoff in Hz",
+        "bounds": [
+          4.0,
+          6.0,
+          66.0,
+          156.0
+        ],
+        "gesture": "drag",
+        "x": null,
+        "y": {
+          "parameter": "cutoff",
+          "logarithmic": true,
+          "drag_scale": 1.0
+        },
+        "drawing": []
+      },
+      {
+        "widget": {
+          "kind": "dial",
+          "label": "Resonance",
+          "decimals": 2,
+          "format": "number"
+        },
+        "visible_when": null,
+        "id": "resonance",
+        "name": "Resonance",
+        "tooltip": "Emphasize frequencies near the cutoff",
+        "bounds": [
+          70.0,
+          6.0,
+          66.0,
+          156.0
+        ],
+        "gesture": "drag",
+        "x": null,
+        "y": {
+          "parameter": "resonance",
+          "logarithmic": false,
+          "drag_scale": 1.0
+        },
+        "drawing": []
+      },
+      {
+        "widget": {
+          "kind": "dial",
+          "label": "Drive",
+          "decimals": 1,
+          "format": "number"
+        },
+        "visible_when": null,
+        "id": "drive",
+        "name": "Drive",
+        "tooltip": "Input gain in dB before saturation",
+        "bounds": [
+          136.0,
+          6.0,
+          66.0,
+          156.0
+        ],
+        "gesture": "drag",
+        "x": null,
+        "y": {
+          "parameter": "drive",
+          "logarithmic": false,
+          "drag_scale": 1.0
+        },
+        "drawing": []
+      },
+      {
+        "widget": {
+          "kind": "dial",
+          "label": "Mix",
+          "decimals": 2,
+          "format": "number"
+        },
+        "visible_when": null,
+        "id": "mix",
+        "name": "Mix",
+        "tooltip": "Blend dry and filtered audio",
+        "bounds": [
+          202.0,
+          6.0,
+          66.0,
+          156.0
+        ],
+        "gesture": "drag",
+        "x": null,
+        "y": {
+          "parameter": "mix",
+          "logarithmic": false,
+          "drag_scale": 1.0
+        },
+        "drawing": []
+      }
+    ],
+    "hidden_parameters": [
+      "cutoff",
+      "resonance",
+      "drive",
+      "mix"
+    ]
+  }
+}

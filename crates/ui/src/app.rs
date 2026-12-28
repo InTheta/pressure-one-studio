@@ -12,6 +12,7 @@ mod ara_cache;
 mod audio_settings;
 mod background;
 mod browser_panel;
+mod clip_bands;
 pub mod closing_dialog;
 mod color_window;
 mod control_bar;
@@ -20,6 +21,7 @@ mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
+mod account;
 pub mod export_dialog;
 mod exports;
 pub mod folder_drop_dialog;
@@ -35,9 +37,11 @@ mod pad_controller;
 mod plugin_configure_dialog;
 mod plugin_host;
 mod pressure;
+pub(crate) use pressure::{FOCUS as FOCUS_COMMAND, FOCUS_ENTRY};
 pub mod project_dialog;
 mod quick_add;
 mod running_copies;
+mod separation;
 mod source_editor;
 pub mod splash;
 pub mod start_panel;
@@ -514,6 +518,7 @@ struct SaveWorker {
 }
 
 pub struct App {
+    account: account::Account,
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
@@ -585,6 +590,7 @@ pub struct App {
     /// Projects closed since the app last asked, so it can let go of their audio.
     closed: Vec<ProjectId>,
     shown: View,
+    mixer_visible: Option<bool>,
     view: SessionViewState,
     arrangement: ArrangementViewState,
     status: Status,
@@ -627,6 +633,7 @@ pub struct App {
     rendering_ara: Option<RenderingAra>,
     ara_cache: ara_cache::Cache,
     main_waveform: main_waveform::Worker,
+    clip_bands: clip_bands::Worker,
     /// Which keys run which action, and whether that changed and should be saved.
     keymap: Keymap,
     keymap_changed: bool,
@@ -824,6 +831,7 @@ pub struct App {
     save_worker: Option<SaveWorker>,
     /// Help › About Suhina is open.
     about_open: bool,
+    separation: separation::Manager,
     /// A theme package whose theme is here already, by its file and the theme's name, waiting
     /// for the answer: replace it or bring in a copy.
     theme_import: Option<(PathBuf, String)>,
@@ -949,7 +957,9 @@ pub struct App {
     switch_hover: Option<(View, f64)>,
     /// Agents (ADR 0028): connections waiting for the person's answer, the answers for the app,
     /// the agents let in, and those the person disconnected, for the app.
-    agent_asks: Vec<(u64, String, bool)>,
+    agent_asks: Vec<(u64, String, AgentIdentity)>,
+    launcher_sessions: Vec<String>,
+    persistent_connections: Vec<(u64, String)>,
     codex_session: bool,
     agent_answers: Vec<(u64, bool)>,
     agents: Vec<(u64, String)>,
@@ -967,6 +977,18 @@ impl Default for App {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum AgentIdentity {
+    Unknown,
+    StoreCodex,
+    Launcher(String),
+}
+
+pub(crate) fn launcher_label(key: &str) -> String {
+    let (name, digest) = key.split_once(':').unwrap_or(("Unknown", ""));
+    format!("{name} · {}", digest.chars().take(10).collect::<String>())
 }
 
 impl App {
@@ -1009,6 +1031,7 @@ impl App {
             remember_choice: false,
             player_request: None,
             closed: Vec::new(),
+            mixer_visible: None,
             shown: if std::env::var_os("PRESSURE_ARRANGE").is_some() { View::Arrangement } else { View::Session },
             view: SessionViewState::default(),
             meters_moved_at: 0.0,
@@ -1019,6 +1042,7 @@ impl App {
             tempo_grab: None,
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
+            account: account::Account::default(),
             engineer: pressure::Engineer::for_desktop(),
             pressure_was_visible: false,
             revision: 0,
@@ -1035,6 +1059,7 @@ impl App {
             rendering_ara: None,
             ara_cache: ara_cache::Cache::default(),
             main_waveform: main_waveform::Worker::default(),
+            clip_bands: clip_bands::Worker::default(),
             keymap: Keymap::default(),
             keymap_changed: false,
             detail_showing: detail_view::Showing::Devices,
@@ -1117,6 +1142,7 @@ impl App {
             export_gather: None,
             save_worker: None,
             about_open: false,
+            separation: Default::default(),
             theme_import: None,
             folder_move: None,
             theme_move: None,
@@ -1171,6 +1197,8 @@ impl App {
             open_gesture: None,
             switch_hover: None,
             agent_asks: Vec::new(),
+            launcher_sessions: Vec::new(),
+            persistent_connections: Vec::new(),
             codex_session: false,
             agent_answers: Vec::new(),
             agents: Vec::new(),
@@ -1194,7 +1222,7 @@ impl App {
         if let Some(allow) = self.agent_remembered {
             self.agent_answers.push((connection, allow));
         } else {
-            self.agent_asks.push((connection, client, false));
+            self.agent_asks.push((connection, client, AgentIdentity::Unknown));
         }
     }
 
@@ -1213,7 +1241,21 @@ impl App {
         if self.settings.trust_local_codex || self.codex_session {
             self.agent_answers.push((connection, true));
         } else {
-            self.agent_asks.push((connection, "Codex".into(), true));
+            self.agent_asks.push((connection, "Codex".into(), AgentIdentity::StoreCodex));
+        }
+    }
+
+    /// The native endpoint identified a dedicated local executable behind the CLI.
+    pub fn ask_local_launcher(&mut self, connection: u64, key: String) {
+        if !self.settings.agents {
+            self.agent_answers.push((connection, false));
+        } else if self.settings.trusted_launchers.contains(&key) {
+            self.persistent_connections.push((connection, key));
+            self.agent_answers.push((connection, true));
+        } else if self.launcher_sessions.contains(&key) {
+            self.agent_answers.push((connection, true));
+        } else {
+            self.agent_asks.push((connection, launcher_label(&key), AgentIdentity::Launcher(key)));
         }
     }
 
@@ -1223,6 +1265,7 @@ impl App {
         if self.agent_asks.first().is_some_and(|(c, _, _)| *c == connection) {
             self.agent_remember = false;
         }
+        self.persistent_connections.retain(|(c, _)| *c != connection);
         self.agent_asks.retain(|(c, _, _)| *c != connection);
     }
 
@@ -1243,7 +1286,17 @@ impl App {
         if !disconnects.is_empty() {
             self.agent_remembered = None;
             self.agent_remember = false;
+            self.launcher_sessions.clear();
         }
+        self.persistent_connections.retain(|(id, key)| {
+            if self.settings.trusted_launchers.contains(key) {
+                return true;
+            }
+            if !disconnects.contains(id) {
+                disconnects.push(*id);
+            }
+            false
+        });
         // Finishing a one-task connection must not clear unrelated remembered decisions.
         self.engineer.check_task_target(self.studio_target(), self.settings.agents);
         if let Some(connection) = self.engineer.take_task_disconnect()
@@ -2012,6 +2065,7 @@ impl App {
         self.arrangement.returns_hidden = settings.view.returns_hidden;
         self.arrangement.waveform_zoom = settings.view.waveform_zoom as f32 / 100.0;
         self.arrangement.waveform_appearance = settings.view.waveform;
+        self.arrangement.rgb_waveforms = settings.view.rgb_waveforms;
         self.arrangement.audio_color_strength = settings.view.audio_color_strength;
         self.arrangement.header_color_strength = settings.view.header_color_strength;
         self.arrangement.header_buttons = settings.view.track_buttons;
@@ -2477,6 +2531,7 @@ impl App {
             }),
             PickField::IrFolder => Some(self.ir_folder()),
             PickField::FaustFile => Some(self.projects_folder()),
+            PickField::SeparationModel | PickField::SunoAudio => None,
             PickField::TemplatesFolder | PickField::StartTemplate => Some(self.templates_folder()),
             PickField::SaveFolder => self.save_prompt.as_ref().and_then(|p| folder_of(&p.folder)),
             // The export dialog's file, opening in the folder its text names.
@@ -2564,6 +2619,16 @@ impl App {
                 if let Some(dialog) = self.export_dialog.as_mut() {
                     dialog.accept_pick(&path);
                 }
+                return;
+            }
+            PickField::SunoAudio => {
+                if self.engineer.creating() {
+                    self.engineer.studio.stage_upload(&[path]);
+                }
+                return;
+            }
+            PickField::SeparationModel => {
+                self.separation.select_path(text);
                 return;
             }
             PickField::FaustFile => {
@@ -3148,6 +3213,7 @@ impl App {
                 None => {}
             }
         }
+        self.separation_dialog(ui, window);
         if self.about_open {
             match project_dialog::show_about(ui, window) {
                 Some(AboutChoice::Copy) => {
@@ -3163,21 +3229,34 @@ impl App {
         let other_dialog = other_dialog
             || self.unsaved_prompt.is_some()
             || !self.recovery.is_empty()
+            || self.separation.open
             || self.about_open
             || self.theme_import.is_some()
             || self.folder_move.is_some()
             || self.settings_open;
         if !self.settings.agents {
             self.codex_session = false;
+            self.launcher_sessions.clear();
         }
-        if !other_dialog && let Some((connection, client, verified)) = self.agent_asks.first().cloned() {
+        if !other_dialog && let Some((connection, client, identity)) = self.agent_asks.first().cloned() {
+            let verified = identity != AgentIdentity::Unknown;
             let mut remember = self.agent_remember;
             let choice = project_dialog::show_agent(ui, window, &client, verified, &mut remember);
             self.agent_remember = remember;
             if let Some(choice) = choice {
                 let allow = choice != AgentChoice::Deny;
                 let remembered = !verified && self.agent_remember;
-                if verified && matches!(choice, AgentChoice::Session | AgentChoice::Always) {
+                if let AgentIdentity::Launcher(key) = &identity {
+                    match choice {
+                        AgentChoice::Always => {
+                            self.settings.trusted_launchers.push(key.clone());
+                            self.persistent_connections.push((connection, key.clone()));
+                            self.settings_changed = true;
+                        }
+                        AgentChoice::Session => self.launcher_sessions.push(key.clone()),
+                        _ => {}
+                    }
+                } else if verified && matches!(choice, AgentChoice::Session | AgentChoice::Always) {
                     self.codex_session = choice == AgentChoice::Session;
                     if choice == AgentChoice::Always {
                         self.settings.trust_local_codex = true;
@@ -3191,10 +3270,15 @@ impl App {
                 self.agent_answers.push((connection, allow));
                 if remembered || (verified && matches!(choice, AgentChoice::Session | AgentChoice::Always)) {
                     self.agent_asks.retain(|(pending, _, trusted)| {
-                        if *trusted == verified {
+                        if *trusted == identity {
+                            if let AgentIdentity::Launcher(key) = trusted
+                                && choice == AgentChoice::Always
+                            {
+                                self.persistent_connections.push((*pending, key.clone()));
+                            }
                             self.agent_answers.push((*pending, allow));
                         }
-                        *trusted != verified
+                        *trusted != identity
                     });
                 }
                 self.agent_remember = false;
@@ -3603,6 +3687,16 @@ impl App {
 
     /// Runs one command and shows its outcome in the status bar.
     pub fn run(&mut self, action: &Action) {
+        if action.id == pressure::FOCUS {
+            self.focus_agent(&action.params);
+            return;
+        }
+        if action.id == "menu.separateClip" {
+            if let Some(id) = action.params["clip"].as_u64() {
+                self.open_separation(Some(id));
+            }
+            return;
+        }
         if action.id == "studio.browser.action" && self.studio_enabled() {
             if let Some(ctx) = self.frame_ctx.clone() {
                 match self.engineer.studio.create_from_browser(
@@ -4084,6 +4178,7 @@ impl App {
                 }
             }
         }
+        crate::kit::widgets::note_text_edit_focus(ui.ctx());
     }
 
     fn ui_content(&mut self, ui: &mut Ui) {
@@ -4265,6 +4360,7 @@ impl App {
         self.poll_ara_render(ui.ctx());
         self.poll_ara_cache(ui.ctx());
         self.poll_main_waveform(ui.ctx());
+        self.poll_clip_bands(ui.ctx());
         self.frame_trace.mark("plug-in scan");
         self.poll_export(ui.ctx());
         self.frame_trace.mark("export");
@@ -4463,14 +4559,16 @@ impl App {
                     // Its items are laid out in its whole box, inside its border and padding (#1372).
                     bar_box(ui, &bar, egui::CornerRadius::ZERO);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(ui.max_rect()), |ui| {
-                        application_bar::show(
+                        if application_bar::show(
                             ui,
                             &bar,
                             self.settings.view,
                             &project_info,
                             &timing,
                             self.session().and_then(|session| session.source()),
-                        )
+                        ) {
+                            self.settings_open = true;
+                        }
                     })
                 });
         }
@@ -4507,6 +4605,7 @@ impl App {
             let name = self.projects.active().and_then(|id| self.projects.name(id)).unwrap_or("Untitled");
             self.engineer.studio.set_destination(self.studio_target(), name);
             self.engineer.studio.poll(ui);
+            self.follow_focus();
             if (self.pressure_was_visible || studio_full)
                 && let Ok(session) = self.projects.session_mut(None)
                 && self.engineer.draw(ui, session, id, &mut self.browser.drag)
@@ -4610,6 +4709,7 @@ impl App {
             });
         }
         self.frame_trace.mark("menu bar");
+        self.account.draw(ui.ctx());
         if let Some(rect) = region(Region::Tabs) {
             let bar = crate::kit::element::PROJECT_TABS.enter();
             in_region(ui, rect, |ui| self.tab_row(ui, &bar, &mut actions));
@@ -4740,11 +4840,17 @@ impl App {
             // panel of the next session must not read the previous session's spectrum as its
             // own.
             let monitor = self.session().and_then(|s| s.player()).map(|p| p.meter_monitor_arc());
+            if let Some(monitor) = &monitor {
+                // A row last watched in frame f is released at f + 2, after two frames without it.
+                monitor.scope().expire(ui.ctx().cumulative_frame_nr().saturating_sub(1));
+            }
             ui.ctx().data_mut(|d| match monitor {
                 Some(monitor) => {
+                    d.insert_temp(egui::Id::unique("lfo-scope-monitor"), std::sync::Arc::clone(&monitor));
                     d.insert_temp(egui::Id::unique("eq-spectrum"), monitor);
                 }
                 None => {
+                    d.remove::<std::sync::Arc<suhina_engine::MeterMonitor>>(egui::Id::unique("lfo-scope-monitor"));
                     d.remove::<std::sync::Arc<suhina_engine::MeterMonitor>>(egui::Id::unique("eq-spectrum"));
                 }
             });
@@ -4754,7 +4860,8 @@ impl App {
             crate::detail::eq_curve::publish_externals(ui.ctx(), self.session().map(|s| s.project()), externals_key);
             let detail_rect = layout.rect(Region::Detail);
             // The audio editor's reset dialog holds the actions only while it is drawn; the
-            // detail area says so again as it draws it.
+            // detail area says so again as it draws it. Escape from the previous frame's dialog
+            // is handled before shortcuts; reset the flag before the detail area draws.
             self.audio_reset_shown = false;
             let inner = match detail_rect.filter(|_| grid.is_some()) {
                 Some(detail) if self.detail_open => {
@@ -4805,7 +4912,9 @@ impl App {
             {
                 self.arrangement.cancel_clip_drag();
                 ui.ctx().stop_dragging();
-                if let Some(session) = self.session() {
+                if !ui.input(|i| i.pointer.primary_down()) {
+                    self.status = Status::Hint("Hold the mouse button until the plug-in accepts the drag".into());
+                } else if let Some(session) = self.session() {
                     match session.clip_drag_file(track, clip) {
                         Ok(file) => self.drag_out = Some(vec![file]),
                         Err(e) => self.status = Status::Error(e.message().to_owned()),
@@ -4909,51 +5018,45 @@ impl App {
                     self.close_large_map();
                 }
             } else {
+                let mut inner = inner;
+                if self.shown == View::Arrangement
+                    && self.mixer_open()
+                    && let Some(grid) = &grid
+                {
+                    self.prepare_channels();
+                    if let Some((dock, layout)) = session_view::dock(&self.view, inner) {
+                        inner.max.y = dock.top();
+                        ui.scope_builder(egui::UiBuilder::new().id_salt("arrangement-mixer").max_rect(dock), |ui| {
+                            ui.shrink_clip_rect(dock);
+                            session_view::show_layout(ui, grid, &[], &mut self.view, &mut actions, layout);
+                        });
+                        self.finish_channels(&mut actions);
+                    }
+                }
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| match (&grid, self.shown) {
                     // The piano roll pulled to the top over the whole window: no view.
                     _ if inner.height() < 1.0 => {}
                     (Some(grid), View::Session) => {
-                        self.view.keep_selection_on_launch = !self.settings.select_on_launch;
-                        self.view.knobs = self.settings.mixer_controls == MixerControls::Knob;
-                        // Both views fold the same groups: the Arrangement view keeps them.
-                        self.view.folded = self.arrangement.folds.groups();
-                        self.view.mixer_height = self.settings.view.mixer_height as f32;
-                        self.view.strip_fader = self.settings.view.strip_fader as f32;
-                        self.view.show_io = self.settings.view.mixer_io;
-                        self.view.io_restore = Some(self.settings.view.mixer_io_restore as f32).filter(|h| *h > 0.0);
-                        self.view.double_click_does_nothing = !self.settings.view.double_click_clip;
-                        self.view.device_picks = self.device_picks();
-                        // Both views select the same tracks (#208): the Arrangement view keeps them.
-                        self.view.selected_tracks.clone_from(&self.arrangement.selected_tracks);
-                        if let Some(&first) = self.view.selected_tracks.first()
-                            && !self.view.selected.is_some_and(|t| self.view.selected_tracks.contains(&t))
-                        {
-                            self.view.selected = Some(first);
-                        }
+                        self.prepare_channels();
                         self.frame_trace.mark("view setup");
-                        session_view::show(ui, grid, &progress, &mut self.view, &mut actions);
-                        self.arrangement.selected_tracks.clone_from(&self.view.selected_tracks);
+                        if self.mixer_open() {
+                            session_view::show(ui, grid, &progress, &mut self.view, &mut actions);
+                        } else {
+                            session_view::show_layout(
+                                ui,
+                                grid,
+                                &progress,
+                                &mut self.view,
+                                &mut actions,
+                                session_view::MixerLayout::SlotsOnly,
+                            );
+                        }
                         self.frame_trace.mark("launcher view");
                         self.frame_trace.note(|| format!("launcher view, {} tracks", grid.columns.len()));
-                        match self.view.device_event.take() {
-                            Some(session_view::DeviceEvent::Pick { track, index, add, run }) => {
-                                self.pick_device(track, detail_view::DeviceAt::at(index), add, run);
-                            }
-                            Some(session_view::DeviceEvent::Open { track, index, plugin }) => {
-                                self.pick_device(track, detail_view::DeviceAt::at(index), false, false);
-                                if plugin {
-                                    actions.push(Action::new(
-                                        "device.openEditor",
-                                        json!({ "track": track.0, "device": index }),
-                                    ));
-                                }
-                            }
-                            None => {}
-                        }
-                        self.arrangement.folds.set_groups(&self.view.folded);
-                        self.session_view_done();
+                        self.finish_channels(&mut actions);
                     }
                     (Some(_), View::Arrangement) => {
+                        ui.shrink_clip_rect(inner);
                         // The installed plug-ins that edit clips: an audio clip's menu offers
                         // to open it in each (ADR 0033 › Amendment: several ARA plug-ins on a
                         // track). Kept until the catalog or project changes.
@@ -5181,6 +5284,10 @@ impl App {
                                 self.settings.view.returns_hidden = self.arrangement.returns_hidden;
                                 self.settings_changed = true;
                             }
+                            if self.arrangement.rgb_waveforms != self.settings.view.rgb_waveforms {
+                                self.settings.view.rgb_waveforms = self.arrangement.rgb_waveforms;
+                                self.settings_changed = true;
+                            }
                             let zoom = (self.arrangement.waveform_zoom * 100.0).round() as u32;
                             if zoom != self.settings.view.waveform_zoom {
                                 self.settings.view.waveform_zoom = zoom;
@@ -5193,13 +5300,14 @@ impl App {
             }
             // A device's expanded panel, over the views (and the large sample map); not while a
             // dialog is open, which it would cover.
+            let escape_blocked = self.escape_modal_open(ui.ctx());
             if let Some((track, device)) = self.expanded_panel.take()
                 && !self.settings_open
                 && !self.dialog_holds_actions()
             {
                 // A press on it picks its device as a press on its panel in the chain does: the
                 // edit keys and the mute key then act on the device, not on the clip shown.
-                if detail_view::show_expanded(ui, inner, track, &device, &mut actions) {
+                if detail_view::show_expanded(ui, inner, track, &device, &mut actions, escape_blocked) {
                     let picks = self.device_picks();
                     let modifiers = ui.input(|i| i.modifiers.command || i.modifiers.shift);
                     self.press_device(track, device.at.clone(), &picks, modifiers);
@@ -5519,6 +5627,49 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn mixer_open(&self) -> bool {
+        self.mixer_visible.unwrap_or(self.shown == View::Session || self.engineer.studio_enabled)
+    }
+
+    fn prepare_channels(&mut self) {
+        self.view.keep_selection_on_launch = !self.settings.select_on_launch;
+        self.view.knobs = self.settings.mixer_controls == MixerControls::Knob;
+        // Both views fold the same groups: the Arrangement view keeps them.
+        self.view.folded = self.arrangement.folds.groups();
+        self.view.mixer_height = self.settings.view.mixer_height as f32;
+        self.view.strip_fader = self.settings.view.strip_fader as f32;
+        self.view.show_io = self.settings.view.mixer_io;
+        self.view.io_restore = Some(self.settings.view.mixer_io_restore as f32).filter(|h| *h > 0.0);
+        self.view.double_click_does_nothing = !self.settings.view.double_click_clip;
+        self.view.device_picks = self.device_picks();
+        // Both views select the same tracks (#208): the Arrangement view keeps them.
+        self.view.selected_tracks.clone_from(&self.arrangement.selected_tracks);
+        if let Some(&first) = self.view.selected_tracks.first()
+            && !self.view.selected.is_some_and(|t| self.view.selected_tracks.contains(&t))
+        {
+            self.view.selected = Some(first);
+        }
+    }
+
+    fn finish_channels(&mut self, actions: &mut Vec<Action>) {
+        self.arrangement.selected_tracks.clone_from(&self.view.selected_tracks);
+
+        match self.view.device_event.take() {
+            Some(session_view::DeviceEvent::Pick { track, index, add, run }) => {
+                self.pick_device(track, detail_view::DeviceAt::at(index), add, run);
+            }
+            Some(session_view::DeviceEvent::Open { track, index, plugin }) => {
+                self.pick_device(track, detail_view::DeviceAt::at(index), false, false);
+                if plugin {
+                    actions.push(Action::new("device.openEditor", json!({ "track": track.0, "device": index })));
+                }
+            }
+            None => {}
+        }
+        self.arrangement.folds.set_groups(&self.view.folded);
+        self.session_view_done();
     }
 
     fn session_view_done(&mut self) {

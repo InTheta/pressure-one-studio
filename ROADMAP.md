@@ -79,6 +79,7 @@ exists in `devices/`, passes its tests and runs in track chains.
 | Suhina device | DSP from | Status |
 |---|---|---|
 | utility, auto-pan | own | done |
+| LFO and parameter modulation: an LFO effect with eight mapping slots driving parameters of built-in, .sd and hosted plug-in devices on the same track ([spec](docs/spec/lfo.md)) | own | done |
 | three-band DJ EQ with kills | own crossovers (Linkwitz-Riley) | done |
 | vinyl distortion | own, oversampled | done |
 | overdrive | own, oversampled | done |
@@ -102,6 +103,10 @@ exists in `devices/`, passes its tests and runs in track chains.
 | Subtractive: two band-limited oscillators and a sub oscillator with waveform-specific Shape and noise, switchable low-pass, 24 dB low-pass, high-pass, band-pass and notch filters with a response graph and gain-staged saturation, two envelopes with a cycling Envelope 2, two nine-shape LFOs, local modulation slots and a three-row matrix, Poly/Mono/Stereo/Unison voice modes, Variation and per-note expression ([spec](docs/spec/subtractive.md)) | own | done |
 | sampler | own | single-source Simple/Grain instrument, SDK panel, source loading and recording, tempo-synchronised sample Warp with six selectable modes and automatically initialized, editable source BPM |
 | drum kit: 128 pads in eight banks, each a device chain with its own note, velocity range and choke group, shown as a scrollable pad grid ([spec](docs/spec/drum-kit.md)) | own, on device groups | done |
+| Violin: a bowed-string instrument powered by the vendored Spectral FFT engine, always-on simple four-voice polyphony, with 15 parameters (Sounding Point, Bow Noise, Vibrato Depth, Bow Lift / Decay, Mute, Pizzicato, Articulation, Harmonic, Expression CC, Pan, Volume, Mic Blend, Room, Finish, Room / Finish), optional room/finish stage, expressive MIDI and compact/expanded SDK panels ([spec](docs/spec/violin.md)) | own (spectral engine vendored from Viola Ex Machina, LGPL-2.1-or-later) | done |
+| Cello: the shared 15-parameter Spectral bowed-string instrument for C2/G2/D3/A3 strings, always-on simple four-voice polyphony, cello defaults and compact/expanded SDK panels ([spec](docs/spec/cello.md)) | own (spectral engine vendored from Viola Ex Machina, LGPL-2.1-or-later) | done |
+| Viola: the shared 15-parameter Spectral bowed-string instrument for C3/G3/D4/A4 strings, always-on simple four-voice polyphony, viola defaults and compact/expanded SDK panels ([spec](docs/spec/viola.md)) | own (spectral engine vendored from Viola Ex Machina, LGPL-2.1-or-later) | done |
+| Double Bass: the shared 15-parameter Spectral bowed-string instrument for its C1–G4 range, always-on simple four-voice polyphony, bass defaults and compact/expanded SDK panels ([spec](docs/spec/double-bass.md)) | own (spectral engine vendored from Viola Ex Machina, LGPL-2.1-or-later) | done |
 | physical-modelling synth | Mutable Instruments Rings and Elements (MIT) | planned |
 
 ## Audio to MIDI
@@ -446,6 +451,11 @@ refused or suspended, never by losing its edits.
   enabled. Recent playback comes from the main output without rendering the project again.
   `audio.analyze` measures audio locally even when sharing is off.
 - The read-only MCP tool `agent_knowledge` finds the built-in music guides and draft patterns.
+
+- **Cello:** a bowed cello powered by the vendored Spectral FFT engine: C2/G2/D3/A3 strings, always-on simple four-voice polyphony, the shared 15 Spectral parameters, compact and expanded panels ([spec](https://github.com/suhina-daw/suhina-daw/blob/next/docs/spec/cello.md)).
+- **Double Bass:** a bowed double bass powered by the vendored Spectral FFT engine for its C1–G4 range, always-on simple four-voice polyphony, the shared 15 Spectral parameters, compact and expanded panels ([spec](https://github.com/suhina-daw/suhina-daw/blob/next/docs/spec/double-bass.md)).
+- **Viola:** a bowed viola powered by the vendored Spectral FFT engine: C3/G3/D4/A4 strings, always-on simple four-voice polyphony, the shared 15 Spectral parameters, compact and expanded panels ([spec](https://github.com/suhina-daw/suhina-daw/blob/next/docs/spec/viola.md)).
+- **Violin:** a bowed violin powered by the vendored Spectral FFT engine: always-on simple four-voice polyphony, Sounding Point, Bow Noise, Vibrato Depth, Bow Lift / Decay, Mute, Pizzicato, Articulation, Harmonic, Expression CC, Pan, Volume, Mic Blend, Room, Finish and Room / Finish ([spec](https://github.com/suhina-daw/suhina-daw/blob/next/docs/spec/violin.md)).
 
 ### M0 Foundation
 - Rust workspace, GPL-3.0-or-later, CI (fmt, clippy `-D warnings`, tests) on Linux, Windows and
@@ -1573,4 +1583,6 @@ From Live Sets we authored ourselves in Live 12.4 ([format spec](docs/spec/als-f
   plug-in is a clip host of its own at the front of the chain. A track with clip hosts shows
   **ARA** and **Devices** tabs on the device area's left edge, and `device.setAra` turns a plug-in
   in the chain into a clip host and back, its ARA edits kept.
+
+- Built-in LFO effect with seven waveforms, free or tempo-synced rate, depth, offset, phase, delay, attack, smoothing, jitter, hold, retrigger and a live scrolling scope, plus eight mapping slots driving continuous and whole-number parameters of built-in, `.sd` and hosted plug-in devices on the same track additively over base and automation values, with live effective readouts, map mode and the `lfo.map`, `lfo.unmap`, `lfo.setRange` and `lfo.list` commands (spec: `docs/spec/lfo.md`).
 

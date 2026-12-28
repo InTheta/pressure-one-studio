@@ -67,6 +67,8 @@ pub(crate) enum Report {
         track: TrackId,
         frames: u64,
         peaks: Vec<f32>,
+        /// The mean square of the low, middle and high band in each of those peaks.
+        bands: Vec<[f32; 3]>,
     },
 }
 
@@ -134,6 +136,11 @@ struct Take {
     /// report.
     peak: f32,
     peaks: Vec<f32>,
+    /// The same for the frequency bands: the filters, each band's sum of squares in the peak being
+    /// gathered, and the finished ones.
+    split: Option<crate::BandSplit>,
+    squares: [f64; 3],
+    bands: Vec<[f32; 3]>,
     /// The last time the arrangement's playhead jumped while this take was written (a loop
     /// going back, a click on the ruler): its end is counted from there, so every pass before
     /// it is kept whole (#909).
@@ -141,16 +148,23 @@ struct Take {
 }
 
 impl Take {
-    /// Counts one more frame written, with `level`, finishing a peak every [`PEAK_FRAMES`].
-    fn add_to_peak(&mut self, level: f32) {
-        self.peak = self.peak.max(level);
+    /// Counts one more frame written, whose first channel is `sample`, finishing a peak every
+    /// [`PEAK_FRAMES`].
+    fn add_to_peak(&mut self, sample: f32) {
+        if let Some(split) = &mut self.split {
+            for (sum, band) in self.squares.iter_mut().zip(split.split(sample)) {
+                *sum += band * band;
+            }
+        }
         self.written += 1;
         if self.written.is_multiple_of(PEAK_FRAMES) {
             // At most a report's worth waits; the session gathers and caps them.
             if self.peaks.len() < 1 << 16 {
                 self.peaks.push(self.peak.min(1.0));
+                self.bands.push(self.squares.map(|sum| (sum / PEAK_FRAMES as f64) as f32));
             }
             self.peak = 0.0;
+            self.squares = [0.0; 3];
         }
     }
 
@@ -200,6 +214,9 @@ fn run(mut receiver: RecordReceiver, sample_rate: u32, orders: &Receiver<Order>,
                         error: None,
                         peak: 0.0,
                         peaks: Vec::new(),
+                        split: None,
+                        squares: [0.0; 3],
+                        bands: Vec::new(),
                         last_jump: None,
                     });
                 }
@@ -275,7 +292,8 @@ fn run(mut receiver: RecordReceiver, sample_rate: u32, orders: &Receiver<Order>,
             last_report = Instant::now();
             for take in &mut takes {
                 let peaks = std::mem::take(&mut take.peaks);
-                let _ = reports.send(Report::Written { track: take.track, frames: take.written, peaks });
+                let bands = std::mem::take(&mut take.bands);
+                let _ = reports.send(Report::Written { track: take.track, frames: take.written, peaks, bands });
             }
         }
         for ack in syncs {
@@ -330,6 +348,7 @@ fn write(take: &mut Take, chunk: &RecordedAudio, sample_rate: u32) {
             }
             take.first = Some(first);
             take.channels = channels as u16;
+            take.split = Some(crate::BandSplit::new(sample_rate));
             take.beats_per_frame = step;
             first
         }
@@ -358,6 +377,8 @@ fn write(take: &mut Take, chunk: &RecordedAudio, sample_rate: u32) {
         if take.written >= until || failed.is_some() {
             break;
         }
+        // The louder side, so a sound on one side alone is colored too.
+        let mut loudest = 0.0f32;
         for channel in 0..usize::from(take.channels) {
             // A chunk whose channels changed (another input) keeps the file's: mono from left.
             let sample = samples.get(frame * channels + channel.min(channels - 1)).copied().unwrap_or(0.0);
@@ -366,8 +387,9 @@ fn write(take: &mut Take, chunk: &RecordedAudio, sample_rate: u32) {
                 break;
             }
             take.peak = take.peak.max(if sample.is_finite() { sample.abs() } else { 0.0 });
+            loudest = if sample.abs() > loudest.abs() { sample } else { loudest };
         }
-        take.add_to_peak(0.0);
+        take.add_to_peak(loudest);
     }
     take.writer = Some(writer);
     if let Some(e) = failed {
@@ -382,5 +404,45 @@ fn finish(take: &mut Take) {
         && take.error.is_none()
     {
         take.error = Some(format!("could not finish {}: {e}", take.path.display()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each peak of a recording take comes with what it is made of.
+    #[test]
+    fn a_takes_peaks_come_with_their_frequency_bands() {
+        let mut take = Take {
+            track: TrackId(1),
+            path: PathBuf::new(),
+            start: 0.0,
+            by_clock: false,
+            writer: None,
+            first: None,
+            channels: 1,
+            beats_per_frame: 0.0,
+            written: 0,
+            end: None,
+            ended: None,
+            error: None,
+            peak: 0.0,
+            peaks: Vec::new(),
+            split: Some(crate::BandSplit::new(48_000)),
+            squares: [0.0; 3],
+            bands: Vec::new(),
+            last_jump: None,
+        };
+        let frames = PEAK_FRAMES as usize * 8;
+        for hz in [80.0, 8_000.0] {
+            for sample in suhina_test_support::sine(hz, 48_000.0, frames, 0.5) {
+                take.add_to_peak(sample);
+            }
+        }
+        assert_eq!((take.peaks.len(), take.bands.len()), (16, 16));
+        let ([low, _, treble], [bass, _, high]) = (take.bands[6], take.bands[14]);
+        assert!(low > 0.05 && treble < low * 0.01, "{:?}", take.bands[6]);
+        assert!(high > 0.05 && bass < high * 0.01, "{:?}", take.bands[14]);
     }
 }

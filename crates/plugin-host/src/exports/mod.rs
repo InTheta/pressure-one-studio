@@ -193,6 +193,7 @@ impl Processor {
             revision: parameters.applied.load(Ordering::SeqCst),
         };
         processor.sync_parameters(parameters);
+        processor.device.built();
         processor.device.reset();
         Ok(processor)
     }
@@ -309,11 +310,15 @@ impl Processor {
         }
         let context = self.context_at(context, from);
         if let Some(buffer) = audio.get_mut(from * 2..to * 2) {
+            // The host owns the thread's floating-point mode; a device may flush subnormals while
+            // it runs, so restore the incoming mode when this block span returns ([#1258]).
+            let saved = suhina_ipc::denormals::Flush::save();
             if let Some(key) = key.and_then(|key| key.get(from * 2..to * 2)) {
                 self.device.process_keyed(&context, key, buffer);
             } else {
                 self.device.process(&context, buffer);
             }
+            suhina_ipc::denormals::Flush::restore(saved);
         }
     }
 }

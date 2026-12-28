@@ -1252,6 +1252,60 @@
       "workInProgress": false
     },
     {
+      "id": "Arrangement/View/rgb_waveforms",
+      "page": "Arrangement",
+      "section": "View",
+      "name": "RGB waveforms",
+      "note": "Color clips and waveforms by their low, middle and high frequencies.",
+      "keys": [
+        "rgb_waveforms"
+      ],
+      "sourceFingerprint": "cd982fb06dc006488bbe1692b25488877dd4a27c4169956f3e5be2c4c988f75a",
+      "helpStatus": "reviewed",
+      "description": "Draws each part of a waveform in the color of what sounds there: red below 250 Hz, green up to 2.5 kHz and blue above, mixed by how loud each is. Arrangement clips take the colors of what their track plays, its instrument and effects included, and a MIDI clip shows that sound under its notes. RGB waveform background sets what they are drawn on. The sound is rendered in the background after each change, which starts the project's plug-ins a second time; until it is there, an audio clip takes the colors of its file. Takes being recorded, the audio editor, the browser's preview and the sample map are colored by the file. The sound and the project do not change. The three-bar button over the track headers is the same setting.",
+      "options": [
+        {
+          "name": "On",
+          "description": "Color clips and waveforms by frequency."
+        },
+        {
+          "name": "Off",
+          "description": "Draw waveforms in Waveform and note color. This is the default."
+        }
+      ],
+      "whenToChange": "Turn it on to find kicks, vocals or cymbals by eye, for example when lining up clips or choosing where to cut.",
+      "workInProgress": false
+    },
+    {
+      "id": "Arrangement/View/rgb_waveform_background",
+      "page": "Arrangement",
+      "section": "View",
+      "name": "RGB waveform background",
+      "note": "Choose what RGB waveforms are drawn on inside a clip.",
+      "keys": [
+        "rgb_waveform_background"
+      ],
+      "sourceFingerprint": "5168a4fb833bd2723d81737a7dc7c3b4570c617268e6c690392a5cf583e00b41",
+      "helpStatus": "reviewed",
+      "description": "Sets the background of frequency-colored waveforms on Arrangement clips. It applies while RGB waveforms is on, to audio and MIDI clips and to takes being recorded, and changes them at once. Main's waveform, the audio editor and the browser keep their own backgrounds. The sound and the project do not change.",
+      "options": [
+        {
+          "name": "Auto",
+          "description": "Keep the clip's color on compact tracks (Tiny, Compact and Small) and use the dark backing on taller ones. This is the default."
+        },
+        {
+          "name": "Clip color",
+          "description": "Draw the waveform straight on the clip's color at every height, in deeper or lighter colors that read on it."
+        },
+        {
+          "name": "Dark backing",
+          "description": "Draw the waveform in its brightest colors on a dark area inside the clip at every height."
+        }
+      ],
+      "whenToChange": "Choose Clip color to find tracks by their color at a glance, or Dark backing to compare frequencies closely even on compact tracks.",
+      "workInProgress": false
+    },
+    {
       "id": "Arrangement/View/waveform_color",
       "page": "Arrangement",
       "section": "View",
@@ -2624,6 +2678,39 @@
       "workInProgress": false
     },
     {
+      "id": "Browser/Browser/browser_view",
+      "page": "Browser",
+      "section": "Browser",
+      "name": "Results view",
+      "note": "Choose how the browser shows its results: List, Detail, Wave or Image.",
+      "keys": [
+        "browser_view"
+      ],
+      "sourceFingerprint": "a82eb58a20d2152d0457c23cc2c7813ed1174a6f27cd3d240a6af048f8d13ece",
+      "helpStatus": "reviewed",
+      "description": "Switches the browser results layout between compact single-line rows (List), cards with artwork and file metadata (Detail), cards with inline waveforms or MIDI notes (Wave), and an artwork tile grid (Image). Can also be switched from the four-button view bar above the results or with Ctrl+Alt+B.",
+      "options": [
+        {
+          "name": "List",
+          "description": "Compact single-line rows. This is the default."
+        },
+        {
+          "name": "Detail",
+          "description": "Cards with a 30 pt thumbnail, file name, duration, tempo, key and format."
+        },
+        {
+          "name": "Wave",
+          "description": "Cards with a thumbnail, file name, duration and an inline waveform or MIDI note strip."
+        },
+        {
+          "name": "Image",
+          "description": "A multi-column grid of square artwork tiles with name and metadata underneath."
+        }
+      ],
+      "whenToChange": "Use Wave to scan sample shapes visually, Detail for tempo and key metadata, Image for pack artwork, or List for maximum row density.",
+      "workInProgress": false
+    },
+    {
       "id": "Browser/Browser/browser_recent",
       "page": "Browser",
       "section": "Browser",
@@ -3019,17 +3106,17 @@
       "page": "Appearance",
       "section": "Window",
       "name": "View switch",
-      "note": "Show Launcher and Arrangement as text or compact icons in the control bar",
+      "note": "Show the Launcher, Arrangement and Pressure One workspace switches as text or compact icons",
       "keys": [
         "view_switch"
       ],
-      "sourceFingerprint": "a879176db238156fc31423cc8b2e6d984d32595bb6cc4cbeb32718ff1b6f1bf8",
+      "sourceFingerprint": "9b3f0f15cfb69ec5032a7cfabfc7ea45bb5f0fea9f819c8bcce883b40f0739c6",
       "helpStatus": "reviewed",
-      "description": "Choose how the control bar shows Launcher and Arrangement. Icons is the default. Tab switches views with either choice.",
+      "description": "Choose how the control bar shows Launcher and Arrangement, and how the Pressure One workspaces (Arrangement, Generation, Agents and Mastering) are shown, and whether the Arrangement's Resize all is an icon or words. Icons is the default. Point at an icon to read its name. Tab switches views with either choice.",
       "options": [
         {
           "name": "Text",
-          "description": "Show the Launcher and Arrangement labels."
+          "description": "Show the names of the views and workspaces."
         },
         {
           "name": "Icons",
@@ -3460,6 +3547,22 @@
         }
       ],
       "whenToChange": "Turn this on when you want an approved client to hear audio. Local measurements work with sharing off.",
+      "workInProgress": false
+    },
+    {
+      "id": "Agents/Agents/trusted_launchers",
+      "page": "Agents",
+      "section": "Agents",
+      "name": "Trusted MCP apps",
+      "note": "Forget an approved local app to disconnect it and ask again next time",
+      "keys": [
+        "trusted_launchers"
+      ],
+      "sourceFingerprint": "ffc87e18b27909e57cb5d2daf8b0904280ffa766f0092ac01abbbf3604afe22a",
+      "helpStatus": "reviewed",
+      "description": "No apps are trusted by default. On Windows, choose Always allow in a connection prompt to remember that local launcher across restarts. The executable path and contents must still match. An updated or moved app asks again. If a provider runs inside another app, the approval covers the local app and all its sessions.\n\nForget disconnects matching persistent connections and removes approval. The Microsoft Store Codex app has a separate switch. Agent access must be enabled. This does not change audio sharing, write folders or individual task approvals.",
+      "options": [],
+      "whenToChange": "Forget an app when you stop using it or want to approve its next connection manually.",
       "workInProgress": false
     },
     {

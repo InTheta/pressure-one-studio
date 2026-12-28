@@ -451,6 +451,7 @@ impl App {
             self.arrangement.returns_hidden = self.settings.view.returns_hidden;
             self.arrangement.waveform_zoom = self.settings.view.waveform_zoom as f32 / 100.0;
             self.arrangement.waveform_appearance = self.settings.view.waveform;
+            self.arrangement.rgb_waveforms = self.settings.view.rgb_waveforms;
             self.arrangement.audio_color_strength = self.settings.view.audio_color_strength;
             self.arrangement.header_color_strength = self.settings.view.header_color_strength;
             self.settings_changed = true;

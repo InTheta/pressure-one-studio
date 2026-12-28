@@ -7,9 +7,12 @@
 //! never waits for the disk. `browser_view` draws it.
 
 pub mod browser_view;
+mod result_card;
+mod results_layout;
 pub mod sample_map;
 mod sample_map_crowd;
 pub mod sample_map_panel;
+mod visuals;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,6 +29,7 @@ use suhina_session::{Category, Found, Projects};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 
 use crate::kit::waveform::{Peaks, peaks};
+use crate::settings::view_settings::BrowserView;
 
 use egui::Pos2;
 
@@ -376,6 +380,34 @@ struct SearchJob {
 
 type SourcePosition = (String, f32, Vec<BrowserItem>);
 
+/// What a Suno song's row says beside its name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct SongNote {
+    /// The start of its ID, when another listed song has the same title.
+    pub mark: String,
+    /// What the library reported: the date, the length and the style.
+    pub facts: String,
+    /// Why it cannot be heard or drawn here; empty with a local file.
+    pub why: String,
+    /// The stem splits known on this computer.
+    pub groups: Vec<String>,
+    /// It has no local file, but its audio can be asked for.
+    pub playable: bool,
+    /// Its page on suno.com, as the library gave it.
+    pub link: Option<String>,
+}
+
+/// The key of a listed song with no local file.
+pub(crate) const REMOTE_SONG: &str = "studio:suno:";
+/// The key of a take's file that is gone.
+pub(crate) const MISSING_FILE: &str = "studio:missing:";
+
+/// Whether `item` stands for a sound with no local file: a remote song or a missing take file.
+/// It cannot be previewed, drawn or dropped, and it is no folder.
+pub(crate) fn no_local_audio(item: &BrowserItem) -> bool {
+    item.kind == ItemKind::Heading && (item.key.starts_with(REMOTE_SONG) || item.key.starts_with(MISSING_FILE))
+}
+
 /// Source adapters supply ordinary rows. A non-file entry has a synthetic key and
 /// cannot enter the library, the preview reader or a project drop.
 #[derive(Default)]
@@ -391,8 +423,59 @@ pub(crate) struct StudioRows {
     pub more: bool,
     pub location: String,
     pub groups: HashMap<String, String>,
+    pub notes: HashMap<String, SongNote>,
+    /// The remote song whose audio is on its way.
+    pub loading: Option<String>,
+    /// The selected song's details show over the list.
+    pub details: bool,
+    /// The folder the Splice place opens, once the Browser lists it.
+    pub splice: Option<PathBuf>,
     pub focus: Option<BrowserItem>,
     pub saved: HashMap<Option<&'static str>, SourcePosition>,
+}
+
+impl StudioRows {
+    /// A row's name as shown and read out: songs with one title are told apart by their IDs.
+    pub(crate) fn title<'a>(&self, item: &'a BrowserItem) -> std::borrow::Cow<'a, str> {
+        match self.notes.get(&item.key).filter(|note| !note.mark.is_empty()) {
+            Some(note) => format!("{} · {}", item.name, note.mark).into(),
+            None => item.name.as_str().into(),
+        }
+    }
+
+    /// The ways to hear a song with no local file: here, when Suno gives its audio without a
+    /// credit, or on its own page.
+    pub(crate) fn listen_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
+        let Some(note) = self.notes.get(key).filter(|note| note.playable) else { return Vec::new() };
+        let here = if self.loading.as_deref() == Some(key) { "Stop loading" } else { "Play" };
+        let page = note.link.as_ref().map(|_| ("suno", "Play on Suno"));
+        std::iter::once(("play", here)).chain(page).collect()
+    }
+
+    /// What can be done with the song at `key`, for its menu and its details. Each opens a
+    /// preparation or a read: none sends a paid request.
+    pub(crate) fn song_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
+        [
+            ("stems", "View stems"),
+            ("create", "Create from this"),
+            ("extend", "Extend"),
+            ("cover", "Cover"),
+            ("mashup", "Mash up with…"),
+            ("mashup_second", "Use as second song"),
+            ("video", "Create video…"),
+            ("split", "Split stems"),
+            ("wav", "Save WAV..."),
+            ("mp3", "Save MP3..."),
+        ]
+        .into_iter()
+        .filter(|(action, _)| match *action {
+            "stems" => self.groups.contains_key(key),
+            // A stem is not split again.
+            "split" => self.location != "stems",
+            _ => true,
+        })
+        .collect()
+    }
 }
 
 /// The browser panel's state. One for the window: it is the same whichever project shows.
@@ -520,7 +603,17 @@ pub struct BrowserState {
     pub(crate) handled_press: Option<String>,
     /// Why the sample waiting to preview could not be read, to show once.
     preview_error: Option<String>,
+    /// In the List view's points, in every view ([`results_layout`]).
     pub scroll: f32,
+    /// How the results show: the setting, as of this frame.
+    pub(crate) view: BrowserView,
+    /// The keyboard moved the selection: the next frame scrolls it into the view.
+    reveal: bool,
+    /// The row that currently holds egui keyboard focus, for Enter activation in `list_keys`.
+    pub focused_row: Option<usize>,
+    layout: Option<results_layout::ResultsLayout>,
+    /// The waveforms and pictures of the views that show them.
+    visuals: visuals::Visuals,
     rows: Arc<Vec<Row>>,
     rows_key: Option<String>,
     /// The query and filters `rows` were built for: when these change, a rebuilt list forgets
@@ -593,6 +686,11 @@ impl Default for BrowserState {
             preview_error: None,
             handled_press: None,
             scroll: 0.0,
+            view: BrowserView::List,
+            reveal: false,
+            focused_row: None,
+            layout: None,
+            visuals: visuals::Visuals::default(),
             rows: Arc::default(),
             rows_key: None,
             rows_scope: None,
@@ -651,6 +749,20 @@ impl BrowserState {
         Arc::clone(&self.rows)
     }
 
+    /// The results laid out for the view at `width`, kept while neither changes.
+    fn take_layout(&mut self, width: f32) -> results_layout::ResultsLayout {
+        self.layout
+            .take()
+            .filter(|layout| layout.fits(&self.rows, self.view, width))
+            .unwrap_or_else(|| results_layout::ResultsLayout::new(Arc::clone(&self.rows), self.view, width))
+    }
+
+    /// Waits until the waveforms and pictures the last frame asked for are read, so a test can
+    /// look at them without waiting for time to pass.
+    pub fn sync_visuals(&self) {
+        self.visuals.settle();
+    }
+
     /// Forgets what was listed, so folders are read again (after a refresh or a change): the
     /// tags' counts too, whose cache keys only on a revision that a replaced library may
     /// carry again (or a moved file's records, [#1196]).
@@ -660,6 +772,7 @@ impl BrowserState {
         self.tag_counts_revision = None;
         self.generation = self.generation.wrapping_add(1);
         self.rows_key = None;
+        self.visuals.recheck();
     }
 
     /// Where the library's own presets save ([`crate::app::App::set_library_base`]); the
@@ -858,6 +971,8 @@ impl BrowserState {
         self.studio.entries.clear();
         self.studio.location.clear();
         self.studio.groups.clear();
+        self.studio.notes.clear();
+        self.studio.details = false;
         self.studio.songs.clear();
         self.studio.stems.clear();
         self.studio.folders.clear();
@@ -1447,6 +1562,11 @@ impl BrowserState {
                 forget_audio(info);
             }
         }
+    }
+
+    /// The waveforms of the files whose audio is held now: what the preview and the sample map show.
+    pub(crate) fn waveforms(&self) -> impl Iterator<Item = &Arc<Peaks>> {
+        self.info.values().filter_map(|info| info.peaks.as_ref())
     }
 
     /// Asks for `path`'s waveform (decoding it in the background), for the sample map's hover;

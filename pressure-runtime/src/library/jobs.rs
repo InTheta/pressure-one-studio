@@ -4,6 +4,10 @@
 //! The short journal lock serializes cancellation against final publication.
 use super::*;
 use validation::Staged;
+mod access;
+mod pricing;
+pub(super) use pricing::preview;
+use pricing::visual;
 mod refresh;
 mod upload;
 mod validation;
@@ -15,7 +19,7 @@ pub(super) enum ResultData {
     Audio(PathBuf, Vec<u8>),
     Submitted(Vec<String>),
     Split(String),
-    Video(String),
+    Visual(String),
     Failed(&'static str),
     Blocked(&'static str, &'static str),
 }
@@ -31,6 +35,9 @@ pub(super) fn request(v: &V) -> R<bool> {
         && v.get("operation").is_none()
     {
         uid(&v["audio_id"])?;
+        if v.get("accept_cost").is_some_and(|x| x != false) {
+            return Err("Only unlocked downloads are supported.".into());
+        }
         if !v["format"].is_null() && !matches!(v["format"].as_str(), Some("wav" | "mp3")) {
             return Err("Invalid audio format".into());
         }
@@ -56,39 +63,24 @@ pub(super) fn request(v: &V) -> R<bool> {
             return Err("Review the selected file first.".into());
         }
     }
-    if v["operation"] == "video" && !v["video_credits"].as_f64().is_some_and(|n| n >= 0.0) {
-        return Err("Review video pricing first.".into());
+    if matches!(v["operation"].as_str(), Some("video" | "image"))
+        && !v["video_credits"].as_f64().is_some_and(|n| n >= 0.0)
+    {
+        return Err("Review Visuals pricing first.".into());
     }
-    if v["operation"] == "upload" && v["accept_cost"] == true {
-        return Err("Uploads require file approval only.".into());
+    let paid = !matches!(v["operation"].as_str(), Some("upload" | "full_song"));
+    if v.get("accept_cost").is_some_and(|accepted| accepted != paid) {
+        return Err("Review the credit impact first.".into());
     }
-    Ok(v["operation"] != "upload")
+    Ok(paid)
 }
 
-pub(super) fn quote(v: &V, call: impl FnOnce(&str, V) -> R<V>) -> R<V> {
-    if v["operation"] != "video" {
-        return Err("Video quote required".into());
-    }
-    let (tool, mut args) = create::payload(v, &Uuid::new_v4().to_string())?;
-    args["dry_run"] = json!(true);
-    let data = call(tool, args)?;
-    if data["dry_run"] != true || !data["credits"].as_f64().is_some_and(|n| n >= 0.0) {
-        return Err("Missing video price".into());
-    }
-    let item = &data["items"][0];
-    Ok(json!({"ok":true,"credits":data["credits"],"model_label":item["model_label"].as_str().map(clean),
-        "duration_s":item["duration_s"].as_f64()}))
-}
-
-fn video(v: &V, args: V, mut call: impl FnMut(&str, V) -> R<V>) -> R<ResultData> {
-    let Ok(price) = quote(v, &mut call) else {
-        return Ok(ResultData::Failed("Could not verify the video price. No video started."));
-    };
-    if price["credits"].as_f64() != v["video_credits"].as_f64() {
-        return Ok(ResultData::Failed("Video price changed. Review the new quote before creating."));
-    }
-    let data = call("video-create", args)?;
-    Ok(ResultData::Video(create::provider_id(&data["id"]).ok_or("Missing video ID")?.into()))
+/// Decodes the whole download before its final name appears. Returns its length in seconds.
+pub(super) fn publish_audio(path: PathBuf, bytes: Vec<u8>) -> R<f64> {
+    let file = Staged::new(path, Some(bytes))?;
+    let seconds = file.seconds;
+    file.publish()?;
+    Ok(seconds)
 }
 
 fn created(data: &V) -> R<ResultData> {
@@ -114,13 +106,24 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
             return download(&uid(&v["audio_id"])?, v["format"].as_str());
         }
         let (tool, args) = create::payload(v, id)?;
+        if let Some(block) = access::check(tool, &args, v, fetch) {
+            return Ok(block);
+        }
         if tool == "audio-upload-create" {
             return upload::send(v, args, fetch, upload::put);
         }
-        if tool == "video-create" {
-            return video(v, args, fetch);
+        if matches!(tool, "image-create" | "video-create") {
+            return visual(root, v, fetch);
         }
-        let data = fetch(tool, args)?;
+        let data = match fetch(tool, args) {
+            Err(err) if err.is::<schema::Unsupported>() => {
+                return Ok(ResultData::Blocked(
+                    "plan_required",
+                    "Suno no longer offers this tool or setting. Nothing submitted.",
+                ));
+            }
+            result => result?,
+        };
         if tool == "audio-stems-create" {
             return Ok(ResultData::Split(uid(data.get("group_id").unwrap_or(&data["id"]))?));
         }
@@ -221,6 +224,7 @@ impl Journal {
         job["model"] = json!(match (v["provider"].as_str(), paid) {
             (Some("lyria"), _) => "google/lyria-4",
             (_, true) => v["suno"]["model"].as_str().unwrap_or("Suno default"),
+            _ if v["operation"] == "full_song" => "Suno full song",
             _ => "Suno unlocked audio",
         });
         for key in ["audio_id", "operation", "format", "video_credits"] {
@@ -239,8 +243,16 @@ impl Journal {
                 job["audio_ids"] = json!(ids);
                 None
             }
-            Ok(ResultData::Video(id)) => {
-                set(&mut job, "submitted", "Video submitted. Check its progress before opening.");
+            Ok(ResultData::Visual(id)) => {
+                set(
+                    &mut job,
+                    "submitted",
+                    if v["operation"] == "image" {
+                        "Image submitted. Check its progress before opening."
+                    } else {
+                        "Video submitted. Check its progress before opening."
+                    },
+                );
                 job["video_id"] = json!(id);
                 None
             }
@@ -262,7 +274,7 @@ impl Journal {
                 None
             }
             Err(err) => {
-                let uncertain = paid || v["operation"] == "upload";
+                let uncertain = paid || matches!(v["operation"].as_str(), Some("upload" | "full_song"));
                 job["code"] = json!(match err.to_string().as_str() {
                     "login" => "sign_in_required",
                     "access_denied" | "Unavailable" => "access_denied",

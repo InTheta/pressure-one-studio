@@ -3,9 +3,14 @@
 
 //! The native generation panel sends the same staged requests as Studio MCP.
 use super::*;
+use crate::app::pressure::workspaces::composer::wrap_for;
 use crate::kit::element::{accent_ink, error_ink, hint_ink, warning_ink};
 
 pub(super) fn action(ui: &mut Ui, label: &str, disabled: Option<&str>) -> bool {
+    // A button in a scope of its own does not start a new line by itself.
+    if ui.layout().main_wrap() {
+        wrap_for(ui, label);
+    }
     let response = button_if(ui, label, disabled.is_none()).on_disabled_hover_text(disabled.unwrap_or_default());
     show_focus(ui, &response);
     response.clicked()
@@ -60,35 +65,92 @@ impl Studio {
         (self.confirmed || matches!(state, Some("draft" | "confirmed"))).then(|| self.editor_request())
     }
 
+    /// The provider, the account and the way to the review. It stays in view while the form scrolls.
+    fn job_header(&mut self, ui: &mut Ui, locked: bool) {
+        let state = self.jobs.current.as_ref().and_then(|j| j["state"].as_str());
+        let reviewing = matches!(state, Some("draft" | "confirmed" | "running" | "unknown"));
+        let mut review = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(!locked, |ui| {
+                let providers = [("Suno", true), ("Lyria 4", false)];
+                if let Some(suno) = cards::switch(ui, "Provider", &providers, self.jobs.suno) {
+                    self.invalidate_job();
+                    self.jobs.suno = suno;
+                }
+            });
+            if !reviewing && ui.available_size_before_wrap().x < 96. {
+                ui.end_row();
+            }
+            let room = ui.available_size_before_wrap().x;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !reviewing {
+                    let reason = locked
+                        .then_some("Wait for the current operation")
+                        .or_else(|| self.unsupported())
+                        .or((!self.jobs.suno && self.prompt.trim().is_empty()).then_some("Describe the music first"));
+                    let size = egui::vec2(room.min(110.), HEIGHT);
+                    ui.allocate_ui(size, |ui| review = cards::main_action(ui, "Review draft", reason));
+                }
+                if room > 420. {
+                    self.account_line(ui);
+                }
+            });
+            if review {
+                self.confirmed = false;
+                self.job_action(ui, "studio.generationDraft", self.editor_request());
+            }
+        });
+        if ui.available_width() <= 540. {
+            ui.horizontal_wrapped(|ui| self.account_line(ui));
+        }
+    }
+
+    /// The plan and balances Suno gave at the last check, never a plan assumed from elsewhere.
+    fn account_line(&mut self, ui: &mut Ui) {
+        if !self.jobs.suno {
+            return;
+        }
+        let known = self.jobs.account.is_object();
+        if self.jobs.sync.pending.is_some() {
+            ui.small("Checking Suno…");
+            return;
+        }
+        let label = if known { "Refresh plan" } else { "Check plan" };
+        if action(ui, label, self.jobs.busy().then_some("Wait for the current operation")) {
+            self.job_action(ui, "studio.generationLibrary", json!({"action":"status"}));
+        }
+        let plan = self.jobs.account["message"]
+            .as_str()
+            .filter(|_| known)
+            .unwrap_or(self.jobs.sync.problem.as_deref().unwrap_or("Suno plan not checked"));
+        ui.small(plan).on_hover_text("As Suno reported at the last check. Checking spends no credits.");
+    }
+
     pub(in crate::app) fn job_panel(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing = egui::vec2(6., 5.);
+        self.refresh_suno(ui);
+        let busy = self.jobs.busy();
+        let state = self.jobs.current.as_ref().and_then(|v| v["state"].as_str());
+        let locked = busy || matches!(state, Some("running" | "unknown")) || self.pending.is_some();
+        let preparing = self.jobs.current.as_ref().is_some_and(|j| j["audio_id"].is_string() && !j["suno"].is_object())
+            && matches!(state, Some("draft" | "confirmed" | "running"));
+        if !preparing {
+            self.job_header(ui, locked);
+        }
         egui::ScrollArea::vertical().id_salt("generation-jobs").auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(6., 5.);
-            self.connection_summary(ui);
-            let busy = self.jobs.busy();
-            let state = self.jobs.current.as_ref().and_then(|v| v["state"].as_str());
-            let locked = busy || matches!(state, Some("running" | "unknown"));
-            let preparing =
-                self.jobs.current.as_ref().is_some_and(|j| j["audio_id"].is_string() && !j["suno"].is_object())
-                    && matches!(state, Some("draft" | "confirmed" | "running"));
+            // What waits for a decision comes before the form it was made from.
+            if let Some(job) = self.jobs.current.clone() {
+                cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
+            }
             if !preparing {
-                ui.add_enabled_ui(!locked && self.pending.is_none(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, suno) in [("Lyria 4", false), ("Suno", true)] {
-                            let tab = choice_word(ui, label, label, self.jobs.suno == suno);
-                            show_focus(ui, &tab);
-                            if tab.clicked() && self.jobs.suno != suno {
-                                self.invalidate_job();
-                                self.jobs.suno = suno;
-                            }
-                        }
-                    });
+                ui.add_enabled_ui(!locked, |ui| {
+                    self.form_panel(ui);
                     let before = self.reviewed_request();
                     if self.jobs.suno {
                         self.suno_settings(ui);
-                        self.writing_panel(ui);
                     } else {
                         ui.small("OpenRouter · Text to music");
-                        let edit = text_input(
+                        let edit = text_area(
                             ui,
                             egui::TextEdit::multiline(&mut self.prompt)
                                 .desired_width(ui.available_width())
@@ -127,26 +189,8 @@ impl Studio {
                             }
                         }
                     });
-                    if !matches!(
-                        self.jobs.current.as_ref().and_then(|j| j["state"].as_str()),
-                        Some("draft" | "confirmed" | "running" | "unknown")
-                    ) {
-                        ui.small("Reviewing a draft costs no credits.");
-                        if action(
-                            ui,
-                            "Review draft",
-                            self.unsupported().or((!self.jobs.suno && self.prompt.trim().is_empty())
-                                .then_some("Describe the music first")),
-                        ) {
-                            self.confirmed = false;
-                            self.job_action(ui, "studio.generationDraft", self.editor_request());
-                        }
-                    }
+                    ui.small("Review and local saves cost no credits.");
                 });
-            }
-            if let Some(job) = self.jobs.current.clone() {
-                ui.separator();
-                self.job_details(ui, &job);
             }
             if !self.status.is_empty() && !self.jobs.current.as_ref().is_some_and(|j| j["message"] == self.status) {
                 ui.small(&self.status);
@@ -184,6 +228,7 @@ impl Studio {
                 self.confirmed = false;
                 self.job_action(ui, "studio.generationStatus", json!({"id":id}));
             }
+            self.connection_summary(ui);
         });
     }
 
@@ -225,12 +270,15 @@ impl Studio {
             ui.small(format!("Format · {format}"));
         }
         if let Some(operation) = job["operation"].as_str() {
-            ui.label(format!("Operation · {operation}"));
+            ui.label(format!("Operation · {}", operation.replace('_', " ")));
         }
         if matches!(state, "draft" | "confirmed")
             && let Some(settings) = job["suno"].as_object()
         {
             for (key, value) in settings {
+                if key == "model" && visual(job) {
+                    continue;
+                }
                 let label = key.replace('_', " ");
                 if let Some(name) = job["names"][key.as_str()].as_str() {
                     ui.small(format!("{} · {name}", label.trim_end_matches(" ids").trim_end_matches(" id")))
@@ -251,6 +299,18 @@ impl Studio {
         } else if job["paid"] == true {
             ui.label("Paid request · exact cost unavailable");
         }
+        if job["paid"] == true
+            && job["provider"] == "suno"
+            && let Some(credits) = self.jobs.account["credits"].as_f64()
+        {
+            if visual(job) {
+                if let Some(left) = self.jobs.account["visuals"].as_u64() {
+                    ui.small(format!("{left} visual credits left at the last check"));
+                }
+            } else {
+                ui.small(format!("{credits} Suno credits left at the last check"));
+            }
+        }
         if let Some(message) = job["message"].as_str().filter(|s| !s.is_empty()) {
             ui.small(message);
         }
@@ -266,10 +326,10 @@ impl Studio {
         }
         match state {
             "draft" => {
-                if job["operation"] == "video" && !job["video_credits"].is_number() {
+                if visual(job) && !job["video_credits"].is_number() {
                     if action(
                         ui,
-                        "Request video quote",
+                        if job["operation"] == "image" { "Request image quote" } else { "Request video quote" },
                         approval.or((!same_request).then_some("Review a fresh draft first")),
                     ) {
                         self.confirmed = false;
@@ -283,8 +343,7 @@ impl Studio {
                     }
                 }
                 let reason = approval
-                    .or((job["operation"] == "video" && !job["video_credits"].is_number())
-                        .then_some("Request the video price first"))
+                    .or((visual(job) && !job["video_credits"].is_number()).then_some("Request the visual price first"))
                     .or((!same_request || !job["review"].is_string()).then_some("Review a fresh draft first"))
                     .or((paid && !self.confirmed).then_some("Accept the cost for this request first"));
                 if action(ui, "Confirm draft", reason) {
@@ -300,6 +359,8 @@ impl Studio {
                 let upload = job["operation"] == "upload";
                 ui.small(if upload {
                     "This sends the reviewed audio file to Suno."
+                } else if job["operation"] == "full_song" {
+                    "Submitting asks Suno for the free join."
                 } else if paid {
                     "Submitting sends the prompt and may use credits."
                 } else {
@@ -309,6 +370,8 @@ impl Studio {
                     ui,
                     if upload {
                         "Send file to Suno"
+                    } else if job["operation"] == "full_song" {
+                        "Submit free request"
                     } else if paid {
                         "Submit paid request"
                     } else {
@@ -331,17 +394,18 @@ impl Studio {
             }
             "submitted" | "ready" => {
                 if let Some(video) = job["video_id"].as_str() {
-                    ui.label(format!("Video · {video}"));
+                    let kind = if job["operation"] == "image" { "Image" } else { "Video" };
+                    ui.label(format!("{kind} · {video}"));
                     if let Some(asset) = job["asset_id"].as_str() {
                         ui.label(format!("Asset · {asset}"));
                     }
                     if let Some(url) = job["suno_url"].as_str() {
                         ui.label(url);
-                        if action(ui, "Copy video link", None) {
+                        if action(ui, if kind == "Image" { "Copy image link" } else { "Copy video link" }, None) {
                             ui.ctx().copy_text(url.to_owned());
                         }
                     } else {
-                        ui.small("Check status for the finished video.");
+                        ui.small("Check status for the finished visual.");
                     }
                 } else if job["group_id"].is_string() && job["audio_id"].is_string() {
                     if action(ui, "Find split stems", wait) {

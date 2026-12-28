@@ -3,9 +3,14 @@
 mod audio;
 mod browser;
 mod collect;
-mod create;
+pub(super) mod create;
+mod insight;
 mod inventory;
 mod jobs;
+mod manage;
+mod play;
+mod schema;
+mod visuals;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{BufRead, BufReader};
@@ -20,18 +25,23 @@ fn cached(id: &str) -> Option<PathBuf> {
     cached_format(id, None)
 }
 fn cached_format(id: &str, format: Option<&str>) -> Option<PathBuf> {
-    let root = home().ok()?.join("Suno");
+    cached_in(&home().ok()?, id, format)
+}
+fn cached_in(root: &Path, id: &str, format: Option<&str>) -> Option<PathBuf> {
+    let root = root.join("Suno");
     let dir = root.join(Uuid::parse_str(id).ok()?.to_string());
     if dir.canonicalize().ok()?.parent() != Some(root.canonicalize().ok()?.as_path()) {
         return None;
     }
-    fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+    let files = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| {
         !p.is_symlink()
             && format.is_none_or(|fmt| p.extension().is_some_and(|e| e == fmt))
             && p.is_file()
             && p.metadata().is_ok_and(|m| m.len() > 44)
             && matches!(p.extension().and_then(|x| x.to_str()), Some("wav" | "mp3"))
-    })
+    });
+    // An MP3 fetched to listen never hides the WAV beside it.
+    files.max_by_key(|p| p.extension().is_some_and(|e| e == "wav"))
 }
 fn take(name: &str) -> &str {
     if let Some((title, part)) = name.rsplit_once('-')
@@ -133,9 +143,7 @@ fn fetch(tool: &str, args: V) -> R<V> {
     if server["authStatus"] == "notLoggedIn" {
         return Err("login".into());
     }
-    if server["tools"].get(tool).is_none() {
-        return Err("Unavailable".into());
-    }
+    schema::require(&server["tools"], tool, &args)?;
     let t = proc.request("thread/start", json!({"ephemeral":true,"sandbox":"read-only","approvalPolicy":"never"}))?;
     let r = proc.request(
         "mcpServer/tool/call",
@@ -147,7 +155,7 @@ fn fetch(tool: &str, args: V) -> R<V> {
         serde_json::from_str(r["content"][0]["text"].as_str().ok_or("Bad response")?)?
     };
     if tool == "account-usage" && data.is_object() {
-        data["tools"] = json!(server["tools"].as_object().ok_or("Missing tools")?.keys().collect::<Vec<_>>());
+        data["tools"] = schema::available(&server["tools"])?;
     }
     if tool == "audio-download" && data["status"] == "requires_credit" {
         return Ok(data);
@@ -183,9 +191,29 @@ fn download(id: &str, format: Option<&str>) -> R<jobs::ResultData> {
     if let Some(p) = cached_format(id, format) {
         return Ok(ResultData::Cached(p));
     }
-    prepare(id, format, fetch)
+    prepare(&home()?, id, format, fetch, transfer)
 }
-fn prepare(id: &str, format: Option<&str>, mut read: impl FnMut(&str, V) -> R<V>) -> R<jobs::ResultData> {
+// One complete response from a provider file host. Never follows a redirect.
+fn transfer(url: &str) -> R<Vec<u8>> {
+    let response = http().get(url).call()?;
+    let len = response.headers().get("content-length").ok_or("Size unknown")?.to_str()?.parse::<u64>()?;
+    if response.status().as_u16() != 200 || !(45..=400_000_000).contains(&len) {
+        return Err("Bad file".into());
+    }
+    let mut raw = Vec::new();
+    response.into_body().into_reader().take(len + 1).read_to_end(&mut raw)?;
+    if raw.len() as u64 != len {
+        return Err("Incomplete audio".into());
+    }
+    Ok(raw)
+}
+fn prepare(
+    root: &Path,
+    id: &str,
+    format: Option<&str>,
+    mut read: impl FnMut(&str, V) -> R<V>,
+    get: impl FnOnce(&str) -> R<Vec<u8>>,
+) -> R<jobs::ResultData> {
     use jobs::ResultData;
     let song = read("audio-retrieve", json!({"id":id}))?;
     if song["status"] != "complete" {
@@ -225,21 +253,13 @@ fn prepare(id: &str, format: Option<&str>, mut read: impl FnMut(&str, V) -> R<V>
         {
             return Err("Unexpected host".into());
         }
-        let response = http().get(url).call()?;
-        let len = response.headers().get("content-length").ok_or("Size unknown")?.to_str()?.parse::<u64>()?;
-        if response.status().as_u16() != 200 || !(45..=400_000_000).contains(&len) {
-            return Err("Bad file".into());
-        }
-        let mut raw = Vec::new();
-        response.into_body().into_reader().take(len + 1).read_to_end(&mut raw)?;
-        if raw.len() as u64 != len
-            || if fmt == "wav" { !raw.starts_with(b"RIFF") || raw.get(8..12) != Some(b"WAVE") } else { !mp3(&raw) }
-        {
+        let raw = get(url)?;
+        if if fmt == "wav" { !raw.starts_with(b"RIFF") || raw.get(8..12) != Some(b"WAVE") } else { !mp3(&raw) } {
             return Err("Incomplete audio".into());
         }
         let title = clean(song["title"].as_str().unwrap_or("Untitled"))
             .replace(|c: char| !c.is_alphanumeric() && !" ._-()".contains(c), "_");
-        let root = home()?.join("Suno");
+        let root = root.join("Suno");
         let dir = root.join(id);
         fs::create_dir_all(&dir)?;
         if dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
@@ -253,22 +273,8 @@ pub fn dispatch(v: &V) -> R<V> {
     let root = home()?;
     match v["op"].as_str().unwrap_or_default() {
         "studio_files" | "studio_takes" => files(),
-        "suno_video_models" => {
-            let data = fetch("visuals-models", json!({}))?;
-            let models: Vec<_> = data["models"]
-                .as_array()
-                .ok_or("Missing models")?
-                .iter()
-                .filter(|m| {
-                    m["media_type"] == "video"
-                        && m["tasks"].as_array().is_some_and(|tasks| tasks.iter().any(|t| t == "text_to_video"))
-                })
-                .take(64)
-                .map(|m| json!({"id":m["id"],"label":m["label"],"resolutions":m["resolutions"]}))
-                .collect();
-            Ok(json!({"ok":true,"message":format!("{} video models available",models.len()),"models":models}))
-        }
-        "generation_quote" => jobs::quote(v, fetch),
+        "suno_video_models" => visuals::models(v, &fetch("visuals-models", json!({}))?),
+        "generation_quote" => jobs::preview(&root, v, fetch),
         "generation_validate" => Ok(create::validate(v)),
         "studio_save_draft" | "studio_load_draft" | "studio_save_preset" | "studio_load_preset" => {
             create::local(&root, v)
@@ -323,15 +329,31 @@ pub fn dispatch(v: &V) -> R<V> {
                     );
                 }
             };
+            // Pricing can be unavailable even when usage succeeds. Never infer song prices
+            // from sound effects or carry forward a quote from a previous account.
+            let costs = if data["tools"].as_array().is_some_and(|tools| tools.iter().any(|t| t == "audio-costs")) {
+                fetch("audio-costs", json!({})).unwrap_or(V::Null)
+            } else {
+                V::Null
+            };
             let a = &data["suno_account"];
             let stems = data["features"].as_array().is_some_and(|items| items.iter().any(|i| i == "generate.stems"));
-            Ok(
-                json!({"ok":true,"message":format!("{} · {} credits · {} downloads",a["plan"]["name"].as_str().unwrap_or("Suno"),a["credits_remaining"],a["download_credits_remaining"]),"stems":stems,"features":data["features"],"tools":data["tools"],"allowed_models":data["allowed_models"],"credits":a["credits_remaining"],"downloads":a["download_credits_remaining"]}),
-            )
+            let amount = |key: &str| a[key].as_u64().map_or_else(|| "–".to_owned(), |v| v.to_string());
+            Ok(json!({
+                "ok":true,
+                "message":format!("{} · {} credits · {} downloads · {} visuals",a["plan"]["name"].as_str().unwrap_or("Suno"),
+                    amount("credits_remaining"), amount("download_credits_remaining"), amount("visuals_credits_remaining")),
+                "plan":a["plan"]["name"], "stems":stems, "features":data["features"], "tools":data["tools"],
+                "allowed_models":data["allowed_models"], "credits":a["credits_remaining"],
+                "downloads":a["download_credits_remaining"], "visuals":a["visuals_credits_remaining"], "costs":costs
+            }))
         }
-        "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok()})),
+        "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok(),"writing":writing::capabilities()})),
         "suno_costs" => Ok(json!({"ok":true,"costs":fetch("audio-costs",json!({}))?})),
+        "suno_catalog" => manage::catalog(v, fetch),
+        "suno_review_change" | "suno_apply_change" => manage::change(&root, v, fetch),
         "suno_library" => browser::list(&root, v, fetch),
+        "suno_play" => play::play(&root, v, fetch, transfer),
         "suno_import" => {
             let audio_id = uid(&v["audio_id"])?;
             let mut response = jobs::dispatch(
@@ -343,12 +365,7 @@ pub fn dispatch(v: &V) -> R<V> {
             response["ok"] = json!(response["state"] == "complete");
             Ok(response)
         }
-        "suno_analysis" => {
-            let data = fetch("audio-analysis", json!({"id":uid(&v["audio_id"])?}))?;
-            Ok(
-                json!({"ok":true,"data":{"bpm":data["bpm"],"key":data["key"],"sections":data["sections"],"duration_s":data["duration_s"]}}),
-            )
-        }
+        "suno_analysis" | "suno_alignment" | "suno_listen" | "suno_listen_wait" => insight::read(v, fetch),
         "studio_group" | "suno_stems" => {
             let group = uid(&v["group_id"])?;
             let source = uid(&v["audio_id"])?;
@@ -371,23 +388,60 @@ mod tests {
     fn preparation_never_unlocks_or_substitutes_an_explicit_format() {
         for fmt in [None, Some("wav"), Some("mp3")] {
             let mut formats = vec![];
-            let result = prepare("fixture", fmt, |tool, args| {
-                if tool == "audio-retrieve" {
-                    return Ok(json!({"status":"complete"}));
-                }
-                assert_eq!(tool, "audio-download");
-                assert!(args.get("confirm").is_none());
-                formats.push(args["format"].clone());
-                if args["format"] == "wav" {
-                    return Ok(json!({"reason":"plan_required"}));
-                }
-                Ok(json!({"status":"requires_credit"}))
-            })
+            let result = prepare(
+                Path::new("unused"),
+                "fixture",
+                fmt,
+                |tool, args| {
+                    if tool == "audio-retrieve" {
+                        return Ok(json!({"status":"complete"}));
+                    }
+                    assert_eq!(tool, "audio-download");
+                    assert!(args.get("confirm").is_none());
+                    formats.push(args["format"].clone());
+                    if args["format"] == "wav" {
+                        return Ok(json!({"reason":"plan_required"}));
+                    }
+                    Ok(json!({"status":"requires_credit"}))
+                },
+                |_| panic!("locked audio was fetched"),
+            )
             .unwrap();
             let jobs::ResultData::Blocked(code, reason) = result else { panic!("unexpected preparation") };
             assert_eq!(reason.contains("credit"), fmt != Some("wav"));
             assert_eq!(code, if fmt == Some("wav") { "format_unavailable" } else { "audio_locked" });
             assert_eq!(json!(formats), fmt.map_or_else(|| json!(["wav", "mp3"]), |f| json!([f])));
+        }
+    }
+    #[test]
+    fn transfer_takes_only_one_whole_response() {
+        use std::net::TcpListener;
+        let body = [7u8; 100];
+        for (head, sent, whole) in [
+            ("HTTP/1.1 200 OK\r\nContent-Length: 100", 100, true),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 100", 60, false),
+            ("HTTP/1.1 200 OK", 100, false),
+            ("HTTP/1.1 302 Found\r\nLocation: http://example.invalid/\r\nContent-Length: 100", 100, false),
+            ("HTTP/1.1 403 Forbidden\r\nContent-Length: 100", 100, false),
+        ] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/song.mp3", server.local_addr().unwrap());
+            let served = std::thread::spawn(move || {
+                let (mut peer, _) = server.accept().unwrap();
+                for line in BufReader::new(peer.try_clone().unwrap()).lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                write!(peer, "{head}\r\nConnection: close\r\n\r\n").unwrap();
+                peer.write_all(&body[..sent]).unwrap();
+            });
+            let result = transfer(&url);
+            served.join().unwrap();
+            assert_eq!(result.is_ok(), whole, "{head} {sent}");
+            if whole {
+                assert_eq!(result.unwrap(), body);
+            }
         }
     }
     #[test]

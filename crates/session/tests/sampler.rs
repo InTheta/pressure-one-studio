@@ -543,3 +543,59 @@ fn note_move_cost_with_an_amp_a_reverb_and_a_delay() {
     let at = |rate| note_move_cost_with_effects(rate).as_secs_f64() * 1e3;
     println!("| NAM amp, reverb, delay | {:.2} ms | {:.2} ms |", at(48_000), at(44_100));
 }
+
+#[test]
+fn breaklab_import_slice_edit_and_replacement_are_undoable() {
+    use suhina_device_api::sample_edits::SampleEdits;
+    let mut session = Session::new(Project {
+        tracks: vec![Track {
+            content: ContentKinds { notes: true, audio: false },
+            channel: Some(ChannelId(1)),
+            ..Track::new(TrackId(1), "Keys")
+        }],
+        channels: vec![Channel::new(ChannelId(1), "Keys")],
+        ..Project::default()
+    });
+    session.execute("device.add", &json!({"track":1,"id":"breaklab"})).unwrap();
+
+    let file = std::env::temp_dir().join(format!("breaklab-import-{}.wav", std::process::id()));
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut wav = hound::WavWriter::create(&file, spec).unwrap();
+    for i in 0..48000 {
+        wav.write_sample(if i % 3000 == 0 { 20000_i16 } else { 0 }).unwrap();
+    }
+    wav.finalize().unwrap();
+    let load = json!({"track":1,"device":0,"path":file});
+    session.execute("device.loadSample", &load).unwrap();
+    session.execute("device.setParam", &json!({"track":1,"device":0,"param":"playback","value":0})).unwrap();
+    let loaded = session.project().clone();
+    let device = &loaded.channels[0].devices[0];
+    assert_eq!(device.sample_file(), file.to_str());
+    assert!(!device.params.iter().any(|p| p.id == "warp_beats"));
+    session
+        .execute(
+            "device.editSampleSlice",
+            &json!({"track":1,"device":0,"operation":"move","previous":0.25,"point":0.3,"identity":4}),
+        )
+        .unwrap();
+    let changed = session.project().clone();
+    let device = &changed.channels[0].devices[0];
+    assert!(device.params.iter().any(|p| p.id == "playback" && p.value == 3.0));
+    assert!(!device.params.iter().any(|p| p.id == "mode"));
+    let edits = SampleEdits::decode(device.sample_edit_data().unwrap()).unwrap();
+    assert_eq!(edits.pins(), &[0.3]);
+    assert!(edits.excludes(2, 4));
+    assert_eq!(suhina_project_file::from_json(&suhina_project_file::to_json(&changed)).unwrap(), changed);
+    session.execute("device.loadSample", &load).unwrap();
+    assert!(session.project().channels[0].devices[0].sample_edit_data().is_none());
+    session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(session.project(), &changed);
+    session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(session.project(), &loaded);
+    std::fs::remove_file(file).unwrap();
+}

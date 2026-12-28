@@ -16,6 +16,8 @@ use egui::epaint::Mesh;
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
 use suhina_engine::{AudioData, AudioPool};
 
+pub mod bands;
+
 /// Frames per bucket at each level, finest first; each level is eight of the one before.
 pub const LEVELS: [usize; 3] = [256, 2048, 16384];
 /// At most this many channels get lanes of their own (left and right); others are not drawn.
@@ -90,6 +92,8 @@ pub struct Peaks {
     levels: Vec<Level>,
     /// The samples, for drawing closer than the finest level; shared with the audio pool.
     data: Option<Arc<AudioData>>,
+    /// Its frequency bands, once a worker has worked them out; shared by every copy.
+    bands: Arc<std::sync::OnceLock<bands::Bands>>,
 }
 
 /// Waveforms by the `file` string of the project's audio regions, as the audio pool keys them.
@@ -141,7 +145,7 @@ fn summarise(data: &AudioData) -> Peaks {
         }
         levels.push(Level { frames: to, buckets });
     }
-    Peaks { sample_rate: data.sample_rate, frames, lanes, levels, data: None }
+    Peaks { sample_rate: data.sample_rate, frames, lanes, levels, data: None, bands: Arc::default() }
 }
 
 /// Which lane of a file a column is read from.
@@ -244,6 +248,21 @@ impl Peaks {
     /// audio (the browser's cache): close up, they read the finest level.
     pub fn without_samples(&self) -> Self {
         Self { data: None, ..self.clone() }
+    }
+
+    /// What it is made of, once known.
+    pub fn bands(&self) -> Option<&bands::Bands> {
+        self.bands.get()
+    }
+
+    /// Whether its bands are still to be worked out, and can be.
+    pub fn lacks_bands(&self) -> bool {
+        self.data.is_some() && self.bands.get().is_none()
+    }
+
+    /// Keeps its bands, for this and every copy; the first given stay.
+    pub fn set_bands(&self, bands: bands::Bands) {
+        let _ = self.bands.set(bands);
     }
 
     /// Whether it can be drawn sample by sample.
@@ -420,6 +439,49 @@ impl Colors {
 /// Paints `geometry`: each run of the envelope as a filled shape with anti-aliased edges and the
 /// RMS band inside it, or the samples as a line with dots.
 pub fn paint(painter: &Painter, geometry: &Geometry, colors: Colors) {
+    paint_shapes(
+        painter,
+        geometry,
+        |_| colors,
+        |points| {
+            painter.add(Shape::line(points.to_vec(), Stroke::new(1.0, colors.rms)));
+        },
+    );
+}
+
+/// [`paint`] of `columns` of `peaks` on `ground`: by frequency while the window shows waveforms so
+/// and the file's bands are known, `strength` (0 to 1) of the way out of the ground; else in `plain`.
+pub fn paint_file(
+    painter: &Painter,
+    geometry: &Geometry,
+    (peaks, columns): (&Peaks, &[Column]),
+    ground: Color32,
+    strength: f32,
+    plain: Colors,
+) {
+    let Some(found) = peaks.bands().filter(|_| bands::shown(painter.ctx())) else {
+        return paint(painter, geometry, plain);
+    };
+    let rate = f64::from(peaks.sample_rate);
+    let inks =
+        bands::colors_on(ground.to_opaque()).map(|ink| crate::kit::motion::mix(ground.to_opaque(), ink, strength));
+    let squares = |column: &Column| found.between(column.from * rate, column.to * rate);
+    paint_colored(painter, geometry, bands::column_colors(columns, squares, |_| inks, plain.rms));
+}
+
+/// [`paint`] with the colors of each column of its own, by its x.
+pub fn paint_colored(painter: &Painter, geometry: &Geometry, colors: impl Fn(f32) -> Colors) {
+    paint_shapes(painter, geometry, &colors, |points| {
+        for pair in points.windows(2) {
+            if let [from, to] = pair {
+                painter.line_segment([*from, *to], Stroke::new(1.0, colors(from.x).rms));
+            }
+        }
+    });
+}
+
+/// `line` draws the samples' line.
+fn paint_shapes(painter: &Painter, geometry: &Geometry, colors: impl Fn(f32) -> Colors, line: impl Fn(&[Pos2])) {
     let _work_trace = crate::kit::frame_trace::WorkSpan::new("waveform paint");
     for (_, shape) in &geometry.lanes {
         match shape {
@@ -428,17 +490,17 @@ pub fn paint(painter: &Painter, geometry: &Geometry, colors: Colors) {
                     // The peaks with their edges smoothed in the same mesh: a fade to clear a
                     // point out from each edge, not a stroked line along it, which cost a frame
                     // three times the triangles (18 indices a column for each of its two edges).
-                    painter.add(Shape::mesh(feathered_band(run, colors.peak)));
-                    painter.add(Shape::mesh(band(run, |s| (s.rms_top, s.rms_bottom), colors.rms)));
+                    painter.add(Shape::mesh(feathered_band(run, |x| colors(x).peak)));
+                    painter.add(Shape::mesh(band(run, |s| (s.rms_top, s.rms_bottom), |x| colors(x).rms)));
                 }
             }
             LaneShape::Samples { points, dots } => {
                 if points.len() > 1 {
-                    painter.add(Shape::line(points.clone(), Stroke::new(1.0, colors.rms)));
+                    line(points);
                 }
                 if *dots {
                     for point in points {
-                        painter.circle_filled(*point, 1.5, colors.rms);
+                        painter.circle_filled(*point, 1.5, colors(point.x).rms);
                     }
                 }
             }
@@ -455,7 +517,7 @@ const FEATHER: f32 = 1.0;
 /// The peaks of `run` as one mesh: the band between each column's top and bottom in `color`,
 /// fading to clear [`FEATHER`] above the top and below the bottom, so the edges are smooth with
 /// no line drawn along them. Four vertices and 18 indices a column.
-fn feathered_band(run: &[Span], color: Color32) -> Mesh {
+fn feathered_band(run: &[Span], color: impl Fn(f32) -> Color32) -> Mesh {
     if run.len() < 2 {
         return band(run, |s| (s.top, s.bottom), color);
     }
@@ -463,6 +525,7 @@ fn feathered_band(run: &[Span], color: Color32) -> Mesh {
     mesh.reserve_vertices(run.len() * 4);
     mesh.reserve_triangles(run.len().saturating_sub(1) * 6);
     for (i, span) in run.iter().enumerate() {
+        let color = color(span.x);
         mesh.colored_vertex(Pos2::new(span.x, span.top - FEATHER), Color32::TRANSPARENT);
         mesh.colored_vertex(Pos2::new(span.x, span.top), color);
         mesh.colored_vertex(Pos2::new(span.x, span.bottom), color);
@@ -479,17 +542,18 @@ fn feathered_band(run: &[Span], color: Color32) -> Mesh {
     mesh
 }
 
-fn band(run: &[Span], edges: impl Fn(&Span) -> (f32, f32), color: Color32) -> Mesh {
+fn band(run: &[Span], edges: impl Fn(&Span) -> (f32, f32), color: impl Fn(f32) -> Color32) -> Mesh {
     let mut mesh = Mesh::default();
     if let [only] = run {
         let (top, bottom) = edges(only);
-        mesh.add_colored_rect(Rect::from_x_y_ranges(only.x - 0.5..=only.x + 0.5, top..=bottom), color);
+        mesh.add_colored_rect(Rect::from_x_y_ranges(only.x - 0.5..=only.x + 0.5, top..=bottom), color(only.x));
         return mesh;
     }
     mesh.reserve_vertices(run.len() * 2);
     mesh.reserve_triangles(run.len().saturating_sub(1) * 2);
     for (i, span) in run.iter().enumerate() {
         let (top, bottom) = edges(span);
+        let color = color(span.x);
         mesh.colored_vertex(Pos2::new(span.x, top), color);
         mesh.colored_vertex(Pos2::new(span.x, bottom), color);
         if i > 0 {

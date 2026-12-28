@@ -12,12 +12,8 @@
 //! A model is the user's own: `manifest` describes one and checks its values, license and files,
 //! `registry` keeps the added ones on disk, and `onnx` (the `onnx` feature) runs one.
 //!
-//! In detail: Stem separation (spec (`docs/spec/stem-separation.md`), planned in steps): a source
-//! brought to a model's sample rate and channels (`resample`, a windowed-sinc resampler), cut into
-//! the model's windows with the last one padded, each handed to a `Backend`, and the windows'
-//! outputs added back with their weighting divided out (`chunk`); limits on every shape and source
-//! (`shape`); progress per window and cancel between windows. `BandSplitter` is a backend with no
-//! weights that runs the pipeline in tests. No command or session wiring yet.
+//! The desktop worker runs one job at a time, with progress and cancellation between
+//! windows. The session owns the source snapshot and undoable track insertion.
 
 pub mod backend;
 pub mod band_splitter;

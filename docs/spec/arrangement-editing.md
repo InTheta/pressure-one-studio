@@ -937,8 +937,9 @@ The waveform button in Main's row (Toggle Main RGB waveform, also in the menu of
 track headers) shows a lane under it with what Main plays along the whole arrangement. It is off in
 a project just opened. Each column is as tall as the largest level of either side there (0 dBFS fills
 the lane) and colored by what the sound is made of: red below 250 Hz, green from there to 2.5 kHz,
-blue above, mixed by the bands' levels. The colors are the same in every theme. The markers show over
-it as faint lines and bands while their row does.
+blue above, mixed by the bands' levels. The colors are the same in every theme, on a dark plate
+tinted by the theme's panel. The
+markers show over it as faint lines and bands while their row does, a dragged one where it is held.
 
 It is an offline render of the project as it is heard, the one an export makes: Main's devices, the
 faders, mutes and solos count, so soloing a track shows that track alone and ending the solo shows the
@@ -948,7 +949,8 @@ audio thread, once the project has been left alone for 0.4 seconds; an edit whil
 and one that is not heard (a marker) renders nothing. Until the new one is there the last is drawn
 faint. It waits while an export runs or a take records. A project's plug-ins are started once more for
 each render, in host processes of their own, with the state they last gave; what could not start is
-said in the lane header's tooltip.
+said in the lane header's tooltip. The clips' [frequency colors](waveforms.md#frequency-colors) come
+from the same render, which also runs while only they are shown.
 
 The peaks are 64 a beat, evenly in beats, so they line up with the clips through tempo changes (fewer
 in a project whose peaks would pass about a million).
@@ -1366,7 +1368,8 @@ preset heights, preserving other manual sizes.
 
 Resize all, beside Hide returns and waveform zoom above the track headers, sets every track
 and return to one of the five named heights (including hidden returns and folded children).
-It changes view state, not the project or its undo history. A track added later (the new tracks
+It is an icon, three tracks beside an arrow up and down, or the words, as Settings › Appearance ›
+View switch says. It changes view state, not the project or its undo history. A track added later (the new tracks
 a drop makes, say) comes in at that height too and zooms with the rest from there, as the lanes'
 zoom is set to it. Quick-expand restores the last expanded height or the customized Small
 height; collapse uses the customized Compact height. No Minimal size is offered.
@@ -1436,6 +1439,8 @@ The choice and custom RGB color persist in application settings and update exist
 immediately, including while Settings is open. Clip names retain their own
 automatic contrast. Waveforms under ARA note overlays are
 dimmed from the chosen waveform color as before. No audio or project data changes.
+**RGB waveforms**, beside it, colors clips by frequency instead, MIDI clips by the sound their
+instrument makes ([waveforms](waveforms.md#frequency-colors)).
 
 Audio clip color strength and Track header color strength are independent 0–100 percent
 sliders in Arrangement settings. Both start at 82 percent, matching the existing MIDI clip

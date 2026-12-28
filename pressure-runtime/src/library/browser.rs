@@ -70,6 +70,40 @@ fn route(v: &V) -> R<(&'static str, &'static str, V)> {
     Ok((tool, field, args))
 }
 
+// Optional facts of a song. A field the provider leaves out, or gives in another
+// shape, stays null. The day alone is kept of a timestamp.
+fn day(row: &V) -> V {
+    let date = row["created_at"].as_str().and_then(|s| s.get(..10)).filter(|s| {
+        s.bytes().enumerate().all(|(i, c)| if matches!(i, 4 | 7) { c == b'-' } else { c.is_ascii_digit() })
+    });
+    json!(date)
+}
+
+// Only a plain suno.com page. The editor opens it in the person's own browser.
+fn page_link(row: &V) -> V {
+    let link = row["song_url"].as_str().filter(|s| {
+        s.len() <= 256
+            && s.strip_prefix("https://suno.com/").is_some_and(|path| {
+                !path.is_empty() && path.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'/'))
+            })
+    });
+    json!(link)
+}
+
+fn seconds(row: &V) -> V {
+    let found = [
+        &row["duration_seconds"],
+        &row["duration_s"],
+        &row["duration"],
+        &row["metadata"]["duration_s"],
+        &row["metadata"]["duration"],
+    ]
+    .into_iter()
+    .find_map(V::as_f64)
+    .filter(|n| *n > 0. && *n <= 86_400.);
+    json!(found)
+}
+
 // Each verified pair gets an independent local marker, even for pending splits.
 pub(super) fn remember(root: &Path, audio: &str, group: &str) -> R<()> {
     let dir = root.join("SunoSplits").join(Uuid::parse_str(audio)?.to_string());
@@ -92,6 +126,21 @@ fn known(root: &Path, id: &str) -> Vec<String> {
     ids
 }
 
+// A provider page can arrive in any order. Never infer a take number from its position.
+pub(super) fn take_label(title: &str, id: &str, duration: &V, estimated: bool) -> String {
+    let suffix = id.get(id.len().saturating_sub(8)..).unwrap_or(id);
+    let time = duration
+        .as_f64()
+        .filter(|s| *s > 0. && *s <= 86400.)
+        .map(|s| {
+            let n = s.round() as u32;
+            let mark = if estimated { "≈" } else { "" };
+            format!(" · {mark}{}:{:02}", n / 60, n % 60)
+        })
+        .unwrap_or_default();
+    format!("{title}{time} · #{suffix}")
+}
+
 pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<V> {
     let (tool, field, args) = route(v)?;
     let q =
@@ -100,7 +149,13 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
     let rows = data[field].as_array().ok_or("Missing list")?;
     let mut songs = vec![];
     for row in rows.iter().take(512) {
-        let Ok(id) = uid(&row["id"]) else { continue };
+        let id = if matches!(field, "voices" | "custom_models") {
+            let Some(id) = create::provider_id(&row["id"]) else { continue };
+            id.to_owned()
+        } else {
+            let Ok(id) = uid(&row["id"]) else { continue };
+            id
+        };
         let title = row["title"].as_str().or_else(|| row["name"].as_str()).unwrap_or("Untitled");
         let style = row["metadata"]["style"].as_str().unwrap_or("");
         if !q.is_empty() && !title.to_lowercase().contains(&q) && !style.to_lowercase().contains(&q) {
@@ -111,6 +166,10 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             song["path"] = json!(cached(&id));
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
+            song["created_at"] = day(row);
+            song["song_url"] = page_link(row);
+            song["duration_seconds"] = seconds(row);
+            song["display_name"] = json!(take_label(&clean(title), &id, &song["duration_seconds"], false));
         }
         songs.push(song);
     }
@@ -157,6 +216,21 @@ pub(super) fn group(root: &Path, source: &str, group: &str, data: &V) -> R<V> {
 mod tests {
     use super::*;
     #[test]
+    fn song_labels_keep_titles_and_follow_ids_across_pages() {
+        let d = tempfile::tempdir().unwrap();
+        let a = Uuid::from_u128(1).to_string();
+        let b = Uuid::from_u128(2).to_string();
+        let page = list(d.path(), &json!({}), |_, _| {
+            Ok(json!({"items":[{"id":b,"title":"Twin"},{"id":a,"title":"Twin","metadata":{"duration":119.9}}]}))
+        })
+        .unwrap();
+        assert_eq!(page["songs"][0]["display_name"], "Twin · #00000002");
+        assert_eq!(page["songs"][1]["display_name"], "Twin · 2:00 · #00000001");
+        assert_eq!(page["songs"][1]["title"], "Twin");
+        assert_eq!(page["songs"][1]["id"], a);
+    }
+
+    #[test]
     fn partial_group_preserves_take_and_missing_count() {
         let root = tempfile::tempdir().unwrap();
         let source = Uuid::new_v4().to_string();
@@ -168,6 +242,34 @@ mod tests {
         assert_eq!(reply["songs"][0]["take"], "2");
         assert_eq!(reply["songs"][0]["source_id"], source);
         assert_eq!(known(root.path(), &source), vec![split]);
+    }
+    #[test]
+    fn song_facts_are_kept_only_when_well_formed() {
+        let d = tempfile::tempdir().unwrap();
+        let ids: Vec<_> = (0..3).map(|_| Uuid::new_v4().to_string()).collect();
+        let page = list(d.path(), &json!({}), |_, _| {
+            Ok(json!({"items":[
+                {"id":ids[0],"title":"Same","created_at":"2026-12-12T10:00:00Z","metadata":{"duration":61.5,"style":"dub"}},
+                {"id":ids[1],"title":"Same","created_at":"../../secret","duration":-4},
+                {"id":ids[2],"title":"Same"}]}))
+        })
+        .unwrap();
+        assert_eq!(page["songs"][0]["created_at"], "2026-12-12");
+        assert_eq!(page["songs"][0]["duration_seconds"], 61.5);
+        for (i, link) in [
+            json!("https://suno.com/song/a-1"),
+            json!("https://suno.com.example/song/a"),
+            json!("https://suno.com/song/a?token=x"),
+            V::Null,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(page_link(&json!({"song_url":link})), if i == 0 { link } else { V::Null });
+        }
+        for i in [1, 2] {
+            assert!(page["songs"][i]["created_at"].is_null() && page["songs"][i]["duration_seconds"].is_null());
+        }
     }
     #[test]
     fn page_and_scope() {

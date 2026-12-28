@@ -73,7 +73,7 @@ enum LayoutSource {
 }
 
 /// The built-in effects, instruments and MIDI effects, in the order a device browser lists them.
-pub const ENTRIES: [Entry; 20] = [
+pub const ENTRIES: [Entry; 45] = [
     Entry {
         info: &suhina_device_instrument::INFO,
         make: |rate| boxed(suhina_device_instrument::Instrument::with_rate(rate)),
@@ -93,9 +93,39 @@ pub const ENTRIES: [Entry; 20] = [
         file: None,
     },
     Entry {
+        info: &suhina_device_violin::INFO,
+        make: |rate| boxed(suhina_device_violin::Violin::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_violin::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_viola::INFO,
+        make: |rate| boxed(suhina_device_viola::Viola::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_viola::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_cello::INFO,
+        make: |rate| boxed(suhina_device_cello::Cello::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_cello::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_double_bass::INFO,
+        make: |rate| boxed(suhina_device_double_bass::DoubleBass::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_double_bass::layout),
+        file: None,
+    },
+    Entry {
         info: &suhina_device_sampler::INFO,
         make: |rate| boxed(suhina_device_sampler::Sampler::with_rate(rate)),
         layout: LayoutSource::Rust(suhina_device_sampler::layout),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_breaklab::INFO,
+        make: |rate| boxed(suhina_device_breaklab::BreakLab::with_rate(rate)),
+        layout: LayoutSource::Rust(suhina_device_breaklab::layout),
         file: None,
     },
     Entry {
@@ -108,6 +138,12 @@ pub const ENTRIES: [Entry; 20] = [
         info: &suhina_device_auto_pan::INFO,
         make: |rate| boxed(suhina_device_auto_pan::AutoPan::with_rate(rate)),
         layout: LayoutSource::Json(include_str!("../../../devices/auto-pan/panel.json")),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_lfo::INFO,
+        make: |rate| boxed(suhina_device_lfo::LfoDevice::with_rate(rate)),
+        layout: LayoutSource::Json(include_str!("../../../devices/lfo/panel.json")),
         file: None,
     },
     Entry {
@@ -150,6 +186,145 @@ pub const ENTRIES: [Entry; 20] = [
         info: &suhina_device_multiband::INFO,
         make: |rate| boxed(suhina_device_multiband::Multiband::with_rate(rate)),
         layout: LayoutSource::Json(include_str!("../../../devices/multiband/panel.json")),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::GATE,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Gate, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::DE_ESSER,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::DeEsser, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::BASS,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Bass, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_master_tools::PUNCH,
+        make: |rate| boxed(suhina_device_master_tools::Processor::new(suhina_device_master_tools::Mode::Punch, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_airlift::INFO,
+        make: |rate| boxed(suhina_device_airlift::AirLift::with_rate(rate)),
+        layout: LayoutSource::Json(include_str!("../../../devices/airlift/panel.json")),
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_imager::INFO,
+        make: |rate| boxed(suhina_device_imager::Imager::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_stem_eq::INFO,
+        make: |rate| boxed(suhina_device_stem_eq::StemEq::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_six_band::INFO,
+        make: |rate| boxed(suhina_device_six_band::SixBand::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::MATCH_EQ,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(suhina_device_spectral_master::Mode::Match, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::CLARITY,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(
+                suhina_device_spectral_master::Mode::Clarity,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_spectral_master::BALANCE,
+        make: |rate| {
+            boxed(suhina_device_spectral_master::Processor::with_rate(
+                suhina_device_spectral_master::Mode::Balance,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_harmonics::EXCITER,
+        make: |rate| boxed(suhina_device_harmonics::Processor::with_rate(suhina_device_harmonics::Mode::Exciter, rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_harmonics::UNLIMITER,
+        make: |rate| {
+            boxed(suhina_device_harmonics::Processor::with_rate(suhina_device_harmonics::Mode::Unlimiter, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::COMPRESSOR,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(
+                suhina_device_vintage_master::Mode::Compressor,
+                rate,
+            ))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::EQ,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Eq, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::LIMITER,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Limiter, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_master::TAPE,
+        make: |rate| {
+            boxed(suhina_device_vintage_master::Processor::with_rate(suhina_device_vintage_master::Mode::Tape, rate))
+        },
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_maximizer::INFO,
+        make: |rate| boxed(suhina_device_maximizer::Maximizer::with_rate(rate)),
+        layout: LayoutSource::Generated,
+        file: None,
+    },
+    Entry {
+        info: &suhina_device_vintage_filter::INFO,
+        make: |rate| boxed(suhina_device_vintage_filter::VintageFilter::with_rate(rate)),
+        layout: LayoutSource::Json(include_str!("../../../devices/vintage-filter/panel.json")),
         file: None,
     },
     Entry {
@@ -667,6 +842,14 @@ pub fn new_device_params(id: &str) -> &'static [(&'static str, f64)] {
         &suhina_device_eq::NEW_DEVICE
     } else if id == suhina_device_instrument::INFO.id {
         &[("model_revision", suhina_device_instrument::MODEL_REVISION as f64)]
+    } else if id == suhina_device_violin::INFO.id {
+        &suhina_device_violin::params::NEW_DEVICE
+    } else if id == suhina_device_cello::INFO.id {
+        &suhina_device_cello::params::NEW_DEVICE
+    } else if id == suhina_device_viola::INFO.id {
+        &suhina_device_viola::params::NEW_DEVICE
+    } else if id == suhina_device_double_bass::INFO.id {
+        &suhina_device_double_bass::params::NEW_DEVICE
     } else {
         &[]
     }
@@ -1546,6 +1729,11 @@ impl suhina_device_sdk::native_node::NativeNode for GraphEffect {
         Ok(())
     }
     fn parameter_range(&self, id: &str) -> Option<(f64, f64)> {
+        // Graph kernels have no path compensation. Do not advertise a control
+        // that can change the delay after the graph has checked the default.
+        if self.device.info().id == "six-band" && id == "lookahead" {
+            return None;
+        }
         self.device.info().params.iter().find(|p| p.id == id).map(|p| (p.min, p.max))
     }
     fn set_parameter(&mut self, id: &str, value: f64) {
@@ -1568,6 +1756,15 @@ impl suhina_device_sdk::native_node::NativeNode for GraphEffect {
 mod graph_kernel_tests {
     use super::*;
     use suhina_device_sdk::{Connection, DeviceGraph, DeviceRole, Node, NodeKind};
+    #[test]
+    fn graph_kernels_cannot_bind_lookahead() {
+        use suhina_device_sdk::native_node::NativeNode;
+        let kernel =
+            GraphEffect { device: create("six-band", 48000.0).unwrap(), context: Default::default(), rate: 48000.0 };
+        assert!(kernel.parameter_range("lookahead").is_none());
+        assert!(kernel.parameter_range("mix").is_some());
+    }
+
     #[test]
     fn stored_graph_resolves_registered_effect_and_rejects_unknown() {
         let mut graph = DeviceGraph::new("org.test.registry", "Registry", DeviceRole::Effect);

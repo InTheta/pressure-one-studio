@@ -29,9 +29,9 @@ pub(super) fn commands() -> Vec<Value> {
         ),
         (
             "studio.generationWrite",
-            "Request one original lyrics or style suggestion from OpenRouter. Sends only the brief, costs credits. Read result in generationStatus and apply with editDraft.",
+            "Draft lyrics, style or a description from the brief. Defaults to OpenRouter (paid). Codex and Claude Code use their own plans. Only OpenRouter accepts a model ID. Read result in generationStatus and apply with editDraft.",
             "change",
-            json!({"brief":{"type":"string","minLength":1,"maxLength":2000},"field":{"enum":["lyrics","style"]},"accept_cost":{"const":true}}),
+            json!({"brief":{"type":"string","minLength":1,"maxLength":2000},"field":{"enum":["lyrics","style","description"]},"provider":{"enum":["OpenRouter","Claude Code","Codex"]},"model":{"type":"string","minLength":3,"maxLength":96},"accept_cost":{"const":true}}),
             json!(["brief", "field", "accept_cost"]),
         ),
         (
@@ -124,8 +124,24 @@ pub(super) fn valid(id: &str, p: &Value) -> bool {
     match id {
         "studio.generationDraft" => browser::valid(id, p),
         "studio.generationWrite" => {
-            map.len() == 3
-                && matches!(p["field"].as_str(), Some("lyrics" | "style"))
+            map.keys().all(|k| matches!(k.as_str(), "brief" | "field" | "accept_cost" | "provider" | "model"))
+                && matches!(p["field"].as_str(), Some("lyrics" | "style" | "description"))
+                && map
+                    .get("provider")
+                    .is_none_or(|v| matches!(v.as_str(), Some("OpenRouter" | "Codex" | "Claude Code")))
+                && map.get("model").is_none_or(|v| {
+                    (!map.contains_key("provider") || p["provider"] == "OpenRouter")
+                        && v.as_str().is_some_and(|model| {
+                            model.len() <= 96
+                                && !model.starts_with('-')
+                                && model
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b':'))
+                                && model
+                                    .split_once('/')
+                                    .is_some_and(|(vendor, name)| !vendor.is_empty() && !name.is_empty())
+                        })
+                })
                 && p["brief"]
                     .as_str()
                     .is_some_and(|s| !s.trim().is_empty() && !s.contains('\0') && s.chars().count() <= 2000)
@@ -236,6 +252,14 @@ mod tests {
             p["upload_path"] = json!("");
             assert!(!valid("studio.generationDraft", &p));
         }
+        let mut write = json!({"field":"description","brief":"summer","accept_cost":true,"provider":"Codex"});
+        assert!(valid("studio.generationWrite", &write));
+        write["model"] = json!("vendor/model");
+        assert!(!valid("studio.generationWrite", &write));
+        write["provider"] = json!("OpenRouter");
+        assert!(valid("studio.generationWrite", &write));
+        write["model"] = json!("invalid");
+        assert!(!valid("studio.generationWrite", &write));
         assert!(!valid("studio.generationWrite", &json!({"field":"style","brief":"summer","accept_cost":false})));
         assert!(!valid("studio.generationStatus", &json!({"refresh":true})));
     }

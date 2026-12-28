@@ -82,3 +82,60 @@ fn a_playing_tracks_meter_moves_and_its_clip_light_turns_off_on_a_click() {
     harness.run_steps(2);
     assert_eq!(meter(&harness, "Drums"), "Drums level: silent, clipped");
 }
+
+fn assert_no_widget_collisions(h: &Harness<'static, App>) {
+    fn check(shape: &egui::Shape) {
+        match shape {
+            egui::Shape::Vec(children) => children.iter().for_each(check),
+            egui::Shape::Text(t) => {
+                let text = t.galley.text();
+                assert!(!text.contains("use of widget ID"), "{text} at {:?}", t.pos);
+            }
+            _ => {}
+        }
+    }
+    for shape in &h.output().shapes {
+        check(&shape.shape);
+    }
+}
+
+#[test]
+fn arrangement_and_docked_mixer_each_have_their_own_track_and_main_meters() {
+    let mut app = App::new();
+    app.set_browser_open(false);
+    app.set_session(Session::new(demo_project()), &[]);
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1600.0, 1000.0))
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    theme::install(&h.ctx);
+    h.ctx.options_mut(|o| o.warn_on_id_clash = true);
+    h.run_steps(3);
+    assert_no_widget_collisions(&h);
+    h.get_by_label("Arrangement view").click();
+    h.run_steps(3);
+    h.get_by_label("Toggle mixer").click();
+    h.run_steps(3);
+    assert_no_widget_collisions(&h);
+    for label in ["Drums level:", "Main level:"] {
+        let meters: Vec<_> = h.query_all_by_label_contains(label).map(|n| n.rect()).collect();
+        assert_eq!(meters.len(), 2, "{label} {meters:?}");
+        assert!(!meters[0].intersects(meters[1]));
+    }
+    h.get_by_label("Launcher view").click();
+    h.run_steps(3);
+    assert_no_widget_collisions(&h);
+    assert_eq!(h.query_all_by_label_contains("Drums level:").count(), 1);
+    for width in [800.0, 1280.0, 1920.0] {
+        h.set_size(egui::vec2(width, 900.0));
+        h.run_steps(3);
+        for (control, count) in
+            [("Arrangement view", 2), ("Toggle mixer", 1), ("Toggle mixer", 2), ("Launcher view", 1)]
+        {
+            h.get_by_label(control).click();
+            h.run_steps(3);
+            assert_no_widget_collisions(&h);
+            assert_eq!(h.query_all_by_label_contains("Drums level:").count(), count, "{width} {control}");
+        }
+    }
+}

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { isIP } from "node:net";
+import { MongoClient } from "mongodb";
+import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { mobile, googleCallback } from "./mobile.mjs";
+import { accounts } from "./auth.mjs";
+
+const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
+async function post(url, headers, body) {
+  const result = await fetch(url, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(4000),
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!result.ok) throw Error("Dependency unavailable");
+  return result.json();
+}
+
+export function rateLimiter(limits, sign, now = Date.now) {
+  return async (action, ip, email) => {
+    const window = Math.floor(now() / 300000);
+    const bucket = action + "/" + window + "/";
+    const result = await sign(["ip/" + ip, "email/" + email].map(key => ({
+      input: Buffer.from(bucket + key).toString("base64"),
+    })));
+    for (const [index, cap] of (action === "request" ? [20, 3] : [60, 10]).entries()) {
+      const id = result.data.batch_results[index].hmac;
+      if (!id) throw Error("Missing rate bucket");
+      const row = await limits.findOneAndUpdate({ _id: id }, {
+        $inc: { count: 1 }, $setOnInsert: { until: new Date((window + 2) * 300000) },
+      }, { upsert: true, returnDocument: "after" });
+      if (row.count > cap) return false;
+    }
+    return true;
+  };
+}
+
+async function start() {
+  const vault = new URL(process.env.VAULT_ADDR);
+  if (vault.protocol !== "https:" && vault.origin !== "http://127.0.0.1:8200") throw Error("Vault TLS required");
+  const client = new MongoClient(await read("mongo-uri"), { serverSelectionTimeoutMS: 3000 });
+  const db = client.db("pressure_one");
+  const limits = db.collection("limits");
+  await Promise.all([
+    limits.createIndex({ until: 1 }, { expireAfterSeconds: 0 }),
+    db.collection("user").createIndex({ email: 1 }, { unique: true }),
+    db.collection("session").createIndex({ token: 1 }, { unique: true }),
+    ...["session", "verification"].map(name => db.collection(name).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })),
+  ]);
+  const secret = await read("auth-secret");
+  if (secret.length < 32 || !(await read("resend-key"))) throw Error("Missing credentials");
+  const optional = name => read(name).catch(e => {
+    if (e.code !== "ENOENT") throw e;
+    return "";
+  });
+  const clientId = await optional("google-client-id");
+  const clientSecret = await optional("google-client-secret");
+  if (!!clientId !== !!clientSecret) throw Error("Incomplete Google configuration");
+  const handle = accounts({
+    google: clientId ? { clientId, clientSecret } : undefined,
+    database: mongodbAdapter(db, { transaction: false }), secret,
+    limit: rateLimiter(limits, async batch_input => post(
+      new URL("/v1/transit/hmac/pressure-one/sha2-256", vault),
+      { "X-Vault-Token": await read("vault-token") }, { batch_input },
+    )),
+    async deliver(email, otp, type) {
+      const purpose = { "forget-password": "password reset", "change-email": "new email",
+        "email-verification": "email verification" }[type] || "sign-in";
+      await post("https://api.resend.com/emails", { Authorization: "Bearer " + await read("resend-key") }, {
+        from: "Pressure One <hello@pressureone.app>", to: [email], subject: "Your Pressure One " + purpose + " code",
+        text: "Your Pressure One " + purpose + " code is " + otp + ". It expires in five minutes. Never share it. If you did not request it, ignore this email.",
+      });
+    },
+  });
+  // Two loopback ports allow a new release to be checked before switching traffic.
+  const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
+  if (!["8789", "8790"].includes(port)) throw Error("Invalid account port");
+  accountServer(handle, db.collection("mobileProjects")).listen(Number(port), "127.0.0.1");
+}
+
+const assets = new Map([
+  ["/brand.css", ["brand.css", "text/css"]],
+  ["/manrope.woff2", ["../manrope.woff2", "font/woff2"]],
+  ["/Manrope-LICENSE.txt", ["../Manrope-LICENSE.txt", "text/plain; charset=utf-8"]],
+  ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/create.mjs", ["create.mjs", "text/javascript"]],
+  ["/create.css", ["create.css", "text/css"]],
+  ["/arrange.mjs", ["arrange.mjs", "text/javascript"]],
+  ["/app.mjs", ["app.mjs", "text/javascript"]],
+  ["/wav.mjs", ["wav.mjs", "text/javascript"]],
+  ["/sw.js", ["sw.js", "text/javascript"]],
+  ["/mobile.css", ["mobile.css", "text/css"]],
+  ["/app.webmanifest", ["app.webmanifest", "application/manifest+json"]],
+  ["/icon-192.png", ["icon-192.png", "image/png"]],
+  ["/icon-512.png", ["icon-512.png", "image/png"]],
+]);
+
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app") {
+  const createAvailable = ["create.mjs", "create.css"].every(file =>
+    existsSync(new URL("../site/mobile/" + file, import.meta.url)));
+  return createServer({ requestTimeout: 60000 }, async (req, res) => {
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
+    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
+      (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    const asset = assets.get(route);
+    if (projects && asset && (req.method === "GET" || req.method === "HEAD")) {
+      try {
+        const bytes = await readFile(new URL("../site/mobile/" + asset[0], import.meta.url));
+        return res.writeHead(200, { "content-type": asset[1] }).end(bytes);
+      } catch { return res.writeHead(404).end(); }
+    }
+    res.setHeader("content-type", "application/json");
+    const ip = req.headers["cf-connecting-ip"];
+    if (projects && isIP(ip) && req.method === "GET" && req.url.startsWith("/api/auth/callback/google?")) {
+      return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
+    }
+    if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
+      return mobile(req, res, handle, projects, origin, ip, createAvailable).catch(() => res.writeHead(503).end("{}"));
+    }
+    if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
+        req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+      return res.writeHead(400).end("{}");
+    }
+    try {
+      req.setEncoding("utf8");
+      let body = "";
+      for await (const part of req) {
+        body += part;
+        if (body.length > 2048) return res.writeHead(413).end("{}");
+      }
+      const { action, email, code } = JSON.parse(body);
+      const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+      res.end(JSON.stringify(await handle({ action, email, code, token }, ip)));
+    } catch {
+      res.writeHead(503).end("{}");
+    }
+  });
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) start().catch(() => { console.error("Account service failed to start"); process.exit(1); });

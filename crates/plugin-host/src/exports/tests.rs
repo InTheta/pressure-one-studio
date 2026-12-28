@@ -178,3 +178,38 @@ fn state_round_trips_all_parameters_and_rejects_partial_invalid_input_atomically
         assert_eq!(state::save(&destination), bytes);
     }
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn exported_device_process_restores_the_host_floating_point_mode() {
+    #[inline(never)]
+    fn halved_smallest() -> f32 {
+        let value = std::hint::black_box(f32::MIN_POSITIVE) * std::hint::black_box(0.5);
+        std::hint::black_box(value)
+    }
+    let seen = std::thread::spawn(|| {
+        suhina_ipc::denormals::clear();
+        let info = suhina_device_registry::DEVICES.iter().find(|info| info.id == "violin").unwrap();
+        let parameters = Parameters::new(info).unwrap();
+        let mut processor = Processor::new(&parameters, 48_000.0, 64).unwrap();
+        let mut audio = [0.0f32; 128];
+        processor.process(&parameters, ProcessContext::default(), &mut audio, None, &[]).unwrap();
+        halved_smallest()
+    });
+    let restored = seen.join().expect("thread");
+    assert!(
+        restored > 0.0 && restored < f32::MIN_POSITIVE,
+        "exported device left the host thread flushing subnormals: {restored:e}"
+    );
+}
+
+#[test]
+fn saved_lookahead_is_latched_on_activation() {
+    let info = suhina_device_registry::info("six-band").unwrap();
+    let parameters = Parameters::new(info).unwrap();
+    parameters.restore(&[("lookahead", 0.01)]).unwrap();
+    let mut processor = Processor::new(&parameters, 48000.0, 512).unwrap();
+    assert_eq!(processor.latency(), 480);
+    processor.reset();
+    assert_eq!(processor.latency(), 480);
+}

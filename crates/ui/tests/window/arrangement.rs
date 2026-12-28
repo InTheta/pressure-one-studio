@@ -375,6 +375,291 @@ fn the_main_waveform_lane_is_switched_on_and_follows_a_solo() {
     assert_eq!(harness.get_by_label("Select Main").rect().top(), main.top());
 }
 
+/// The colors of the waveform drawn on the clip `label`: its meshes' opaque vertices.
+fn waveform_inks(h: &Harness<'static, App>, label: &str) -> std::collections::HashSet<egui::Color32> {
+    fn collect(shape: &egui::Shape, area: egui::Rect, inks: &mut std::collections::HashSet<egui::Color32>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, area, inks)),
+            egui::Shape::Mesh(mesh) => {
+                inks.extend(
+                    mesh.vertices.iter().filter(|v| area.contains(v.pos) && v.color.a() == 255).map(|v| v.color),
+                );
+            }
+            _ => {}
+        }
+    }
+    // Under the name bar.
+    let mut area = h.get_by_label(label).rect();
+    area.min.y += 22.0;
+    let mut inks = std::collections::HashSet::new();
+    for shape in &h.output().shapes {
+        collect(&shape.shape, area, &mut inks);
+    }
+    inks
+}
+
+/// RGB clip waveforms: the switch colors an audio clip's waveform by what sounds along it, on the
+/// clip's own body and on the selection's, saves the choice, and off again gives back the ink the
+/// waveform color setting chose. Neither the project nor its undo steps change.
+#[test]
+fn clip_waveforms_are_switched_to_frequency_colors_and_back() {
+    let (mut project, _) = project_with_audio();
+    project.arrangement.lanes.retain(|lane| lane.name == "Loop");
+    // The clip plays two seconds of it: one of bass, one of treble.
+    let samples: Vec<f32> =
+        (0..32_000).map(|i| if i < 8_000 { (i as f32 * 0.03).sin() } else { (i as f32 * 2.5).sin() } * 0.5).collect();
+    let mut pool = suhina_engine::AudioPool::new();
+    pool.files.insert(
+        "loop.wav".into(),
+        std::sync::Arc::new(suhina_engine::AudioData { sample_rate: 8000, channels: 1, samples }),
+    );
+    let mut app = App::new();
+    app.set_waveforms(suhina_ui::kit::waveform::from_pool(&pool));
+    let mut session = Session::new(project);
+    session.set_audio(pool);
+    app.set_session(session, &[]);
+    let mut harness = window(app);
+    harness.get_by_label("Arrangement view").click();
+    harness.run();
+    let label = "Clip Loop on Loop at bar 1";
+    // The boxes painted in the clip that are as wide as it, from the top down: its surfaces.
+    let surfaces = |h: &Harness<'static, App>| {
+        fn collect(shape: &egui::Shape, clip: egui::Rect, fills: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, clip, fills)),
+                egui::Shape::Rect(r)
+                    if clip.expand(0.5).contains_rect(r.rect)
+                        && r.rect.width() > clip.width() * 0.9
+                        && r.rect.height() > 4.0
+                        && r.fill.a() == 255 =>
+                {
+                    fills.push(r.fill);
+                }
+                _ => {}
+            }
+        }
+        let clip = h.get_by_label(label).rect();
+        let mut fills = Vec::new();
+        h.output().shapes.iter().for_each(|s| collect(&s.shape, clip, &mut fills));
+        fills
+    };
+    let body = surfaces(&harness)[0];
+    let plain = waveform_inks(&harness, label);
+    assert_eq!(plain.len(), 1, "one ink: {plain:?}");
+
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().finish_clip_bands(&ctx);
+    harness.run();
+    assert!(harness.state().settings().view.rgb_waveforms, "kept as a setting");
+    let red = |c: &egui::Color32| c.to_array()[0] > c.to_array()[1].max(c.to_array()[2]);
+    let blue = |c: &egui::Color32| c.to_array()[2] > c.to_array()[0].max(c.to_array()[1]);
+    let colored = waveform_inks(&harness, label);
+    assert!(colored.iter().any(red) && colored.iter().any(blue), "{colored:?}");
+    // Auto, on a compact track: one surface under the name and the waveform, the color the clip had.
+    use suhina_ui::settings::view_settings::RgbBacking;
+    let one_surface = |h: &Harness<'static, App>| surfaces(h).iter().all(|fill| *fill == body);
+    let set = |h: &mut Harness<'static, App>, backing: RgbBacking| {
+        let mut settings = h.state().settings().clone();
+        settings.view.waveform.backing = backing;
+        h.state_mut().set_settings(&ctx, settings);
+        h.run();
+    };
+    let resize = |h: &mut Harness<'static, App>, size: &str| {
+        h.get_by_label("Resize all tracks").click();
+        h.run();
+        h.get_by_label(size).click();
+        h.run();
+    };
+    assert!(one_surface(&harness), "{:?} on {body:?}", surfaces(&harness));
+    set(&mut harness, RgbBacking::Dark);
+    assert!(!one_surface(&harness), "Dark backing on a compact track too");
+    // Expanded, Auto has the dark plate, and Clip color still has none. The whole row in view.
+    harness.get_by_label("Hide returns").click();
+    harness.run();
+    resize(&mut harness, "Medium");
+    set(&mut harness, RgbBacking::Auto);
+    let height = harness.get_by_label(label).rect().height();
+    assert!(!one_surface(&harness), "Auto on an expanded track, {height} tall: {:?}", surfaces(&harness));
+    set(&mut harness, RgbBacking::Clip);
+    assert!(one_surface(&harness), "{:?} on {body:?}", surfaces(&harness));
+    let expanded = waveform_inks(&harness, label);
+    assert!(expanded.iter().any(red) && expanded.iter().any(blue), "{expanded:?}");
+    set(&mut harness, RgbBacking::Auto);
+    resize(&mut harness, "Small");
+    assert!(one_surface(&harness));
+
+    // Selected, the body takes the selection's color and the bands still show on it.
+    click_name_bar(&mut harness, label);
+    assert_eq!(harness.state().arrangement().selected_clips().len(), 1);
+    let selected = waveform_inks(&harness, label);
+    assert!(selected.iter().any(red) && selected.iter().any(blue), "{selected:?}");
+
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    assert_eq!(waveform_inks(&harness, label).len(), 1);
+    assert!(!harness.state().settings().view.rgb_waveforms);
+    assert!(!harness.state().session().unwrap().can_undo());
+}
+
+/// A MIDI clip shows what its instrument plays, colored by frequency, under its notes; without an
+/// instrument, or with the colors off, its notes alone.
+#[test]
+fn a_midi_clip_shows_the_sound_its_instrument_makes() {
+    let mut project = demo_project();
+    project.arrangement.lanes.truncate(2);
+    let mut session = Session::new(project);
+    let drums = session.project().tracks[0].id.0;
+    session.execute("device.add", &json!({ "track": drums, "id": "subtractive" })).unwrap();
+    let mut app = App::new();
+    app.set_session(session, &[]);
+    let mut harness = window(app);
+    harness.get_by_label("Arrangement view").click();
+    harness.run();
+    let (played, silent) = ("Clip Beat A on Drums at bar 1", "Clip Root on Bass at bar 9");
+    assert!(waveform_inks(&harness, played).is_empty(), "notes alone");
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().finish_main_waveform(&ctx);
+    harness.run();
+    assert!(!waveform_inks(&harness, played).is_empty());
+    assert!(waveform_inks(&harness, silent).is_empty(), "a track with no instrument plays nothing");
+    harness.get_by_label("Toggle RGB clip waveforms").click();
+    harness.run();
+    assert!(waveform_inks(&harness, played).is_empty());
+}
+
+/// The markers' lines over Main's waveform are at the flags' beats, and go with a flag while it is
+/// dragged.
+#[test]
+fn marker_lines_over_the_main_waveform_follow_a_dragged_flag() {
+    let mut harness = arrangement_app();
+    harness.state_mut().run(&Action::new("marker.add", json!({ "beat": 16, "name": "Drop", "color": 7 })));
+    harness.get_by_label("Toggle Main RGB waveform").click();
+    harness.run();
+    // The vertical lines as tall as the lane.
+    let lines = |h: &Harness<'static, App>| {
+        fn collect(shape: &egui::Shape, rows: egui::Rangef, xs: &mut Vec<f32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, rows, xs)),
+                egui::Shape::LineSegment { points: [a, b], .. }
+                    if a.x == b.x && a.y.min(b.y) == rows.min && a.y.max(b.y) == rows.max =>
+                {
+                    xs.push(a.x);
+                }
+                _ => {}
+            }
+        }
+        let rows = h.get_by_label_contains("Main RGB waveform:").rect().y_range();
+        let mut xs = Vec::new();
+        h.output().shapes.iter().for_each(|s| collect(&s.shape, rows, &mut xs));
+        xs
+    };
+    // The flag's area reaches two points past it on each side.
+    let flag = |h: &Harness<'static, App>| h.get_by_label("Marker Drop").rect().left() + 2.0;
+    let rest = flag(&harness);
+    assert_eq!(lines(&harness), [rest]);
+    let from = harness.get_by_label("Marker Drop").rect().left_center() + egui::vec2(6.0, 0.0);
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.run();
+    for by in [30.0, 64.0] {
+        harness.hover_at(from + egui::vec2(by, 0.0));
+        harness.run();
+    }
+    // 8 points a beat: two bars on.
+    assert_eq!(flag(&harness), rest + 64.0);
+    assert_eq!(lines(&harness), [rest + 64.0], "held");
+    harness.drop_at(from + egui::vec2(64.0, 0.0));
+    harness.run();
+    assert_eq!(lines(&harness), [rest + 64.0], "let go");
+}
+
+/// Resize all is an icon while the view switch is, and words otherwise, with the same name and menu.
+#[test]
+fn resize_all_is_an_icon_or_words_as_the_view_switch_is() {
+    let mut harness = arrangement_app();
+    let words = |h: &Harness<'static, App>| {
+        fn says(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().any(says),
+                egui::Shape::Text(text) => text.galley.text() == "Resize all",
+                _ => false,
+            }
+        }
+        h.output().shapes.iter().any(|s| says(&s.shape))
+    };
+    for (icons, shown) in [(true, false), (false, true)] {
+        let mut settings = harness.state().settings().clone();
+        settings.view.view_icons = icons;
+        let ctx = harness.ctx.clone();
+        harness.state_mut().set_settings(&ctx, settings);
+        harness.run();
+        assert_eq!(words(&harness), shown, "icons: {icons}");
+        let button = harness.get_by_label("Resize all tracks").rect();
+        assert_eq!(button.width() < 40.0, icons);
+        // The tooltip says it in full either way.
+        harness.hover_at(button.center());
+        harness.run();
+        harness.run();
+        assert!(harness.query_all_by_label("Resize all tracks").count() >= 2, "icons: {icons}");
+        harness.get_all_by_label("Resize all tracks").next().unwrap().click();
+        harness.run();
+        harness.get_by_label(if icons { "Large" } else { "Small" }).click();
+        harness.run();
+        assert_eq!(harness.get_by_label("Track Drums").rect().height(), if icons { 104.0 } else { 40.0 });
+    }
+}
+
+/// The switches over the track headers stay in reach, clear of each other, at every width of the
+/// header column and on either side.
+#[test]
+fn the_corners_switches_show_at_every_header_width() {
+    for (left, icons) in [(false, true), (true, true), (false, false), (true, false)] {
+        let mut harness = arrangement_app();
+        let mut settings = harness.state().settings().clone();
+        settings.view.view_icons = icons;
+        let ctx = harness.ctx.clone();
+        harness.state_mut().set_settings(&ctx, settings);
+        harness.run();
+        if harness.state().arrangement().headers_left != left {
+            harness.get_by_label("Ruler").click();
+            let mut settings = harness.state().settings().clone();
+            settings.track_headers =
+                Some(if left { suhina_ui::settings::Side::Left } else { suhina_ui::settings::Side::Right });
+            let ctx = harness.ctx.clone();
+            harness.state_mut().set_settings(&ctx, settings);
+            harness.run();
+        }
+        // From the widest to the narrowest the column goes.
+        for _ in 0..6 {
+            let names = ["Hide returns", "Resize all tracks", "Toggle timeline markers", "Toggle RGB clip waveforms"];
+            let rects = names.map(|name| harness.get_by_label(name).rect());
+            for (i, a) in rects.iter().enumerate() {
+                assert!(a.width() >= 18.0, "{} at {}", names[i], harness.state().arrangement().header_width);
+                for (j, b) in rects.iter().enumerate().skip(i + 1) {
+                    let width = harness.state().arrangement().header_width;
+                    assert!(!a.shrink(0.1).intersects(*b), "{} over {} at {width}", names[i], names[j]);
+                }
+            }
+            let ruler = harness.get_by_label("Ruler").rect();
+            let edge = egui::pos2(if left { ruler.left() } else { ruler.right() }, ruler.bottom() + 40.0);
+            let to = edge + egui::vec2(if left { -40.0 } else { 40.0 }, 0.0);
+            harness.hover_at(edge);
+            harness.run();
+            harness.drag_at(edge);
+            harness.hover_at(to);
+            harness.run();
+            harness.drop_at(to);
+            harness.run();
+        }
+        assert_eq!(harness.state().arrangement().header_width, 160.0);
+    }
+}
+
 /// The demo project in the Arrangement with a loop from beat 4 to beat 12, and a click on its
 /// brace at beat 8 (8 points a beat by default).
 fn arrangement_with_a_clicked_loop_brace() -> Harness<'static, App> {

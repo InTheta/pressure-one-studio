@@ -8,7 +8,7 @@ const FALLBACK: &str = "suhina-cli";
 const COPIED_SECONDS: f64 = 2.;
 
 /// The command line tool installed beside this app, when it is there.
-fn sibling_cli() -> Option<String> {
+pub(super) fn sibling_cli() -> Option<String> {
     let name = if cfg!(windows) { "suhina-cli.exe" } else { FALLBACK };
     let path = std::env::current_exe().ok()?.with_file_name(name);
     if path.is_file() { path.to_str().map(str::to_owned) } else { None }
@@ -22,10 +22,13 @@ pub(super) fn mcp_config(cli: Option<&str>) -> String {
 impl Workspace {
     pub(super) fn mode_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            for (label, external) in [("In-app prompt", false), ("External MCP", true)] {
-                let choice = choice_word(ui, label, label, self.external == external);
+            section_mark(ui, "Agent");
+            ui.add_space(8.);
+            for (face, label, external) in [("In-app", "In-app prompt", false), ("MCP", "External MCP", true)] {
+                let choice = choice_word(ui, face, label, self.external == external).on_hover_text(label);
                 show_focus(ui, &choice);
                 if choice.clicked() && self.external != external {
+                    self.handoff.clear_approval();
                     self.external = external;
                     self.consent = false;
                 }

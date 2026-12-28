@@ -218,7 +218,7 @@ fn painting_makes_meshes_only() {
 fn the_peaks_band_fades_its_edges() {
     let run: Vec<Span> =
         (0..3).map(|i| Span { x: i as f32, top: 10.0, bottom: 20.0, rms_top: 14.0, rms_bottom: 16.0 }).collect();
-    let mesh = feathered_band(&run, Color32::WHITE);
+    let mesh = feathered_band(&run, |_| Color32::WHITE);
     assert_eq!(mesh.vertices.len(), 12);
     assert_eq!(mesh.indices.len(), 2 * 18);
     assert_eq!(mesh.vertices[0].pos.y, 10.0 - FEATHER);

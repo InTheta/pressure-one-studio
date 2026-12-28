@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict'
 const $ = s => document.querySelector(s)
-const deck = $('#deck'), video = $('video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
+const deck = $('#deck'), video = $('#deck video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
 const seek = $('#seek'), pp = $('#pp'), mute = $('#mute')
 const knobs = [...document.querySelectorAll('.eq input')]
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const bands = [['lowshelf',140],['peaking',1200],['highshelf',6500]]
-const release = video.querySelector('source:last-of-type').src
+const release = $('#error a').href
 let audio, analyser, filters, bins, raf, visible = true, external = false, native = false
 const format = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2,'0')
 const fill = el => el.style.setProperty('--at',100 * (el.value - el.min) / (el.max - el.min) + '%')
@@ -47,7 +47,7 @@ function route() {
   } catch { setEq(false) }
 }
 function nativeControls() {
-  screen(true)
+  showFilm(true)
   if (document.activeElement === $('#toggle')) pp.focus({preventScroll:true})
   $('#toggle').hidden = true
   video.controls = native = true
@@ -68,7 +68,7 @@ function useRelease() {
   else if (at) video.currentTime = at
   return true
 }
-function screen(film) {
+function showFilm(film) {
   video.hidden = !film
   $('#start').lastChild.textContent = film ? 'Play demo' : 'Play track'
   canvas.hidden = film
@@ -96,20 +96,26 @@ function start(time) {
   connect()
 }
 function watch(t) {
-  screen(true)
+  showFilm(true)
   start(t)
   deck.scrollIntoView({block:'center',behavior:reduced.matches?'instant':'smooth'})
 }
 $('#watch').onclick = () => watch(0)
+$('.demo-pill')?.addEventListener('click', e => {
+  e.preventDefault()
+  watch(0)
+  pp.focus({preventScroll:true})
+})
 $('#still').onclick = () => watch(30)
-$('#viz').onclick = () => screen(false)
-$('#film').onclick = () => screen(true)
+$('#viz').onclick = () => showFilm(false)
+$('#film').onclick = () => showFilm(true)
 pp.onclick = $('#toggle').onclick = () => video.paused ? start() : video.pause()
 for (const ev of ['pause','play','ended']) video.addEventListener(ev,update)
 for (const ev of ['playing','canplay']) video.addEventListener(ev,() => { $('#error').hidden = true })
 video.addEventListener('playing',() => setTimeout(() => { if (!filters) setEq(false) },800))
 video.onerror = () => { if (!useRelease()) showError() }
-video.querySelectorAll('source').forEach(el => { el.onerror = useRelease })
+// Let the browser try both local codecs before using the download mirror.
+video.querySelector('source:last-of-type').onerror = useRelease
 video.ontimeupdate = () => {
   seek.value = video.currentTime
   $('#now').textContent = format(video.currentTime)
@@ -133,7 +139,7 @@ video.onvolumechange = () => {
   mute.setAttribute('aria-label',video.muted ? 'Unmute' : 'Mute')
 }
 $('#full').onclick = () => {
-  screen(true)
+  showFilm(true)
   if (video.requestFullscreen) video.requestFullscreen().catch(nativeControls)
   else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen()
   else nativeControls()
@@ -158,7 +164,7 @@ document.querySelectorAll('.steps button').forEach(el => {
   }
 })
 document.querySelectorAll('tbody td').forEach(el => {
-  el.dataset.name = document.querySelector('thead tr').cells[el.cellIndex].textContent
+  el.dataset.name = el.closest('table').querySelector('thead tr')?.cells[el.cellIndex]?.textContent ?? ''
 })
 // The page and the video deck share one analyser. Sample bands logarithmically.
 const background = $('#field'), field = background.getContext('2d')
@@ -261,7 +267,7 @@ function stopPair() {
   $('#notice').textContent = 'Matched playback · EQ bypassed'
 }
 async function compare() {
-  video.pause()
+  for (const film of films) film.pause()
   const run = ++ticket
   playing = true
   $('#notice').textContent = 'Loading both versions…'
@@ -306,5 +312,29 @@ async function compare() {
 }
 sides.forEach((el,i) => el.onclick = () => { choose(i); if (!playing) compare() })
 audition.onclick = () => playing ? stopPair() : compare()
-video.addEventListener('play',stopPair)
+const films = [...document.querySelectorAll('video')]
+for (const film of films) {
+  if (film !== video) {
+    const unavailable = () => {
+      const link = film.closest('.reel').querySelector('a')
+      link.textContent = 'Download MP4 ↓'
+      const notice = film.closest('.reel').querySelector('p')
+      notice.setAttribute('role', 'status')
+      notice.textContent = 'Inline playback is unavailable. Use the MP4 link to watch this session.'
+    }
+    film.addEventListener('error', unavailable)
+    film.querySelector('source:last-of-type').addEventListener('error', unavailable)
+    if (film.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) unavailable()
+  }
+  film.addEventListener('play', () => {
+    if (film.paused) return
+    stopPair()
+    for (const other of films) if (other !== film) other.pause()
+  })
+}
 window.addEventListener('pagehide',stopPair)
+// Native playback stays available if the interactive deck cannot initialize.
+if (!native) {
+  video.controls = false
+  $('#toggle').hidden = false
+}

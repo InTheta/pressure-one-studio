@@ -215,8 +215,8 @@ pub fn studio() -> Vec<Scene> {
     let mut list = Vec::new();
     for (page, heading) in [
         ("generation", "Return to clip / devices"),
-        ("agents-busy", "Agent connection"),
-        ("agents-error", "Agent connection"),
+        ("agents-busy", "Agent"),
+        ("agents-error", "Agent"),
         ("mastering", "Signal chain"),
     ] {
         for width in [480., 777., 1440.] {

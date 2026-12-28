@@ -25,12 +25,33 @@ channels are protected. One deliberate apply runs one undoable mixer command. Ex
 requires explicit consent and sends the typed request, protection flags, role labels, levels and numeric track identifiers.
 No browser, network or model is required to edit or review locally.
 
+## Handoff to T3 Code
+
+With agent access enabled, choose **Agents → MCP**. Enter the ID of an idle local T3 Code thread and a text prompt. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
+
+The worker uses the installed T3 command and passes the text on standard input. No project data, media or credentials are attached automatically. A successful handoff means the command accepted the message. Read the response in T3 Code and check the thread before repeating an uncertain send. The thread retains its own tools, permissions, model and billing. Editor focus does not restrict those tools. Avoid threads waiting for user input because a message can answer a pending question.
+
 ## Suno MCP
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
 session. Opening the view sends nothing. A button requests account usage or recent song titles.
 When authentication is required the user can start browser sign-in. These actions run off the UI
 thread and send no project data. They cannot generate music or spend credits.
+
+Selecting Suno in **Generation** checks plan, entitlements, audio and download balances,
+visual credits and available prices in the background. These reads use the connected
+account without sending any project media. A new check is eligible after five minutes
+or a submission. **Refresh plan** requests a fresh reading. Review shows the last
+reported two-stem, twelve-stem or sound price when available. The audio price list
+does not quote standard song generation. Visuals use a separate quote.
+
+Use **Browse audio…** or drop one local WAV or MP3 onto Create from the system
+or the Pressure browser. Choosing the file only stages a local path. **Review draft**
+validates the audio and fingerprints the bytes. Confirm and submit separately to
+upload. Replacing a source invalidates its approval. Uploads are limited to 400 MB.
+After an approved split, Create checks the returned group for ready stems for up
+to six reads while the panel is open. **Find split stems** can check again without
+requesting another split.
 
 Recent songs lists up to 24 results. Prepare stages an unlocked audio request
 for review in Create without authorising a charge. Link file accepts an absolute path to the
@@ -100,7 +121,7 @@ against replacement of the CLI or manipulation of local processes.
 Session or persistent consent covers other waiting connections with the same
 verified identity. Clear **Always allow Codex** in the Agents settings to
 prompt again for future connections. Disconnect a current connection in
-the control bar. Turning off agent access ends current connections and clears
+the **MCP** count menu on the control bar or **Options → MCP connections**. Each row shows a connection ID so clients with the same name can be disconnected separately. Turning off agent access ends current connections and clears
 session approval. File write permissions still apply independently.
 
 ## Arrangement versions in Pressure
@@ -180,6 +201,66 @@ Live control checks project.list, project.info, the active ID and source before 
 operation. Native connection decisions still apply. Track names, mixer data and clip
 positions may be shared, never source paths or audio. Each task allows up to twelve
 bounded edits. The receipt records successful commands. Partial edits remain undoable.
+
+The composer is one card: the request, the provider, model and effort pickers,
+**Allow this task** and the send button, which is named "Run with" and the provider.
+Click the empty space beside the controls to focus the request. Tab moves through
+the controls in display order and ends on Send. When opened with the keyboard,
+each picker starts on the current choice. Selecting an item or pressing Escape
+returns focus to the picker. After clearing a draft, Ctrl+Z restores the text.
+You must approve the restored request again.
+Ctrl+Enter in the request does what the send button does and needs the same approval.
+When it cannot send, the reason appears under the approval. The line under the card
+always names who receives the data and that it uses a plan or credits. **Task scope and
+data** shows the rest. Icon buttons keep a name for screen readers and a tooltip.
+Connection details and verified receipts stay folded. Connection problems, provider
+problems and every other task outcome are always spelled out.
+
+### Detect key
+
+Open the project scale menu with an audio clip selected to scan its source file.
+With no loaded clip selected, choose **Detect key from…** and pick a file used
+by an Arrangement or Launcher clip. **Use detected** applies the estimate to
+the project scale. The scan runs locally on the source before pitch edits.
+It does not analyse the master mix or change the pitch of the audio.
+
+### Focus
+
+**Focus in Pressure One** limits the next task to one part of the project. It is in the
+right-click menus of a track (its header or strip), arrangement clips, a device's header, an
+automation lane (its painted range when the click falls in one) and an empty spot of a lane
+(the time selection there, else the track). **Focus on selection** in the prompt lists what is
+selected. Either opens the prompt in the F10 panel, whose **Prompt** and **Review** tabs keep
+the mix review one click away, or stays in Agents when that is open.
+
+Press Enter on **Focus on selection** to move to the first item. Up and Down wrap
+around the list. Home and End jump to the first and last items. Escape returns
+to the button without changing the selection. Press Enter on an item to set the
+focus and move to the request field.
+
+The prompt shows the focus with what a task can change there and a **Remove focus** button.
+Setting or removing a focus clears the approval. Each thread keeps its own.
+
+| Focus | A task can change |
+| --- | --- |
+| Track | level, pan, mute, solo, name, devices, its clips on or off |
+| Main | its devices |
+| Built-in device | any of its parameters, on or off |
+| Plug-in or other device | on or off |
+| Clips | those clips on or off |
+| Time range | clips wholly inside it, on its tracks, on or off |
+| Automation lane | its points: add, move, delete. With a range, only points inside it |
+
+The request carries the target's ids. A device is named by its place and its own id, so another
+device in the same place is not mistaken for it. A focus whose target is gone or was replaced
+cannot be sent. The worker (`pressure-runtime/src/agents/focus.rs`) refuses commands outside the
+focus before they run and checks the device's id again before each edit. It reads every point of
+a lane back after an edit. Point edits are only possible with a lane focus. The tracks and clips
+of the project are still shared, to place the target. Playing and stopping stay possible.
+Workers say `focus_options: 1`. With an older one a focused request is not sent.
+
+Moving a point at a range's edge can bend the envelope up to the next point outside it. A device
+inside a device group, a launcher slot and a note selection cannot be focused.
 
 The live task composer offers presets and custom IDs with low, medium or high
 reasoning effort. Workers advertise cli_task_options version 1 for Codex and
@@ -275,23 +356,132 @@ Search for a collection or filename. Expand a take and select up to 16 stems
 or a single track. Loading files into the library leaves the project alone.
 Press Shift+Left or Shift+Right to seek in a sample preview.
 
+## Splice in the browser
+
+**Splice** is a place in the Browser's sidebar, under Studio. The first time, **Add samples to
+Browser** lists the downloaded samples as an ordinary folder; from then on the place opens on
+them, with search, preview, waveforms and drag. **Choose folder…** uses another folder and is
+kept in the settings (`splice_folder`). On Windows, macOS and Linux it looks for the folder in
+the desktop app's preferences, the usual places and other drives, and an empty one does not
+hide one with samples. The buttons over the samples open detected Splice apps, browse Create
+exports, scan for INSTRUMENT and Bridge, and add a scanned plug-in on a new track. **What to
+install** lists each part, whether it was found, and its official page, as the setup guide does.
+Splice handles catalogue search, licensing and downloads.
+See [Splice setup](../../pressure-runtime/splice.md).
 ## Suno in the browser
 
 Takes, Collections, Suno and Lyria are places in the normal browser. Suno
 uses a separate search scope. Search text in a local folder stays local.
 Browse songs, liked items, workspaces, playlists and albums. Only ready local
-files can be dragged or previewed. Use the song menu to prepare an unlocked
-WAV or MP3, inspect known stem splits, or set up a new Create request. The
-first known split is offered in the menu. A specific split can be addressed
+files can be dragged. Use the song menu to prepare an unlocked
+WAV or MP3, inspect known stem splits, or set up a new Create request.
+
+A song is a card in the Detail, Wave and Image views, with or without local audio.
+Only workspaces, playlists and albums have the folder icon. A song with no local file
+shows a note for its picture and says why there is no waveform: it is on Suno only, still
+being prepared, or unavailable. No waveform or artwork is made up or fetched for it.
+Songs with the same title show the start of their IDs. The date, length and style show
+when the library reports them.
+
+**Play** on a remote song, on its row, under the list, in its menu or in its details, asks
+the worker (`suno_play`) for its audio. A local copy plays at once. Otherwise the worker
+fetches an MP3 the account has already unlocked, decodes all of it, keeps it in the local
+Suno cache and the browser's preview voice plays it. The row then is that local file. It
+never confirms a download credit. A song that needs one shows **Locked** and why, and
+**Play on Suno** opens its own page. Selecting a song fetches nothing, with Auto on or off.
+Selecting another song, or **Stop loading**, keeps audio that arrives late silent. One
+request runs at a time, and only the last song asked for follows it.
+
+A click selects a song. A double-click on a remote song, Enter in the list, or
+**Song details** under the list or in the menu opens its details over the list: status,
+ID, every stem split known on this computer, and the actions of the menu. Escape closes
+them. A double-click on a song with local audio adds it to the project, as a sample does.
+
+The first known split is offered in the menu, all of them in the details. A specific split can be addressed
 by its song and group IDs over MCP. Unavailable split IDs cannot be inferred
 from a title. The clip menu can reference audio still in its original Suno
 cache by ID. No clip audio is uploaded.
 
-Generation opens the native detail area for Simple or Custom creation.
-Save draft keeps local inputs and Save preset stores reusable settings.
-Switch back to Arrangement to see clip and device controls. Paid operations
-use a separate validation, review, confirmation and single submission.
+Generation opens the native detail area under the arrangement. The provider, the plan
+as Suno last reported it and **Review draft** stay in view while the form scrolls. A draft
+that waits for a decision comes before the form. Save draft keeps local inputs and Save
+preset stores reusable settings. Switch back to Arrangement to see clip and device controls.
+Paid operations use a separate validation, review, confirmation and single submission.
 See [Create requests](../../pressure-runtime/README.md#native-browser-and-create-requests).
+
+### The Create page
+
+**Songs**, **Speech**, **Sounds** and **Visuals** are pages. Songs has **Simple** (one
+description) and **Advanced** (lyrics and styles), which a request names `simple` and `custom`.
+The cards fold, and stand in up to three columns where each has 310 points.
+
+| Part | What it does |
+| --- | --- |
+| Model | the account's `allowed_models`, and its custom models. Before a check there is only the default |
+| Audio | Cover, Extend, Mashup, Join full song, Split stems, Upload audio |
+| Voice | a voice listed by the account |
+| Inspo | reference songs, with a Simple description only |
+| Lyrics | section names, a count, and a warning for a bracket left open |
+| Styles | suggested terms, and what Suno says about a finished song |
+| More options | excluded styles, the sliders, vocal gender, duration, Max mode, then timing and IDs |
+| Title and workspace | the title, with Advanced only, and where Suno saves the result |
+
+Nothing outside the form enters a request. A control the last account check did not list is
+disabled with the reason. The plan's name decides nothing. An account that was not checked
+blocks nothing here, and the worker still checks.
+
+**Visuals.** Image and Video keep separate prompts. **Browse models** asks Suno for the
+selected media type. The picker shows labels, and the request uses the model ID.
+Changing models resets model-specific options. Use existing Suno IDs for a start and
+optional end frame, reference images, or a video to continue. Choose only one of those
+sources. A model can require a song, allow it or omit it. Timing and lip sync need a song.
+The resolution limits the clip lengths. Standard speed appears only for a listed discount.
+There is no upload or take-count control here.
+
+Review a draft, then request its quote. This sends the prompt and options to Suno.
+Both media types need a price in `video_credits` and a new review token before cost
+acceptance, confirmation and submission. Editing the draft invalidates the review.
+
+**Sliders.** Weirdness, Style Influence and Audio Influence are fractions from 0 to 1, shown as
+percent. Variety is a whole step from 0 to 4. Each starts at Auto, which leaves it out of the
+request, and zero is a value of its own. Audio Influence needs a song that is
+reworked or, for a new song, a voice: Suno does not take it for a reference song alone. The steps of
+Variety are Off, Normal, High, Extra and Max.
+Left and Right move a slider by one, with Shift by ten, Home and End go to its ends, and Delete,
+a double-click or **Auto** gives it back to Suno. The value beside it can be typed.
+
+**Project details.** Tempo and scale are offered as chips, **Match project** fills a sound's
+tempo and key, and a selection of 15 to 360 seconds offers its length. A selected clip's scale
+comes before the project's. All of it is read from the project file. No audio is analyzed, and a
+detail joins a request only when it is clicked.
+
+**What a mode takes.** Advanced sends no description, references or MIDI. Simple sends no lyrics,
+style, title, excluded styles or Max mode. What the other mode was given stays in the form. Text
+longer than Suno takes is counted and blocks the review. Each card has a button that empties it.
+
+**Speech** speaks a script in a tone, or writes the words from a prompt with Simple. Its tool takes
+no model, sliders or Max mode. **Sounds** takes a type, a tempo and a key.
+
+**Explanations.** An "i" after an option says what it does, what it costs and which plan it needs,
+under the pointer, with the keys on it and to a screen reader. The words follow Suno's tool
+declarations. An option that cannot be set is listed as Unavailable with the reason: the mode, the
+model, a missing song or voice, or the plan. Personalize, Variety for speech and style guides exist
+on suno.com only. Max mode is off until it is turned on and costs a multiple of the normal credits.
+The plan check does not report whether the plan has it, so Suno may still refuse.
+
+**Drafts.** The lyrics, style and description cards can ask Codex, Claude Code or OpenRouter for a draft. The worker says
+which it has. **Find Codex and Claude** asks it, without contacting a provider. OpenRouter also
+takes a model ID, a fine-tuned one included. The brief on screen is all that is sent. It is
+filled from the title, styles and words of the same mode and follows them until it is edited. A draft
+replaces the field only with its Replace button.
+
+**Learn from a Suno song** reads a finished song in the account: its analysis, the words it
+sings, or an answer to one question. It never hears the project and makes no lyrics or stems.
+
+**Sounds** makes two short sounds or loops from text and needs Suno Pro or Premier. **Split
+stems** is a paid split of a finished song. **Find existing stems** opens the browser for a
+split that was made before. One new stem written to fit a project is a Suno Studio feature
+without an interface here.
 
 ## Mastering measurements and matched playback
 
@@ -384,7 +574,7 @@ fallback authorization for a different route.
 
 ## Night Signal · offline listening guide
 
-Choose **2 min demo** in the Studio navigation with transport and previews
+Choose **Help → Open Night Signal demo** with transport and previews
 stopped. The editor creates a fresh folder in Pressure Demos under the local
 settings directory. It opens a separate project after verifying six stereo
 stems at 48 kHz, 16 bars at 132 BPM. The source project stays in its tab.

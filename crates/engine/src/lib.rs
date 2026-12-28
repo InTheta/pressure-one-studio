@@ -84,6 +84,9 @@ mod midi_out;
 #[cfg(test)]
 mod midi_out_tests;
 mod missing_instrument;
+mod modulation;
+#[cfg(test)]
+mod modulation_tests;
 #[cfg(test)]
 mod node_tests;
 #[cfg(test)]
@@ -103,6 +106,7 @@ mod record;
 mod record_tests;
 #[cfg(any(test, feature = "render-path-prototype"))]
 pub mod render_path_probe;
+pub mod scope;
 mod sends;
 #[cfg(test)]
 mod sends_tests;
@@ -143,13 +147,17 @@ pub use live::{
     LIVE_QUEUE, LiveEvent, LiveFilter, LivePorts, LiveSender, LiveSource, MAX_ARMED, MAX_SOURCES, StampClock, live_now,
     port_id,
 };
-pub use meters::{Level, MAX_METERED_TRACKS, MAX_READOUT_DEVICES, MeterMonitor, PEAK_FALL_DB_PER_SECOND, RMS_SECONDS};
+pub use meters::{
+    Level, MAX_METERED_TRACKS, MAX_READOUT_DEVICES, MODULATION_RECENT, MeterMonitor, ModulationFeedback,
+    ModulationRecent, PEAK_FALL_DB_PER_SECOND, RMS_SECONDS,
+};
 pub use metronome::{Click, ClickFamily, ClickRoute, ClickSet, MAX_CLICK_SECONDS, built_in_click_families};
 pub use midi_out::{MIDI_OUT_QUEUE, MidiOutMessage, MidiOutReceiver, encode as encode_midi};
 use plugin::{DEADLINE_SHARE, Delay};
 pub use plugin::{
     EVERY_LANE, Followed, HeldBack, HeldLane, Joint, MAX_JOINED, OFFLINE_TIMEOUT, PluginDevice, PluginHeld,
-    PluginProcessor, PluginSlotInfo, PluginSteps, Plugins, Sent, SongPosition, plugin_devices, plugin_key,
+    PluginParamInfo, PluginParams, PluginProcessor, PluginSlotInfo, PluginSteps, Plugins, Sent, SongPosition,
+    plugin_devices, plugin_key,
 };
 pub use plugin_params::{MAX_BLOCK_PARAMS, ParamEvent, RAMP_STEP, param_id};
 pub use pool::{
@@ -700,6 +708,7 @@ pub struct Renderer {
     /// What is known about the project's plug-in devices, for the graphs built after edits.
     plugin_info: HashMap<u64, PluginSlotInfo>,
     plugin_steps: PluginSteps,
+    plugin_params: PluginParams,
     plugin_held: PluginHeld,
     /// The browser's preview voice (ADR 0011).
     preview: preview::Preview,
@@ -789,6 +798,9 @@ impl RenderOptions {
     /// With the transport stopped, the whole mix.
     pub const STOPPED: Self = Self { stopped: true, source: None };
 }
+
+/// The longest block [`Renderer::track_sounds`] keeps whole.
+pub const MAX_TRACK_SOUND_FRAMES: usize = chain::MAX_BLOCK;
 
 /// Frames over which the step a new graph makes is eased away (about 1.5 ms at 44.1 kHz).
 pub(crate) const DECLICK_FRAMES: usize = 64;
@@ -903,12 +915,13 @@ impl Renderer {
         }
         graph.launcher.monitor.running.store(!options.stopped, std::sync::atomic::Ordering::Relaxed);
         let mut meters = meters::MeterWriter::new(sample_rate);
-        meters.assign(graph.levels.tracks());
+        meters.assign_with_modulations(graph.levels.tracks(), graph.levels.modulation_tracks());
         // Every chain captures its watched devices' output into the meter monitor's spectrum
         // rings, on every path that runs its devices (docs/spec/eq.md › The panel › The
         // analyser).
         for chain in &mut graph.chains {
             chain.spectrum = Some(std::sync::Arc::clone(&meters.monitor.spectrum));
+            chain.scope = Some(std::sync::Arc::clone(&meters.monitor.scope));
         }
         graph
             .launcher
@@ -956,6 +969,7 @@ impl Renderer {
             observed_deadlines: (0, [None; 2]),
             plugin_info: plugins.info,
             plugin_steps: plugins.steps,
+            plugin_params: plugins.param_info,
             plugin_held: plugins.held,
             preview: preview::Preview::new(sample_rate),
             cue: cue::Cue::new(),
@@ -1073,6 +1087,7 @@ impl Renderer {
         Plugins {
             info,
             steps: std::mem::take(&mut self.plugin_steps),
+            param_info: std::mem::take(&mut self.plugin_params),
             held: std::mem::take(&mut self.plugin_held),
             processors,
             carried: true,
@@ -1084,6 +1099,25 @@ impl Renderer {
     /// render ([`RenderOptions::source`]) stops below the main channel, so its devices add nothing.
     pub fn latency(&self) -> u32 {
         self.graph.latency
+    }
+
+    /// Keeps every track's sound after its devices and before its fader from here on, for
+    /// [`Renderer::track_sounds`]: one render then gives each track as well as the mix. Allocates:
+    /// for an offline render, before its first block.
+    pub fn keep_track_sounds(&mut self) {
+        for chain in self.graph.chains.iter_mut().filter(|c| c.track != TrackId::MAIN) {
+            chain.want_tap(suhina_model::TapPoint::PostFx);
+        }
+    }
+
+    /// What each track played in the block last rendered (at most [`MAX_TRACK_SOUND_FRAMES`]
+    /// frames), interleaved stereo, after its devices and before its fader, mute and solo; and how
+    /// many frames late that is. Empty until [`Renderer::keep_track_sounds`]. A muted track without
+    /// devices is not in the graph, so it is not here.
+    pub fn track_sounds(&self, frames: usize) -> impl Iterator<Item = (TrackId, u32, &[f32])> {
+        self.graph.chains.iter().filter(|c| c.track != TrackId::MAIN).map(move |c| {
+            (c.track, c.input_latency.saturating_add(c.latency), c.tap(suhina_model::TapPoint::PostFx, frames))
+        })
     }
 
     /// Length of the arrangement including release tails, in frames.
@@ -1687,6 +1721,7 @@ impl Renderer {
             }
         }
         self.receive_params();
+        self.receive_mappings();
         self.receive_envelopes();
         // A rewind moves along even while the transport is stopped, so the stretched clips are
         // ready again by the next start.
@@ -1722,7 +1757,7 @@ impl Renderer {
         for chain in &mut self.graph.chains {
             chain.prepare_host_gains(frames, self.transport.running);
             chain.transport(&self.songs);
-            chain.automate(&self.songs, frames);
+            chain.automate(&self.songs, frames, &context);
             chain.automate_mix(&self.songs, frames);
         }
         let attack = (ATTACK_SECONDS * f64::from(self.sample_rate)).max(1.0);

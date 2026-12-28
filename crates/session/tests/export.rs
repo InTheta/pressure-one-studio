@@ -402,3 +402,153 @@ fn an_export_takes_out_the_main_channels_latency() {
         assert_eq!(last(&limited), last(&plain), "it keeps its end (track too: {track})");
     }
 }
+
+#[test]
+fn mastering_inserts_round_trip_automation_and_compensate_the_export() {
+    let mut project = one_track();
+    project.channels.push(Channel { role: ChannelRole::Master, ..Channel::new(ChannelId(100), "Main") });
+    let mut session = crate::support::toned(project);
+    let export = |session: &mut Session| {
+        let path = temp_file("mastering", "wav");
+        run(session, json!({ "path": path.display().to_string() })).unwrap();
+        samples_of(&path)
+    };
+    let dry = export(&mut session);
+    session.execute("device.add", &json!({"track":"main","id":"maximizer"})).unwrap();
+    let renderer = suhina_engine::Renderer::build(
+        session.project(),
+        suhina_engine::RenderInputs::from_audio(&suhina_engine::AudioPool::new(), suhina_session::devices()),
+        SR,
+        suhina_engine::RenderOptions::PLAYING,
+    )
+    .unwrap();
+    assert_eq!(renderer.latency(), 78);
+    let delayed = export(&mut session);
+    // Whole-song exports reserve extra tail time for effects. Every dry sample
+    // must still line up exactly, and the maximizer must leave no extra sound.
+    assert!(delayed.starts_with(&dry));
+    assert!(delayed[dry.len()..].iter().all(|sample| *sample == 0.0));
+    session.execute("device.add", &json!({"track":"Bass","id":"imager"})).unwrap();
+    for (track, param, value, automated) in [("Bass", "lowCrossover", 180.0, 400.0), ("main", "threshold", -3.0, -18.0)]
+    {
+        let params = json!({"track":track,"device":0,"param":param,"value":value});
+        session.execute("device.setParam", &params).unwrap();
+        for (beat, level) in [(0.0, value), (0.5, automated)] {
+            session
+                .execute(
+                    "automation.addPoint",
+                    &json!({
+                        "track":track,"device":0,"param":param,"beat":beat,"value":level
+                    }),
+                )
+                .unwrap();
+        }
+    }
+    let wet = export(&mut session);
+    assert!(wet.iter().all(|s| s.is_finite()));
+    assert!(wet.iter().any(|s| s.abs() > 0.01));
+    assert!(wet != dry);
+    let song = temp_file("mastering", "suhina");
+    suhina_project_file::write_file(&song, session.project()).unwrap();
+    let restored = suhina_project_file::read_file(&song).unwrap();
+    for (before, after) in session.project().channels.iter().zip(&restored.channels) {
+        assert_eq!(before.devices, after.devices);
+        assert_eq!(after.devices[0].automation.len(), 1);
+    }
+    for i in 0..2 {
+        let mut static_mix = restored.clone();
+        static_mix.channels[i].devices[0].automation.clear();
+        assert!(wet != export(&mut crate::support::toned(static_mix)), "channel {i} automation must affect audio");
+    }
+    assert!(wet == export(&mut crate::support::toned(restored)), "reopened render changed");
+}
+
+#[test]
+fn mastering_channels_survive_reopening_and_change_the_export() {
+    let mut session = crate::support::toned(one_track());
+    session.execute("device.add", &json!({"track":"Bass","id":"transient-shaper"})).unwrap();
+    let render = |session: &mut Session| {
+        let path = temp_file("channels", "wav");
+        run(session, json!({"path":path.display().to_string()})).unwrap();
+        samples_of(&path)
+    };
+    let mut renders = Vec::new();
+    for channels in [0, 1, 2] {
+        session
+            .execute("device.setParam", &json!({"track":"Bass","device":0,"param":"channels","value":channels}))
+            .unwrap();
+        let song = temp_file("channels", "suhina");
+        suhina_project_file::write_file(&song, session.project()).unwrap();
+        let restored = suhina_project_file::read_file(&song).unwrap();
+        let before = render(&mut session);
+        assert!(before == render(&mut crate::support::toned(restored)), "mode {channels} changed on reload");
+        renders.push(before);
+    }
+    // The implicit tone is centred. Mid and Stereo shape it equally, Side leaves it alone.
+    assert!(renders[0] == renders[1]);
+    assert!(renders[1] != renders[2]);
+    // As with the maximizer, allow only the extra silent effect tail.
+    let dry = render(&mut crate::support::toned(one_track()));
+    assert!(
+        renders[2].starts_with(&dry),
+        "first difference {:?}, lengths {:?}",
+        renders[2].iter().zip(&dry).position(|(a, b)| a != b),
+        (renders[2].len(), dry.len())
+    );
+    assert!(renders[2][dry.len()..].iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn mastering_suite_reopens_with_latency_and_identical_export() {
+    let mut project = one_track();
+    project.channels.push(Channel { role: ChannelRole::Master, ..Channel::new(ChannelId(100), "Main") });
+    let mut session = crate::support::toned(project);
+    let ids = [
+        "six-band",
+        "stem-eq",
+        "match-eq",
+        "clarity",
+        "spectral-balance",
+        "exciter",
+        "unlimiter",
+        "vintage-compressor",
+        "vintage-eq",
+        "vintage-tape",
+        "vintage-limiter",
+    ];
+    for id in ids {
+        session.execute("device.add", &json!({"track":"main","id":id})).unwrap();
+    }
+    for index in [0, 2] {
+        session
+            .execute("device.setKey", &json!({"track":"main","device":index,"source":"Bass","tap":"preFx"}))
+            .unwrap();
+    }
+    let latency = |s: &Session| {
+        suhina_engine::Renderer::build(
+            s.project(),
+            suhina_engine::RenderInputs::from_audio(&suhina_engine::AudioPool::new(), suhina_session::devices()),
+            SR,
+            suhina_engine::RenderOptions::PLAYING,
+        )
+        .unwrap()
+        .latency()
+    };
+    let base = latency(&session);
+    session.execute("device.setParam", &json!({"track":"main","device":0,"param":"lookahead","value":0.01})).unwrap();
+    assert_eq!(latency(&session), base + 480);
+    session.execute("device.setParam", &json!({"track":"main","device":1,"param":"mid","value":-3})).unwrap();
+    let render = |s: &mut Session| {
+        let path = temp_file("suite", "wav");
+        run(s, json!({"path":path.display().to_string()})).unwrap();
+        samples_of(&path)
+    };
+    let before = render(&mut session);
+    assert!(before.iter().all(|x| x.is_finite()) && before.iter().any(|x| x.abs() > 0.001));
+    let song = temp_file("suite", "suhina");
+    suhina_project_file::write_file(&song, session.project()).unwrap();
+    let mut restored = crate::support::toned(suhina_project_file::read_file(&song).unwrap());
+    assert_eq!(restored.project().main_channel().unwrap().devices, session.project().main_channel().unwrap().devices);
+    assert_eq!(latency(&restored), base + 480);
+    assert!(before == render(&mut restored));
+}

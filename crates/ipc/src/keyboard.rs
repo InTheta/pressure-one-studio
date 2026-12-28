@@ -67,18 +67,29 @@ pub fn over_break_lab() -> bool {
     if let Some((x, y)) = pointer_on_screen() {
         use windows_sys::Win32::{
             Foundation::POINT,
-            UI::WindowsAndMessaging::{GetClassNameW, WindowFromPoint},
+            UI::WindowsAndMessaging::{GA_PARENT, GetAncestor, GetClassNameW, WindowFromPoint},
         };
-        // SAFETY: a point passed by value. The opaque handle is used only by GetClassNameW.
-        let window = unsafe { WindowFromPoint(POINT { x, y }) };
-        if window.is_null() {
-            return false;
+        // SAFETY: a point passed by value. The opaque handle is used only by window queries.
+        // Follow child controls to the host editor, stopping at its top-level window.
+        let mut window = unsafe { WindowFromPoint(POINT { x, y }) };
+        for _ in 0..32 {
+            if window.is_null() {
+                break;
+            }
+            let mut name = [0u16; 128];
+            // SAFETY: writable buffer with the stated length. Invalid handles yield zero.
+            let count = unsafe { GetClassNameW(window, name.as_mut_ptr(), 128) };
+            if count > 0
+                && name.get(..count as usize).is_some_and(|s| {
+                    s.iter().copied().eq("SuhinaPluginEditor".encode_utf16())
+                        || s.iter().copied().eq("BreakLab_134C2109".encode_utf16())
+                })
+            {
+                return true;
+            }
+            // SAFETY: GA_PARENT excludes owners. No returned handle is dereferenced.
+            window = unsafe { GetAncestor(window, GA_PARENT) };
         }
-        let mut name = [0u16; 128];
-        // SAFETY: the buffer is writable for the supplied length. A stale handle returns zero.
-        let count = unsafe { GetClassNameW(window, name.as_mut_ptr(), 128) };
-        return count > 0
-            && name.get(..count as usize).is_some_and(|s| s.iter().copied().eq("BreakLab_134C2109".encode_utf16()));
     }
     false
 }

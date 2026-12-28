@@ -72,7 +72,7 @@ fn main_peak(ui: &mut Ui, session: &Session, preview: Option<f32>, actions: &mut
     if width >= 32. {
         let (rect, _) = ui.allocate_exact_size(vec2(width, meter::WIDTH), egui::Sense::hover());
         meter::show(ui, ui.painter(), rect, "Main", meter::Source::Main, &level, actions);
-        if let Some(response) = ui.ctx().read_response(Id::unique(("meter", meter::Source::Main))) {
+        if let Some(response) = ui.ctx().read_response(meter::widget_id(ui, meter::Source::Main)) {
             show_focus(ui, &response);
         }
     }

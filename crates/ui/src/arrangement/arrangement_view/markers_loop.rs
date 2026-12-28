@@ -5,6 +5,33 @@
 
 use super::*;
 
+/// Where marker `index` shows, at `beat` in the project: where a drag has it now, on the clip grid
+/// (`free`, with Alt: off it).
+fn shown_beat(timeline: &Timeline, state: &ArrangementViewState, free: bool, index: usize, beat: f64) -> f64 {
+    match state.gesture.marker().copied() {
+        Some((i, raw)) if i == index => {
+            let bar_beats = if timeline.bar_beats > 0.0 { timeline.bar_beats } else { 4.0 };
+            ruler_beat(raw, arrangement_grid(state.grid, state.beat_width, bar_beats), free)
+        }
+        _ => beat,
+    }
+}
+
+/// The markers as their row shows them, a dragged one where it is now: for what is drawn along them
+/// elsewhere in the view. Taken before [`marker_flags`], which moves the drag on once it has drawn.
+pub(super) fn shown_markers(
+    ui: &Ui,
+    timeline: &Timeline,
+    state: &ArrangementViewState,
+) -> Vec<crate::arrangement::timeline::MarkerFlag> {
+    let free = ui.input(|input| input.modifiers.alt);
+    let mut markers = timeline.markers.clone();
+    for marker in &mut markers {
+        marker.beat = shown_beat(timeline, state, free, marker.index, marker.beat);
+    }
+    markers
+}
+
 /// The markers in the row under the ruler: each a line at its beat with its name beside it. A
 /// click jumps there, a drag moves it (on the clip grid; Alt: free), a double-click opens its name
 /// on the flag, a right-click renames, colors or deletes it. A marker with a length is a region: a
@@ -20,13 +47,8 @@ pub(super) fn marker_flags(
     let painter = ui.painter_at(row);
     let font = theme::ui_font(theme::TEXT_SMALL);
     let free = ui.input(|input| input.modifiers.alt);
-    let shown_beat = |state: &ArrangementViewState, index: usize, beat: f64| match state.gesture.marker().copied() {
-        Some((i, raw)) if i == index => {
-            let bar_beats = if timeline.bar_beats > 0.0 { timeline.bar_beats } else { 4.0 };
-            ruler_beat(raw, arrangement_grid(state.grid, state.beat_width, bar_beats), free)
-        }
-        _ => beat,
-    };
+    let shown_beat =
+        |state: &ArrangementViewState, index: usize, beat: f64| shown_beat(timeline, state, free, index, beat);
     // A marker a double-click added: the last one on that beat, where new ones go.
     if let Some(beat) = state.marker_added
         && let Some(marker) = timeline.markers.iter().rev().find(|m| m.beat == beat)

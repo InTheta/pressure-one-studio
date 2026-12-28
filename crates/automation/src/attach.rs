@@ -75,6 +75,7 @@ enum Consent {
 /// One connection, as the window sees it.
 struct Connection {
     verified_codex: bool,
+    launcher_pin: Option<String>,
     studio_key: Option<String>,
     client: String,
     consent: watch::Sender<Consent>,
@@ -172,7 +173,9 @@ impl AppHost {
         let (send, receive) = tokio::sync::oneshot::channel();
         let mut send = Some(send);
         let job: Job = Box::new(move |host| {
-            let cancelled = send.as_ref().is_none_or(|s| s.is_closed()) || *consent.borrow() != Consent::Allowed;
+            // borrow_and_update recorded the approval that admitted this job. A new
+            // approval after a project change must not revive work from the old one.
+            let cancelled = send.as_ref().is_none_or(|s| s.is_closed()) || consent.borrow().has_changed();
             if let Some(result) = f(host, cancelled) {
                 if let Some(send) = send.take() {
                     let _ = send.send(result);
@@ -191,6 +194,51 @@ impl AppHost {
 #[cfg(test)]
 mod studio_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn disabling_access_cancels_an_unfinished_handshake_even_after_reenable() {
+        let (events, received) = mpsc::channel();
+        let shared = Arc::new(Shared { connections: Mutex::new(HashMap::new()), events, wake: Arc::new(|| {}) });
+        let (enabled, access) = watch::channel(true);
+        let (_client, stream) = tokio::io::duplex(4096);
+        let handshake = serve_agent(1, Box::new(stream), mpsc::channel().0, shared.clone(), access);
+        tokio::pin!(handshake);
+        tokio::select! {
+            biased;
+            () = &mut handshake => panic!("handshake should wait for the client"),
+            () = std::future::ready(()) => {}
+        }
+        enabled.send(false).unwrap();
+        enabled.send(true).unwrap();
+        tokio::select! {
+            biased;
+            () = &mut handshake => {}
+            () = std::future::ready(()) => panic!("old handshake survived access revocation"),
+        }
+        assert!(received.try_recv().is_err());
+        assert!(shared.connections().is_empty());
+    }
+    #[test]
+    fn reapproval_only_authorizes_fresh_jobs_on_the_same_connection() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (jobs, queue) = mpsc::channel();
+        let (answer, consent) = watch::channel(Consent::Allowed);
+        let host = AppHost { desktop: Default::default(), jobs, wake: Arc::new(|| {}), consent };
+        let mut projects = Projects::new();
+        for fresh in [false, true] {
+            let client = host.clone();
+            let work = runtime.spawn(async move { client.run(|_| Ok(42)).await });
+            let mut job = queue.recv().unwrap();
+            if !fresh {
+                // The last project was replaced and the same client approved again
+                // before the frame owner drained the old queue.
+                answer.send(Consent::Waiting).unwrap();
+                answer.send(Consent::Allowed).unwrap();
+            }
+            assert!(job(&mut projects));
+            assert_eq!(runtime.block_on(work).unwrap().ok(), fresh.then_some(42));
+        }
+    }
 
     #[test]
     fn studio_queue_rechecks_revocation_and_excludes_task_grants_and_plain_projects() {
@@ -221,6 +269,112 @@ mod studio_tests {
             assert!(job(target));
             assert_eq!(runtime.block_on(work).unwrap().ok(), (desktop && enabled && !revoke).then_some(42));
         }
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    fn fixture() -> (AppEndpoints, watch::Receiver<bool>, Arc<Notify>) {
+        let (job_sender, jobs) = mpsc::channel();
+        let (events_tx, events) = mpsc::channel();
+        let (enabled, access) = watch::channel(true);
+        let wake = Arc::new(Notify::new());
+        let signal = wake.clone();
+        let app = AppEndpoints {
+            runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
+            shared: Arc::new(Shared {
+                connections: Mutex::new(HashMap::new()),
+                events: events_tx,
+                wake: Arc::new(move || signal.notify_one()),
+            }),
+            jobs,
+            job_sender,
+            pending: Default::default(),
+            events,
+            opens: mpsc::channel().1,
+            enabled,
+        };
+        (app, access, wake)
+    }
+
+    async fn connect_client(
+        app: &AppEndpoints,
+        access: &watch::Receiver<bool>,
+        wake: &Notify,
+        id: u64,
+    ) -> (tokio::io::DuplexStream, Arc<Notify>, tokio::task::JoinHandle<()>) {
+        struct Eof(Arc<Notify>);
+        impl tokio::io::AsyncRead for Eof {
+            fn poll_read(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<io::Result<()>> {
+                self.0.notify_one();
+                std::task::Poll::Ready(Ok(()))
+            }
+        }
+        let (mut client, server) = tokio::io::duplex(65536);
+        let eof = Arc::new(Notify::new());
+        let (read, write) = tokio::io::split(server);
+        let server = tokio::io::join(read.chain(Eof(eof.clone())), write);
+        let mut session =
+            tokio::spawn(serve_agent(id, Box::new(server), app.job_sender.clone(), app.shared.clone(), access.clone()));
+        let hello = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{
+                "protocolVersion":"2025-06-18","clientInfo":{"name":"same","version":"1"},"capabilities":{}}});
+        client.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+        client.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
+        tokio::select! {
+            () = wake.notified() => {}
+            result = &mut session => panic!("session ended before approval: {result:?}"),
+        }
+        assert!(matches!(app.events.try_recv(), Ok(AppEvent::Ask { connection, .. }) if connection == id));
+        app.answer(id, true);
+        (client, eof, session)
+    }
+
+    #[test]
+    fn reconnect_does_not_accumulate_clients_with_outstanding_jobs() {
+        let (app, access, wake) = fixture();
+        app.runtime.block_on(async {
+            let mut projects = Projects::new();
+            let mut current = connect_client(&app, &access, &wake, 1).await;
+            for id in 2..=9 {
+                let (mut client, eof, session) = current;
+                let request = json!({"jsonrpc":"2.0","method":"tools/call","id":2,"params":{
+                    "name":"command_run","arguments":{"id":"project.list","params":{}}}});
+                client.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+                wake.notified().await;
+                let mut job = app.jobs.try_recv().unwrap();
+                // The replacement is ready before the old transport reports EOF.
+                current = connect_client(&app, &access, &wake, id).await;
+                assert_eq!(app.connected().len(), 2);
+                drop(client);
+                eof.notified().await;
+                assert_eq!(app.connected(), vec![(id, "same".into())]);
+                session.await.unwrap();
+                wake.notified().await;
+                assert_eq!(app.take_events(), vec![AppEvent::Gone { connection: id - 1 }]);
+                assert_eq!(app.shared.connections().len(), 1);
+                assert!(job(&mut projects));
+            }
+        });
+    }
+
+    #[test]
+    fn stale_approval_cannot_revive_one_of_two_same_name_clients() {
+        let (app, access, wake) = fixture();
+        // With the runtime paused between calls, cleanup cannot race the late answer.
+        let _clients = [1, 2].map(|id| app.runtime.block_on(connect_client(&app, &access, &wake, id)));
+        assert_eq!(app.connected().len(), 2);
+        app.disconnect(1);
+        app.answer(1, true);
+        assert_eq!(app.connected().iter().map(|row| row.0).collect::<Vec<_>>(), vec![2]);
+        app.answer(2, false);
+        app.answer(2, true);
+        assert!(app.connected().is_empty());
     }
 }
 
@@ -669,6 +823,11 @@ impl AppEndpoints {
         self.shared.connections().get_mut(&id)?.studio_key.take()
     }
 
+    /// An exact local launcher identity, never supplied by the MCP client.
+    pub fn launcher_pin(&self, id: u64) -> Option<String> {
+        self.shared.connections().get(&id)?.launcher_pin.clone()
+    }
+
     /// Self-reported MCP names are never grounds for remembered consent.
     pub fn verified_codex(&self, id: u64) -> bool {
         self.shared.connections().get(&id).is_some_and(|c| c.verified_codex)
@@ -678,8 +837,17 @@ impl AppEndpoints {
     pub fn answer(&self, connection: u64, allow: bool) {
         let connections = self.shared.connections();
         if let Some(c) = connections.get(&connection) {
-            let _ = c.consent.send(if allow { Consent::Allowed } else { Consent::Denied });
-            if !allow {
+            if allow {
+                // A stale answer must never revive a disconnect awaiting async cleanup.
+                c.consent.send_if_modified(|state| {
+                    if *state != Consent::Waiting {
+                        return false;
+                    }
+                    *state = Consent::Allowed;
+                    true
+                });
+            } else {
+                let _ = c.consent.send(Consent::Denied);
                 c.end.notify_one();
             }
         }
@@ -811,7 +979,7 @@ async fn serve_agents(key: String, mut enabled: watch::Receiver<bool>, jobs: mps
                 accepted = listener.accept() => {
                     if let Ok(stream) = accepted {
                         let id = next_id.fetch_add(1, Ordering::Relaxed);
-                        tokio::spawn(serve_agent(id, stream, jobs.clone(), Arc::clone(&shared)));
+                        tokio::spawn(serve_agent(id, stream, jobs.clone(), Arc::clone(&shared), enabled.clone()));
                     }
                 }
                 changed = enabled.changed() => {
@@ -853,16 +1021,69 @@ fn names_are_never_proof_of_identity() {
     assert_eq!(agent_identity("", Some(("codex.exe".into(), true))), ("Codex".into(), true));
 }
 
+// rmcp drains outstanding responses after EOF. A closed local bridge must lose
+// approval immediately, even when a job is still waiting for the next frame.
+struct AgentReader<R> {
+    input: R,
+    consent: watch::Sender<Consent>,
+    end: Arc<Notify>,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for AgentReader<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        let before = buf.remaining();
+        let result = std::pin::Pin::new(&mut self.input).poll_read(cx, buf);
+        if let std::task::Poll::Ready(status) = &result
+            && (status.is_err() || (before != 0 && buf.remaining() == before))
+        {
+            let _ = self.consent.send(Consent::Denied);
+            self.end.notify_one();
+        }
+        result
+    }
+}
+
 /// One agent's connection: MCP over `stream`, its tool calls waiting for the person's answer.
-async fn serve_agent(id: u64, stream: Box<dyn Stream>, jobs: mpsc::Sender<Job>, shared: Arc<Shared>) {
-    let peer = stream.as_ref().agent_peer();
+async fn serve_agent(
+    id: u64,
+    stream: Box<dyn Stream>,
+    jobs: mpsc::Sender<Job>,
+    shared: Arc<Shared>,
+    mut enabled: watch::Receiver<bool>,
+) {
+    // Hashing the launcher can involve substantial disk IO. Keep it off the async reactor.
+    let (stream, identity) = tokio::select! {
+        biased;
+        _ = enabled.changed() => return,
+        result = tokio::task::spawn_blocking(move || {
+            let identity = stream.as_ref().agent_peer();
+            (stream, identity)
+        }) => match result {
+            Ok(pair) => pair,
+            Err(_) => return,
+        },
+    };
+    let (peer, launcher_pin) = match identity {
+        Some((label, verified, pin)) => (Some((label, verified)), pin),
+        None => (None, None),
+    };
     let (consent_tx, consent) = watch::channel(Consent::Waiting);
     let end = Arc::new(Notify::new());
     let desktop = Arc::new(AtomicBool::new(false));
     let host = AppHost { desktop: desktop.clone(), jobs, wake: Arc::clone(&shared.wake), consent };
     let server = SuhinaMcp::attached(host);
+    let (input, output) = tokio::io::split(stream);
+    let input = AgentReader { input, consent: consent_tx.clone(), end: end.clone() };
+    // A disable/enable cycle invalidates all handshakes from the old listener.
+    // No connection record exists yet for set_enabled to disconnect.
     let running = tokio::select! {
-        running = server.serve(tokio::io::split(stream)) => match running {
+        biased;
+        _ = enabled.changed() => return,
+        running = server.serve((input, output)) => match running {
             Ok(running) => running,
             Err(_) => return,
         },
@@ -879,10 +1100,24 @@ async fn serve_agent(id: u64, stream: Box<dyn Stream>, jobs: mpsc::Sender<Job>, 
     });
     desktop.store(studio_key.is_none(), Ordering::Release);
     let (client, verified_codex) = agent_identity(if studio_key.is_some() { "Studio task" } else { &claimed }, peer);
-    shared.connections().insert(
-        id,
-        Connection { verified_codex, studio_key, client: client.clone(), consent: consent_tx, end: Arc::clone(&end) },
-    );
+    {
+        let mut connections = shared.connections();
+        // Close the race between initialization and registration with set_enabled.
+        if enabled.has_changed().unwrap_or(true) || !*enabled.borrow() || *consent_tx.borrow() == Consent::Denied {
+            return;
+        }
+        connections.insert(
+            id,
+            Connection {
+                verified_codex,
+                launcher_pin,
+                studio_key,
+                client: client.clone(),
+                consent: consent_tx,
+                end: Arc::clone(&end),
+            },
+        );
+    }
     shared.tell(AppEvent::Ask { connection: id, client });
     tokio::select! {
         _ = running.waiting() => {}

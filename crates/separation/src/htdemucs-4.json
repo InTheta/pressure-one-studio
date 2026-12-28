@@ -1,0 +1,46 @@
+{
+  "id": "htdemucs-4",
+  "name": "HTDemucs 4",
+  "architecture": "onnx_time_domain",
+  "sample_rate": 44100,
+  "channels": 2,
+  "window": 343980,
+  "hop": 257985,
+  "weighting": "triangle",
+  "stems": [
+    {
+      "id": "drums",
+      "name": "Drums",
+      "color": "#FF9855"
+    },
+    {
+      "id": "bass",
+      "name": "Bass",
+      "color": "#FFD660"
+    },
+    {
+      "id": "other",
+      "name": "Other",
+      "color": "#69BFFF"
+    },
+    {
+      "id": "vocals",
+      "name": "Vocals",
+      "color": "#BA95FF"
+    }
+  ],
+  "files": [
+    {
+      "path": "htdemucs_fp16weights.onnx",
+      "size": 165612636,
+      "sha256": "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a"
+    }
+  ],
+  "license": {
+    "spdx": "MIT",
+    "source_url": "https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/README.md",
+    "checked_date": "2026-12-27"
+  },
+  "credit": "HTDemucs by Meta Platforms, Inc. and affiliates. ONNX export by StemSplitio.",
+  "training_data": "MUSDB18-HQ and 800 additional tracks per publisher."
+}

@@ -14,6 +14,9 @@ fn controls(value: &V) -> bool {
 }
 
 fn valid(op: &str, key: &str, value: &V) -> bool {
+    if op == "full_song" {
+        return false;
+    }
     if op == "split" {
         return key == "mode" && matches!(value.as_str(), Some("two" | "twelve"));
     }
@@ -47,8 +50,20 @@ fn valid(op: &str, key: &str, value: &V) -> bool {
                 _ => false,
             };
         }
+        "image" => {
+            return match key {
+                "prompt" => text(),
+                "model" => text() && value.as_str().is_some_and(|s| s.len() <= 128),
+                "aspect" => matches!(value.as_str(), Some("1:1" | "9:16" | "16:9")),
+                _ => false,
+            };
+        }
         "video" => {
             return match key {
+                "first_frame_asset_id" | "last_frame_asset_id" | "continues_asset_id" => provider_id(value).is_some(),
+                "reference_asset_ids" => value
+                    .as_array()
+                    .is_some_and(|ids| !ids.is_empty() && ids.iter().all(|id| provider_id(id).is_some())),
                 "prompt" => text(),
                 "model" | "resolution" => text() && value.as_str().is_some_and(|s| s.len() <= 128),
                 "song_id" => uid(value).is_ok(),
@@ -64,7 +79,8 @@ fn valid(op: &str, key: &str, value: &V) -> bool {
     }
     match key {
         "lyrics" | "style" | "title" | "model" | "negative_style" => text(),
-        "custom_model_id" | "voice_id" | "workspace_id" => uid(value).is_ok(),
+        "custom_model_id" | "voice_id" => provider_id(value).is_some(),
+        "workspace_id" => uid(value).is_ok(),
         "controls" => controls(value),
         "duration" => value.as_f64().is_some_and(|n| (15.0..=360.0).contains(&n)),
         "max_mode" => value.is_boolean(),
@@ -96,7 +112,17 @@ fn operation(v: &V) -> R<&str> {
             .filter(|op| {
                 matches!(
                     *op,
-                    "create" | "extend" | "cover" | "split" | "sounds" | "mashup" | "upload" | "speech" | "video"
+                    "full_song"
+                        | "create"
+                        | "extend"
+                        | "cover"
+                        | "split"
+                        | "sounds"
+                        | "mashup"
+                        | "upload"
+                        | "speech"
+                        | "image"
+                        | "video"
                 )
             })
             .ok_or_else(|| "Unknown operation".into()),
@@ -115,7 +141,7 @@ fn settings(v: &V, ready: bool) -> R<V> {
         }
         out["mode"] = mode.clone();
     }
-    let source = matches!(op, "extend" | "cover" | "split" | "mashup");
+    let source = matches!(op, "full_song" | "extend" | "cover" | "split" | "mashup");
     if !source && v.get("audio_id").is_some() {
         return Err("Unexpected source audio.".into());
     }
@@ -168,7 +194,17 @@ fn settings(v: &V, ready: bool) -> R<V> {
                     return Err("Enter a duration for speech timing controls.".into());
                 }
             }
+            "image" if !options.contains_key("prompt") => return Err("Enter an image prompt.".into()),
             "video" => {
+                let first = options.contains_key("first_frame_asset_id");
+                let refs = options.contains_key("reference_asset_ids");
+                let continuation = options.contains_key("continues_asset_id");
+                if options.contains_key("last_frame_asset_id") && !first {
+                    return Err("Choose a start frame before an end frame.".into());
+                }
+                if [first, refs, continuation].into_iter().filter(|v| *v).count() > 1 {
+                    return Err("Choose frames, reference images or a continuation.".into());
+                }
                 if !options.contains_key("prompt") {
                     return Err("Enter a video prompt.".into());
                 }
@@ -182,6 +218,14 @@ fn settings(v: &V, ready: bool) -> R<V> {
             "split" if args.get("mode").is_none() => return Err("Select two or twelve stems.".into()),
             "create" => {
                 let simple = args.get("description").is_some();
+                if !simple && options.contains_key("reference_audio_ids") {
+                    return Err("Describe the change in Simple mode with your existing Suno song references.".into());
+                }
+                if !options.contains_key("duration")
+                    && (options.contains_key("duration_guidance") || options.contains_key("duration_strict"))
+                {
+                    return Err("Enter a duration for timing controls.".into());
+                }
                 if (simple
                     && (args.get("style").is_some()
                         || (args.get("lyrics").is_some() && args["instrumental"] != true)
@@ -206,9 +250,11 @@ fn settings(v: &V, ready: bool) -> R<V> {
 pub(super) fn payload(v: &V, id: &str) -> R<(&'static str, V)> {
     let mut saved = settings(v, true)?;
     let tool = match operation(v)? {
+        "full_song" => "audio-full-song",
         "sounds" => "sounds-create",
         "mashup" => "audio-mashups-create",
         "upload" => "audio-upload-create",
+        "image" => "image-create",
         "video" => "video-create",
         "speech" => "speech-create",
         "split" => "audio-stems-create",
@@ -232,7 +278,7 @@ pub(super) fn payload(v: &V, id: &str) -> R<(&'static str, V)> {
     Ok((tool, args))
 }
 
-pub(super) fn validate(v: &V) -> V {
+pub(crate) fn validate(v: &V) -> V {
     match settings(v, true) {
         Ok(_) if v["operation"] == "upload" => jobs::review_upload(v),
         Ok(_) => json!({"ok":true,"message":"Ready for review."}),
@@ -321,6 +367,28 @@ pub(super) fn local(root: &Path, v: &V) -> R<V> {
 mod tests {
     use super::*;
     #[test]
+    fn max_mode_is_opt_in_on_each_song_route() {
+        let id = Uuid::new_v4().to_string();
+        let second = Uuid::new_v4().to_string();
+        for (op, route, fields) in [
+            ("create", "audio-create", json!({"instrumental":true,"style":"jungle"})),
+            ("cover", "audio-covers-create", json!({})),
+            ("extend", "audio-extensions-create", json!({"continue_at":1.0})),
+            ("mashup", "audio-mashups-create", json!({"additional_audio_id":second})),
+        ] {
+            let mut request = json!({"provider":"suno","operation":op,"suno":fields});
+            if op != "create" {
+                request["audio_id"] = json!(id);
+            }
+            let (tool, args) = payload(&request, "review").unwrap();
+            assert_eq!(tool, route);
+            assert!(args.get("max_mode").is_none());
+            request["suno"]["max_mode"] = json!(true);
+            assert_eq!(payload(&request, "review").unwrap().1["max_mode"], true);
+        }
+    }
+
+    #[test]
     fn generation_routes_and_idempotency() {
         let id = Uuid::new_v4().to_string();
         let job = Uuid::new_v4().to_string();
@@ -356,6 +424,10 @@ mod tests {
         let id = Uuid::new_v4().to_string();
         for args in [
             json!({"description":"abc","style":"test"}),
+            json!({"lyrics":"text","reference_audio_ids":[id]}),
+            json!({"description":"text","duration_guidance":true}),
+            json!({"description":"text","voice_id":"../bad"}),
+            json!({"description":"text","controls":{"audio_influence":1.01}}),
             json!({"description":"abc","lyrics":"test"}),
             json!({"instrumental":true,"duration":361}),
             json!({"description":"abc","controls":{"weirdness":-1}}),

@@ -107,6 +107,8 @@ struct Take {
     /// An audio take's waveform so far: the peak of every [`crate::record_writer::PEAK_FRAMES`]
     /// frames written, for the window to draw while it records.
     peaks: Vec<f32>,
+    /// The mean square of its low, middle and high band in each of them.
+    bands: Vec<[f32; 3]>,
 }
 
 /// The most jumps one take keeps, and the most peaks of its waveform (about six hours at 48 kHz).
@@ -128,6 +130,8 @@ pub struct LiveTake {
     /// the file has got to (`peaks_end`).
     pub audio: bool,
     pub peaks: Vec<f32>,
+    /// How loud the low, middle and high frequencies are in each peak, as mean squares.
+    pub bands: Vec<[f32; 3]>,
     pub peaks_end: f64,
     /// A pass the loop or a jump already ended while the take goes on: drawn as a take lane
     /// under the track, not on it (#909).
@@ -385,6 +389,7 @@ impl Session {
                 jumps: Vec::new(),
                 began: None,
                 peaks: Vec::new(),
+                bands: Vec::new(),
             });
         }
         Ok(())
@@ -486,11 +491,12 @@ impl Session {
                             take.notes.push(note);
                         }
                     }
-                    Report::Written { track, frames, peaks } => {
+                    Report::Written { track, frames, peaks, bands } => {
                         if let Some(take) = self.live.recording.takes.iter_mut().find(|t| t.track == track) {
                             take.written = frames;
                             let room = MAX_PEAKS.saturating_sub(take.peaks.len());
                             take.peaks.extend(peaks.into_iter().take(room));
+                            take.bands.extend(bands.into_iter().take(room));
                         }
                     }
                     Report::Jump(jump) => {
@@ -826,6 +832,7 @@ impl Session {
                     let until =
                         pass.until.map_or(take.peaks.len(), |u| peak_at(Some(u))).clamp(first, take.peaks.len());
                     let peaks = take.peaks.get(first..until).unwrap_or_default().to_vec();
+                    let bands = take.bands.get(first..until).unwrap_or_default().to_vec();
                     LiveTake {
                         track: take.track,
                         start: pass.start,
@@ -834,6 +841,7 @@ impl Session {
                         audio: take.file.is_some(),
                         peaks_end: pass.start + peaks.len() as f64 * beats_per_peak,
                         peaks,
+                        bands,
                         finished: index < last,
                     }
                 })

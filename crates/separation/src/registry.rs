@@ -123,13 +123,29 @@ impl ModelRegistry {
         &self.root
     }
 
-    /// Copies the model whose manifest is at `manifest_path`, with the files beside it, into the
+    /// Accepts a manifest or the pinned HTDemucs waveform graph. Copies it into the
     /// registry. A model that fails any check writes nothing. The copy is made in a folder the
     /// list does not show and renamed into place, so a failure half way leaves no model.
     pub fn add_model(&self, manifest_path: &Path) -> Result<InstalledModel, RegistryError> {
-        let json = read_plain(manifest_path, MAX_MANIFEST_BYTES)
-            .map_err(|e| ManifestError::Unreadable(e.message(manifest_path, MAX_MANIFEST_BYTES)))?;
+        // The bundled metadata applies to exactly one published export. Never infer a
+        // model's licence or source ordering from an arbitrary ONNX filename.
+        let json = if manifest_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("onnx")) {
+            let preset = include_bytes!("htdemucs-4.json");
+            if manifest_path.file_name() != Some(std::ffi::OsStr::new("htdemucs_fp16weights.onnx")) {
+                return Err(ManifestError::Invalid(
+                    "Choose htdemucs_fp16weights.onnx or a manifest.json for another model".into(),
+                )
+                .into());
+            }
+            preset.to_vec()
+        } else {
+            read_plain(manifest_path, MAX_MANIFEST_BYTES)
+                .map_err(|e| ManifestError::Unreadable(e.message(manifest_path, MAX_MANIFEST_BYTES)))?
+        };
         let manifest = ModelManifest::parse(&json)?;
+        if manifest.id == "band-splitter" {
+            return Err(ManifestError::Invalid("band-splitter is reserved for the built-in model".into()).into());
+        }
         let source = match manifest_path.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => parent,
             _ => Path::new("."),

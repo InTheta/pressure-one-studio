@@ -292,7 +292,8 @@ fn offline_demo_local_entry_works_without_agent_access() {
     let mut app = editor(&profile.0);
     app.settings.agents = false;
     assert!(command(&mut app, "studio.demoOpen", json!({})).is_err());
-    app.engineer.demo.requested = true;
+    app.run_menu_item("menu.nightSignal", &egui::Context::default(), &mut Vec::new());
+    assert!(app.engineer.demo.requested);
     app.poll_demo();
     app.wait_demo();
     let target = app.studio_target().unwrap();

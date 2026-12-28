@@ -103,7 +103,7 @@ what is inside it).
 | Arrangement | Clip editing | Let audio clips overlap, Let MIDI clips overlap, Double-click makes a clip, Clip menu name field, Clip drag handle, Paste replaces clip |
 | Arrangement | Take lanes | Take crossfade (10 ms, 20 ms, 40 ms, Custom; 10 ms by default), Custom take crossfade (shown with Custom, 1 to 500 ms; [recording](recording.md#take-lanes)) |
 | Arrangement | Time and play | Select time with, Start marker follows selection, Play from, Playhead after Stop |
-| Arrangement | View | Grid inside clips, Waveform size, Waveform and note color (Theme, Auto, Light, Dark, Custom), Custom waveform color (shown with Custom), Audio clip color strength |
+| Arrangement | View | Grid inside clips, Waveform size, RGB waveforms (off by default; also the button over the track headers), RGB waveform background (Auto, Clip color, Dark backing; Auto by default), Waveform and note color (Theme, Auto, Light, Dark, Custom), Custom waveform color (shown with Custom), Audio clip color strength |
 | Arrangement | Tracks | New track color, New clip color, Track header color strength, Track header side (Theme, Left, Right), Return tracks, Returns in new projects (A and B, or None, #898), Alt+wheel resizes |
 | Arrangement | Track header buttons | Show Solo button, Show Cue button (Off by default), Show Arm button, Show Monitor button: which buttons the Arrangement's track headers have ([components](../design/components.md#track-header-levels)); the mixer strips keep theirs |
 | Arrangement | Groups | Empty group processing (Ask, the default, or Remove; desktop consent for removing a dissolving group's processing, never inherited by CLI/MCP) |
@@ -118,13 +118,13 @@ what is inside it).
 | Clip editor | Piano roll | Full-height piano roll covers, Piano roll toolbar size, Allow stacked notes, Piano key style, Piano key names, Note names, Default scale |
 | Clip editor | MPE | Pitch bends drawn as (Bent notes, the default; Lines), Bent note thickness (Thin; Medium, the default; Full row) |
 | Clip editor | Advanced | Covered notes |
-| Browser | Browser | Browser side, Recent item kinds layout, Dropping on a folder |
+| Browser | Browser | Browser side, Results view, Recent item kinds layout, Dropping on a folder |
 | Browser | Previews | Preview selected file, Preview volume |
 | Browser | Sample map | Sample map layout, Preview on map hover, Map sample length limit, Map labels |
 | Browser | Tags | Color tag limit |
 | Keys | Mouse and key behavior | The clip editor's workflow settings (click, right click, double-click, duplicate key); kept in `keymap.json` |
 | Keys | Shortcuts | The preset, every action's keys, Reset all |
-| Appearance | Window | Window zoom, Animations, Hide pointer while dragging (On by default; a theme's `drag-pointer` wins for its controls), Menu bar in window, View switch (Text or Icons, Icons by default) |
+| Appearance | Window | Window zoom, Animations, Hide pointer while dragging (On by default; a theme's `drag-pointer` wins for its controls), Menu bar in window, View switch (Text or Icons, Icons by default; also the Arrangement's Resize all) |
 | Appearance | Waveforms | Waveform scale |
 | Appearance | Selection | Selection color (From theme, the default; Clip's own color; Custom, #1218), Custom selection color (shown with Custom; a color and its opacity) |
 | Appearance | Background | Background image, Surface opacity, Background blur |
@@ -133,6 +133,7 @@ what is inside it).
 | Themes | Theme | The themes, their variants, the theme in use and its settings; Edit current variant |
 | Themes | Folder | Themes folder (changing it asks, backs up and moves the themes) |
 | Agents and updates | Agents | AI agents edit projects (off by default; [ADR 0028](../decisions/0028-mcp-in-the-running-app.md)) |
+| Agents and updates | Agents | Trusted MCP apps (empty by default). On Windows, Always allow remembers an exact local launcher path and build. Forget disconnects its persistent connections and removes the grant. The packaged Windows Codex switch remains separate. |
 | Agents and updates | Agents | Share audio over MCP (off by default). An approved connection may request bounded audio excerpts. Turning sharing off cancels pending responses. |
 | Agents and updates | MCP write permissions | Project folder for agents (on by default, with the active folder shown), More agent write folders (Add folder… and Remove); all grants include subfolders |
 | Agents and updates | Updates | Check for updates, Update source (Test builds only in developer mode) ([spec](updates.md)) |

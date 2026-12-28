@@ -13,7 +13,9 @@ use crate::kit::selection::SelectionColor;
 use crate::settings::settings_view::{ADVANCED, Role};
 use crate::settings::settings_view::{Entry, Page, block, row};
 use crate::settings::track_sizes::TrackSize;
-use crate::settings::view_settings::{AutomationColor, DetailLayout, FolderDrop, WaveformColor};
+use crate::settings::view_settings::{
+    AutomationColor, BrowserView, DetailLayout, FolderDrop, RgbBacking, WaveformColor,
+};
 use crate::settings::{
     AtStart, DeviceLayout, EditorPlacement, FreezeSpace, Graphics, MixerControls, NoteSpelling, OnOpen, PianoKeyNames,
     PianoKeyStyle, PianoRollTop, PlayFrom, Side, StopReturn, ToolbarSize, WarpMode,
@@ -516,6 +518,28 @@ pub(crate) static ROWS: &[Entry] = &[
         "How large audio clips' waveforms are drawn, without changing the sound",
         &["waveform_zoom"],
         |cx, r| cx.choose(r, &[("×1", 100), ("×2", 200), ("×4", 400), ("×8", 800)], |s| &mut s.view.waveform_zoom),
+    ),
+    row(
+        Page::Arrangement,
+        "View",
+        "RGB waveforms",
+        "Clips and waveforms are colored by their low, middle and high frequencies",
+        &["rgb_waveforms"],
+        |cx, r| cx.on_off(r, |s| &mut s.view.rgb_waveforms),
+    ),
+    row(
+        Page::Arrangement,
+        "View",
+        "RGB waveform background",
+        "What RGB waveforms are drawn on inside clips, by the track's height with Auto",
+        &["rgb_waveform_background"],
+        |cx, r| {
+            cx.choose(
+                r,
+                &[("Auto", RgbBacking::Auto), ("Clip color", RgbBacking::Clip), ("Dark backing", RgbBacking::Dark)],
+                |s| &mut s.view.waveform.backing,
+            )
+        },
     ),
     row(
         Page::Arrangement,
@@ -1052,6 +1076,14 @@ pub(crate) static ROWS: &[Entry] = &[
     row(
         Page::Browser,
         "Browser",
+        "Results view",
+        "How the browser shows files: a line each, with details, with their waveforms or as pictures",
+        &["browser_view"],
+        |cx, r| cx.choose(r, &BrowserView::ALL.map(|view| (view.title(), view)), |s| &mut s.view.browser_view),
+    ),
+    row(
+        Page::Browser,
+        "Browser",
         "Recent item kinds layout",
         "Whether the kinds of recent items show in the sidebar or as buttons above the list",
         &["browser_recent"],
@@ -1174,7 +1206,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Appearance,
         "Window",
         "View switch",
-        "Show Launcher and Arrangement as text or compact icons in the control bar",
+        "Show the Launcher, Arrangement and Pressure One workspace switches as text or compact icons",
         &["view_switch"],
         |cx, r| cx.choose(r, &[("Text", false), ("Icons", true)], |s| &mut s.view.view_icons),
     ),
@@ -1358,6 +1390,14 @@ pub(crate) static ROWS: &[Entry] = &[
         "You’re responsible for the audio you share",
         &["mcp_audio"],
         |cx, r| cx.audio_sharing(r),
+    ),
+    block(
+        Page::Agents,
+        "Agents",
+        "Trusted MCP apps",
+        "Forget an approved local app to disconnect it and ask again next time",
+        &["trusted_launchers"],
+        |cx, y| cx.trusted_launchers(y),
     ),
     row(
         Page::Agents,

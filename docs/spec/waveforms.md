@@ -1,12 +1,14 @@
 ---
 description: How waveforms are computed and drawn in clips, the browser's preview and the sample map's tooltips: peak levels with RMS, lanes per channel, the shape, samples close up, the dB scale, the frame budget
-read_when: waveform, peaks, RMS, waveform drawing, zoom, samples, stereo lanes, dB scale, clip waveform, preview waveform, sample map tooltip, frame budget
+read_when: waveform, peaks, RMS, waveform drawing, zoom, samples, stereo lanes, dB scale, clip waveform, preview waveform, sample map tooltip, frame budget, RGB waveform, frequency colors
 type: spec
 status: current
 last_verified: 2026-12-02
 covers:
   - crates/ui/src/kit/waveform.rs
   - crates/ui/src/kit/waveform/tests.rs
+  - crates/ui/src/kit/waveform/bands.rs
+  - crates/ui/src/app/clip_bands.rs
   - crates/ui/tests/waveforms.rs
 ---
 
@@ -76,6 +78,47 @@ The RMS of several buckets is the root of their mean square, weighted by frames.
 - **Colors.** A clip uses its track's color (paler while muted or disabled); the browser's
   preview uses `text.secondary` for the part played and `text.hint` for the rest; the map's
   tooltip `text.secondary`.
+
+## Frequency colors
+
+With **Settings › Arrangement › View › RGB waveforms** on (off by default), or the **Toggle RGB clip
+waveforms** button over the track headers, waveforms are drawn in the color of what sounds in each
+column: red below 250 Hz, green up to 2.5 kHz, blue above, the bands and colors of
+[Main's waveform](arrangement-editing.md#mains-waveform). The colors are mixed by the squares of the
+bands' levels, the middle counted 1.4 times and the treble 2.2 times as loud, as music falls toward
+the treble.
+
+- **Arrangement clips** take the colors of what their track plays there, after its instrument and
+  effects (the clip's transpose, gain and warping included) and before its fader, mute and solo. An
+  audio clip keeps the shape of its file, so an edit is as exact as before. **A MIDI clip** shows the
+  sound its instrument makes under its notes; one whose track plays nothing shows its notes alone.
+  The render is Main's waveform's, which gives each track as well: once the project has been left alone
+  for 0.4 seconds, on a worker, and from the start of the song on the first time, so clips take their
+  colors as it goes. A clip moved or trimmed since keeps the sound it had there until the next.
+- **Until then**, and for a clip its track plays silently or a take lane's, an audio clip takes the
+  colors of its file: each is split once by two Linkwitz-Riley crossovers into the mean square of each
+  band, over the same stretches as its peaks (`LEVELS`), on a worker, and kept with them. A 10-minute
+  file at 44.1 kHz needs about 1.4 MB.
+- **On the clip**, Settings › Arrangement › View › **RGB waveform background**
+  (`rgb_waveform_background` in `settings.txt`) says what they are drawn on:
+  - **Auto** (`auto`, the default): the clip's color on a clip less than 52 points tall, as on Tiny,
+    Compact and Small tracks, and the dark backing on a taller one.
+  - **Clip color** (`clip`): the clip's color, or the selection's, runs on under the waveform as it
+    does under the name, one surface with no divider. Each band's color moves toward the ink that
+    reads on it until its contrast is 3:1, deep red, green and blue on a bright clip and light ones
+    on a dark clip; a mix of them reads as well. The peaks are solid and the RMS band a step nearer
+    the ink.
+  - **Dark backing** (`dark`): a dark plate tinted by the clip's color, where they show at their full
+    strength. The name bar, the leading edge and a rim keep the clip's color, or the selection's.
+
+  Notes over them are edged in what is under them, and notes, fades and the gain envelope take an ink
+  that reads on it. A muted clip's colors step back, and those under ARA notes dim.
+- **A take being recorded** is colored as it comes in, by the recording thread.
+- **The audio editor, the browser's preview and the sample map's tooltip** take the colors of the
+  file, moved toward the ink that reads on their background until they stand out; in the browser the
+  part not played yet is fainter.
+
+Nothing of this runs on the audio thread, or at all while it is off.
 
 ## Where
 

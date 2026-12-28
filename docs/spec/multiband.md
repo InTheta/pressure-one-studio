@@ -62,8 +62,10 @@ for `low`, `mid` and `high` (shown for `low`).
 | 34 | `band` | Band | Low, Mid, High | Mid | choice |
 | 35 + b | `lowSolo` | Low Solo | off, on | off | toggle |
 | 38 | `meterRange` | Meter Range | 12 – 96 dB | 60 dB | decibels, linear |
+| 39 + b | `lowKey` | Low Detector | Self, Full, Low, Mid, High | matching band | choice |
+| 42 + b | `lowTarget` | Low Target | Stereo, Mid, Side | Stereo | choice |
 
-`b` is the band: 0 low, 1 mid, 2 high (39 parameters). `band` only chooses which band's controls
+`b` is the band: 0 low, 1 mid, 2 high (45 parameters). `band` only chooses which band's controls
 the panel shows and `meterRange` how many decibels its output meter spans; neither changes the
 sound and the import leaves both at their defaults. While any band is
 soloed only the soloed bands are heard; a band that is not heard still follows its level, so it
@@ -227,8 +229,41 @@ physical unit (Hz, dB, ms, factors), the ratios as the stored values `v` of thei
 5. **Knee widths.** 23.6 dB (soft), 10 dB (off) and 16.3 dB (below) are fitted values: with the
    follower acting within each cycle, the corner a sine shows is wider than the gain computer's
    own.
-6. **No side-chain yet.** The measured side-chain (key split into the bands, Gain moving the level
-   one for one, Mix as a sum of the two waveforms at 0.707 each at 50 %) is for a later change.
+6. **External sidechain.** Route one source with `device.setKey`. Each output band has a detector
+   choice (`lowKey`, `midKey`, `highKey`). Self (0) always hears that band of the input.
+   Full (1) uses the unsplit key. Low (2), Mid (3) and High (4) use the corresponding
+   part of the key through separate crossovers following the same automation. Each band
+   defaults to its matching key band. Without an active route all bands use their own
+   audio. The existing band input trim applies to both the detector and programme.
+   The key never mixes into the output. This does not import Live routing or its Mix control.
+
+7. **Gain target.** Set `lowTarget`, `midTarget` or `highTarget` to Stereo (0), Mid (1)
+   or Side (2). This targets the complete band gain, including trims. The detector remains
+   stereo-linked, so a centred kick can duck the sides. Smooth both gain weights when
+   switching modes. Default Stereo keeps the original arithmetic.
+
+### Duck bass from a kick
+
+Insert Multiband on Bass and select Kick in the Sidechain row. Select Low and choose
+Full to follow the whole kick, or Low to ignore its high click. Choose Self on Mid and
+High to keep their own detectors. The default 1:1 slopes do not change gain. Start with
+a low-band above slope of 0.25 (4:1) and bring the threshold down until the kick clears.
+For a wide synth, choose Side as the gain target to leave the centre alone.
+
+For a fresh Bass chain with the insert at index zero, these are the equivalent commands.
+
+| Command | Arguments |
+| --- | --- |
+| `device.add` | `{"track":"Bass","id":"multiband"}` |
+| `device.setKey` | `{"track":"Bass","device":0,"source":"Kick","tap":"postFx"}` |
+| `device.setParam` | `{"track":"Bass","device":0,"param":"lowKey","value":1}` |
+| `device.setParam` | `{"track":"Bass","device":0,"param":"midKey","value":0}` |
+| `device.setParam` | `{"track":"Bass","device":0,"param":"highKey","value":0}` |
+| `device.setParam` | `{"track":"Bass","device":0,"param":"lowAboveSlope","value":0.25}` |
+| `device.setParam` | `{"track":"Bass","device":0,"param":"lowAboveThreshold","value":-24}` |
+
+Use `device.setKeyEnabled` with `{"track":"Bass","device":0,"enabled":false}` to compare
+with internal detection. Setting source to `none` in `device.setKey` removes the route.
 
 ## Known differences
 

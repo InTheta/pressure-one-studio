@@ -11,12 +11,31 @@ fn find<'a>(list: &'a mut V, key: &str, id: &V) -> R<&'a mut V> {
 }
 
 impl Session {
+    /// The focused track's devices, or the focused device alone. Fails when it is no longer the
+    /// one the user picked.
+    pub(super) fn focus_devices(&mut self) -> R<V> {
+        let focus = self.scope["focus"].clone();
+        if focus["track"].is_null() || focus["kind"] == "lane" && focus["device"].is_null() {
+            return Ok(json!([]));
+        }
+        let all = self.devices(&focus["track"])?;
+        if focus["device"].is_null() {
+            return Ok(all);
+        }
+        let device = rows(&all)?.iter().find(|d| d["index"] == focus["device"]);
+        match device.filter(|d| d["device_id"] == focus["device_id"]) {
+            Some(d) => Ok(json!([d])),
+            None => Err("Focus changed".into()),
+        }
+    }
     fn devices(&mut self, track: &V) -> R<V> {
+        let focus = &self.scope["focus"];
+        let focused = (focus["kind"] == "device" && focus["track"] == *track).then(|| focus["device_id"].clone());
         let raw = self.execute("track.devices", &json!({"track":track}))?;
         let mut devices = Vec::new();
         for d in rows(&raw)? {
             let mut params = Vec::new();
-            if builtin(d) {
+            if builtin(d) || d["kind"] == "builtin" && focused.as_ref() == Some(&d["device_id"]) {
                 for p in rows(&d["params"])? {
                     params.push(json!({"id":p["id"],"name":p["name"],"value":p["value"],"unit":p["unit"],"min":p["min"],"max":p["max"]}));
                 }
@@ -31,7 +50,15 @@ impl Session {
         let tracks:Vec<_>=rows(&tracks)?.iter().map(|t|json!({"id":t["id"],"name":t["name"],"mute":t["mute"],"solo":t["solo"],"volume_db":t["volume_db"],"pan":t["pan"],"devices":t["devices"]})).collect();
         let clips:Vec<_>=rows(&clips)?.iter().map(|c|json!({"id":c["id"],"track":c["track"],"start":c["start"],"length":c["length"],"enabled":c["enabled"]})).collect();
         let main = self.devices(&json!("main"))?;
-        Ok(json!({"tracks":tracks,"clips":clips,"main":main}))
+        let mut state = json!({"tracks":tracks,"clips":clips,"main":main});
+        let focus = self.scope["focus"].clone();
+        if focus["kind"] == "lane" {
+            // Before every point edit, not only at the start: an index can come to name another device.
+            self.focus_devices()?;
+            let list = self.execute("automation.list", &json!({"track":focus["track"]}))?;
+            state["lane"] = focus::lane(&focus, &list);
+        }
+        Ok(state)
     }
     pub(super) fn guard(&self, state: &V) -> R<()> {
         if self.previous.as_ref().is_some_and(|previous| previous != state) {
@@ -72,13 +99,21 @@ impl Session {
             return Err("Limit reached".into());
         }
         let mut item = json!({"provider":self.scope["provider"],"project":self.scope["project"],"request_id":self.scope["request_id"],"id":id,"outcome":"unreadable"});
-        let Ok((_, masked, before)) = self.observe(id, p, false) else {
+        let Ok((state, masked, before)) = self.observe(id, p, false) else {
             if self.base.join("concurrent").exists() {
                 item["outcome"] = json!("concurrent");
             }
             writeln!(audit, "{item}")?;
             return Err("Cannot verify target".into());
         };
+        let focus = &self.scope["focus"];
+        if !focus::permits(focus, &state, id, p)
+            || focus["kind"] == "device"
+                && !id.starts_with("transport.")
+                && before.iter().any(|row| row["device_id"] != focus["device_id"])
+        {
+            return Err("Outside the focus".into());
+        }
         item["before"] = V::Array(before);
         let mut marker = fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
         write!(marker, "{item}")?;
@@ -128,6 +163,12 @@ fn extract(state: &mut V, id: &str, p: &V, after: bool) -> R<Vec<V>> {
     let mut out = vec![];
     if id.starts_with("transport.") {
         out.push(json!({"name":"Transport","parameter":"running","unit":"","value":state["running"].take()}));
+    } else if id.starts_with("automation.") {
+        let name = track_name(state, &p["track"])?;
+        let mut row = focus::extract(state, id, p, after)?;
+        row["name"] = json!(name);
+        row["track"] = p["track"].clone();
+        out.push(row);
     } else if id == "clip.setEnabled" {
         for target in rows(&p["clips"])? {
             let c = find(&mut state["clips"], "id", &target["clip"])?;
@@ -219,6 +260,7 @@ fn verify(id: &str, p: &V, item: &V, reply: &V) -> bool {
             item["after"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|v| v["value"] == p["enabled"]))
         }
         "transport.play" | "transport.stop" => *val == (id == "transport.play"),
+        _ if id.starts_with("automation.") => focus::verify(id, p, &item["before"][0], after),
         _ => false,
     }
 }

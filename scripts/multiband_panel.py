@@ -453,7 +453,8 @@ def meter(cid, bounds, visible=None):
 def ott():
     """Heavy upward and downward compression on all three bands, Suhina's own rounded values."""
     values = {"lowCrossover": 90.0, "highCrossover": 2500.0, "peak": 0.0, "softKnee": 1.0, "amount": 1.0,
-              "time": 1.0, "output": 0.0}
+              "time": 1.0, "output": 0.0, "lowKey": 2.0, "midKey": 3.0, "highKey": 4.0,
+              "lowTarget": 0.0, "midTarget": 0.0, "highTarget": 0.0}
     bands = {"low": (-34.0, 0.015, 50.0, 280.0, 10.0), "mid": (-30.0, 0.015, 22.0, 280.0, 6.0),
              "high": (-35.0, 0.0, 13.0, 130.0, 10.0)}
     for bid, (above, slope, attack, release, gain) in bands.items():
@@ -488,7 +489,8 @@ def band_meters(cid, bounds, visible=None):
 def default_preset():
     """Every sound parameter at the device's default (devices/multiband/src/lib.rs › PARAMS)."""
     values = {"lowCrossover": 120.0, "highCrossover": 2500.0, "peak": 0.0, "softKnee": 1.0, "amount": 1.0,
-              "time": 1.0, "output": 0.0}
+              "time": 1.0, "output": 0.0, "lowKey": 2.0, "midKey": 3.0, "highKey": 4.0,
+              "lowTarget": 0.0, "midTarget": 0.0, "highTarget": 0.0}
     for bid, attack, release in (("low", 0.05, 0.3), ("mid", 0.01, 0.2), ("high", 0.005, 0.1)):
         values.update({f"{bid}On": 1.0, f"{bid}Input": 0.0, f"{bid}AboveThreshold": -20.0, f"{bid}AboveSlope": 1.0,
                        f"{bid}BelowThreshold": -60.0, f"{bid}BelowSlope": 1.0, f"{bid}Attack": attack,
@@ -499,7 +501,7 @@ def default_preset():
 def every_parameter():
     """Every parameter id, so the panel shows only its canvas and not the generated list under it."""
     return (GLOBALS + [f"{bid}{suffix}" for bid, _, _ in BANDS for suffix in BAND_PARAMETERS] + ["band"]
-            + [f"{bid}Solo" for bid, _, _ in BANDS] + ["meterRange"])
+            + [f"{bid}Solo" for bid, _, _ in BANDS] + ["meterRange"] + [f"{bid}{suffix}" for suffix in ("Key", "Target") for bid, _, _ in BANDS])
 
 
 def shown_when(condition, x):
@@ -599,6 +601,23 @@ def compact():
         controls.append(separator(f"sep_presets{tag}", 871.0 + dx, 24.0, 140.0, state))
         controls.append(preset_button(f"preset_default{tag}", "Default", 0, [876.0 + dx, 24.0, 44.0, 18.0], state))
         controls.append(preset_button(f"preset_ott{tag}", "OTT", 1, [876.0 + dx, 46.0, 44.0, 18.0], state))
+        for i, (bid, name, _) in enumerate(BANDS):
+            visible = mul(equal(par("band"), float(i)), state)
+            tx = 430.0 if not tag else 854.0
+            for k, (label, rect_) in enumerate((("Stereo", [tx, 132.0, 64.0, 16.0]),
+                                                ("Mid", [tx, 150.0, 31.0, 16.0]),
+                                                ("Side", [tx + 33.0, 150.0, 31.0, 16.0]))):
+                control = button(f"{bid}_target_{k}{tag}", f"{bid}Target", label, rect_, {"set": k}, visible)
+                control["name"] = f"{name} gain target: {label}"
+                control["tooltip"] = f"Apply {name} band gain to {label}. Detection stays stereo-linked."
+                controls.append(control)
+            for k, label in enumerate(("Self", "Full", "Low", "Mid", "High")):
+                control = button(f"{bid}_key_{k}{tag}", f"{bid}Key", label,
+                                 [876.0 + dx, 70.0 + k * 19.0, 44.0, 17.0], {"set": k}, visible)
+                control["name"] = f"{name} detector: {label}"
+                control["tooltip"] = ("Follow this band's own input" if k == 0 else
+                                      f"Follow the external key ({label}). Without a route this follows the input.")
+                controls.append(control)
     # Handles last, so they are over everything they cross.
     controls += handles("", sx, sy, sw, sh, closed())
     return {"size": [w, h], "viewport_size": None, "background": PANEL, "assets": [], "layers": [], "controls": controls,

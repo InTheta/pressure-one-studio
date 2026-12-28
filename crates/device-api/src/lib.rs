@@ -357,6 +357,12 @@ impl ParamInfo {
         ParamShape { kind, min: self.min, max: self.max, default: self.default, unit: self.unit }
     }
 
+    /// Whether its values sit on a numeric travel that an LFO can drive: a continuous or
+    /// whole-number parameter, not a toggle or a choice.
+    pub fn is_modulatable(&self) -> bool {
+        matches!(self.kind, ParamKind::Continuous(_) | ParamKind::Integer)
+    }
+
     /// [`ParamShape::clamp`].
     pub fn clamp(&self, value: f64) -> f64 {
         self.shape().clamp(value)
@@ -743,6 +749,10 @@ impl<const N: usize> ParamBank<N> {
     }
 }
 
+/// Most scope samples a device hands its host after one block ([`Device::take_scope`]): at the
+/// 8 kHz minimum sample rate and a 300 Hz scope tick, a 1024-frame block holds at most 39.
+pub const MAX_SCOPE_BATCH: usize = 64;
+
 /// Most live values a device hands its panel ([`Device::readouts`]): room for the EQ's 24 bands'
 /// gain changes and its Spectral band's live cut at 100 frequencies (ADR 0032 › Amendment).
 pub const MAX_READOUTS: usize = 128;
@@ -755,6 +765,14 @@ pub const MAX_LIVE_RESPONSE: usize = 1280;
 /// corrections off the audio thread, and reads where its voices are. Only a sample instrument
 /// implements it ([`Device::samples`]), so every other device carries none of it (#764 › 9).
 pub trait SampleSource {
+    /// Start an indexed waveform preview on the audio thread, independently of MIDI.
+    fn audition_slice(&mut self, index: usize, velocity: f32, tempo: f64) -> bool {
+        let _ = (index, velocity, tempo);
+        false
+    }
+    /// End only the waveform voice, never a note that has since replaced it.
+    fn release_slice(&mut self) {}
+
     /// Current normalized sample read position, when a sample voice is active.
     fn sample_position(&self) -> Option<f32> {
         None
@@ -850,6 +868,15 @@ pub trait Device: Send {
     fn live_response(&self, out: &mut [f32]) -> bool {
         let _ = out;
         false
+    }
+
+    /// Copies the device's scope samples recorded since the last call (oldest first, at the
+    /// device's own control tick) into `out` and clears them, returning how many were written.
+    /// At most [`MAX_SCOPE_BATCH`] samples are kept; a host that never calls this loses the
+    /// oldest. Runs on the audio thread: no allocation.
+    fn take_scope(&mut self, out: &mut [f32]) -> usize {
+        let _ = out;
+        0
     }
 
     /// The device as a sample player, when it is one; `None` by default.

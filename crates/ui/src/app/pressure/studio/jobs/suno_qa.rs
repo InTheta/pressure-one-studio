@@ -36,7 +36,7 @@ fn reference_order_and_explicit_zero_are_bound_to_the_review() {
     let mut studio = project();
     let mut request = json!({
         "provider":"suno","mode":"simple",
-        "suno":{"description":"Rework the ending","reference_audio_ids":[FIRST,SECOND],
+        "suno":{"description":"Rework the ending","reference_audio_ids":[FIRST,SECOND],"voice_id":"voice-1",
             "controls":{"audio_influence":0.0,"style_influence":1.0,"weirdness":0.37,"variety":0}}
     });
     assert_eq!(edit(&mut studio, &request), request);
@@ -65,7 +65,7 @@ fn moving_the_native_slider_changes_only_its_fraction_and_invalidates_review() {
     let request = edit(
         &mut studio,
         &json!({
-            "provider":"suno","suno":{"description":"Rework this section","reference_audio_ids":[FIRST],
+            "provider":"suno","suno":{"description":"Rework this section","reference_audio_ids":[FIRST],"voice_id":"voice-1",
                 "controls":{"weirdness":0.0,"style_influence":0.33,"audio_influence":1.0,"variety":4}}
         }),
     );
@@ -210,5 +210,28 @@ fn video_price_invalidates_pre_quote_consent_and_second_song_preserves_the_first
     assert_eq!(after["job"]["video_credits"], 75);
     approval["review"] = after["job"]["review"].clone();
     studio.change_job("studio.generationConfirm", &approval).unwrap();
+    assert!(!studio.jobs.busy());
+}
+
+#[test]
+fn image_quote_binds_approval_to_the_price_and_exact_draft() {
+    let mut studio = project();
+    let request = edit(
+        &mut studio,
+        &json!({"provider":"suno","operation":"image",
+        "suno":{"prompt":"Rain","model":"still","aspect":"1:1"}}),
+    );
+    assert!(request.get("audio_id").is_none());
+    let job = review(&mut studio, &request);
+    let mut consent = json!({"id":job["id"],"review":job["review"],"accept_cost":true});
+    assert!(studio.change_job("studio.generationConfirm", &consent).is_err());
+    studio.jobs.quoting = Some(job["id"].clone());
+    studio.finish_job("generation_quote", json!({"ok":true,"credits":12,"model_label":"Still"})).unwrap();
+    assert!(studio.change_job("studio.generationConfirm", &consent).is_err());
+    let quoted = studio.generation_snapshot()["job"].clone();
+    assert_eq!(quoted["video_credits"], 12);
+    assert_eq!(quoted["model"], "Still");
+    consent["review"] = quoted["review"].clone();
+    studio.change_job("studio.generationConfirm", &consent).unwrap();
     assert!(!studio.jobs.busy());
 }

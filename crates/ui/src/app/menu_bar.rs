@@ -113,19 +113,34 @@ impl App {
         if self.projects.active().is_some() {
             projects.push(Item::new("menu.closeProject", "Close project").into());
         }
+        let mut help = Vec::new();
+        if self.studio_enabled() {
+            help.push(Item::new("menu.nightSignal", "Open Night Signal demo").into());
+        }
+        help.push(Item::new("menu.checkUpdates", "Check for updates…").into());
+        help.push(item("help.about", "About Suhina").into());
+        let mut options =
+            vec![item("settings.open", "Settings").into(), item("menu.separationModels", "Separation models…").into()];
+        if !self.agents.is_empty() {
+            let entries = self
+                .agents
+                .iter()
+                .map(|(id, client)| {
+                    Item::new(format!("menu.disconnect.{id}"), format!("Disconnect #{id} · {client}")).into()
+                })
+                .collect();
+            options.push(Entry::Submenu { label: "MCP connections".into(), enabled: true, entries });
+        }
+        if option_env!("PRESSURE_ACCOUNTS") == Some("1") {
+            options.push(Item::new("menu.account", "Pressure One account…").into());
+        }
         vec![
             Menu { title: "File", entries: file },
             Menu { title: "Edit", entries: edit },
             Menu { title: "View", entries: view },
             Menu { title: "Projects", entries: projects },
-            Menu { title: "Options", entries: vec![item("settings.open", "Settings").into()] },
-            Menu {
-                title: "Help",
-                entries: vec![
-                    Item::new("menu.checkUpdates", "Check for updates…").into(),
-                    item("help.about", "About Suhina").into(),
-                ],
-            },
+            Menu { title: "Options", entries: options },
+            Menu { title: "Help", entries: help },
         ]
     }
 
@@ -142,6 +157,15 @@ impl App {
             "menu.collectAndSave" if has_project => self.collect_and_save(),
             "menu.addFaust" if has_project => self.ask_faust_device(None),
             "file.saveTemplate" if has_project => self.save_template(),
+            action if action.starts_with("menu.disconnect.") => {
+                if let Ok(id) = action.trim_start_matches("menu.disconnect.").parse::<u64>()
+                    && let Some((_, client)) = self.agents.iter().find(|(connection, _)| *connection == id)
+                {
+                    self.agent_disconnects.push(id);
+                    self.status = Status::Done(format!("Disconnected {client}"));
+                }
+            }
+            "menu.account" => self.account.show(),
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             "edit.undo" => actions.push(Action::new("edit.undo", json!({}))),
@@ -189,7 +213,9 @@ impl App {
                     actions.push(Action::new("project.close", json!({ "project": active.0 })));
                 }
             }
+            "menu.separationModels" => self.open_separation(None),
             "settings.open" => self.settings_open = true,
+            "menu.nightSignal" => self.request_night_signal(),
             "menu.checkUpdates" => self.updates.open_dialog(),
             "help.about" => self.about_open = true,
             recent if recent.starts_with("menu.recent.") => {

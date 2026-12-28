@@ -3,12 +3,21 @@
 
 //! Generation is staged in the active editor. Only submission reaches a paid endpoint.
 use super::*;
+mod account;
+mod cards;
 mod connections;
 mod editor;
+mod form;
+mod insight;
 mod panel;
+mod play;
 #[cfg(test)]
 mod suno_qa;
 mod writing;
+
+fn visual(job: &Value) -> bool {
+    matches!(job["operation"].as_str(), Some("image" | "video"))
+}
 
 type Worker = (String, Receiver<Result<Value, String>>);
 #[derive(Default)]
@@ -18,16 +27,21 @@ pub(super) struct Jobs {
     suno: bool,
     editor: editor::Editor,
     writing: writing::Writing,
+    form: form::Form,
+    insight: insight::Insight,
+    layout: cards::Layout,
     validating: Option<Value>,
     quoting: Option<Value>,
     library_request: Option<Value>,
     account: Value,
+    sync: account::SyncState,
     connections: connections::Connections,
     status_id: Option<Value>,
     video_models: Value,
     picker: Value,
     request: Option<Worker>,
     browse: Option<Worker>,
+    play: play::Play,
     result: Value,
     library_update: Option<Value>,
     reveal: Option<&'static str>,
@@ -108,21 +122,23 @@ impl Studio {
         let audio = p["audio_id"].as_str();
         let structured = p["suno"].is_object();
         let upload = p["operation"] == "upload";
+        // Joining an extension with its original makes no new audio, and Suno lists it as free.
+        let join = p["operation"] == "full_song";
         let (model, cost) = match (provider, prompt, audio) {
             ("suno", None, _) if upload => {
                 ("Audio upload", "Send this file to Suno only if you have permission to upload it. No song generation.")
             }
-            ("suno", None, _) if p["operation"] == "video" => (
-                p["suno"]["model"].as_str().unwrap_or("Suno Video"),
-                "Request a quote to send the prompt to Suno without starting a render.",
-            ),
+            ("suno", None, _) if join => ("Full song", "Suno lists this join as free. No new song is generated."),
+            ("suno", None, _) if visual(p) => {
+                ("Suno Visuals", "Request a quote to send the prompt to Suno without starting a render.")
+            }
             ("suno", None, _) if structured => (
                 p["suno"]["model"].as_str().unwrap_or("Suno default"),
-                "One paid Suno request. Check current credit costs before confirming.",
+                "Paid Suno request. Exact price unavailable. Check Suno before confirming.",
             ),
             ("suno", None, Some(_)) => ("Unlocked audio", "Cached or unlocked audio only. No credit purchase."),
             ("suno", Some(_), None) => {
-                ("Suno default", "One paid request for two songs. Check Suno costs before confirming.")
+                ("Suno default", "Two songs per request. Exact price unavailable. Check Suno before confirming.")
             }
             ("lyria", Some(_), None) => ("google/lyria-4", "One paid OpenRouter request. Final cost unknown."),
             _ => return Err("Choose a prompt or an existing Suno audio ID".into()),
@@ -139,9 +155,11 @@ impl Studio {
         }
         self.confirmed = false;
 
+        let price = account::price(&self.jobs.account, p);
+        let cost = price.as_deref().unwrap_or(cost);
         self.jobs.current = Some(json!({"id":id,"review":review,"provider":provider,"model":model,
             "names":if structured {self.review_names()} else {json!({})},
-            "destination":self.destination_name,"target":self.destination,"state":"draft","paid":!upload && (prompt.is_some() || structured),"upload_path":p["upload_path"],
+            "destination":self.destination_name,"target":self.destination,"state":"draft","paid":!upload && !join && (prompt.is_some() || structured),"upload_path":p["upload_path"],
             "format":p["format"],"operation":p["operation"],"suno":p["suno"],"mode":p["mode"],
             "credit_impact":cost,"prompt":prompt,"audio_id":audio,"message":"Review the request before confirming."}));
         self.jobs.error = None;
@@ -187,8 +205,8 @@ impl Studio {
                 return Err(reason.into());
             }
             if command == "studio.generationConfirm" {
-                if j["operation"] == "video" && !j["video_credits"].is_number() {
-                    return Err("Request the video price first".into());
+                if visual(&j) && !j["video_credits"].is_number() {
+                    return Err("Request the visual price first".into());
                 }
                 if state != "draft" || j["review"] != p["review"] || p["accept_cost"] != j["paid"] {
                     return Err("Review the current draft and its credit impact".into());
@@ -252,14 +270,14 @@ impl Studio {
             "studio.generationWrite" => self.request_writing(p)?,
             "studio.generationQuote" => {
                 let j = self.match_job(p)?;
-                if j["operation"] != "video" || j["state"] != "draft" || !self.matches_editor(&j) {
-                    return Err("Review a video draft first".into());
+                if !visual(&j) || j["state"] != "draft" || !self.matches_editor(&j) {
+                    return Err("Review a visual draft first".into());
                 }
                 let mut request = with_op(&self.editor_request(), "generation_quote")?;
                 request["id"] = j["id"].clone();
                 self.jobs.send(request)?;
                 self.jobs.quoting = Some(j["id"].clone());
-                self.status = "Checking Suno video price…".into();
+                self.status = "Checking Suno Visuals price…".into();
             }
             "studio.generationDraft" => {
                 if self
@@ -350,6 +368,9 @@ impl Studio {
                     Some("search" | "workspaces" | "voices" | "models") => "suno_library",
                     Some("stems") => "suno_stems",
                     Some("analysis") => "suno_analysis",
+                    Some("alignment") => "suno_alignment",
+                    Some("listen") => "suno_listen",
+                    Some("listen_wait") => "suno_listen_wait",
                     Some("draft") => "studio_draft",
                     _ => return Err("Unknown library action".into()),
                 };
@@ -370,6 +391,7 @@ impl Studio {
                     self.jobs.result = Value::Null;
                 } else {
                     self.jobs.send(request)?;
+                    self.jobs.insight.begin(p["action"].as_str().unwrap_or_default(), p);
                 }
             }
             _ => return Err("Unknown generation action".into()),
@@ -391,6 +413,7 @@ impl Studio {
     }
 
     pub(in crate::app) fn poll_jobs(&mut self, ctx: &egui::Context) {
+        self.poll_account(ctx);
         for browsing in [true, false] {
             let slot = if browsing { &mut self.jobs.browse } else { &mut self.jobs.request };
             let Some((op, rx)) = slot.take() else { continue };
@@ -439,6 +462,19 @@ impl Studio {
             raw["request"] = json!(listing);
             self.jobs.library_update = Some(raw);
         }
+        // A newly created group can be pending with no rows yet. That is a valid
+        // read, not an error or permission to submit another paid split.
+        if op == "suno_stems" {
+            if v["status"] == "pending" {
+                v["ok"] = json!(true);
+            } else {
+                self.jobs.sync.split = None;
+            }
+        }
+        // A question Suno cannot answer is settled too: there is nothing left to wait for.
+        if v["ok"] == true || v["status"] == "error" {
+            self.jobs.insight.finish(op, &v);
+        }
         if v["ok"] != true {
             if op == "generation_validate" {
                 self.jobs.validating = None;
@@ -466,16 +502,17 @@ impl Studio {
                     }
                 }
             }
+            "studio_form" | "studio_form_check" => self.receive_form(v.clone())?,
             "studio_writing" => self.finish_writing(&v)?,
             "generation_quote" => {
                 let id = self.jobs.quoting.take().ok_or("No pending quote")?;
                 let mut j = self.match_job(&json!({"id":id}))?;
                 if j["state"] != "draft"
-                    || j["operation"] != "video"
+                    || !visual(&j)
                     || !self.matches_editor(&j)
                     || !v["credits"].as_f64().is_some_and(|c| c >= 0.)
                 {
-                    return Err("Video draft changed or price unavailable".into());
+                    return Err("Visual draft changed or price unavailable".into());
                 }
                 j["video_credits"] = v["credits"].clone();
                 if v["model_label"].is_string() {
@@ -512,6 +549,13 @@ impl Studio {
                 }
                 self.status = v["message"].as_str().unwrap_or("Job updated").into();
                 self.confirmed = false;
+                if op == "generation_submit" && v["provider"] == "suno" {
+                    self.jobs.sync.checked = None;
+                    if v["group_id"].is_string() && v["audio_id"].is_string() {
+                        self.jobs.sync.split =
+                            Some((v["id"].clone(), std::time::Instant::now() + Duration::from_secs(5), 0));
+                    }
+                }
                 self.jobs.current = Some(v);
             }
             "studio_files" => {
@@ -552,9 +596,11 @@ impl Studio {
                     self.receive(&v);
                 }
                 if op == "suno_video_models" {
-                    self.jobs.video_models = v["models"].clone();
+                    self.jobs.video_models = v.clone();
                 }
                 if matches!(op, "suno_status" | "suno_login") {
+                    self.jobs.sync.checked = Some(std::time::Instant::now());
+                    self.jobs.sync.pending = None;
                     self.jobs.account = v.clone();
                 }
                 if op == "studio_load_draft" || op == "studio_load_preset" {

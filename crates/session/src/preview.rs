@@ -90,6 +90,50 @@ pub(crate) fn stop(session: &mut Session, _: &Value) -> Result<Value, CommandErr
     Ok(json!({ "stopped": true }))
 }
 
+fn slice_token(params: &Value) -> Result<u64, CommandError> {
+    params
+        .get("token")
+        .and_then(Value::as_u64)
+        .filter(|t| *t > 0)
+        .ok_or_else(|| "expected a positive audition token".into())
+}
+
+pub(crate) fn slice_on(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    session.player_mut()?;
+    let track = track_at(&session.project, params, "track")?;
+    let token = slice_token(params)?;
+    let channel = crate::commands::device_channel_read(session, params)?;
+    let path = crate::device_groups::device_path(&channel.devices, params, "device")?;
+    let device = suhina_model::device_at(&channel.devices, &path).ok_or("missing device")?;
+    if !matches!(&device.kind, suhina_model::DeviceKind::Builtin(id) if id == "breaklab") || !device.enabled {
+        return Err("slice preview needs an enabled BreakLab".into());
+    }
+    let index = params
+        .get("slice")
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or("expected a zero-based slice index")?;
+    let velocity = match params.get("velocity") {
+        None => DEFAULT_VELOCITY,
+        Some(v) => v.as_f64().filter(|v| (1.0..=127.).contains(v)).ok_or("velocity must be 1 to 127")?,
+    };
+    let tempo = session.project.transport.tempo_bpm;
+    session
+        .player_mut()?
+        .controller_mut()
+        .preview_slice(track, &path, index, (velocity / 127.) as f32, tempo, token)
+        .map_err(CommandError::from)?;
+    Ok(json!({"track":track.0,"slice":index,"token":token}))
+}
+
+pub(crate) fn slice_off(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    session.player_mut()?;
+    let track = track_at(&session.project, params, "track")?;
+    let token = slice_token(params)?;
+    session.player_mut()?.controller_mut().release_slice(track, token).map_err(CommandError::from)?;
+    Ok(json!({"track":track.0,"token":token}))
+}
+
 /// The shortest and longest `length` `preview.noteOn` takes, in beats.
 const MIN_LENGTH: f64 = 1.0 / 64.0;
 const MAX_LENGTH: f64 = 64.0;

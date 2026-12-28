@@ -85,7 +85,20 @@ class Icons(unittest.TestCase):
         # An icon file: reserved 0, type 1, and the seven sizes make_icons.py writes.
         self.assertEqual(icon[:4], b"\x00\x00\x01\x00")
         self.assertEqual(int.from_bytes(icon[4:6], "little"), 7)
-        self.assertIn("assets/brand/suhina.ico", read("apps/suhina/build.rs").replace("../../", ""))
+
+    def test_pressure_executable_and_window_use_the_site_mark(self):
+        path = "assets/pressure-one/mark.ico"
+        self.assertIn(path, read("apps/suhina/build.rs"))
+        self.assertIn("assets/pressure-one/mark.png", read("apps/suhina/src/main.rs"))
+        icon = (ROOT / path).read_bytes()
+        self.assertEqual(icon[:4], bytes([0, 0, 1, 0]))
+        sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+        self.assertEqual(int.from_bytes(icon[4:6], "little"), len(sizes))
+        for i, size in enumerate(sizes):
+            header = icon[6 + 16*i:22 + 16*i]
+            offset = int.from_bytes(header[12:16], "little")
+            self.assertEqual(icon[offset:offset+8], bytes.fromhex("89504e470d0a1a0a"))
+            self.assertEqual(icon[offset+16:offset+24], size.to_bytes(4, "big") * 2)
 
 
 class WindowsInstaller(unittest.TestCase):

@@ -196,6 +196,7 @@ fn main() -> ExitCode {
     ];
     let copied: Vec<String> =
         old_folders.into_iter().filter_map(|(old, new)| suhina_plugins::library::adopt_old_folder(old, new)).collect();
+    let first_start = settings_path().is_some_and(|path| matches!(path.try_exists(), Ok(false)));
     let (mut settings, mut settings_warnings) = load_settings();
     // The settings folder is named outside the settings (`data_folder`).
     settings.data_folder =
@@ -355,6 +356,16 @@ fn main() -> ExitCode {
         Box::new(move |cc| {
             // Agents' work and later starts' projects ask the window for a frame through it.
             let _ = repaint.set(cc.egui_ctx.clone());
+            // Choose only for a new profile. An existing settings file owns its theme, including
+            // an explicit choice of Suhina Studio.
+            if first_start {
+                settings.view.browser_view = suhina_ui::settings::view_settings::BrowserView::Wave;
+                settings.theme = match cc.egui_ctx.system_theme() {
+                    Some(eframe::egui::Theme::Light) => "pressure-night@light",
+                    _ => "pressure-night",
+                }
+                .into();
+            }
             suhina_ui::kit::theme::install(&cc.egui_ctx);
             // The graphics card's adapter, a lost device and its errors, and each frame's size, in
             // the trace; a lost device leaves the window blank instead of closing it.
@@ -691,6 +702,17 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if self.app.take_create_json_picker() {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Load Create draft JSON")
+                .set_parent(frame)
+                .add_filter("Create draft", &["json"])
+                .pick_file()
+            {
+                self.app.stage_create_json(&path);
+            }
+            ui.ctx().request_repaint();
+        }
         if let Some(stems) = self.app.take_studio_audio_picker() {
             let title = if stems { "Load a stem set" } else { "Load full tracks" };
             if let Some(paths) = rfd::FileDialog::new()
@@ -793,6 +815,8 @@ impl Window {
                         agents.answer(connection, self.app.consume_studio_task(&key, connection));
                     } else if agents.verified_codex(connection) {
                         self.app.ask_verified_codex(connection);
+                    } else if let Some(pin) = agents.launcher_pin(connection) {
+                        self.app.ask_local_launcher(connection, pin);
                     } else {
                         self.app.ask_agent(connection, client);
                     }
@@ -1221,7 +1245,7 @@ fn app_icon() -> Option<eframe::egui::IconData> {
     if cfg!(target_os = "macos") && in_app_bundle() {
         return Some(eframe::egui::IconData::default());
     }
-    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/suhina-icon.png")).ok()
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/pressure-one/mark.png")).ok()
 }
 
 /// Whether this program runs from an app bundle.

@@ -674,7 +674,7 @@ fn show_lanes(
     let ruler_zoom = matches!(state.gesture.get(), Some(Gesture::RulerZoom { .. }));
     if let Some(&Gesture::RulerZoom { origin, width, scroll }) = state.gesture.get() {
         if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-            let factor = ((pointer.y - origin.y) * 0.012).exp();
+            let factor = crate::kit::time_axis::ruler_zoom_factor(pointer.y - origin.y);
             (state.beat_width, state.scroll.x) =
                 zoom_at(width, scroll, origin.x - time.left(), factor, state.fit_beat_width);
             state.zoom_reach = f64::from((state.scroll.x + time.width()) / state.beat_width);
@@ -1246,6 +1246,8 @@ fn show_lanes(
         });
     }
     loop_brace(ui, timeline, state, actions, loop_row, &x_of);
+    let lane_markers =
+        if state.markers_hidden || !state.main_waveform.open { Vec::new() } else { shown_markers(ui, timeline, state) };
     if !state.markers_hidden {
         marker_flags(ui, timeline, state, actions, marker_row, &x_of);
     }
@@ -1289,9 +1291,13 @@ fn show_lanes(
             state.headers_left = !state.headers_left;
             ui.close();
         }
-        // The two switches' buttons again, for a header column too narrow for them.
+        // The switches' buttons again, for a header column too narrow for them.
         if menu::toggle(ui, "Timeline markers", !state.markers_hidden).clicked() {
             state.markers_hidden = !state.markers_hidden;
+            ui.close();
+        }
+        if menu::toggle(ui, "RGB clip waveforms", state.rgb_waveforms).clicked() {
+            state.rgb_waveforms = !state.rgb_waveforms;
             ui.close();
         }
         if menu::toggle(ui, "Main RGB waveform", state.main_waveform.open).clicked() {
@@ -1303,11 +1309,20 @@ fn show_lanes(
     // the sliders under it.
     let top_line = corner.top() + if state.markers_hidden { 0.0 } else { 4.0 };
     // A named, shared resize control beside returns and waveform zoom.
-    let resize_x =
-        if state.headers_left && corner.width() >= 210.0 { corner.right() - 102.0 } else { corner.left() + 6.0 };
-    let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(96.0, 18.0)).intersect(corner);
+    // Narrow, the returns' button is a square like the switches, and all four share the line.
+    let compact = corner.width() < 260.0;
+    let resize_width = if state.icons { 36.0 } else { (corner.width() - 72.0).clamp(24.0, 96.0) };
+    let resize_x = if state.headers_left { corner.right() - 6.0 - resize_width } else { corner.left() + 6.0 };
+    let resize = Rect::from_min_size(Pos2::new(resize_x, top_line), Vec2::new(resize_width, 18.0)).intersect(corner);
     let response = widgets::button_area(ui, resize, Id::unique("arrangement-resize-all"), "Resize all tracks");
-    widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
+    if state.icons {
+        widgets::subtle_dropdown(ui, &painter, resize, &response, "", panel_surface());
+        let glyph = Pos2::new(resize.left() + 10.0, resize.center().y - 0.5);
+        main_waveform::resize_all_glyph(&painter, glyph, theme::text_on(panel_surface()));
+    } else {
+        widgets::subtle_dropdown(ui, &painter, resize, &response, "Resize all", panel_surface());
+    }
+    let response = response.on_hover_text("Resize all tracks");
     egui::Popup::menu(&response).show(|ui| {
         for size in TrackSize::ALL {
             let height = f32::from(state.sizes.height(size));
@@ -1326,6 +1341,12 @@ fn show_lanes(
         let button = Rect::from_min_size(Pos2::new(x, resize.top()), Vec2::splat(side));
         if corner.contains_rect(button) && main_waveform::markers_button(ui, &painter, button, !state.markers_hidden) {
             state.markers_hidden = !state.markers_hidden;
+        }
+        // RGB clip waveforms' beside it.
+        let away = if x < resize.left() { -(side + 2.0) } else { side + 2.0 };
+        let button = button.translate(Vec2::new(away, 0.0));
+        if corner.contains_rect(button) && main_waveform::clips_button(ui, &painter, button, state.rgb_waveforms) {
+            state.rgb_waveforms = !state.rgb_waveforms;
         }
     }
     // The waveform zoom, on the corner's lower line: a waveform mark, a slider and its value.
@@ -1459,21 +1480,19 @@ fn show_lanes(
     if has_returns && focus.is_none() {
         let label = if state.returns_hidden { "Show returns" } else { "Hide returns" };
         let font = theme::ui_font(theme::TEXT_SMALL);
-        let width = widgets::text_width(ui, label, font.clone()) + 12.0;
+        let words = if compact { "R" } else { label };
+        let width = if compact { 18.0 } else { widgets::text_width(ui, label, font.clone()) + 12.0 };
         // On the corner's top line, the zoom under it.
         let x = if state.headers_left { corner.left() + 6.0 } else { corner.right() - 6.0 - width };
-        let button = Rect::from_min_size(
-            Pos2::new(x, if corner.width() < 210.0 { corner.top() + 24.0 } else { top_line }),
-            Vec2::new(width, 18.0),
-        )
-        .intersect(corner);
+        let button = Rect::from_min_size(Pos2::new(x, top_line), Vec2::new(width, 18.0)).intersect(corner);
         let response = widgets::button_area(ui, button, Id::unique("arrangement-returns-toggle"), label);
         let hover = widgets::hover(ui, &response);
         let el =
             crate::kit::element::BUTTON.id("returns-toggle").attribute("kind", "returns").response(&response).enter();
         let fill = el.hover_fade(hover, crate::kit::element::Look::background);
         widgets::button_surface(&painter, button, &el, &response, false, fill, 2.0);
-        widgets::text_in(&painter, button, Align2::CENTER_CENTER, label, font, el.color());
+        widgets::text_in(&painter, button, Align2::CENTER_CENTER, words, font, el.color());
+        let response = if compact { response.on_hover_text(label) } else { response };
         if response.clicked() {
             state.returns_hidden = !state.returns_hidden;
         }
@@ -2277,14 +2296,13 @@ fn show_lanes(
         }
         if waveform_height > 0.0 {
             let row = egui::Rangef::new(header.bottom() + 1.0, header.bottom() + waveform_height);
-            let markers = if state.markers_hidden { &[][..] } else { &timeline.markers[..] };
             let lane = main_waveform::LanePlace {
                 time: Rect::from_x_y_ranges(time.x_range(), row),
                 header: Rect::from_x_y_ranges(headers, row),
                 scroll_x: state.scroll.x,
                 beat_width: state.beat_width,
             };
-            main_waveform::lane(ui, &fixed_painter, &lane, &state.main_waveform, markers);
+            main_waveform::lane(ui, &fixed_painter, &lane, &state.main_waveform, &lane_markers);
             fixed_painter.hline(area.x_range(), header.bottom() + 0.5, theme::hairline(row_line));
         }
         let fixed_geometry = automation::Geometry { visible: fixed, ..geometry };

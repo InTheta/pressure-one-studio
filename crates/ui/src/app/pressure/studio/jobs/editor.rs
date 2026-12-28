@@ -3,9 +3,15 @@
 //! Editor state shared by the detail panel, Browser actions and attached clients.
 use super::*;
 
+mod help;
 mod influence;
 mod media;
 mod settings;
+mod song;
+mod visuals;
+
+/// Operations on one song that is already in the account.
+const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -16,6 +22,7 @@ pub(super) struct Editor {
     source_name: String,
     names: BTreeMap<String, (String, String)>,
     references: String,
+    visual_refs: String,
     advanced: bool,
     saved: BTreeMap<String, Editor>,
     spoken_prompt: bool,
@@ -32,8 +39,8 @@ impl Editor {
         let mut saved = std::mem::take(&mut self.saved);
         let mut next = saved.remove(operation).unwrap_or_else(|| {
             let mut form = Editor { operation: operation.into(), custom: !operation.is_empty(), ..Editor::default() };
-            if matches!(operation, "cover" | "extend" | "split" | "mashup") {
-                if matches!(self.operation.as_str(), "cover" | "extend" | "split" | "mashup") {
+            if SOURCED.contains(&operation) {
+                if SOURCED.contains(&self.operation.as_str()) {
                     form.source.clone_from(&self.source);
                     form.source_name.clone_from(&self.source_name);
                 } else if self.operation.is_empty() && !self.custom {
@@ -59,6 +66,41 @@ impl Editor {
         *self = next;
     }
 
+    #[cfg(test)]
+    pub(super) fn settings_for_test(&mut self) -> &mut Value {
+        &mut self.settings
+    }
+
+    pub(super) fn set_upload_file(&mut self, path: &str) {
+        self.switch("upload");
+        self.source = path.into();
+    }
+
+    fn has_audio_source(&self) -> bool {
+        if self.operation.is_empty() {
+            // Suno compares a new song with its voice. Reference songs do not take this control.
+            self.settings["voice_id"].as_str().is_some_and(|id| !id.trim().is_empty())
+        } else {
+            matches!(self.operation.as_str(), "extend" | "cover" | "mashup") && !self.source.trim().is_empty()
+        }
+    }
+
+    /// Whether `key` stays in the form but not in the request, because the mode does not take it.
+    fn parked(&self, key: &str) -> bool {
+        let v = &self.settings;
+        let create = self.operation.is_empty();
+        let unsung = matches!(self.operation.as_str(), "" | "extend") && v["instrumental"] == true;
+        match key {
+            "description" | "reference_audio_ids" | "midi_upload_id" => create && self.custom,
+            "style" | "title" | "negative_style" => create && !self.custom,
+            "lyrics" => create && !self.custom || unsung,
+            // Suno refuses Max mode for a description alone.
+            "max_mode" => create && (!self.custom || !v["style"].is_string() && (unsung || !v["lyrics"].is_string())),
+            "duration_guidance" | "duration_strict" => !v["duration"].is_number(),
+            _ => false,
+        }
+    }
+
     fn request(&self) -> Value {
         let mut settings = if self.settings.is_object() { self.settings.clone() } else { json!({}) };
         let mut request = json!({"provider":"suno","mode":if self.custom{"custom"}else{"simple"}});
@@ -66,20 +108,25 @@ impl Editor {
             request["operation"] = json!(self.operation);
             match self.operation.as_str() {
                 "upload" => request["upload_path"] = json!(self.source),
-                "speech" | "video" | "sounds" => (),
+                "speech" | "image" | "video" | "sounds" => (),
                 _ => request["audio_id"] = json!(self.source),
             }
-        } else if let Some(o) = settings.as_object_mut() {
-            if self.custom {
-                o.remove("description");
-                o.remove("reference_audio_ids");
-            } else {
-                for key in ["lyrics", "style", "title", "negative_style"] {
-                    o.remove(key);
-                }
-                let ids: Vec<_> = self.references.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-                if !ids.is_empty() {
-                    o.insert("reference_audio_ids".into(), json!(ids));
+        } else if !self.custom {
+            let ids: Vec<_> = self.references.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+            if !ids.is_empty() {
+                settings["reference_audio_ids"] = json!(ids);
+            }
+        }
+        // Project the active form without erasing values parked by a mode change.
+        // Review, save and submit must agree even when the options card is folded.
+        if let Some(o) = settings.as_object_mut() {
+            o.retain(|key, _| !self.parked(key));
+            if !self.has_audio_source()
+                && let Some(controls) = o.get_mut("controls").and_then(Value::as_object_mut)
+            {
+                controls.remove("audio_influence");
+                if controls.is_empty() {
+                    o.remove("controls");
                 }
             }
         }
@@ -156,10 +203,9 @@ impl Studio {
                     json!({"description":p["prompt"].as_str().ok_or("Expected Suno settings")?})
                 };
                 let operation = p["operation"].as_str().filter(|op| *op != "create").unwrap_or_default();
-                if !matches!(
-                    operation,
-                    "" | "cover" | "extend" | "split" | "mashup" | "upload" | "speech" | "video" | "sounds"
-                ) {
+                if !matches!(operation, "" | "upload" | "speech" | "image" | "video" | "sounds")
+                    && !SOURCED.contains(&operation)
+                {
                     return Err("Unknown Suno operation".into());
                 }
                 if operation.is_empty() && p["audio_id"].is_string() {
@@ -168,7 +214,8 @@ impl Studio {
                 if !operation.is_empty() && settings.get("reference_audio_ids").is_some() {
                     return Err("References are only available in Simple mode".into());
                 }
-                if matches!(operation, "upload" | "speech" | "video" | "sounds") && p["audio_id"].is_string() {
+                if matches!(operation, "upload" | "speech" | "image" | "video" | "sounds") && p["audio_id"].is_string()
+                {
                     return Err("Unexpected audio ID for this operation".into());
                 }
                 if operation != "upload" && p["upload_path"].is_string() {
@@ -249,6 +296,13 @@ impl Studio {
                         operation: operation.into(),
                         source,
                         spoken_prompt: operation == "speech" && settings["prompt"].is_string(),
+                        visual_refs: settings["reference_asset_ids"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "),
                         settings,
                         references,
                         advanced: previous.advanced,
@@ -323,86 +377,5 @@ impl Studio {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cached_capabilities_block_unsupported_settings_without_blocking_local_edits() {
-        let mut s = Studio::default();
-        s.jobs.account = json!({"features":["generate.simple"],"tools":["audio-create"],"allowed_models":["default"]});
-        s.edit_draft(&json!({"provider":"suno","suno":{"description":"text","controls":{"variety":0}}}), false)
-            .unwrap();
-        assert!(s.unsupported().is_none());
-        s.jobs.editor.settings["controls"]["weirdness"] = json!(0);
-        assert!(s.unsupported().is_some());
-        s.jobs.account["features"] = json!(["generate.simple", "controls.advanced"]);
-        assert!(s.unsupported().is_none());
-        s.jobs.editor.settings["model"] = json!("invalid");
-        assert!(s.unsupported().is_some());
-    }
-    #[test]
-    fn legacy_prompt_is_bound_to_only_the_simple_description() {
-        let mut s = Studio::default();
-        s.draft_job(&json!({"provider":"suno","prompt":"example"})).unwrap();
-        let j = s.jobs.current.clone().unwrap();
-        assert!(s.matches_editor(&j));
-        s.jobs.editor.settings["duration"] = json!(15);
-        assert!(!s.matches_editor(&j));
-    }
-    #[test]
-    fn preset_retains_content_and_unset_differs_from_zero() {
-        let mut s = Studio::default();
-        s.edit_draft(&json!({"provider":"suno","suno":{"lyrics":"text","title":"name","style":"old"}}), false).unwrap();
-        s.edit_draft(&json!({"provider":"suno","mode":"custom","suno":{"style":"new","controls":{"variety":0}}}), true)
-            .unwrap();
-        assert_eq!(
-            s.editor_request()["suno"],
-            json!({"title":"name","lyrics":"text","style":"new","controls":{"variety":0}})
-        );
-        assert!(
-            s.edit_draft(&json!({"provider":"suno","suno":{"lyrics":"text","description":"mixed"}}), false).is_err()
-        );
-    }
-
-    #[test]
-    fn video_presets_keep_the_song_timing_and_review_preserves_other_forms() {
-        let mut s = Studio::default();
-        s.edit_draft(
-            &json!({"provider":"suno","operation":"video",
-            "suno":{"prompt":"Forest","song_id":"first","song_start_s":0,"lip_sync":false}}),
-            false,
-        )
-        .unwrap();
-        s.edit_draft(&json!({"provider":"suno","operation":"video","suno":{"aspect":"1:1"}}), true).unwrap();
-        let video = s.editor_request();
-        assert_eq!(
-            video["suno"],
-            json!({"prompt":"Forest","song_id":"first","song_start_s":0,
-            "lip_sync":false,"aspect":"1:1"})
-        );
-        s.jobs.editor.switch("cover");
-        s.jobs.editor.source = "second".into();
-        s.draft_job(&s.editor_request()).unwrap();
-        s.jobs.editor.switch("video");
-        assert_eq!(s.editor_request(), video);
-    }
-
-    #[test]
-    fn changes_to_workspace_or_source_block_submission() {
-        let mut s = Studio::default();
-        s.set_destination(Some((1, 1)), "Project");
-        s.create_from_browser("song-1", "One", "extend").unwrap();
-        let p = s.editor_request();
-        assert_eq!(p["operation"], "extend");
-        assert_eq!(p["audio_id"], "song-1");
-        s.draft_job(&p).unwrap();
-        let mut j = s.jobs.current.clone().unwrap();
-        j["accept_cost"] = json!(true);
-        s.change_job("studio.generationConfirm", &j).unwrap();
-        s.jobs.editor.settings["workspace_id"] = json!("workspace-2");
-        assert!(s.change_job("studio.generationSubmit", &j).is_err());
-        s.create_from_browser("song-2", "Two", "create").unwrap();
-        assert!(s.jobs.current.is_none());
-        assert_eq!(s.editor_request()["suno"]["reference_audio_ids"], json!(["song-2"]));
-        assert!(!s.jobs.busy());
-    }
-}
+#[path = "editor_tests.rs"]
+mod tests;

@@ -8,6 +8,7 @@ use super::*;
 mod browser;
 mod placement;
 mod remote;
+pub(in crate::app::pressure) use browser::Checklist;
 pub(super) use browser::Library;
 
 const MAX_STEMS: usize = 16;
@@ -16,6 +17,12 @@ const MAX_STEMS: usize = 16;
 pub(super) struct Take {
     full_mix: bool,
     name: String,
+}
+
+impl Take {
+    fn label<'a>(&'a self, rows: &'a [TakeFile]) -> &'a str {
+        rows.first().and_then(|r| r.metadata["display_name"].as_str()).unwrap_or(&self.name)
+    }
 }
 
 pub(super) struct TakeFile {
@@ -79,7 +86,7 @@ impl TakeFile {
             Some(error) => format!("{source} · {error}"),
             None => format!("{source} · {codec} · {rate} Hz · {estimate}{seconds:.2} s"),
         };
-        let metadata = json!({"source":row["source"],"codec":row["codec"],"sample_rate":row["sample_rate"],"duration_estimated":row["duration_estimated"],"missing":row["missing"]});
+        let metadata = json!({"display_name":row["display_name"],"source":row["source"],"codec":row["codec"],"sample_rate":row["sample_rate"],"duration_estimated":row["duration_estimated"],"missing":row["missing"]});
         Some((take, Self { item, path, name, selected: false, stamp, detail, seconds, metadata, unavailable }))
     }
 

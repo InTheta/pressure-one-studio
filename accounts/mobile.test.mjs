@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:net";
+import { MongoClient } from "mongodb";
+import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { accounts } from "./auth.mjs";
+import { accountServer } from "./server.mjs";
+import { validate } from "./mobile.mjs";
+import { inspectAudio, inspect, encode, budget } from "../site/mobile/wav.mjs";
+
+const wav = Buffer.from(encode({ sampleRate: 48000, length: 480000,
+  getChannelData: () => new Float32Array(480000).fill(0.125) }));
+const track = { name: "test.wav", audio: wav.toString("base64"), gain: 1, mute: false, solo: false };
+test("PCM round trip, malformed input and quota", () => {
+  assert.equal(inspect(wav).frames, 480000);
+  assert.equal(inspect(wav).view.getInt16(44, true), 4096);
+  const project = tracks => validate({ name: "Test", tracks });
+  assert.deepEqual(project([track]), { name: "Test", tracks: [track] });
+  assert.throws(() => project([{ ...track, gain: -1 }]));
+  assert.throws(() => project([{ ...track, audio: "bad" }]));
+  assert.throws(() => inspect(wav.subarray(0, 50)));
+  assert.throws(() => project(Array(9).fill(track)));
+  assert.throws(() => project(Array(Math.ceil(budget / wav.length)).fill(track)));
+});
+
+test("MP3 frame boundaries, metadata, rate changes and combined duration", () => {
+  const frame = Buffer.alloc(96);
+  frame.set([255, 251, 20, 0]); // 32 kbps, 48 kHz
+  const pair = Buffer.concat([frame, frame]);
+  const tag = Buffer.from([73,68,51,4,0,0,0,0,0,0]);
+  assert.equal(inspectAudio(Buffer.concat([tag, pair])).frames, 2304);
+  assert.throws(() => inspectAudio(pair.subarray(1)));
+  assert.throws(() => inspectAudio(pair.subarray(0, -1)));
+  tag[9] = 128;
+  assert.throws(() => inspectAudio(Buffer.concat([tag, pair])));
+  const long = { ...track, audio: Buffer.concat(Array(8000).fill(frame)).toString("base64") };
+  assert.throws(() => validate({ name: "Too long", tracks: [long, long] }));
+  pair[98] = 16;
+  assert.throws(() => inspectAudio(Buffer.concat([pair, Buffer.alloc(8)])));
+});
+
+async function port() {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const number = server.address().port;
+  await new Promise(resolve => server.close(resolve));
+  return number;
+}
+test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.env.MONGOD }, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+  const dbpath = await mkdtemp(join(tmpdir(), "pressure-test-"));
+  const dbport = await port();
+  const child = spawn(process.env.MONGOD, ["--dbpath", dbpath, "--bind_ip", "127.0.0.1",
+    "--port", String(dbport), "--logpath", join(dbpath, "test.log")], { windowsHide: true });
+  const exited = once(child, "exit");
+  const uri = "mongodb://127.0.0.1:" + dbport;
+  const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 60000 });
+  t.after(async () => {
+    await mongo.close();
+    // A failed initial connection leaves its client closed. Use a fresh client
+    // and check the temporary directory before stopping this fixture.
+    if (child.exitCode === null && child.signalCode === null) {
+      const admin = new MongoClient(uri, { serverSelectionTimeoutMS: 30000 });
+      try {
+        const db = admin.db("admin");
+        const opts = await db.command({ getCmdLineOpts: 1 });
+        assert.equal(opts.parsed.storage.dbPath, dbpath);
+        await db.command({ shutdown: 1 }).catch(() => {});
+      } finally {
+        await admin.close();
+      }
+    }
+    await exited;
+    await rm(dbpath, { recursive: true, force: true });
+  });
+  await mongo.connect();
+  const db = mongo.db("fixture");
+  const codes = new Map();
+  const handle = accounts({ database: mongodbAdapter(db, { transaction: false }),
+    secret: randomBytes(32).toString("hex"), limit: async () => true,
+    deliver: async (email, code) => codes.set(email, code) });
+  const httpPort = await port();
+  const origin = "http://127.0.0.1:" + httpPort;
+  let rejectLogout = false;
+  const server = accountServer(handle, db.collection("mixes"), origin);
+  server.prependListener("request", req => {
+    req.headers["cf-connecting-ip"] = "192.0.2.1";
+    // Model a gateway refusing a POST before the account service sees it.
+    if (rejectLogout && req.method === "POST") req.url = "/unavailable";
+  });
+  server.listen(httpPort, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  assert.equal((await fetch(origin + "/server.mjs")).status, 400);
+  for (const path of ["/", "/brand.css", "/manrope.woff2", "/Manrope-LICENSE.txt", "/arrange.mjs"]) {
+    const response = await fetch(origin + path, { method: "HEAD" });
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), "");
+  }
+  const post = (body, cookie = "", owner = "", site = origin) => fetch(origin + "/v1/mobile" +
+    (body.action === "save" ? "/save" : ""), { method: "POST",
+    headers: { "content-type": "application/json", origin: site, cookie, "x-pressure-owner": owner },
+    body: JSON.stringify(body) });
+  assert.equal((await post({ action: "list" })).status, 401);
+  assert.equal((await post({ action: "request" }, "", "", "https://example.org")).status, 403);
+  const login = async email => {
+    await post({ action: "request", email });
+    const response = await post({ action: "verify", email, code: codes.get(email) });
+    const header = response.headers.get("set-cookie");
+    assert.match(header, /Secure; HttpOnly; SameSite=Strict/);
+    assert.deepEqual(await response.json(), {});
+    const cookie = header.split(";")[0];
+    const identity = await (await post({ action: "status" }, cookie)).json();
+    assert.ok(identity.owner);
+    return body => post(body, cookie, identity.owner);
+  };
+  const a = await login("one@example.org"), b = await login("two@example.org");
+  const save = { action: "save", slot: 0, revision: "", name: "Private", tracks: [track] };
+  const { revision } = await (await a(save)).json();
+  assert.ok(revision);
+  assert.equal((await a(save)).status, 409);
+  assert.equal((await b({ action: "load", slot: 0 })).status, 404);
+  assert.equal((await b({ ...save, revision })).status, 409);
+  assert.equal((await b({ action: "delete", slot: 0, revision })).status, 409);
+  assert.deepEqual(await (await b({ action: "list" })).json(), []);
+  assert.equal((await b(save)).status, 200);
+  assert.equal((await a({ action: "load", slot: 0 })).headers.get("cache-control"), "no-store");
+  assert.equal((await a({ action: "delete", slot: 0, revision })).status, 200);
+  await a({ action: "logout" });
+  assert.equal((await a(save)).status, 401);
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 700 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", e => { if (e.type() === "error" && !e.text().includes("401")) console.log(e.text()); });
+  await page.goto(origin);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  const email = "phone@example.org";
+  const locked = async () => {
+    for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
+      assert.equal(await page.isVisible("#" + id), false, id);
+    }
+    for (const id of ["now", "summary", "projects", "tracks", "account", "clock", "space", "create", "laneLabels", "lanes", "ruler"]) {
+      assert.equal(await page.textContent("#" + id), "", id);
+    }
+    for (const field of ["title", "name", "newEmail", "addressCode", "resetCode", "newPassword"]) {
+      assert.equal(await page.inputValue("#" + field), "", field);
+    }
+  };
+  await page.waitForSelector("#send:enabled");
+  await locked();
+  await page.selectOption("#method", "signup");
+  await page.fill("#email", email);
+  await page.click("#send");
+  await page.waitForSelector("#code");
+  await page.fill("#code", codes.get(email));
+  await page.click("#send");
+  await page.waitForSelector("#desk");
+  await page.waitForSelector("#settings[open]");
+  await page.click("#compose");
+  await page.fill('#create [data-id="brief"]', "Private draft");
+  await page.click("#create .writer summary");
+  await page.fill('#create [data-id="key"]', "fixture");
+  await page.click("#edit");
+  await page.fill("#name", "Studio artist");
+  await page.click("#profile button");
+  await page.waitForSelector("text=Display name saved.");
+  assert.match(await page.textContent("#account"), /Studio artist/);
+  await page.click("#settings summary");
+  assert.equal(await page.isVisible("#editor"), true);
+  await page.click("#fresh");
+  await page.waitForSelector("#editor");
+  assert.equal(await page.getAttribute("#edit", "aria-pressed"), "true");
+  await page.setInputFiles("#files", { name: track.name, mimeType: "audio/wav", buffer: wav });
+  await page.waitForSelector("article");
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 700 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  assert.equal(await page.isVisible("#edit"), true);
+  assert.equal(await page.isVisible("#editor"), true);
+  assert.equal(await page.isDisabled("#balance"), true);
+  assert.equal(await page.isDisabled("#copy"), true);
+  await page.fill("#title", "Phone mix");
+  await page.click("article button:text-is('Mute')");
+  await page.click("article button:text-is('Mute')");
+  await page.click("article button:text-is('Solo')");
+  await page.locator("article input").fill("50");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  // Keep the original at one stem. Balance a two-stem copy on a phone.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setInputFiles("#files", { name: "second.wav", mimeType: "audio/wav", buffer: wav });
+  await page.waitForSelector("article:nth-child(2)");
+  const levels = () => page.locator("article input").evaluateAll(inputs => inputs.map(i => i.value));
+  await page.locator("article input").last().fill("75");
+  await page.locator("article").last().getByText("Mute").click();
+  await page.click("#balance");
+  await page.waitForSelector("#undo:enabled");
+  assert.deepEqual(await levels(), ["100", "100"]);
+  await page.click("#copy");
+  await page.waitForSelector("#now:text-is('Phone mix (copy)')");
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.inputValue("#projects"), "1");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#undo");
+  await page.waitForSelector("#desk:enabled");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  assert.equal(await page.isDisabled("#undo"), true);
+  assert.equal(await page.textContent("#message"), "Unsaved changes");
+  assert.equal(await page.locator("article").last().getByText("Mute").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("article").first().getByText("Solo").getAttribute("aria-pressed"), "true");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  await page.reload();
+  await page.selectOption("#projects", "1");
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Phone mix (copy)')");
+  assert.equal(await page.isVisible("#editor"), true);
+  assert.equal(await page.isEnabled("#play"), true);
+  await page.click("#edit");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.click("#balance");
+  await page.waitForSelector("#undo:enabled");
+  await page.click("#undo");
+  await page.waitForSelector("#desk:enabled");
+  assert.deepEqual(await levels(), ["50", "75"]);
+  assert.equal(await page.textContent("#message"), "");
+  await page.reload();
+  await page.click("#open");
+  await page.waitForSelector("article");
+  assert.equal(await page.inputValue("#title"), "Phone mix");
+  assert.equal(await page.inputValue("article input"), "50");
+  assert.equal(await page.getAttribute("article button:text-is('Solo')", "aria-pressed"), "true");
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  await page.click("#play");
+  await page.locator("#seek").fill("2");
+  const download = page.waitForEvent("download");
+  await page.click("#wav");
+  const chunks = [];
+  for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
+  const result = inspect(Buffer.concat(chunks));
+  assert.equal(result.frames, 480000);
+  assert.equal(result.view.getInt16(444, true), 2048);
+  assert.deepEqual(await page.evaluate(async () => [localStorage.length, sessionStorage.length, (await caches.keys()).length]), [0, 0, 0]);
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  await page.context().setOffline(true);
+  await page.waitForSelector("#login");
+  await locked();
+  assert.equal(await page.locator("article").count(), 0);
+  assert.equal(await page.textContent("#play"), "Play");
+  await page.context().setOffline(false);
+  await page.reload();
+  await page.click("#open");
+  await page.waitForSelector("article");
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  // Expire a real session without removing the cookie or the database row.
+  await db.collection("session").updateMany({}, { $set: { expiresAt: new Date(0) } });
+  await page.waitForSelector("#login", { timeout: 12000 });
+  await locked();
+  assert.equal(await page.textContent("#play"), "Play");
+  assert.equal(await page.locator("article").count(), 0);
+  await page.fill("#email", email);
+  await page.click("#send");
+  await page.waitForSelector("#code");
+  await page.fill("#code", codes.get(email));
+  await page.click("#send");
+  await page.click("#open");
+  await page.waitForSelector("article");
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  await page.click("#out");
+  await page.waitForSelector("text=Signed out.");
+  await locked();
+  assert.equal(await page.locator("article").count(), 0);
+  assert.equal(await page.textContent("#play"), "Play");
+  assert.equal((await page.context().cookies()).length, 0);
+  await page.reload();
+  await page.waitForSelector("#send:enabled");
+  await locked();
+
+  const signIn = async (tab, address) => {
+    await tab.fill("#email", address);
+    await tab.click("#send");
+    await tab.waitForSelector("#code");
+    await tab.fill("#code", codes.get(address));
+    await tab.click("#send");
+    await tab.waitForSelector("#desk");
+  };
+  await signIn(page, email);
+  await page.click("#open");
+  await page.waitForSelector("article");
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.click("#open");
+  await other.waitForSelector("#now:text-is('Phone mix')");
+  await other.click("#out");
+  await other.waitForSelector("text=Signed out.");
+  await page.waitForSelector("#login");
+  await locked();
+  await signIn(other, "two@example.org");
+  await other.click("#open");
+  await other.waitForSelector("#now:text-is('Private')");
+  await page.reload();
+  await page.waitForSelector("#desk");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Private"]);
+  assert.equal(await page.locator("article").count(), 0);
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Private')");
+  await other.close();
+
+  rejectLogout = true;
+  await page.click("#out");
+  await page.waitForSelector("text=Workspace cleared. Remote sign-out unconfirmed.");
+  rejectLogout = false;
+  await locked();
+  assert.deepEqual((await context.cookies()).map(c => c.name).sort(),
+    ["__Host-pressure-logout", "__Host-pressure-mobile"]);
+  const denied = await context.request.post(origin + "/v1/mobile", {
+    headers: { origin }, data: { action: "status" },
+  });
+  assert.equal(denied.status(), 401);
+  await page.reload();
+  await page.waitForSelector("#send:enabled");
+  await locked();
+  await signIn(page, email);
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#open");
+  await page.waitForSelector("article");
+  await db.collection("session").deleteMany({});
+  await page.click("#wav");
+  await page.waitForSelector("#login");
+  await locked();
+  await signIn(page, email);
+  await page.click("#settings summary");
+  const renamed = "renamed@example.org";
+  await page.fill("#newEmail", renamed);
+  await page.click("#changeEmail");
+  await page.waitForSelector("#addressCode");
+  await page.fill("#addressCode", codes.get(email));
+  await page.click("#changeEmail");
+  await page.waitForSelector("text=Code from new email");
+  await page.fill("#addressCode", codes.get(renamed));
+  await page.click("#changeEmail");
+  await page.waitForSelector("#account:has-text('renamed@example.org')");
+  await page.click("#changePassword");
+  await page.waitForSelector("#resetCode");
+  await page.fill("#resetCode", codes.get(renamed));
+  await page.fill("#newPassword", "fixture password one");
+  await page.click("#changePassword");
+  await page.waitForSelector("#password");
+  await locked();
+  await page.fill("#email", renamed);
+  await page.fill("#password", "fixture password one");
+  await page.click("#send");
+  await page.waitForSelector("#desk");
+  assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
+  await page.click("#out");
+  await page.waitForSelector("text=Signed out.");
+  await page.selectOption("#method", "forgot");
+  await page.fill("#email", renamed);
+  await page.click("#send");
+  await page.waitForSelector("#code");
+  await page.fill("#code", codes.get(renamed));
+  await page.fill("#password", "fixture password two");
+  await page.click("#send");
+  await page.waitForSelector("text=Password saved. Sign in again.");
+  await page.fill("#email", renamed);
+  await page.fill("#password", "fixture password one");
+  await page.click("#send");
+  await page.waitForSelector("#send:enabled");
+  await locked();
+  await page.fill("#password", "fixture password two");
+  await page.click("#send");
+  await page.waitForSelector("#desk");
+  assert.match(await page.textContent("#account"), /Studio artist/);
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Phone mix')");
+  await page.click("#fresh");
+  await page.waitForSelector("#desk:enabled");
+  if (process.env.FFMPEG) {
+    const fixtures = [];
+    for (const [name, codec, seconds, hz] of [
+      ["Export.mp3", "libmp3lame", 180, 44100], ["Sample.wav", "pcm_s24le", 1, 48000],
+    ]) {
+      const path = join(dbpath, name);
+      execFileSync(process.env.FFMPEG, ["-v", "error", "-f", "lavfi", "-i",
+        "sine=frequency=440:duration=" + seconds + ":sample_rate=" + hz,
+        "-ac", "2", "-c:a", codec, path], { windowsHide: true });
+      fixtures.push({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "audio/wav",
+        buffer: await readFile(path) });
+    }
+    await page.setInputFiles("#files", [fixtures[1], { ...fixtures[0], buffer: fixtures[0].buffer.subarray(0, -1) }]);
+    await page.waitForSelector("#message:has-text('complete MP3')");
+    assert.equal(await page.locator("#tracks article").count(), 0);
+    await page.setInputFiles("#files", fixtures);
+    await page.waitForSelector("#tracks article:nth-child(2)");
+    await page.fill("#title", "Codec test");
+    await page.click("#save");
+    await page.waitForSelector("text=Saved to your cloud.");
+    await page.click("#fresh");
+    await page.waitForSelector("#desk:enabled");
+    await page.selectOption("#projects", { label: "Codec test" });
+    await page.click("#open");
+    await page.waitForSelector("#tracks article:nth-child(2)");
+    assert.deepEqual(await page.locator("article strong").allTextContents(), ["Export.mp3", "Sample.wav"]);
+    await page.locator("#seek").fill("120");
+    await page.click("#play");
+    await page.waitForFunction(() => Number(document.querySelector("#seek").value) > 120.2);
+    await page.click("#play");
+    const exported = page.waitForEvent("download");
+    await page.click("#wav");
+    const chunks = [];
+    for await (const chunk of await (await exported).createReadStream()) chunks.push(chunk);
+    const rendered = inspect(Buffer.concat(chunks));
+    assert.ok(Math.abs(rendered.frames / 48000 - 180) < .1);
+    const peak = second => {
+      let max = 0;
+      for (let i = second * 48000; i < second * 48000 + 4800; i++)
+        max = Math.max(max, Math.abs(rendered.view.getInt16(44 + 4 * i, true)));
+      return max;
+    };
+    assert.ok(peak(120) > 2000);
+    assert.ok(peak(0) > 4500);
+    await page.click("#fresh");
+    await page.waitForSelector("#desk:enabled");
+  }
+  const stems = ["Kick", "Percussion", "Chords", "Atmosphere"].map((name, index) => {
+    const length = 48000 * (10 - index);
+    const samples = Float32Array.from({ length }, (_, i) =>
+      Math.sin(i * .027 * (index + 1)) * Math.exp(-(i % (13000 + index * 1700)) / (2200 + index * 1800)));
+    return { name: name + ".wav", mimeType: "audio/wav",
+      buffer: Buffer.from(encode({ sampleRate: 48000, length, getChannelData: () => samples })) };
+  });
+  await page.setInputFiles("#files", stems);
+  await page.waitForSelector("#tracks article:nth-child(4)");
+  await page.fill("#title", "Night Lines");
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  await page.reload();
+  await page.selectOption("#projects", { label: "Night Lines" });
+  await page.click("#open");
+  await page.waitForSelector("#now:text-is('Night Lines')");
+  const shot = async (width, height, label) => {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, label + ".png") });
+  };
+  await shot(390, 844, "phone-mixer");
+  assert.equal(await page.isVisible("#arrange"), false);
+  await page.setViewportSize({width: 844, height: 390});
+  await page.click("#arrange");
+  await page.waitForSelector("#stage");
+  const stage = await page.locator("#stage").boundingBox();
+  await page.touchscreen.tap(stage.x + stage.width * .4, stage.y + 42);
+  assert.ok(Math.abs(Number(await page.inputValue("#seek")) - 4) < .05);
+  await shot(568, 320, "compact-arrange");
+  assert.ok(await page.evaluate(() =>
+    document.querySelector("#save").getBoundingClientRect().right <=
+    document.querySelector("#earlier").getBoundingClientRect().left));
+  await shot(844, 390, "phone-arrange");
+  await page.click("#inward");
+  assert.equal(await page.textContent("#scale"), "2\u00d7");
+  await page.click("#later");
+  await page.click("#earlier");
+  await page.locator("#laneLabels .mute").first().click();
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.locator("#tracks .mute").first().getAttribute("aria-pressed"), "true");
+  await page.locator("#laneLabels .mute").first().click();
+  await page.waitForSelector("#desk:enabled");
+  await page.click("#outward");
+  await shot(820, 1180, "ipad-arrange");
+  assert.equal(await page.isVisible("#stage"), true);
+  assert.ok(await page.evaluate(() => Math.abs(
+    document.querySelector("#save").getBoundingClientRect().top -
+    document.querySelector("#inward").getBoundingClientRect().top) < 2));
+  await shot(1180, 820, "ipad-wide");
+  await page.click("#edit");
+  await shot(820, 1180, "ipad-mixer");
+  await page.click("#arrange");
+  await page.click("#play");
+  await page.waitForSelector("text=Pause");
+  await page.waitForFunction(() => parseFloat(document.querySelector("#needle").style.left) > 41);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.waitForSelector("#editor");
+  assert.equal(await page.isVisible("#arrangement"), false);
+  assert.equal(await page.textContent("#play"), "Pause");
+  await page.click("#out");
+  await page.waitForSelector("text=Signed out.");
+  await locked();
+  assert.equal(await page.locator("#lanes canvas").count(), 0);
+  assert.deepEqual(errors, []);
+});

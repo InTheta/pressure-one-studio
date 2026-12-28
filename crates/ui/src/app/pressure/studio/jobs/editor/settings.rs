@@ -1,26 +1,52 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Suno options. Only explicit values enter the request, including numeric zero.
+use super::super::cards::switch;
 use super::super::panel::action;
-use super::influence::influences;
-use super::media::{optional_flag, options};
+use super::media::optional_flag;
+use super::song::Form;
 use super::*;
+use crate::kit::{controls, element::warning_ink};
+
+/// How many characters Suno takes for `key`, from its tool declarations.
+fn limit(operation: &str, v: &Value, key: &str) -> usize {
+    match (operation, key) {
+        ("speech", "prompt") if v["backing_music"] == true => 2887,
+        ("speech", "prompt") => 2947,
+        ("sounds", "description") => 500,
+        (_, "title") => 256,
+        (_, "style" | "negative_style") => 1000,
+        (_, "description") => 3000,
+        (_, "lyrics" | "script") => 5000,
+        _ => 10000,
+    }
+}
 
 pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: usize) {
+    field_for(ui, v, "", key, label, rows);
+}
+
+/// [`field`] where `operation` has a limit of its own for `key`.
+pub(super) fn field_for(ui: &mut Ui, v: &mut Value, operation: &str, key: &str, label: &str, rows: usize) {
     let mut text = v[key].as_str().unwrap_or_default().to_owned();
-    ui.small(label);
+    help::label(ui, label, help::text(operation, key));
     let edit = if rows > 1 {
         egui::TextEdit::multiline(&mut text).desired_rows(rows)
     } else {
         egui::TextEdit::singleline(&mut text)
     };
     let hint = match key {
-        "lyrics" => "Paste lyrics or write a verse…",
+        "lyrics" => "[Verse]\nType or paste your lyrics\n\n[Chorus]\nPut section names in brackets",
         "style" => "Genre, tempo, instruments, mood…",
-        "description" => "Describe the sound or a change to a reference…",
+        "description" => "Describe the song, or a change to a reference song…",
+        "title" => "Optional",
+        "negative_style" => "Styles to leave out…",
+        "script" => "Write or paste your speech",
         _ => "",
     };
-    let response = text_input(ui, edit.desired_width(ui.available_width()).char_limit(10000).hint_text(hint));
+    let limit = limit(operation, v, key);
+    let edit = edit.desired_width(ui.available_width()).char_limit(limit).hint_text(hint);
+    let response = if rows > 1 { text_area(ui, edit) } else { text_input(ui, edit) };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), label));
     if response.changed() {
         if text.is_empty() {
@@ -30,6 +56,146 @@ pub(super) fn field(ui: &mut Ui, v: &mut Value, key: &str, label: &str, rows: us
         } else {
             v[key] = json!(text);
         }
+    }
+    let count = v[key].as_str().map_or(0, |text| text.chars().count());
+    if count > limit {
+        ui.colored_label(warning_ink(), format!("{count} of {limit} characters. Shorten this text."));
+    } else if count * 5 > limit * 4 {
+        ui.small(format!("{count} / {limit}"));
+    }
+}
+
+pub(super) fn forget(v: &mut Value, keys: &[&str]) {
+    if let Some(o) = v.as_object_mut() {
+        for key in keys {
+            o.remove(*key);
+        }
+    }
+}
+
+/// [`field`] on one line with a button of its own that empties it.
+pub(super) fn line(ui: &mut Ui, v: &mut Value, operation: &str, key: &str, label: &str) {
+    field_for(ui, v, operation, key, label, 1);
+    if v[key].is_string() {
+        let clear = controls::button_named(ui, "Clear", &format!("Clear {}", label.to_lowercase()));
+        show_focus(ui, &clear);
+        if clear.clicked() {
+            forget(v, &[key]);
+        }
+    }
+}
+
+/// A name with its choices at the end of the row, or under it when they do not fit.
+fn choose<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    (name, words): (&str, &str),
+    options: &[(&str, T)],
+    current: T,
+) -> Option<T> {
+    ui.horizontal_wrapped(|ui| {
+        help::named(ui, name, words);
+        let font = theme::ui_font(theme::TEXT_SMALL);
+        let width: f32 = options.iter().map(|(text, _)| widgets::text_width(ui, text, font.clone()) + 20.).sum();
+        if ui.available_size_before_wrap().x < width {
+            ui.end_row();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let start = ui.next_widget_position();
+            let picked = switch(ui, name, options, current);
+            // The choices explain themselves too, before one is clicked.
+            let rect = egui::Rect::from_center_size(
+                egui::pos2(start.x - width / 2., ui.min_rect().center().y),
+                egui::vec2(width, controls::HEIGHT),
+            );
+            let over = ui.interact(rect, ui.scope_id().with(("create-choices", name)), egui::Sense::hover());
+            if !words.is_empty() {
+                over.on_hover_text(words);
+            }
+            picked
+        })
+        .inner
+    })
+    .inner
+}
+
+/// Sets `key` to one of `options`. `Null` leaves it out of the request.
+pub(super) fn pick(ui: &mut Ui, v: &mut Value, (operation, key): (&str, &str), name: &str, options: &[(&str, Value)]) {
+    let off = v[key] == false && !options.iter().any(|(_, value)| *value == false);
+    let current = if off { &Value::Null } else { &v[key] };
+    let at = options.iter().position(|(_, value)| value == current).unwrap_or(usize::MAX);
+    let names: Vec<_> = options.iter().enumerate().map(|(index, (text, _))| (*text, index)).collect();
+    if let Some((_, value)) =
+        choose(ui, (name, help::text(operation, key)), &names, at).and_then(|index| options.get(index))
+    {
+        if value.is_null() {
+            forget(v, &[key]);
+        } else {
+            v[key] = value.clone();
+        }
+    }
+}
+
+/// A whole number that Suno chooses until it is set to Custom, which begins at `start`.
+pub(super) fn amount(
+    ui: &mut Ui,
+    v: &mut Value,
+    (operation, key): (&str, &str),
+    (name, unit): (&str, &str),
+    (min, max): (f64, f64),
+    start: u64,
+) {
+    if let Some(custom) =
+        choose(ui, (name, help::text(operation, key)), &[("Auto", false), ("Custom", true)], v[key].is_number())
+    {
+        if custom {
+            v[key] = json!(start);
+        } else {
+            forget(v, &[key]);
+        }
+    }
+    let Some(mut value) = v[key].as_f64() else { return };
+    let drag = egui::DragValue::new(&mut value).speed(1.).range(min..=max).max_decimals(0).suffix(unit);
+    let field = widgets::number_input(ui, None, drag);
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, ui.is_enabled(), format!("{name} value")));
+    if field.changed() && value.is_finite() {
+        v[key] = json!(value.round().clamp(min, max) as u64);
+    }
+}
+
+/// Whether the control for `key` is drawn. Refused by the account, it is stated instead, unless
+/// it holds a value that has to be removable.
+pub(super) fn offered(
+    ui: &mut Ui,
+    v: &Value,
+    (operation, key): (&str, &str),
+    name: &str,
+    refused: Option<&str>,
+) -> bool {
+    let Some(reason) = refused.filter(|_| v.get(key).is_none()) else { return true };
+    help::unavailable(ui, name, help::text(operation, key), reason);
+    false
+}
+
+pub(super) fn vocal_gender(ui: &mut Ui, v: &mut Value, operation: &str, refused: Option<&str>) {
+    if !offered(ui, v, (operation, "vocal_gender"), "Vocal gender", refused) {
+        return;
+    }
+    let genders = [("Auto", Value::Null), ("Male", json!("male")), ("Female", json!("female"))];
+    pick(ui, v, (operation, "vocal_gender"), "Vocal gender", &genders);
+    if v["vocal_gender"].is_string() && v["voice_id"].is_string() {
+        ui.small("The chosen voice decides this.");
+    }
+}
+
+/// How long the result should be, with the length of the project's selection on offer.
+pub(super) fn duration(ui: &mut Ui, v: &mut Value, operation: &str, project: Option<&Context>) {
+    let seconds = project.and_then(Context::seconds);
+    amount(ui, v, (operation, "duration"), ("Duration", " s"), (15., 360.), seconds.unwrap_or(60));
+    if let Some(seconds) = seconds
+        && v["duration"] != seconds
+        && action(ui, &format!("Use selection length · {seconds} s"), None)
+    {
+        v["duration"] = json!(seconds);
     }
 }
 
@@ -48,7 +214,12 @@ fn toggle(ui: &mut Ui, v: &mut Value, key: &str, label: &str) -> Option<egui::Id
 
 pub(super) fn flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
     let current = v[key] == true;
-    if check_box(ui, label, current).clicked() {
+    let clicked = ui.horizontal(|ui| {
+        let clicked = check_box(ui, label, current).on_hover_text(help::text("", key)).clicked();
+        help::info(ui, label, help::text("", key));
+        clicked
+    });
+    if clicked.inner {
         if current {
             if let Some(o) = v.as_object_mut() {
                 o.remove(key);
@@ -74,7 +245,7 @@ pub(super) fn number(ui: &mut Ui, v: &mut Value, key: &str, label: &str, min: f6
     });
 }
 
-fn named_id(ui: &mut Ui, v: &mut Value, names: &BTreeMap<String, (String, String)>, key: &str, label: &str) {
+pub(super) fn named_id(ui: &mut Ui, v: &mut Value, names: &BTreeMap<String, (String, String)>, key: &str, label: &str) {
     if let Some((id, name)) = names.get(key)
         && v[key] == id.as_str()
         && !name.is_empty()
@@ -88,225 +259,114 @@ fn named_id(ui: &mut Ui, v: &mut Value, names: &BTreeMap<String, (String, String
     }
 }
 
-fn has(account: &Value, key: &str, name: &str) -> bool {
+pub(super) fn has(account: &Value, key: &str, name: &str) -> bool {
     account[key].as_array().is_some_and(|list| list.iter().any(|s| s == name))
 }
 
 impl Editor {
-    fn chooser(&mut self, ui: &mut Ui, picker: &Value) -> Option<Value> {
-        let action_name = picker["request"]["action"].as_str()?;
-        let key = match action_name {
-            "workspaces" => "workspace_id",
-            "voices" => "voice_id",
-            "models" => "custom_model_id",
-            _ => return None,
+    /// The list Suno sent for one of `kinds`. True once the list can close.
+    pub(super) fn chooser(&mut self, ui: &mut Ui, f: &mut Form, kinds: &[&str]) -> bool {
+        let picker = f.picker;
+        let Some(kind) = picker["request"]["action"].as_str().filter(|kind| kinds.contains(kind)) else {
+            return false;
         };
-        ui.small(format!("Choose from {action_name}"));
+        let (key, heading) = match kind {
+            "workspaces" => ("workspace_id", "Choose a workspace"),
+            "voices" => ("voice_id", "Choose a voice"),
+            _ => ("custom_model_id", "Choose a custom model"),
+        };
+        let rows = picker["songs"].as_array().map_or(&[][..], Vec::as_slice);
         let mut close = false;
-        for row in picker["songs"].as_array()?.iter().take(512) {
-            let Some(id) = row["id"].as_str() else { continue };
-            let title = row["title"].as_str().unwrap_or("Untitled");
-            ui.push_id(id, |ui| {
-                let width = ui.available_width().max(30.);
-                let (short, _) = middle_cut(ui.painter(), title, &theme::ui_font(theme::TEXT_SMALL), width - 20.);
-                ui.add_enabled_ui(row["can_use"] != false, |ui| {
-                    if choice(ui, &short, self.settings[key] == id)
-                        .on_hover_text(format!("{title}\n{id}"))
-                        .on_disabled_hover_text("Unavailable for this account")
-                        .clicked()
-                    {
-                        self.settings[key] = json!(id);
-                        self.names.insert(key.into(), (id.into(), title.chars().take(160).collect()));
-                        close = true;
-                    }
+        ui.strong(heading);
+        if rows.is_empty() {
+            ui.small("Suno listed none here.");
+        }
+        egui::ScrollArea::vertical().id_salt(("suno-list", kind)).max_height(170.).show(ui, |ui| {
+            for row in rows.iter().take(512) {
+                let Some(id) = row["id"].as_str() else { continue };
+                let title = row["title"].as_str().unwrap_or("Untitled");
+                ui.push_id(id, |ui| {
+                    let width = ui.available_width().max(30.);
+                    let (short, _) = middle_cut(ui.painter(), title, &theme::ui_font(theme::TEXT_SMALL), width - 20.);
+                    ui.add_enabled_ui(row["can_use"] != false, |ui| {
+                        let pick = choice(ui, &short, self.settings[key] == id)
+                            .on_hover_text(format!("{title}\n{id}"))
+                            .on_disabled_hover_text("Unavailable for this account");
+                        show_focus(ui, &pick);
+                        if pick.clicked() {
+                            self.settings[key] = json!(id);
+                            // A request names one model.
+                            if key == "custom_model_id"
+                                && let Some(o) = self.settings.as_object_mut()
+                            {
+                                o.remove("model");
+                            }
+                            self.names.insert(key.into(), (id.into(), title.chars().take(160).collect()));
+                            close = true;
+                        }
+                    });
                 });
-            });
-        }
-        if action(ui, "Close list", None) || close {
-            return Some(Value::Null);
-        }
-        if let Some(cursor) = picker["next_cursor"].as_str().filter(|c| !c.is_empty())
-            && action(ui, "Next page", None)
-        {
-            let mut request = picker["request"].clone();
-            request["cursor"] = json!(cursor);
-            return Some(request);
-        }
-        None
-    }
-    fn fields(&mut self, ui: &mut Ui, account: &Value) -> Option<Value> {
-        let mut request = None;
-        let op = self.operation.as_str();
-        if !self.source_name.is_empty() && (!op.is_empty() || !self.custom) {
-            ui.small(format!("From · {}", self.source_name));
-        }
-        if matches!(op, "cover" | "extend" | "split" | "mashup") {
-            egui::CollapsingHeader::new("Source song ID").default_open(self.source_name.is_empty()).show(ui, |ui| {
-                let response = text_input(
-                    ui,
-                    egui::TextEdit::singleline(&mut self.source).desired_width(ui.available_width()).char_limit(128),
-                );
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Source ID"));
-                if response.changed() {
-                    self.source_name.clear();
-                }
-            });
-        }
-        if op == "speech" {
-            self.speech(ui);
-        } else {
-            self.song(ui, account);
-        }
-        let op = self.operation.as_str();
-        let v = &mut self.settings;
-        if op != "split" {
-            ui.horizontal_wrapped(|ui| {
-                if choice_word(ui, "More settings", "More settings", self.advanced).clicked() {
-                    self.advanced = !self.advanced;
-                }
-                let disabled = (account.is_object() && !has(account, "tools", "workspaces-list"))
-                    .then_some("Workspace listing unavailable");
-                if action(ui, "Workspaces", disabled) {
-                    request = Some(json!({"action":"workspaces"}));
-                }
-            });
-            if self.advanced || v["workspace_id"].is_string() {
-                named_id(ui, v, &self.names, "workspace_id", "Workspace");
             }
-        }
-        if !self.advanced || op == "split" {
-            return request;
-        }
-        if op != "speech" {
-            field(ui, v, "model", "Model", 1);
-            ui.horizontal_wrapped(|ui| {
-                for model in
-                    account["allowed_models"].as_array().into_iter().flatten().filter_map(Value::as_str).take(30)
-                {
-                    if choice_word(ui, model, model, v["model"] == model).clicked() {
-                        v["model"] = json!(model);
-                    }
-                }
-            });
-        }
-        number(ui, v, "duration", "Duration (15–360 s)", 15., 360., 1.);
-        if op.is_empty() || op == "speech" {
-            if v["duration"].is_number() {
-                optional_flag(ui, v, "duration_guidance", "Duration guidance");
-                optional_flag(ui, v, "duration_strict", "Strict duration");
-            } else if let Some(obj) = v.as_object_mut() {
-                obj.remove("duration_guidance");
-                obj.remove("duration_strict");
+        });
+        ui.horizontal_wrapped(|ui| {
+            close |= action(ui, "Close list", None);
+            if let Some(cursor) = picker["next_cursor"].as_str().filter(|c| !c.is_empty())
+                && action(ui, "Next page", f.busy.then_some("Wait for the current operation"))
+            {
+                let mut request = picker["request"].clone();
+                request["cursor"] = json!(cursor);
+                f.library(request);
             }
-            options(ui, v, "vocal_gender", "Vocal gender", &["male", "female"]);
-            if op.is_empty() {
-                field(ui, v, "midi_upload_id", "MIDI upload ID", 1);
-            }
-        }
-        for (label, key, source, tool) in [
-            ("Voice", "voice_id", "voices", "voices-list"),
-            ("Custom model", "custom_model_id", "models", "custom-models-list"),
-        ] {
-            if (op == "speech" && source == "models") || (op == "mashup" && source == "voices") {
-                continue;
-            }
-            named_id(ui, v, &self.names, key, label);
-            ui.horizontal_wrapped(|ui| {
-                for collection in ["own", if source == "voices" { "loved" } else { "shared" }] {
-                    if action(
-                        ui,
-                        &format!("{label} · {collection}"),
-                        (account.is_object() && !has(account, "tools", tool))
-                            .then_some("Listing unavailable for this account"),
-                    ) {
-                        request = Some(json!({"action":source,"collection":collection}));
-                    }
-                }
-            });
-        }
-        if op != "speech" {
-            flag(ui, v, "max_mode", "Max mode · extra credits");
-            let mut controls = v["controls"].clone();
-            number(ui, &mut controls, "variety", "Variety (0–4)", 0., 4., 1.);
-            if controls.as_object().is_some_and(|o| !o.is_empty()) {
-                v["controls"] = controls;
-            } else if let Some(o) = v.as_object_mut() {
-                o.remove("controls");
-            }
-        }
-        request
+        });
+        close
     }
 
-    fn song(&mut self, ui: &mut Ui, account: &Value) {
+    /// The settings most songs leave alone, IDs from elsewhere among them.
+    pub(super) fn detail_fields(&mut self, ui: &mut Ui) {
         let op = self.operation.as_str();
         let v = &mut self.settings;
-        if op == "split" {
-            ui.horizontal_wrapped(|ui| {
-                for (label, mode) in [("Two parts", "two"), ("Twelve parts", "twelve")] {
-                    if choice_word(ui, label, label, v["mode"] == mode).clicked() {
-                        v["mode"] = json!(mode);
-                    }
-                }
-            });
-            return;
+        if (op.is_empty() || op == "speech") && v["duration"].is_number() {
+            optional_flag(ui, v, "duration_guidance", "Fit written words to the duration");
+            optional_flag(ui, v, "duration_strict", "Never run longer");
         }
-        match op {
-            "extend" => {
-                number(ui, v, "continue_at", "Continue at (seconds)", 0.4, 86400., 0.1);
-                ui.small("Only the continuation is generated.");
+        if op != "speech" {
+            // An ID from elsewhere, for an account that lists none.
+            field(ui, v, "model", "Model ID", 1);
+            named_id(ui, v, &self.names, "custom_model_id", "Custom model");
+            if v["model"].is_string() && v["custom_model_id"].is_string() {
+                ui.colored_label(warning_ink(), "Keep one of the two models.");
             }
-            "mashup" => {
-                ui.small("Right-click another song in Suno and choose Use as second song.");
-                named_id(ui, v, &self.names, "additional_audio_id", "Second song");
-            }
-            "cover" => {
-                ui.small("Add lyrics or choose a voice for vocals.");
-            }
-            _ => (),
-        }
-        if op.is_empty() || op == "extend" {
-            flag(ui, v, "instrumental", "Instrumental");
         }
         if op.is_empty() && !self.custom {
-            field(ui, v, "description", "Description", 3);
-            let refs = egui::CollapsingHeader::new("Reference songs")
-                .default_open(!self.references.is_empty() && self.source_name.is_empty());
-            refs.show(ui, |ui| {
-                ui.small("Use Create from this in the Suno browser or paste up to 10 IDs.");
-                let reference = text_input(
-                    ui,
-                    egui::TextEdit::singleline(&mut self.references)
-                        .desired_width(ui.available_width())
-                        .char_limit(1299),
-                );
-                reference.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Reference song IDs")
-                });
-                if reference.changed() {
-                    self.source_name.clear();
-                }
-            });
-        } else {
-            field(ui, v, "title", "Title", 1);
-            if v["instrumental"] != true || v["lyrics"].is_string() {
-                field(ui, v, "lyrics", "Lyrics", 5);
-            }
-            field(ui, v, "style", "Style", 2);
-            field(ui, v, "negative_style", "Excluded styles", 1);
+            field(ui, v, "midi_upload_id", "MIDI upload ID", 1);
         }
-        influences(ui, v, !account.is_object() || has(account, "features", "controls.advanced"));
+        if op != "mashup" {
+            named_id(ui, v, &self.names, "voice_id", "Voice");
+        }
+        named_id(ui, v, &self.names, "workspace_id", "Workspace");
     }
 }
 
 impl Studio {
     pub(in crate::app::pressure::studio::jobs) fn unsupported(&self) -> Option<&'static str> {
         let account = &self.jobs.account;
-        if !self.jobs.suno || !account.is_object() {
+        if !self.jobs.suno {
             return None;
         }
         let e = &self.jobs.editor;
+        let used = |key: &str| e.settings.get(key).is_some() && !e.parked(key);
+        if e.settings.as_object().into_iter().flatten().any(|(key, value)| {
+            value.as_str().is_some_and(|s| s.chars().count() > limit(&e.operation, &e.settings, key)) && !e.parked(key)
+        }) {
+            return Some("Shorten the text that is longer than Suno takes.");
+        }
+        if !account.is_object() {
+            return None;
+        }
         let (tool, feature) = match e.operation.as_str() {
-            "upload" => ("audio-upload-create", ""),
+            "upload" => ("audio-upload-create", "audio.upload"),
+            "full_song" => ("audio-full-song", "generate.extend"),
+            "image" => ("image-create", ""),
             "video" => ("video-create", ""),
             "speech" => ("speech-create", ""),
             "sounds" => ("sounds-create", ""),
@@ -318,25 +378,42 @@ impl Studio {
             _ => ("audio-create", "generate.simple"),
         };
         if !has(account, "tools", tool) || (!feature.is_empty() && !has(account, "features", feature)) {
-            return Some("This Suno account does not offer this operation.");
+            return Some(if e.operation == "sounds" {
+                "Sounds needs Suno Pro or Premier. This account does not list it."
+            } else {
+                "This Suno account does not offer this operation."
+            });
         }
-        let advanced = (e.custom && e.settings.get("negative_style").is_some())
-            || e.settings["controls"].as_object().is_some_and(|o| o.keys().any(|name| name != "variety"));
+        let advanced = used("negative_style")
+            || used("vocal_gender")
+            || e.settings["controls"].as_object().is_some_and(|o| {
+                o.keys().any(|name| match name.as_str() {
+                    "variety" => false,
+                    "audio_influence" => e.has_audio_source(),
+                    _ => true,
+                })
+            });
         if advanced && !has(account, "features", "controls.advanced") {
             return Some("Advanced controls unavailable on this account.");
         }
-        if e.operation != "video"
+        if !matches!(e.operation.as_str(), "video" | "image")
             && let Some(model) = e.settings["model"].as_str()
             && account["allowed_models"].is_array()
             && !has(account, "allowed_models", model)
         {
             return Some("Choose a model available on this account.");
         }
+        if used("model") && used("custom_model_id") {
+            return Some("Keep one of the two models.");
+        }
+        if used("midi_upload_id") && used("custom_model_id") {
+            return Some("Suno plays a MIDI score on its own models only. Remove the custom model.");
+        }
         for (key, feature, reason) in [
             ("midi_upload_id", "audio.midi", "MIDI input unavailable on this account."),
             ("voice_id", "voices", "Voice selection unavailable on this account."),
         ] {
-            if e.settings.get(key).is_some() && !has(account, "features", feature) {
+            if used(key) && !has(account, "features", feature) {
                 return Some(reason);
             }
         }
@@ -344,84 +421,60 @@ impl Studio {
     }
 
     pub(in crate::app::pressure::studio::jobs) fn suno_settings(&mut self, ui: &mut Ui) {
-        let editor = &mut self.jobs.editor;
-        let mut changed = false;
-
-        let remix = matches!(editor.operation.as_str(), "cover" | "extend" | "mashup" | "split");
-        let group = if remix { "remix" } else { editor.operation.as_str() };
+        let (takes, project) = (&self.takes, self.context.as_ref());
+        let Jobs { editor, account, picker, layout, writing, insight, request, browse, video_models, .. } =
+            &mut self.jobs;
+        let page = match editor.operation.as_str() {
+            "image" => "video",
+            page @ ("speech" | "sounds" | "video") => page,
+            _ => "",
+        };
+        let pages = [("Songs", ""), ("Speech", "speech"), ("Sounds", "sounds"), ("Visuals", "video")];
+        let tab = cards::tabs(ui, &pages, page);
+        let mut f = Form {
+            account,
+            picker,
+            project,
+            layout,
+            writing,
+            insight,
+            busy: request.is_some() || browse.is_some(),
+            send: None,
+            close_picker: false,
+            browse: false,
+        };
         let mut pick = None;
-        ui.horizontal_wrapped(|ui| {
-            for (label, key) in [
-                ("Song", ""),
-                ("Remix", "remix"),
-                ("Upload audio", "upload"),
-                ("Speech", "speech"),
-                ("Sounds", "sounds"),
-                ("Video", "video"),
-            ] {
-                let tab = choice_word(ui, label, label, group == key);
-                show_focus(ui, &tab);
-                if tab.clicked() && group != key {
-                    pick = Some(if key == "remix" {
-                        if editor.references.split(',').filter(|s| !s.trim().is_empty()).count() >= 2 {
-                            "mashup"
-                        } else {
-                            "cover"
-                        }
-                    } else {
-                        key
-                    });
+        ui.push_id((editor.operation.clone(), editor.custom), |ui| match editor.operation.as_str() {
+            "upload" => {
+                ui.strong("Upload audio");
+                editor.upload(ui, takes);
+                if action(ui, "New song", None) {
+                    pick = Some("");
                 }
             }
+            "sounds" => editor.sounds(ui, &mut f),
+            "speech" => editor.speech(ui, &mut f),
+            "image" | "video" => {
+                pick = editor.visuals(ui, video_models, &mut f);
+            }
+            _ => pick = editor.song_page(ui, &mut f),
         });
-        let modes: &[(&str, &str)] = match group {
-            "" => &[("Simple", ""), ("Custom", "")],
-            "remix" => &[("Cover", "cover"), ("Extend", "extend"), ("Mashup", "mashup"), ("Split stems", "split")],
-            _ => &[],
-        };
-        if !modes.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for &(label, op) in modes {
-                    let active = editor.operation == op && (!op.is_empty() || editor.custom == (label == "Custom"));
-                    let tab = choice_word(ui, label, label, active);
-                    show_focus(ui, &tab);
-                    if tab.clicked() && !active {
-                        pick = Some(op);
-                        if op.is_empty() {
-                            editor.custom = label == "Custom";
-                        }
-                    }
-                }
-            });
-        }
+        let (send, close, reveal) = (f.send, f.close_picker, f.browse);
+        let pick = tab.or(pick);
         if let Some(op) = pick {
             editor.switch(op);
-            changed = true;
         }
-        if changed {
+        if close || pick.is_some() {
             self.jobs.picker = Value::Null;
         }
-        ui.separator();
-        let mut request = None;
-        ui.push_id((editor.operation.clone(), editor.custom), |ui| match editor.operation.as_str() {
-            "upload" => editor.upload(ui, &self.takes),
-            "sounds" => editor.sounds(ui),
-            "video" => {
-                if editor.video(ui, &self.jobs.video_models) {
-                    request = Some(json!({"action":"video_models"}));
-                }
-            }
-            _ => request = editor.fields(ui, &self.jobs.account).or_else(|| editor.chooser(ui, &self.jobs.picker)),
-        });
-
+        if reveal {
+            self.jobs.reveal = Some("suno");
+        }
         if let Some(reason) = self.unsupported() {
-            ui.colored_label(crate::kit::element::warning_ink(), reason);
+            ui.colored_label(warning_ink(), reason);
         }
-        if let Some(p) = request {
-            self.jobs.picker = Value::Null;
-            if !p.is_null() {
-                self.job_action(ui, "studio.generationLibrary", p);
-            }
+        if let Some((command, p)) = send {
+            self.job_action(ui, command, p);
         }
     }
 }

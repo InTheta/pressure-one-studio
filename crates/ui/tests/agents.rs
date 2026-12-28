@@ -72,7 +72,9 @@ fn an_agent_let_in_shows_in_the_control_bar_and_a_click_disconnects_it() {
     let mut app = demo_app();
     app.set_agents(vec![(5, "Claude Code".into())]);
     let mut harness = window(app);
-    harness.get_by_label("Disconnect Claude Code").click();
+    harness.get_by_label("MCP 1").click();
+    harness.run();
+    harness.get_by_label("Disconnect #5 · Claude Code").click();
     harness.run();
     assert_eq!(harness.state_mut().take_agent_disconnects(), vec![5]);
 }
@@ -151,7 +153,9 @@ fn remembering_allow_answers_later_agents_until_a_disconnect_or_the_last_project
     // Disconnecting forgets the remembered answer.
     harness.state_mut().set_agents(vec![(8, "Other agent".into())]);
     harness.run();
-    harness.get_by_label("Disconnect Other agent").click();
+    harness.get_by_label("MCP 1").click();
+    harness.run();
+    harness.get_by_label("Disconnect #8 · Other agent").click();
     harness.run();
     assert_eq!(harness.state_mut().take_agent_disconnects(), vec![8]);
     harness.state_mut().ask_agent(9, "Third agent".into());
@@ -297,4 +301,74 @@ fn turning_agents_off_forgets_a_remembered_decision() {
     harness.run();
     assert!(harness.query_by_label("Allow Later").is_some(), "the question is back");
     assert!(harness.state_mut().take_agent_answers().is_empty());
+}
+
+#[test]
+fn namesakes_share_a_compact_button_and_disconnect_by_id() {
+    let mut app = demo_app();
+    app.set_agents((1..=12).map(|id| (id, "Local MCP via codex.exe".to_owned())).collect());
+    let mut harness = window(app);
+    assert!(harness.query_by_label("Disconnect #2 · Local MCP via codex.exe").is_none());
+    harness.get_by_label("MCP 12").click();
+    harness.run();
+    let _ = harness.get_by_label("Disconnect #1 · Local MCP via codex.exe");
+    harness.get_by_label("Disconnect #2 · Local MCP via codex.exe").click();
+    harness.run();
+    assert_eq!(harness.state_mut().take_agent_disconnects(), vec![2]);
+}
+
+#[test]
+fn connections_menu_rechecks_ids_before_disconnect() {
+    let mut app = demo_app();
+    app.set_agents(vec![(12, "Local MCP".into())]);
+    let ctx = egui::Context::default();
+    app.run_menu_item("menu.disconnect.11", &ctx, &mut vec![]);
+    assert!(app.take_agent_disconnects().is_empty());
+    app.run_menu_item("menu.disconnect.12", &ctx, &mut vec![]);
+    assert_eq!(app.take_agent_disconnects(), vec![12]);
+}
+
+#[test]
+fn persistent_approval_is_per_launcher_and_revocable_after_restart() {
+    let key = format!("claude.exe:{}", "a".repeat(64));
+    let mut app = agents_app();
+    app.ask_local_launcher(1, key.clone());
+    app.ask_local_launcher(2, format!("claude.exe:{}", "b".repeat(64)));
+    app.ask_local_launcher(3, key.clone());
+    app.ask_agent(4, "claude.exe".into());
+    let mut h = window(app);
+    h.get_by_label("Always allow").click();
+    h.run();
+    assert_eq!(h.state_mut().take_agent_answers(), vec![(1, true), (3, true)]);
+    assert!(!h.state().settings().trust_local_codex);
+    let saved = h.state_mut().take_changed_settings().unwrap().to_text();
+    let (settings, warnings) = suhina_ui::settings::Settings::from_text(&saved);
+    assert!(warnings.is_empty());
+    let mut next = agents_app();
+    next.set_settings(&Default::default(), settings);
+    next.ask_local_launcher(5, key.clone());
+    next.ask_local_launcher(6, format!("t3.exe:{}", "a".repeat(64)));
+    assert_eq!(next.take_agent_answers(), vec![(5, true)]);
+    let mut revoked = next.settings().clone();
+    revoked.trusted_launchers.clear();
+    next.set_settings(&Default::default(), revoked);
+    assert_eq!(next.take_agent_disconnects(), vec![5]);
+    next.ask_local_launcher(7, key);
+    assert!(next.take_agent_answers().is_empty());
+}
+
+#[test]
+fn launcher_session_is_never_persisted_or_shared_with_other_clients() {
+    let key = format!("codex.exe:{}", "f".repeat(64));
+    let mut app = agents_app();
+    app.ask_local_launcher(1, key.clone());
+    app.ask_local_launcher(2, format!("openrouter.exe:{}", "e".repeat(64)));
+    app.ask_verified_codex(3);
+    let mut h = window(app);
+    h.get_by_label("Allow for this session").click();
+    h.run();
+    h.state_mut().ask_local_launcher(4, key);
+    assert_eq!(h.state_mut().take_agent_answers(), vec![(1, true), (4, true)]);
+    assert!(h.state().settings().trusted_launchers.is_empty());
+    assert!(!h.state().settings().trust_local_codex);
 }

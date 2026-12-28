@@ -298,7 +298,7 @@ const BUILT_IN_FOLDERS: [BuiltInFolder; 11] = [
     folder!("suhina-glass": "theme.json", "theme.css", "thumbnail.svg", "variants/frost.json", "variants/midnight.json"),
     folder!("suhina-sheet": "theme.json", "theme.css", "thumbnail.svg", "assets/folder.svg", "assets/arm.svg", "assets/button.svg", "assets/cue.svg", "assets/fader.cap.svg", "assets/fader.rail.svg", "assets/knob.body.svg", "assets/knob.pointer.svg", "assets/meter.svg", "assets/play.svg", "assets/record.svg", "assets/solo.svg", "assets/stop.svg", "assets/track.audio.svg", "assets/track.body.svg", "assets/track.midi.svg", "assets/track.name.svg"),
     folder!("suhina-meadow": "theme.json", "theme.css", "thumbnail.svg", "background.png", "assets/folder.svg", "assets/arm.svg", "assets/button.svg", "assets/cue.svg", "assets/fader.cap.svg", "assets/fader.rail.svg", "assets/knob.body.svg", "assets/knob.pointer.svg", "assets/meter.svg", "assets/play.svg", "assets/record.svg", "assets/solo.svg", "assets/stop.svg", "assets/track.audio.svg", "assets/track.body.svg", "assets/track.midi.svg", "assets/track.name.svg"),
-    folder!("pressure-night": "theme.json", "theme.css", "thumbnail.svg"),
+    folder!("pressure-night": "theme.json", "theme.css", "thumbnail.svg", "variants/light.json"),
     folder!("suhina-blocks": "theme.json", "theme.css", "thumbnail.svg", "assets/folder.svg", "assets/arm.svg", "assets/button.svg", "assets/cue.svg", "assets/fader.cap.svg", "assets/fader.rail.svg", "assets/knob.body.svg", "assets/knob.pointer.svg", "assets/meter.svg", "assets/play.svg", "assets/record.svg", "assets/solo.svg", "assets/stop.svg", "assets/track.audio.svg", "assets/track.body.svg", "assets/track.midi.svg", "assets/track.name.svg"),
 ];
 
@@ -1052,6 +1052,12 @@ fn fonts() -> egui::FontDefinitions {
                 coords: egui::epaint::text::VariationCoords::new([(b"wght", 500.0)]),
                 ..Default::default()
             });
+            let display = egui::FontData::from_static(UI_FONT).tweak(egui::FontTweak {
+                coords: egui::epaint::text::VariationCoords::new([(b"wght", 800.0)]),
+                ..Default::default()
+            });
+            fonts.font_data.insert("pressure-display".into(), std::sync::Arc::new(display));
+            fonts.families.insert(FontFamily::Name("pressure-display".into()), vec!["pressure-display".into()]);
             fonts.font_data.insert("manrope".into(), std::sync::Arc::new(manrope));
             fonts
                 .font_data

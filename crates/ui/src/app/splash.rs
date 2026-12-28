@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The splash shown while Suhina starts: a small panel with the logo and the version, drawn
+//! The splash shown while Pressure One starts: the wordmark and animated EQ, drawn
 //! centered in the main window over its first frames. The work that makes starting slow (the
 //! browser's library, the sample map, the project to open) waits until the splash has been on
 //! screen, runs once, and the splash fades out over the window that is ready.
@@ -16,8 +16,6 @@ use crate::kit::motion;
 use crate::kit::theme;
 use crate::kit::widgets;
 
-/// The panel's size, made smaller in a window that is smaller still.
-pub const SIZE: Vec2 = Vec2::new(300.0, 200.0);
 /// Frames the splash is drawn before the start-up work runs, so it is on screen while it does:
 /// the window is made visible after its first frame.
 const DRAWN_BEFORE_START: u64 = 2;
@@ -31,11 +29,7 @@ const SHOWN_AT_LEAST: f64 = 1.0;
 /// Seconds it stays after the start-up work, counted from the first frame after it: where the
 /// window comes on screen only once that work is done, the splash is still seen there.
 const SHOWN_AFTER_START: f64 = 0.3;
-/// The name, 13 px like a page title, when the logo cannot be drawn.
-const NAME: f32 = theme::TEXT + 2.0;
-/// The logo's width on the panel, and the least room kept on each side of it.
-const LOGO_WIDTH: f32 = 200.0;
-const LOGO_MARGIN: f32 = 24.0;
+const SLOGAN: &str = "Make music with your agent.";
 
 #[derive(Debug, Clone)]
 pub struct Splash {
@@ -127,52 +121,71 @@ impl Splash {
         let _swallowed = behind.clicked();
         let fade = |color: Color32| color.gamma_multiply(opacity);
         let painter = ui.painter_at(area);
-        painter.rect_filled(
-            area,
-            0.0,
-            fade(crate::kit::style_class::surface_or(crate::kit::element::app_fill("window"))),
-        );
+        let night = ui.visuals().dark_mode;
+        let ink = if night { Color32::from_rgb(246, 245, 238) } else { Color32::from_rgb(21, 37, 33) };
+        let accent = if night { Color32::from_rgb(158, 228, 199) } else { Color32::from_rgb(16, 100, 82) };
+        let paper = if night { Color32::from_rgb(16, 42, 41) } else { Color32::from_rgb(246, 245, 238) };
+        painter.rect_filled(area, 0., fade(paper));
+        let moving = motion::enabled(ui.ctx());
+        let time =
+            if moving { self.first_frame.map_or(0., |(_, start)| ui.input(|i| (i.time - start) as f32)) } else { 0. };
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| moving && area.contains(*p));
+        let touch = pointer.map(|p| ((p.x - area.left()) / area.width(), 1. - (p.y - area.top()) / area.height()));
+        // The website's idle spectrum. The audio device may not even be open during startup.
+        for j in 0..32 {
+            let k = j as f32 / 32.;
+            let color = match (night, j < 12) {
+                (true, true) => Color32::from_rgb(255, 226, 163),
+                (true, false) => Color32::from_rgb(105, 233, 191),
+                (false, true) => Color32::from_rgb(234, 121, 61),
+                (false, false) => Color32::from_rgb(22, 121, 97),
+            };
+            let points = (0..=180)
+                .map(|i| {
+                    let r = i as f32 / 180.;
+                    let lift = touch.map_or(0., |(x, y)| (-40. * (r - x).powi(2)).exp() * y);
+                    egui::pos2(area.left() + r * area.width(), area.top() + ribbon(r, k, time, lift) * area.height())
+                })
+                .collect();
+            painter.add(egui::Shape::line(
+                points,
+                egui::Stroke::new((area.width() / 1050.).clamp(0.65, 1.65), fade(color.gamma_multiply(0.66))),
+            ));
+        }
 
-        // The card is a `dialog`: its edge in its `border-color`, its words as a dialog's.
-        let card = crate::kit::dialog::enter("splash");
-        let rect = Rect::from_center_size(area.center(), SIZE.min(area.size()));
-        painter.rect_filled(
-            rect,
-            0.0,
-            fade(crate::kit::style_class::surface_or(crate::kit::element::app_fill("panel"))),
-        );
-        let edge = card.border();
-        painter.rect_stroke(rect, 0.0, theme::hairline(fade(edge)), egui::StrokeKind::Inside);
-
-        let line = |center_y: f32, height: f32| {
-            Rect::from_center_size(egui::pos2(rect.center().x, center_y), Vec2::new(rect.width(), height))
+        let scale = (area.width() / 560.).min(area.height() / 430.).clamp(0.01, 1.35);
+        let center = egui::pos2(area.center().x, area.top() + area.height() * 0.37);
+        let mark = Rect::from_center_size(center - egui::vec2(0., 67. * scale), Vec2::splat(66. * scale));
+        let unit = mark.width() / 44.;
+        painter.rect_filled(mark, 13. * unit, fade(Color32::from_rgb(18, 74, 66)));
+        for (x, y, h) in [(9., 19., 6.), (15.5, 13., 18.), (22., 8., 28.), (28.5, 15., 14.), (35., 19., 6.)] {
+            let top = mark.min + egui::vec2(x, y) * unit;
+            let bottom = top + egui::vec2(0., h * unit);
+            let bar = Rect::from_two_pos(top, bottom).expand(1.8 * unit);
+            painter.rect_filled(bar, 1.8 * unit, fade(Color32::from_rgb(255, 172, 118)));
+        }
+        let line = |y: f32, h: f32| {
+            Rect::from_center_size(center + egui::vec2(0., y * scale), Vec2::new(area.width() * 0.95, h * scale))
         };
-        // The logo, the name in the theme's text color; the name as text if it cannot be drawn.
-        let width = (rect.width() - 2.0 * LOGO_MARGIN).clamp(0.0, LOGO_WIDTH);
-        let size = Vec2::new(width, width / crate::kit::logo::aspect());
-        let name = Rect::from_center_size(egui::pos2(rect.center().x, rect.center().y - 12.0), size);
-        crate::kit::logo::paint(ui, &painter, name, theme::ui_font(NAME), opacity);
-        let version = line(name.bottom() + 8.0, 16.0);
+        let display = |size| egui::FontId::new(size * scale, egui::FontFamily::Name("pressure-display".into()));
+        let title = line(5., 65.);
+        widgets::text_in(&painter, title, Align2::CENTER_CENTER, "Pressure One", display(54.), fade(ink));
+        name_for_readers(ui, title, "Pressure One");
+        let slogan = line(53., 28.);
+        widgets::text_in(&painter, slogan, Align2::CENTER_CENTER, SLOGAN, display(21.), fade(accent));
+        name_for_readers(ui, slogan, SLOGAN);
+        let version = line(89., 18.);
         let shown = format!("Version {}", self.version);
-        widgets::text_in(
-            &painter,
-            version,
-            Align2::CENTER_CENTER,
-            &shown,
-            theme::mono_font(theme::TEXT_SMALL),
-            fade(crate::kit::element::caption_ink()),
-        );
+        widgets::text_in(&painter, version, Align2::CENTER_CENTER, &shown, theme::mono_font(12. * scale), fade(ink));
         name_for_readers(ui, version, &shown);
-        let status = line(rect.bottom() - theme::PAD - 8.0, 16.0);
-        widgets::text_in(
-            &painter,
-            status,
-            Align2::CENTER_CENTER,
-            "Starting",
-            theme::ui_font(theme::TEXT_SMALL),
-            fade(crate::kit::element::hint_ink()),
-        );
     }
+}
+
+// Keep the curves below the wordmark even at the strongest pointer lift.
+fn ribbon(r: f32, k: f32, t: f32, lift: f32) -> f32 {
+    let level = 0.22 + 0.10 * (t * 2.1 + r * 17.).sin() + 0.08 * (t + r * 30.).cos();
+    let swell = (r * 10. + t * 0.76 + k * 3.7).sin() * 0.11 + (r * 18. - t * 0.54 - k * 4.2).cos() * 0.06;
+    0.83 + k * 0.18 + 0.68 * swell - level * (1. - k) * 0.22 - lift * 0.055
 }
 
 /// Names a line of the splash for screen readers and tests.

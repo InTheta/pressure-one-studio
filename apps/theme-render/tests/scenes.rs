@@ -51,6 +51,7 @@ macro_rules! layout_themes {
 layout_themes! {
     suhina_sheet => "suhina-sheet",
     suhina_meadow => "suhina-meadow",
+    pressure_night => "pressure-night",
     suhina_blocks => "suhina-blocks",
 }
 

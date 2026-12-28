@@ -574,6 +574,7 @@ pub fn track_menu(ui: &mut Ui, menu: &TrackMenu<'_>, actions: &mut Vec<Action>) 
         actions.push(Action::new("ui.addFaust", json!({ "track": track })));
         ui.close();
     }
+    focus_entry(ui, json!({ "kind": "track", "track": track }), actions);
     // The devices on other tracks that can read this track as their key (sidechain): a pick
     // sets it, a picked one clears it again; the device's own Sidechain choice is the same.
     let readers: Vec<&KeyReader> =
@@ -703,6 +704,15 @@ pub fn track_menu(ui: &mut Ui, menu: &TrackMenu<'_>, actions: &mut Vec<Action>) 
     // On a selected track it deletes the selection, as Cut does, in one undo step (#1188).
     if menu::entry(ui, "Delete track", None, true).clicked() {
         actions.push(Action::new("track.delete", json!({ "tracks": tracks })));
+        ui.close();
+    }
+}
+
+/// The entry that opens the agents' prompt on one part of the project (`docs/spec/pressure.md` ›
+/// Focus). `target` names the part, and the window looks it up when it is picked.
+pub fn focus_entry(ui: &mut Ui, target: serde_json::Value, actions: &mut Vec<Action>) {
+    if menu::entry(ui, crate::app::FOCUS_ENTRY, None, true).clicked() {
+        actions.push(Action::new(crate::app::FOCUS_COMMAND, target));
         ui.close();
     }
 }
@@ -850,6 +860,8 @@ pub fn clip_menu(
         actions.push(Action::new("ui.addFaust", json!({ "track": track.0 })));
         ui.close();
     }
+    let ids: Vec<_> = clips.iter().map(|(_, clip)| clip.0).collect();
+    focus_entry(ui, json!({ "kind": "clips", "clips": ids }), actions);
     if menu::entry(ui, "Delete", Some("Del"), true).clicked() {
         actions.push(Action::new("clip.delete", json!({ "clips": list })));
         ui.close();
@@ -887,6 +899,12 @@ pub fn clip_edit_menu(
 /// An audio clip's **Reverse audio**: `clips`, the audio clips the menu acts on, play backwards,
 /// or forwards again when they are reversed, in one undo step.
 pub fn reverse_item(ui: &mut Ui, clips: &[ClipId], actions: &mut Vec<Action>) {
+    if let [clip] = clips
+        && menu::entry(ui, "Separate stems…", None, true).clicked()
+    {
+        actions.push(Action::new("menu.separateClip", json!({"clip": clip.0})));
+        ui.close();
+    }
     if menu::entry(ui, "Reverse audio", None, !clips.is_empty()).clicked() {
         let list: Vec<_> = clips.iter().map(|clip| json!({ "clip": clip.0 })).collect();
         actions.push(Action::new("clip.reverse", json!({ "clips": list })));
@@ -1226,6 +1244,12 @@ pub fn device_menu(
     if faust && menu::entry(ui, "Edit Faust source…", None, true).clicked() {
         actions.push(Action::new("ui.editFaustSource", json!({ "track": track.0, "device": device })));
         ui.close();
+    }
+    // Tasks name a device by its place on the track, so one inside a group cannot be focused.
+    if device.is_u64() {
+        focus_entry(ui, json!({ "kind": "device", "track": track.0, "device": device }), actions);
+    } else {
+        menu::entry(ui, crate::app::FOCUS_ENTRY, None, false);
     }
     if menu::entry(ui, "Group", Some(&shown("Ctrl+G")), true).clicked() {
         actions.push(Action::new("device.group", json!({ "track": track.0, "device": device })));

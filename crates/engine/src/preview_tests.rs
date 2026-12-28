@@ -418,3 +418,31 @@ fn a_drum_kit_pad_previews_through_its_group() {
     let out = blocks(&mut renderer, 10, 1024);
     assert!(peak(&out) > 0.01, "the pad on C1 plays through the track's kit");
 }
+
+#[test]
+fn indexed_waveform_preview_and_release_do_not_allocate_or_release_a_newer_voice() {
+    let mut instrument = device("breaklab", &[("sensitivity", 1.)]);
+    instrument.set_sample_file("fixture.wav");
+    let project = project(vec![], 4., vec![instrument]);
+    let mut pool = AudioPool::new();
+    let mut pcm = vec![0.; 32 * 4096];
+    pcm[24 * 4096..28 * 4096].fill(0.5);
+    pool.files.insert("fixture.wav".into(), Arc::new(AudioData { sample_rate: SR, channels: 1, samples: pcm }));
+    let mut renderer = Renderer::stopped(&project, &pool, SR, suhina_device_registry::factory()).unwrap();
+    let mut controller = renderer.controller();
+    let mut block = [0.; 1024];
+    renderer.process(&mut block);
+    let mut render = |sounding| {
+        let counts = allocation_counter::measure(|| renderer.process(&mut block));
+        assert_eq!((counts.count_total, counts.count_current), (0, 0));
+        assert_eq!(peak(&block[800..]) > 0.01, sounding);
+    };
+    for (index, token) in [(24, 1), (25, 2), (26, 3), (27, 4)] {
+        controller.preview_slice(TrackId(1), &[0], index, 1., 120., token).unwrap();
+        render(true);
+        controller.release_slice(TrackId(1), token - 1).unwrap();
+        render(true);
+    }
+    controller.release_slice(TrackId(1), 4).unwrap();
+    render(false);
+}

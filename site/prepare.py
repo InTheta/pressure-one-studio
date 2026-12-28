@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 
-PAGES_IMAGE = "https://intheta.github.io/suhina-daw/codex.png"
+PAGES_IMAGE = "https://intheta.github.io/suhina-daw/night-arrangement.png"
 
 
 def domain_name(value):
@@ -26,22 +26,45 @@ def set_domain(output, domain):
     html = page.read_bytes()
     if html.count(PAGES_IMAGE.encode()) != 1:
         raise ValueError("Expected one GitHub Pages og:image in index.html")
-    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/codex.png".encode()))
+    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/night-arrangement.png".encode()))
     (output / "CNAME").write_bytes(f"{domain}\n".encode())
 
 
-def build(video, output, domain=None):
+REELS = {
+    "bring-it": ("Pressure-Studio-Bring-It.mp4", "0d3b125724b854c5a9e0862d2989a2857807d5f75ea978cd09594490ec5d0e41"),
+    "orbit": ("Pressure-Studio-Orbit.mp4", "8fea53137c1a225bc68fcf13c583d533f3a2f11e3b1f2752b4b6238586ddf564"),
+}
+
+
+def stage_film(video, output, stem):
+    shutil.copyfile(video, output / f"{stem}.mp4")
+    # Browsers without H.264/AAC support can play the same edit with VP9/Opus.
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0",
+        "-map_metadata", "-1", "-vf", "scale=1280:-2", "-c:v", "libvpx-vp9", "-crf", "29",
+        "-b:v", "0", "-row-mt", "1", "-threads", "4", "-cpu-used", "5", "-deadline", "good",
+        "-c:a", "libopus", "-b:a", "160k", str(output / f"{stem}.webm"),
+    ], check=True)
+
+
+def build(video, output, domain=None, reels=None):
     source = Path(__file__).resolve().parent
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
     if digest != "832dd0861d2394d52b8eddebb4ba8cc69c9eb894d8bc6cb1c822e88514783a4e":
         raise ValueError("Expected Pressure-One-Sunshine-Motel.mp4 from the beta 1 release")
     output.mkdir(parents=True, exist_ok=True)
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
-                 "Manrope-LICENSE.txt", "manrope.woff2"):
+                 "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
-    for asset in ("codex.png", "suno.png", "agents.png", "master.png"):
+    for asset in ("codex.png", "night-arrangement.png", "night-create.png", "night-agents.png",
+                  "night-master.png", "night-wave.png", "night-artwork.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
-    shutil.copyfile(video, output / "sunshine.mp4")
+    stage_film(video, output, "sunshine")
+    for stem, (filename, expected) in REELS.items():
+        film = (reels or video.parent) / filename
+        if hashlib.sha256(film.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Expected {filename} from the beta 1 release")
+        stage_film(film, output, stem)
     # These four-bar passages already include the matched playback trim and delay correction.
     for name, beat in [("mix", 160), ("master", 176)]:
         start = round(beat * 60 * 48000 / 127.68)
@@ -60,5 +83,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--domain", type=domain_name,
                         help="write CNAME and use this host for og:image, such as pressureone.app")
+    parser.add_argument("--reels", type=Path, help="folder of verified beta 1 MP4s (default: beside video)")
     args = parser.parse_args()
-    build(args.video, args.output, args.domain)
+    build(args.video, args.output, args.domain, args.reels)

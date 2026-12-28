@@ -592,3 +592,78 @@ mod onnx {
         assert!(OnnxBackend::load(&manifest, &folder.0).unwrap_err().0.contains("model.onnx"));
     }
 }
+
+#[test]
+fn htdemucs_preset_checks_the_published_graph_before_installing() {
+    let m = ModelManifest::parse(include_bytes!("htdemucs-4.json")).unwrap();
+    m.check_values().unwrap();
+    assert_eq!(m.architecture, Architecture::OnnxTimeDomain);
+    assert_eq!((m.sample_rate, m.channels, m.window, m.hop), (44_100, 2, 343_980, 257_985));
+    assert_eq!(m.stems.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["drums", "bass", "other", "vocals"]);
+    let source = Folder::new("htdemucs-preset");
+    let registry = ModelRegistry::new(source.0.join("models"));
+    let graph = source.0.join("htdemucs_fp16weights.onnx");
+    std::fs::write(&graph, b"not a model").unwrap();
+    let error = registry.add_model(&graph).unwrap_err();
+    #[cfg(feature = "onnx")]
+    assert!(matches!(error, RegistryError::Model(ManifestError::File { .. })), "{error}");
+    #[cfg(not(feature = "onnx"))]
+    assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
+    assert!(registry.add_model(&source.0.join("unrecognized.onnx")).is_err());
+    assert!(!registry.root().exists());
+}
+
+#[test]
+fn failed_local_replacements_leave_the_installed_model_usable() {
+    let source = Folder::new("preserve-installed");
+    let registry = ModelRegistry::new(source.0.join("models"));
+    let preset = ModelManifest::parse(include_bytes!("htdemucs-4.json")).unwrap();
+    // Occupy the same id with a runnable, self-authored model. No graph or inference needed.
+    let mut original = splitter(vec![source.file("data.bin", b"original")]);
+    original.id = preset.id;
+    let installed = registry.add_model(&source.manifest(&original)).unwrap();
+    let listing = registry.list_models();
+    let check_original = || {
+        assert_eq!(std::fs::read_dir(registry.root()).unwrap().count(), 1);
+        assert_eq!(registry.list_models(), listing);
+        let current = registry.model(&original.id).unwrap();
+        assert_eq!(current, installed);
+        assert_eq!(std::fs::read(current.folder.join("data.bin")).unwrap(), b"original");
+        assert_eq!(current.backend().unwrap().shape(), &original.shape());
+    };
+
+    let graph = source.0.join(&preset.files[0].path);
+    let error = registry.add_model(&graph).unwrap_err();
+    #[cfg(feature = "onnx")]
+    assert!(
+        error.to_string().contains("missing") && error.to_string().contains("htdemucs_fp16weights.onnx"),
+        "{error}"
+    );
+    #[cfg(not(feature = "onnx"))]
+    assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
+    check_original();
+
+    // Exercise the same digest check with eight bytes, without allocating a full-size graph.
+    let path = source.manifest(&original);
+    source.file("data.bin", b"modified");
+    let error = registry.add_model(&path).unwrap_err();
+    assert!(error.to_string().contains("SHA-256") && error.to_string().contains("data.bin"), "{error}");
+    check_original();
+
+    let mut replacement = original.clone();
+    replacement.files = vec![entry("data.bin", b"modified")];
+    assert_eq!(
+        registry.add_model(&source.manifest(&replacement)),
+        Err(RegistryError::AlreadyInstalled(original.id.clone()))
+    );
+    check_original();
+}
+
+#[cfg(feature = "onnx")]
+#[test]
+fn htdemucs_rejects_runaway_peaks_without_clipping_legitimate_stems() {
+    let input = [0., 0.5, -0.3, 0.2];
+    assert!(crate::onnx::check_demucs_levels(&input, &[0., -0.9, 1.1, 0.]).is_ok());
+    assert!(crate::onnx::check_demucs_levels(&input, &[0., -5.46, 0.]).is_err());
+    assert!(crate::onnx::check_demucs_levels(&input, &[3.75]).is_err());
+}

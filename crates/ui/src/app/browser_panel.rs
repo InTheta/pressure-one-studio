@@ -80,6 +80,7 @@ impl App {
         }
         self.prepare_explorer(ui.ctx());
         let mut inside = inside;
+        self.splice_tools(ui, area, &mut inside);
         if self.browser.studio_source() == Some("collections") && self.engineer.studio_enabled {
             let studio = &mut self.engineer.studio;
             let staged = studio.has_staged_files();
@@ -171,6 +172,10 @@ impl App {
         }
         if out.toggle_autoplay {
             self.settings.preview_autoplay = !self.settings.preview_autoplay;
+            self.settings_changed = true;
+        }
+        if let Some(view) = out.view.filter(|view| *view != self.settings.view.browser_view) {
+            self.settings.view.browser_view = view;
             self.settings_changed = true;
         }
         if let Some(path) = out.open_project {

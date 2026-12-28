@@ -77,6 +77,7 @@ pub use master::{MasterPlan, MasterReview};
 mod meters;
 mod metronome_sounds;
 mod midi;
+mod modulation;
 mod mpe_config;
 mod named;
 mod note_expression;
@@ -101,6 +102,7 @@ mod scales;
 mod selection;
 mod sends;
 mod separation;
+pub use separation::{SeparationJob, SeparationResult};
 pub mod shipped_scripts;
 mod soundmap;
 mod swing;
@@ -143,7 +145,9 @@ pub use library::{
     Category, Found, PreparedSearch, UserPreset, file_info, library_commands, prepare_search, search_items,
     user_preset, user_presets,
 };
-pub use main_waveform::{BandPeak, MAIN_WAVEFORM_CROSSOVERS, MainWaveform, MainWaveformJob, MainWaveformStamp};
+pub use main_waveform::{
+    BandPeak, BandSplit, ClipSound, MAIN_WAVEFORM_CROSSOVERS, MainWaveform, MainWaveformJob, MainWaveformStamp,
+};
 pub use mapping::{MAX_MAPPINGS, mapped_command, target_exists};
 pub use metronome_sounds::{MetronomeState, library_folder as metronome_folder};
 pub use midi::{
@@ -398,6 +402,17 @@ pub struct ParamEdit {
     pub key: u64,
 }
 
+/// A range/polarity change for one LFO mapping, for the playing engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MappingEdit {
+    pub(crate) track: suhina_model::TrackId,
+    pub(crate) source: suhina_model::DeviceId,
+    pub(crate) slot: u8,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) bipolar: bool,
+}
+
 /// A DAWproject copy prepared on the session's thread, ready to be packaged on a worker
 /// ([`Session::prepare_dawproject`]).
 pub struct PreparedDawproject {
@@ -462,6 +477,12 @@ pub struct Session {
     /// Plug-in parameters the user moved in a plug-in's own editor since the window last asked
     /// (track, device on the track's chain, parameter id), for its lanes to show them (#1205).
     pub(crate) touched: Vec<(suhina_model::TrackId, usize, u32)>,
+    /// Plug-in editor reports held back while the modulation feedback table was mid-write, for
+    /// [`crate::devices::keep_plugin_params_in_step`] to classify on a later frame.
+    pub(crate) deferred_plugin_edits: Vec<(u64, u32, f64)>,
+    /// Recent modulation effective values sent to hosted plug-in parameters, kept briefly after
+    /// a mapping is unmapped so delayed host echoes are not mistaken for manual edits.
+    pub(crate) modulation_sent: Vec<crate::devices::SentModulation>,
     /// The plug-in parameters a macro maps whose editor moves were sent back, while the plug-in
     /// keeps reporting them: the value each reported and the macro's (`devices::macro_restores`).
     pub(crate) macro_restored: Vec<(u64, u32, f64, f64)>,
@@ -509,6 +530,7 @@ pub struct Session {
     defaulted: Vec<suhina_model::TrackId>,
     /// The library's root (`Documents/Suhina`, [ADR 0036]), where `device.savePreset` writes.
     library_base: Option<PathBuf>,
+    prepared_separation: Option<SeparationResult>,
 }
 
 /// Whether `track` records audio from an input: an audio track on a regular mixer strip (a return
@@ -575,6 +597,8 @@ impl Session {
             freezes: freeze::Freezes::default(),
             sync: player_sync::PlayerSync::default(),
             touched: Vec::new(),
+            deferred_plugin_edits: Vec::new(),
+            modulation_sent: Vec::new(),
             macro_restored: Vec::new(),
             backup: backup::SessionBackups::default(),
             live: live_input::LiveInput::default(),
@@ -591,6 +615,7 @@ impl Session {
             default_input: suhina_model::InputChannels::None,
             defaulted: Vec::new(),
             library_base: None,
+            prepared_separation: None,
         }
     }
 
@@ -1757,23 +1782,97 @@ impl Session {
         }
     }
 
+    /// The parameters of the hosted plug-in device `key`, allowing a frozen track's plug-in to
+    /// be queried from its host when no listing survives a project reopen yet.
+    pub(crate) fn plugin_params_for(&mut self, key: u64) -> Result<Vec<suhina_plugins::ParamInfo>, CommandError> {
+        self.plugins.params_for_project(&self.project, key)
+    }
+
+    /// The parameters of the hosted plug-in device `key` for the explicit listing command,
+    /// waiting for a running plug-in's answer while a resting frozen one still probes in the
+    /// background.
+    pub(crate) fn plugin_params_for_listing_command(
+        &mut self,
+        key: u64,
+    ) -> Result<Vec<suhina_plugins::ParamInfo>, CommandError> {
+        self.plugins.params_for_listing_command(&self.project, key)
+    }
+
+    /// The cached parameter listing of the plug-in device at `path` on `track`, without asking
+    /// its host; used for mapping metadata while the device is not running or between listings.
+    pub fn cached_plugin_params_at(
+        &self,
+        track: suhina_model::TrackId,
+        path: &[usize],
+    ) -> Option<Vec<suhina_plugins::ParamInfo>> {
+        let key = plugin_key_at_path(&self.project, track, path)?;
+        self.plugins.cached_params(key)
+    }
+
     /// What is known about the plug-in device at `device` among `track`'s channel's devices;
     /// `None` for devices that are not plug-ins or while the project does not play.
     pub fn plugin_report(&mut self, track: suhina_model::TrackId, device: usize) -> Option<PluginReport> {
         let key = plugin_key_at(&self.project, track, device)?;
-        self.plugins.report(key)
+        let mut report = self.plugins.report(key)?;
+        self.adjust_modulated_report(key, &mut report);
+        Some(report)
     }
 
     /// The report of the plug-in device with key `key` ([`suhina_engine::plugin_key`]), such as
     /// the one the engine names as missing the most blocks.
     pub fn plugin_report_by_key(&mut self, key: u64) -> Option<PluginReport> {
-        self.plugins.report(key)
+        let mut report = self.plugins.report(key)?;
+        self.adjust_modulated_report(key, &mut report);
+        Some(report)
     }
 
     /// The report of the plug-in device at `path` on `track`, inside device groups too.
     pub fn plugin_report_at(&mut self, track: suhina_model::TrackId, path: &[usize]) -> Option<PluginReport> {
         let key = plugin_key_at_path(&self.project, track, path)?;
-        self.plugins.report(key)
+        let mut report = self.plugins.report(key)?;
+        self.adjust_modulated_report(key, &mut report);
+        Some(report)
+    }
+
+    /// Reports a mapped plug-in parameter at its stable base value while its live listed value is
+    /// the modulated effective value, when the project stores no base of its own.
+    fn adjust_modulated_report(&self, key: u64, report: &mut PluginReport) {
+        if self.project.modulations.is_empty() {
+            return;
+        }
+        let Some(found) = suhina_engine::plugin_devices(&self.project).into_iter().find(|d| d.key == key) else {
+            return;
+        };
+        let Some(channel) = self.project.channels.iter().find(|c| c.id == found.channel) else { return };
+        let Some(device) = suhina_model::device_at(&channel.devices, &found.path) else { return };
+        let mapped: Vec<u32> = self
+            .project
+            .modulations
+            .iter()
+            .filter(|m| m.target == device.id)
+            .filter_map(|m| suhina_engine::param_id(&m.param))
+            .filter(|id| !device.params.iter().any(|p| suhina_engine::param_id(&p.id) == Some(*id)))
+            .collect();
+        if mapped.is_empty() {
+            return;
+        }
+        let Some(params) = report.params.as_ref() else { return };
+        let mut list = params.to_vec();
+        let mut changed = false;
+        for param in &mut list {
+            if mapped.contains(&param.id)
+                && let Some(base) = self.plugins.param_base(key, param.id)
+                && base.is_finite()
+                && param.value != base
+            {
+                param.value = base;
+                param.text.clear();
+                changed = true;
+            }
+        }
+        if changed {
+            report.params = Some(list.into());
+        }
     }
 
     /// Sets parameter `id` of the hosted plug-in at `device` on `track`'s chain to `value` for
@@ -2756,6 +2855,7 @@ impl Session {
         let history::Step { project: previous_project, disk, review } = previous;
         let undone = std::mem::replace(&mut self.project, previous_project);
         self.keep_counter(&undone);
+        crate::devices::remember_removed_modulations(self, &undone);
         if let Some(entry) = &review {
             self.history.reviews.append(entry, "undone");
         }
@@ -2775,6 +2875,7 @@ impl Session {
         let history::Step { project: next_project, disk, review } = next;
         let undone = std::mem::replace(&mut self.project, next_project);
         self.keep_counter(&undone);
+        crate::devices::remember_removed_modulations(self, &undone);
         if let Some(entry) = &review {
             self.history.reviews.append(entry, "redone");
         }

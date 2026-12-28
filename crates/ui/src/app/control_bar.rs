@@ -7,6 +7,15 @@ use super::*;
 use crate::kit::element::{Look, caption_ink, error_ink, hint_ink, value_ink};
 use suhina_engine::model::{Scale, ScaleMode, TimeSignature};
 
+#[path = "transport_key.rs"]
+mod transport_key;
+
+const STRIP_MIN_WIDTH: f32 = 760.;
+const STRIP: [&str; 5] = ["transport", "position", "tempo", "signature", "scale"];
+
+fn grouped(skin: &crate::kit::skin::Skin) -> bool {
+    skin.toolbar.is_none() && skin.variables.get("--pressure-transport").is_some_and(|v| v == "grouped")
+}
 /// Seconds between the tempo sent while the tempo field is dragged.
 const TEMPO_SEND: f64 = 0.1;
 
@@ -73,7 +82,7 @@ impl App {
         };
         let candidates = self.toolbar_candidates(ui, &theme_skin, inside.height(), cpu.is_some(), ram.is_some());
         // A step fits when the end and the middle have room. The start may spill into the gap
-        // before the middle while it stays clear of it, and run under the middle once it has left
+        // before the middle while it stays clear of it, and yield individual controls once it has left
         // out all it can (the count-in and the metronome).
         let start_done = candidates.len().min(3).saturating_sub(1);
         let row = crate::kit::native_css::row::fitting_with(
@@ -105,6 +114,36 @@ impl App {
         let Some((chosen, row)) = row else { return };
         let Some(items) = candidates.get(chosen) else { return };
         let painter = ui.painter_at(rect);
+        // Use one responsive anchor and one saved offset for the entire transport. A resize
+        // can reduce its travel without changing the position saved for a wider window.
+        let mut strip = None;
+        if grouped(&theme_skin) && rect.width() >= STRIP_MIN_WIDTH {
+            let mut left = inside.left();
+            let mut right = inside.right();
+            let mut bounds = Rect::NOTHING;
+            for (i, item) in items.iter().enumerate() {
+                let Some(at) = row.at(i, rect.min) else { continue };
+                if item.name != "toolbar-module" {
+                    continue;
+                }
+                if item.parent.is_none() {
+                    bounds = bounds.union(at);
+                } else if item.parent == Some(0) {
+                    left = left.max(at.right() + 4.);
+                } else {
+                    right = right.min(at.left() - 4.);
+                }
+            }
+            if bounds.is_positive() {
+                let low = (left - bounds.left()).min(0.);
+                let high = (right - bounds.right()).max(0.);
+                let placed = themed_toolbar::place_between(ui, "transport", bounds, low, high);
+                let delta = placed.min - bounds.min;
+                let at = bounds.translate(delta).expand2(Vec2::new(3., 3.));
+                painter.rect_filled(at, 9., crate::kit::element::app_fill("control"));
+                strip = Some(delta);
+            }
+        }
         let mut hovered_switch = None;
         let mut underline = None;
         // A group's modules are drawn in its scope, so a rule through the group reaches them and a
@@ -124,8 +163,21 @@ impl App {
                             continue;
                         };
                         let Some(laid) = row.at(member, rect.min) else { continue };
+                        // Narrow layouts can let the start group spill behind the transport
+                        // or view switch. Drop the whole control, including its hit target.
+                        if id == "toolbar-start"
+                            && items.iter().enumerate().any(|(other, candidate)| {
+                                candidate.name == "toolbar-module"
+                                    && candidate.parent != Some(index)
+                                    && row.at(other, rect.min).is_some_and(|reserved| {
+                                        laid.left() < reserved.right() && reserved.left() < laid.right()
+                                    })
+                            })
+                        {
+                            continue;
+                        }
                         tempo_drawn |= module_id == "tempo";
-                        let place = (module_id, laid, clip);
+                        let place = (module_id, themed_toolbar::place(ui, module_id, laid), clip);
                         let state = (&mut hovered_switch, &mut underline);
                         self.toolbar_member(ui, &painter, place, shown, actions, state);
                     }
@@ -133,6 +185,13 @@ impl App {
                 "toolbar-module" => {
                     tempo_drawn |= id == "tempo";
                     let state = (&mut hovered_switch, &mut underline);
+                    let at = if let Some(delta) = strip {
+                        at.translate(delta)
+                    } else if grouped(&theme_skin) && id == "transport" {
+                        themed_toolbar::place_between(ui, id, at, 0., 0.)
+                    } else {
+                        themed_toolbar::place(ui, id, at)
+                    };
                     self.toolbar_member(ui, &painter, (id, at, rect), shown, actions, state);
                 }
                 _ => {}
@@ -180,12 +239,8 @@ impl App {
         };
         let mapping = widgets::text_width(ui, "Map", font.clone());
         let scale = scale_width(ui);
-        let agents: Vec<f32> = self
-            .agents
-            .iter()
-            .map(|(_, client)| widgets::text_width(ui, &format!("Disconnect {client}"), font.clone()))
-            .collect();
-        let agents_width = agents.iter().sum::<f32>() + PAD * agents.len().saturating_sub(1) as f32;
+        // One bounded control even when many clients share the same display name.
+        let agents_width = widgets::text_width(ui, "MCP 999+", font.clone()) + 18.0;
         let module = |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(control);
         let full =
             |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(height.max(1.0));
@@ -211,8 +266,8 @@ impl App {
                     (false, true) => RAM_BLOCK,
                     (false, false) => return None,
                 },
-                "views" => views,
-                "agents" if !agents.is_empty() => agents_width,
+                "views" => views + VIEW_WIDTH + if self.settings.view.view_icons { VIEW_GAP } else { 12. },
+                "agents" if !self.agents.is_empty() => agents_width,
                 _ => return None,
             })
         };
@@ -245,11 +300,14 @@ impl App {
         let mut candidates: Vec<Vec<Item>> = Vec::new();
         for Step { captions, count_in, agent, map, performance } in steps {
             let mut items = vec![Item::named("group", "toolbar-start")];
+            let together = grouped(theme_skin) && ui.max_rect().width() >= STRIP_MIN_WIDTH;
             let start = ["browser", "tempo", "signature", "scale", "keys", "grid"]
                 .into_iter()
+                .filter(|id| !together || !STRIP.contains(id))
                 .chain(count_in.then_some(["count-in", "metronome"]).into_iter().flatten());
             items.extend(start.filter_map(|id| item(id, captions, performance)).map(|i| i.in_group(0)));
-            items.extend(["transport", "position"].into_iter().filter_map(|id| item(id, captions, performance)));
+            let middle = if together { &STRIP[..] } else { &STRIP[..2] };
+            items.extend(middle.iter().filter_map(|id| item(id, captions, performance)));
             let end = items.len();
             items.push(Item::named("group", "toolbar-end"));
             let shown = [("agents", agent), ("mapping", map), ("performance", true), ("views", true)];
@@ -278,7 +336,7 @@ impl App {
         actions: &mut Vec<Action>,
         (hovered_switch, underline): (&mut Option<View>, &mut Option<(Underline, Rect)>),
     ) {
-        let at = themed_toolbar::place(ui, module, laid);
+        let at = laid;
         let scope = crate::kit::element::TOOLBAR_MODULE.id(module).attribute("kind", module).enter();
         let mut module_ui = ui.new_child(egui::UiBuilder::new().id_salt(("toolbar", module)).max_rect(at));
         // A module that hides its overflow takes no input past its padding box either.
@@ -485,12 +543,38 @@ impl App {
             }
             "views" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
+                let at = Rect::from_center_size(
+                    Pos2::new(rect.left() + VIEW_WIDTH * 0.5, rect.center().y),
+                    Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
+                );
+                let on = self.mixer_open();
+                let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
+                    .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle mixer")
+                });
+                let face = crate::kit::element::BUTTON
+                    .attribute("kind", "view")
+                    .attr(crate::kit::element::Checked, on)
+                    .response(&response)
+                    .enter();
+                let ink = widgets::hover_face(ui, painter, at, &face, &response, on, 4.0);
+                let pen = egui::Stroke::new(1.4, ink);
+                for (x, y) in [(-6., -3.), (0., 3.), (6., -1.)] {
+                    let c = at.center() + Vec2::new(x, 0.);
+                    painter.line_segment([c - Vec2::new(0., 7.), c + Vec2::new(0., 7.)], pen);
+                    painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
+                }
+                if response.clicked() {
+                    self.mixer_visible = Some(!on);
+                }
                 // The view switch, the current view underlined. A clip dragged in the Arrangement
                 // view, or carried, switches the view when it hovers over the other view's button for
                 // a moment.
                 let carrying = self.carrying_clip(ui.ctx());
                 let pointer = ui.ctx().pointer_latest_pos();
-                let mut left = rect.left();
+                let gap = if self.settings.view.view_icons { VIEW_GAP } else { 12.0 };
+                let mut left = at.right() + gap;
                 let (shown_ink, other_ink) = (scope.color(), caption_ink());
                 let target = crate::kit::element::DROP_TARGET.attribute("kind", "area").look().color();
                 for (view, name) in [(View::Session, "Launcher"), (View::Arrangement, "Arrangement")] {
@@ -499,7 +583,7 @@ impl App {
                         .then(|| widgets::fitted(painter, name, theme::ui_font(theme::TEXT), color, 120.0));
                     let width = label.as_ref().map_or(VIEW_WIDTH, |g| g.size().x);
                     let at = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(width, rect.height()));
-                    left = at.right() + if label.is_some() { 12.0 } else { VIEW_GAP };
+                    left = at.right() + gap;
                     let response = widgets::button_area(ui, at, Id::unique(("view", name)), format!("{name} view"));
                     if response.clicked() {
                         self.shown = view;
@@ -513,7 +597,16 @@ impl App {
                         *hovered_switch = Some(view);
                         painter.rect_stroke(at.expand(3.0), 0.0, theme::hairline(target), egui::StrokeKind::Inside);
                     }
-                    let color = motion::mix(color, shown_ink, widgets::hover(ui, &response));
+                    let on = self.shown == view;
+                    let face = crate::kit::element::BUTTON
+                        .attribute("kind", "view")
+                        .attr(crate::kit::element::Checked, on)
+                        .response(&response)
+                        .enter();
+                    let bounds = if label.is_some() { at.expand2(Vec2::new(4.0, 0.0)) } else { at };
+                    let bounds =
+                        Rect::from_center_size(bounds.center(), Vec2::new(bounds.width(), bounds.height().min(28.)));
+                    let color = widgets::hover_face(ui, painter, bounds, &face, &response, on, 4.0);
                     let line = if let Some(galley) = label {
                         let size = galley.size();
                         let pos = Pos2::new(at.left(), at.center().y - size.y / 2.0);
@@ -531,26 +624,29 @@ impl App {
             }
             "agents" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
-                // Each agent the person let in (ADR 0028), lit; a click disconnects it.
-                let mut left = rect.left();
-                // Each a `button[kind="agent"]`: its ink, and under the pointer.
-                let lit = crate::kit::element::BUTTON.attribute("kind", "agent").look().color();
-                for (connection, client) in self.agents.clone() {
-                    let text = format!("Disconnect {client}");
-                    let galley = widgets::fitted(painter, &text, theme::ui_font(theme::TEXT), lit, 200.0);
-                    let size = galley.size();
-                    let at = Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(left + size.x, rect.bottom()));
-                    left = at.right() + PAD;
-                    let response = widgets::button_area(ui, at, Id::unique(("agent", connection)), text.clone());
-                    if response.clicked() {
-                        self.agent_disconnects.push(connection);
-                        self.status = Status::Done(format!("Disconnected {client}"));
-                    }
-                    let el = crate::kit::element::BUTTON.attribute("kind", "agent").response(&response).enter();
-                    let color = el.hover_fade(widgets::hover(ui, &response), Look::color);
-                    drop(el);
-                    widgets::paint_text(painter, Pos2::new(at.left(), at.center().y - size.y / 2.0), galley, color);
-                }
+                let count = self.agents.len();
+                let label = if count > 999 { "MCP 999+".to_owned() } else { format!("MCP {count}") };
+                let response =
+                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), &label, &label, false);
+                egui::Popup::menu(&response).id(response.id.with("connections")).width(310.0).show(|ui| {
+                    crate::kit::menu::heading(ui, "Connected agents");
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for (id, client) in &self.agents {
+                            let title = format!("Disconnect #{id} · {client}");
+                            let clicked = ui
+                                .push_id(*id, |ui| {
+                                    crate::kit::menu::entry(ui, &title, None, true).on_hover_text(&title).clicked()
+                                })
+                                .inner;
+                            if clicked {
+                                self.agent_disconnects.push(*id);
+                                self.status = Status::Done(format!("Disconnected {client}"));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                response.on_hover_text(format!("Manage {count} connected MCP clients"));
             }
             _ => {}
         }
@@ -583,7 +679,8 @@ impl App {
         let ink = scope.color();
         let text =
             Rect::from_min_max(rect.min + Vec2::new(PAD, 0.0), rect.max - Vec2::new(PAD + SIGNATURE_CHEVRON, 0.0));
-        widgets::text_in(painter, text, Align2::LEFT_CENTER, &shown, theme::ui_font(theme::TEXT), ink);
+        let caption = if current.is_none() && grouped(&crate::kit::skin::current()) { "Detect key" } else { &shown };
+        widgets::text_in(painter, text, Align2::LEFT_CENTER, caption, theme::ui_font(theme::TEXT), ink);
         widgets::chevron(painter, Pos2::new(rect.right() - PAD - 6.0, rect.center().y), false, ink);
         let (root, mode) = current.map_or((0, ScaleMode::Major), |scale| (scale.root(), scale.mode));
         let root_name = crate::interaction::key_name::pitch_class_name(root);
@@ -594,6 +691,11 @@ impl App {
             .width(SCALE_MENU)
             .show(|ui| {
                 crate::kit::menu::heading(ui, "Project scale");
+                if let Some(scale) = transport_key::suggestion(ui, self) {
+                    chosen = Some(Some(scale));
+                    ui.close();
+                }
+                crate::kit::menu::separator(ui);
                 crate::kit::menu::submenu(ui, &format!("Root: {root_name}"), current.is_some(), |ui| {
                     for class in 0..12u8 {
                         let name = crate::interaction::key_name::pitch_class_name(class);
@@ -619,7 +721,8 @@ impl App {
                     ui.close();
                 }
             });
-        response.on_hover_text("Project scale: the key and mode new MIDI clips take, and control surfaces sync to");
+        response
+            .on_hover_text("Project scale for new MIDI clips. Select an audio clip and open to detect its source key.");
         if let Some(scale) = chosen {
             let params = match scale {
                 Some(scale) => json!({ "root": scale.root_name(), "mode": scale.mode.name() }),

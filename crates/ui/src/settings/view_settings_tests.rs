@@ -17,7 +17,12 @@ fn view_settings_survive_a_round_trip_through_the_settings_file() {
         liquid: crate::kit::liquid::Options { panels: 40, tracks: 60, clips: 80 },
         track_sizes: super::super::track_sizes::TrackSizes::default(),
         track_buttons: TrackButtons { solo: false, cue: true, arm: false, monitor: false },
-        waveform: WaveformAppearance { mode: WaveformColor::Custom, custom: egui::Color32::from_rgb(120, 210, 80) },
+        waveform: WaveformAppearance {
+            mode: WaveformColor::Custom,
+            custom: egui::Color32::from_rgb(120, 210, 80),
+            backing: RgbBacking::Dark,
+        },
+        rgb_waveforms: true,
         automation: AutomationAppearance {
             mode: AutomationColor::Fixed,
             line: Some(egui::Color32::from_rgb(250, 200, 40)),
@@ -58,6 +63,7 @@ fn view_settings_survive_a_round_trip_through_the_settings_file() {
         fixed_track_color: true,
         new_clip_track_color: false,
         recent_chips: true,
+        browser_view: BrowserView::Wave,
         returns_hidden: true,
         new_returns: false,
         copy_wrapped: false,
@@ -119,7 +125,8 @@ fn waveform_choices_round_trip_and_invalid_colors_preserve_defaults() {
         [WaveformColor::Theme, WaveformColor::Auto, WaveformColor::Light, WaveformColor::Dark, WaveformColor::Custom]
     {
         let mut settings = Settings::default();
-        settings.view.waveform = WaveformAppearance { mode, custom: egui::Color32::from_rgb(23, 140, 212) };
+        settings.view.waveform =
+            WaveformAppearance { mode, custom: egui::Color32::from_rgb(23, 140, 212), ..Default::default() };
         let (read, warnings) = Settings::from_text(&settings.to_text());
         assert!(warnings.is_empty());
         assert_eq!(read.view.waveform, settings.view.waveform);
@@ -127,6 +134,26 @@ fn waveform_choices_round_trip_and_invalid_colors_preserve_defaults() {
     let (read, warnings) = Settings::from_text("waveform_color = rainbow\nwaveform_custom_color = #xyz123\n");
     assert_eq!(warnings.len(), 2);
     assert_eq!(read.view.waveform, WaveformAppearance::default());
+}
+
+#[test]
+fn the_rgb_waveform_background_round_trips_and_auto_follows_the_clips_height() {
+    assert_eq!(Settings::from_text("").0.view.waveform.backing, RgbBacking::Auto);
+    for (name, backing) in [("auto", RgbBacking::Auto), ("clip", RgbBacking::Clip), ("dark", RgbBacking::Dark)] {
+        let (settings, warnings) = Settings::from_text(&format!("rgb_waveform_background = {name}\n"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(settings.view.waveform.backing, backing);
+        assert_eq!(Settings::from_text(&settings.to_text()).0.view.waveform.backing, backing);
+    }
+    let (settings, warnings) = Settings::from_text("rgb_waveform_background = plaid\n");
+    assert_eq!((warnings.len(), settings.view.waveform.backing), (1, RgbBacking::Auto));
+
+    // The named track sizes as they come: Small is compact, Medium and Large are expanded.
+    use crate::settings::track_sizes::{TrackSize, TrackSizes};
+    let dark = |backing: RgbBacking| TrackSize::ALL.map(|s| backing.is_dark(TrackSizes::default().height(s).into()));
+    assert_eq!(dark(RgbBacking::Auto), [false, false, false, true, true]);
+    assert_eq!(dark(RgbBacking::Clip), [false; 5]);
+    assert_eq!(dark(RgbBacking::Dark), [true; 5]);
 }
 
 #[test]

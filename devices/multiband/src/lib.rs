@@ -92,13 +92,19 @@ pub mod param {
     pub const SOLO: usize = SHOWN_BAND + 1;
     /// How many decibels the panel's output meter spans; it changes no sound.
     pub const METER_RANGE: usize = SOLO + 3;
-    pub(crate) const COUNT: usize = METER_RANGE + 1;
+    /// Detector source per band, appended to preserve saved parameter indices.
+    pub const KEY: usize = METER_RANGE + 1;
+    /// Stereo, mid or side gain target for each band.
+    pub const TARGET: usize = KEY + 3;
+    pub(crate) const COUNT: usize = TARGET + 3;
 
     /// The index of band `band`'s parameter `which`.
     pub const fn band(band: usize, which: usize) -> usize {
         BAND + band * PER_BAND + which
     }
 }
+
+const SOURCES: &[&str] = &["Self", "Full", "Low", "Mid", "High"];
 
 static PARAMS: [ParamInfo; param::COUNT] = [
     ParamInfo::continuous("lowCrossover", "Low Crossover", (30.0, 3_000.0), 120.0, Unit::Hertz, Scale::Logarithmic),
@@ -154,6 +160,12 @@ static PARAMS: [ParamInfo; param::COUNT] = [
     ParamInfo::toggle("midSolo", "Mid Solo", false),
     ParamInfo::toggle("highSolo", "High Solo", false),
     ParamInfo::continuous("meterRange", "Meter Range", (12.0, 96.0), 60.0, Unit::Decibels, Scale::Linear),
+    ParamInfo::choice("lowKey", "Low Detector", SOURCES, 2),
+    ParamInfo::choice("midKey", "Mid Detector", SOURCES, 3),
+    ParamInfo::choice("highKey", "High Detector", SOURCES, 4),
+    ParamInfo::choice("lowTarget", "Low Target", &["Stereo", "Mid", "Side"], 0),
+    ParamInfo::choice("midTarget", "Mid Target", &["Stereo", "Mid", "Side"], 0),
+    ParamInfo::choice("highTarget", "High Target", &["Stereo", "Mid", "Side"], 0),
 ];
 
 pub static INFO: DeviceInfo = DeviceInfo::new("multiband", "Multiband", Role::Effect, &PARAMS);
@@ -234,6 +246,7 @@ struct Band {
     gain: Smoother,
     above_threshold: Smoother,
     below_threshold: Smoother,
+    weights: [Smoother; 2],
     follower: AttackRelease,
     /// The follower's value: mean `|x|` (Peak) or mean `x²` (RMS).
     level: f64,
@@ -247,6 +260,7 @@ pub struct Multiband {
     /// Crossovers, smoothed as log2 of hertz.
     frequencies: [Smoother; 2],
     sides: [Side; 2],
+    key_sides: Option<[Side; 2]>,
     frame: u64,
     /// What the panel shows, from the block's last frame: per band its level in dB as the
     /// follower reads it and the gain change of its stages in dB (low, mid, high).
@@ -297,6 +311,7 @@ impl Multiband {
             gain: Smoother::new(0.0, 1),
             above_threshold: Smoother::new(0.0, 1),
             below_threshold: Smoother::new(0.0, 1),
+            weights: [Smoother::new(1.0, 1); 2],
             follower: AttackRelease::default(),
             level: 0.0,
         };
@@ -306,6 +321,7 @@ impl Multiband {
             bands: [band; 3],
             output: Smoother::new(0.0, 1),
             frequencies: [Smoother::new(0.0, 1); 2],
+            key_sides: None,
             sides: [Side::new(sample_rate, 120.0, 2_500.0); 2],
             frame: 0,
             readouts: idle_readouts(),
@@ -366,7 +382,15 @@ impl Multiband {
                 self.band_value(b, param::BELOW_THRESHOLD),
             ]
             .map(|v| v as f32);
+            let weights = match self.value(param::TARGET + b).round() as u8 {
+                1 => [1.0, 0.0],
+                2 => [0.0, 1.0],
+                _ => [1.0, 1.0],
+            };
             if let Some(band) = self.bands.get_mut(b) {
+                for (weight, w) in band.weights.iter_mut().zip(weights) {
+                    if settle { weight.reset(w) } else { weight.set_target(w) }
+                }
                 let smoothers = [&mut band.input, &mut band.gain, &mut band.above_threshold, &mut band.below_threshold];
                 for (smoother, target) in smoothers.into_iter().zip(targets) {
                     if settle { smoother.reset(target) } else { smoother.set_target(target) }
@@ -405,6 +429,9 @@ impl Multiband {
             for smoother in [&mut band.input, &mut band.gain, &mut band.above_threshold, &mut band.below_threshold] {
                 smoother.set_ramp(ramp);
             }
+            for weight in &mut band.weights {
+                weight.set_ramp(ramp);
+            }
             band.level = 0.0;
         }
         self.output.set_ramp(ramp);
@@ -412,6 +439,7 @@ impl Multiband {
         self.frequencies.iter_mut().for_each(|f| f.set_ramp(frequency_ramp));
         self.set_targets(true);
         let (low, high) = self.current_frequencies();
+        self.key_sides = None;
         self.sides = [Side::new(self.sample_rate, low, high); 2];
         self.tune_followers();
         self.frame = 0;
@@ -464,6 +492,24 @@ impl Device for Multiband {
     }
 
     fn process(&mut self, _context: &ProcessContext, buffer: &mut [f32]) {
+        self.render(None, buffer);
+    }
+
+    fn process_keyed(&mut self, _context: &ProcessContext, key: &[f32], buffer: &mut [f32]) {
+        self.render(Some(key), buffer);
+    }
+}
+
+impl Multiband {
+    fn render(&mut self, key: Option<&[f32]>, buffer: &mut [f32]) {
+        if key.is_none() {
+            self.key_sides = None;
+        } else if self.key_sides.is_none() {
+            let (low, high) = self.current_frequencies();
+            self.key_sides = Some([Side::new(self.sample_rate, low, high); 2]);
+        }
+        let sources = [0, 1, 2].map(|b| self.value(param::KEY + b).round() as usize);
+        let mut keys = key.unwrap_or_default().as_chunks::<2>().0.iter();
         let amount = self.value(param::AMOUNT).clamp(0.0, 1.0);
         let peak = self.peak();
         let knee_db = if self.value(param::SOFT_KNEE) >= 0.5 { SOFT_KNEE_DB } else { HARD_KNEE_DB };
@@ -485,7 +531,7 @@ impl Device for Multiband {
             if moving && (self.frame.is_multiple_of(RETUNE_FRAMES) || self.frequencies.iter().all(Smoother::is_settled))
             {
                 let (low, high) = self.current_frequencies();
-                for side in &mut self.sides {
+                for side in self.sides.iter_mut().chain(self.key_sides.iter_mut().flatten()) {
                     side.tune(sample_rate, low, high);
                 }
             }
@@ -494,6 +540,11 @@ impl Device for Multiband {
             self.spectrum.process(0.5 * (left + right));
             let [left_side, right_side] = &mut self.sides;
             let (lefts, rights) = (left_side.bands(left), right_side.bands(right));
+            let external = self.key_sides.as_mut().map(|[a, b]| {
+                let pair =
+                    keys.next().copied().unwrap_or_default().map(|s| if s.is_finite() { f64::from(s) } else { 0.0 });
+                (pair, a.bands(pair[0]), b.bands(pair[1]))
+            });
             let mut sum = [0.0f64; 2];
             for (index, (((((band, l), r), on), (above_slope, below_slope)), heard)) in
                 self.bands.iter_mut().zip(lefts).zip(rights).zip(on).zip(slopes).zip(heard).enumerate()
@@ -508,15 +559,17 @@ impl Device for Multiband {
                 let (scaled_left, scaled_right) = (l * input, r * input);
                 // Follow even while the band is off, so switching it back on starts from the
                 // level the signal has now rather than the level it had before the bypass.
-                let detected = if peak {
-                    0.5 * (scaled_left.abs() + scaled_right.abs())
-                } else {
-                    0.5 * (scaled_left * scaled_left + scaled_right * scaled_right)
+                let (dl, dr) = match (external, sources.get(index).copied().unwrap_or_default()) {
+                    (Some(([a, b], _, _)), 1) => (a * input, b * input),
+                    (Some((_, a, b)), k @ 2..=4) => (a[k - 2] * input, b[k - 2] * input),
+                    _ => (scaled_left, scaled_right),
                 };
+                let detected = if peak { 0.5 * (dl.abs() + dr.abs()) } else { 0.5 * (dl * dl + dr * dr) };
                 band.level = band.follower.rise(band.level, detected);
                 if band.level < 1e-30 {
                     band.level = 0.0;
                 }
+                let [mid, side] = band.weights.each_mut().map(|w| f64::from(w.next_value()));
                 if !on {
                     sum[0] += l * audible;
                     sum[1] += r * audible;
@@ -531,7 +584,6 @@ impl Device for Multiband {
                     }
                     continue;
                 }
-                let (l, r) = (scaled_left, scaled_right);
                 let level_db =
                     if peak { 20.0 * band.level.max(1e-12).log10() } else { 10.0 * band.level.max(1e-24).log10() }
                         .max(LEVEL_FLOOR_DB);
@@ -543,10 +595,18 @@ impl Device for Multiband {
                     *change = (change_db * amount) as f32 + (*change - (change_db * amount) as f32) * k;
                 }
                 let gain = db_to_gain_f64((change_db + gain_db) * amount);
-                sum[0] += l * gain * audible;
-                sum[1] += r * gain * audible;
+                let (left, right) = if mid == 1.0 && side == 1.0 {
+                    (scaled_left * gain, scaled_right * gain)
+                } else {
+                    let delta = 0.5 * (input * gain - 1.0);
+                    let m = (l + r) * delta * mid;
+                    let s = (l - r) * delta * side;
+                    (l + m + s, r + m - s)
+                };
+                sum[0] += left * audible;
+                sum[1] += right * audible;
                 if let Some(meter) = self.band_meters.get_mut(index) {
-                    let peak = (l * gain * audible).abs().max((r * gain * audible).abs());
+                    let peak = (left * audible).abs().max((right * audible).abs());
                     *meter = if peak > *meter { peak } else { *meter * self.meter_fall };
                 }
             }

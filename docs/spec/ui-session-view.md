@@ -410,6 +410,14 @@ Behaviour and commands: [sends and returns](sends-and-returns.md).
 
 ### Mixer (toggleable, resizable height)
 
+Pressure One opens the mixer below the Arrangement timeline and the Launcher grid.
+Use the faders button beside the view switch to hide or show it in both views for
+the current window. Drag the top divider to resize it, or double-click to restore
+its default height. Both views share strip height, I/O, faders, selection and meters.
+Scroll over the dock to reach more tracks horizontally. Returns and Main stay on
+the right. When there is too little room for the timeline and strips, the dock
+yields space until the timeline is taller again.
+
 Launcher strips and their name surfaces use the theme’s Track liquid coating, including returns;
 Main uses the same coating over its neutral surface. Vertical faders have a dark unfilled rail,
 a quiet numbered dB scale (0, −6, −12, −24 and −∞) and a 20 × 26 px shaped handle, alongside wider stereo meters (14 px).

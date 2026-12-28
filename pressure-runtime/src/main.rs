@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pressure desktop worker and stdio source server. Never runs on the audio thread.
 #![forbid(unsafe_code)]
+mod account;
 mod agents;
 mod benchmark;
 mod library;
 mod platform;
 mod recover;
 mod rpc;
+mod soundcloud;
+mod t3;
 mod writing;
 use platform::{binary, sibling_cli};
 use serde_json::{Value as V, json};
@@ -156,11 +159,15 @@ fn router(body: V) -> R<ureq::Body> {
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
         "status" => Ok(
-            json!({"cli_task_options":1,"router_task_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
+            json!({"writing":writing::capabilities(),"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
+        "account" => Ok(account::dispatch(v)),
+        "t3_send" => Ok(t3::submit(v)),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),
         "master_advice" => agents::master::ask(v),
+        "studio_form_check" => writing::form::check(v),
+        "studio_form" => writing::form::draft(v),
         "studio_writing" => writing::draft(v),
         "" | "review" => agents::ask(v, false),
         _ => library::dispatch(v),
@@ -184,6 +191,8 @@ fn main() -> R<()> {
         return Ok(());
     }
     match env::args().nth(1).as_deref() {
+        Some("soundcloud-setup") => soundcloud::setup(),
+        Some("soundcloud-draft") => soundcloud::draft(),
         Some("recover") => recover::run(),
         Some("sources") => rpc::serve(None),
         Some("session") => rpc::serve(Some(PathBuf::from(env::args_os().nth(2).ok_or("Missing scope")?))),
@@ -208,7 +217,8 @@ fn main() -> R<()> {
                     return json!({"ok":false,"status":"failed","actions":"","receipts":[],"message":"Control interrupted. Inspect the project before repeating any edits.","request_id":v["request_id"],"project":v["project"],"provider":v["provider"]});
                 }
                 let msg = match v["op"].as_str() {
-                    Some("studio_writing") => "No complete writing draft. Check OpenRouter access and usage before making another request.",
+                    Some("studio_form_check") => "Invalid draft. Choose editable Suno, Lyria, video or sound JSON without actions, references or Max.",
+                    Some("studio_form" | "studio_writing") => "No complete writing draft. Check the selected provider and usage before making another request.",
                     Some("master_advice") => "No verified mastering proposal. Check the measured context, agent login and native parameter ranges.",
                     Some("studio_lyria") if key().is_err() => "Set your OpenRouter key before generating.",
                     Some("studio_lyria") => "No verified audio. Check OpenRouter usage before retrying.",

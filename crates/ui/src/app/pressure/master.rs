@@ -10,6 +10,7 @@ use std::{
     sync::Arc,
 };
 pub(super) mod assistant;
+mod draft;
 mod measure;
 mod panel;
 mod player;
@@ -17,6 +18,7 @@ use player::Player;
 
 type Audio = Vec<[f32; 2]>;
 struct Analysis {
+    render: Option<Arc<Audio>>,
     delivery_channels: u16,
     rate: u32,
     sources: Vec<Value>,
@@ -68,7 +70,7 @@ fn matching(sources: &[Value]) -> Result<[f64; 2], String> {
     Ok(loudness.map(|i| target - i))
 }
 
-fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
+fn analyze(paths: Vec<PathBuf>, retain: bool) -> Result<Analysis, String> {
     let (mut a, rate, channels) = decode(&paths[0])?;
     let mut trace = vec![Vec::new(), Vec::new()];
     if paths.len() == 1 {
@@ -81,6 +83,7 @@ fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
             delay: 0,
             gain: [0.; 2],
             seconds: a.len() as f64 / f64::from(rate),
+            render: retain.then(|| Arc::new(a)),
         });
     }
     let (mut b, other, delivery_channels) = decode(&paths[1])?;
@@ -103,6 +106,7 @@ fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
         rate,
         sources,
         trace,
+        render: None,
         pair: Some([Arc::new(a), Arc::new(b)]),
         delay,
         gain,
@@ -112,6 +116,8 @@ fn analyze(paths: Vec<PathBuf>) -> Result<Analysis, String> {
 
 #[derive(Default)]
 pub(in crate::app) struct Master {
+    draft: draft::Draft,
+    prepared: Option<(u64, u64)>,
     pending: Option<Receiver<Result<Analysis, String>>>,
     analysis: Option<Analysis>,
     player: Option<Player>,
@@ -130,11 +136,15 @@ impl Master {
         if !(1..=2).contains(&paths.len()) || self.pending.is_some() {
             return Err("Choose one WAV to measure or two for A/B".into());
         }
+        self.measure(move || analyze(paths, false))
+    }
+
+    fn measure(&mut self, job: impl FnOnce() -> Result<Analysis, String> + Send + 'static) -> Result<(), String> {
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("master-analysis".into())
             .spawn(move || {
-                let _ = tx.send(analyze(paths));
+                let _ = tx.send(job());
             })
             .map_err(|_| "Cannot start measurement")?;
         *self = Self { pending: Some(rx), ..Self::default() };
@@ -333,6 +343,7 @@ mod tests {
             seconds: 1.,
             sources: vec![json!({"name":"first","true_peak_dbtp":-1.}), json!({"name":"second","true_peak_dbtp":-2.})],
             trace: vec![vec![Some(-22.)], vec![Some(-21.)]],
+            render: None,
             pair: Some([frames.clone(), frames]),
         };
         assert_eq!(a.short_term(0, 0.), None);

@@ -78,9 +78,6 @@ impl Demo {
         }
         ui.small("Open Arrangement to edit individual tracks.");
     }
-    pub(super) fn message(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
 }
 
 fn build(dir: &Path) -> Built {
@@ -222,6 +219,13 @@ impl App {
             self.engineer.show_demo(&ctx);
         }
         Ok(())
+    }
+
+    pub(in crate::app) fn request_night_signal(&mut self) {
+        if self.studio_enabled() && !self.engineer.demo.busy() {
+            self.engineer.demo.requested = true;
+            self.status = Status::Hint("Preparing Night Signal…".into());
+        }
     }
 
     pub(in crate::app) fn poll_demo(&mut self) {

@@ -1,9 +1,9 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The worker behind Main's waveform lane: one offline render at a time, begun once the project
+//! The worker behind Main's waveform lane and the clips' colors: one offline render at a time, begun once the project
 //! has been left alone for a moment, and given up when it changes again. Nothing here runs on the
-//! audio thread, and nothing runs at all while the lane is closed.
+//! audio thread, and nothing runs at all while neither shows.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,14 +19,21 @@ const QUIET: f64 = 0.4;
 /// How often a running render is looked at.
 const LOOK: Duration = Duration::from_millis(100);
 
-type Target = (ProjectId, MainWaveformStamp);
+/// The project, its state, and whether its tracks are wanted too.
+type Target = (ProjectId, MainWaveformStamp, bool);
 type Rendered = Result<Option<MainWaveform>, String>;
+
+/// What the worker sends: what there is so far, then the whole.
+enum Sent {
+    Part(MainWaveform),
+    Done(Rendered),
+}
 
 struct Work {
     target: Target,
     job: Arc<MainWaveformJob>,
     cancel: Arc<AtomicBool>,
-    result: Receiver<Rendered>,
+    result: Receiver<Sent>,
 }
 
 impl Drop for Work {
@@ -58,12 +65,13 @@ impl Worker {
 impl App {
     /// What the lane should show: the shown project as it sounds now, while the lane is open.
     fn main_waveform_target(&self) -> Option<Target> {
-        if !self.arrangement.main_waveform.open || self.shown != View::Arrangement {
+        let tracks = self.arrangement.rgb_waveforms;
+        if !(self.arrangement.main_waveform.open || tracks) || self.shown != View::Arrangement {
             return None;
         }
         // While a tab changes, the view kept is still the other project's.
         let id = self.projects.active().filter(|id| self.shown_project == Some(*id))?;
-        Some((id, self.projects.get(id)?.main_waveform_stamp()))
+        Some((id, self.projects.get(id)?.main_waveform_stamp(), tracks))
     }
 
     /// Once a frame: takes a finished render in, and begins the next when one is due.
@@ -77,7 +85,12 @@ impl App {
         // An export has the machine to itself, and a take is not disturbed.
         let busy = self.export.is_some() || self.session().is_some_and(|s| s.is_recording() || s.records_arrangement());
         if let Some(work) = self.main_waveform.work.take() {
-            match work.result.try_recv() {
+            let mut sent = work.result.try_recv();
+            while let Ok(Sent::Part(part)) = sent {
+                self.take_part(&work, part);
+                sent = work.result.try_recv();
+            }
+            match sent {
                 Err(TryRecvError::Empty) => {
                     if busy || target != Some(work.target) {
                         work.cancel.store(true, Ordering::Relaxed);
@@ -87,11 +100,14 @@ impl App {
                 Err(TryRecvError::Disconnected) => {
                     self.take_main_waveform(&work, Err("the render stopped without a result".into()));
                 }
-                Ok(result) => self.take_main_waveform(&work, result),
+                Ok(Sent::Done(result)) => self.take_main_waveform(&work, result),
+                // Taken above.
+                Ok(Sent::Part(_)) => self.main_waveform.work = Some(work),
             }
         }
         let lane = &mut self.arrangement.main_waveform;
-        lane.current = target.is_some_and(|(_, stamp)| lane.stamp == Some(stamp));
+        lane.current =
+            target.is_some_and(|(_, stamp, tracks)| lane.stamp == Some(stamp) && (lane.has_tracks || !tracks));
         let current = lane.current;
         if self.main_waveform.work.is_some() {
             ctx.request_repaint_after(LOOK);
@@ -112,32 +128,46 @@ impl App {
             return;
         }
         self.main_waveform.waiting = None;
-        self.start_main_waveform(target.0);
+        self.start_main_waveform(target);
         ctx.request_repaint_after(LOOK);
     }
 
-    fn start_main_waveform(&mut self, id: ProjectId) {
+    fn start_main_waveform(&mut self, (id, _, tracks): Target) {
         let Some(session) = self.projects.get_mut(id) else { return };
-        let job = Arc::new(session.main_waveform_job());
+        let job = Arc::new(session.main_waveform_job(tracks));
         // Read after the snapshot, which may have loaded a device's file.
         let stamp = session.main_waveform_stamp();
         let lane = &mut self.arrangement.main_waveform;
-        if lane.source.as_ref().is_some_and(|last| job.sounds_like(last)) {
+        if let Some(last) = lane.source.as_ref().filter(|last| job.sounds_like(last)) {
             // Only what is not heard changed: a marker, say.
+            lane.has_tracks = last.has_tracks();
             lane.stamp = Some(stamp);
             lane.current = true;
             return;
         }
         let (send, result) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let work = Work { target: (id, stamp), job: job.clone(), cancel: cancel.clone(), result };
+        let work = Work { target: (id, stamp, tracks), job: job.clone(), cancel: cancel.clone(), result };
         let started = std::thread::Builder::new().name("suhina-main-waveform".into()).spawn(move || {
             // The window may be gone by the time it is done.
-            let _unheard = send.send(job.render(&cancel).map_err(String::from));
+            let done = job.render_in_parts(&cancel, |part| {
+                let _unheard = send.send(Sent::Part(part));
+            });
+            let _unheard = send.send(Sent::Done(done.map_err(String::from)));
         });
         match started {
             Ok(_) => self.main_waveform.work = Some(work),
             Err(e) => self.take_main_waveform(&work, Err(format!("could not start the render: {e}"))),
+        }
+    }
+
+    /// Shows the first part of a render while there is nothing to show: once there is, the last
+    /// whole one stays until the next is whole, so no clip loses its color to an edit.
+    fn take_part(&mut self, work: &Work, part: MainWaveform) {
+        let lane = &mut self.arrangement.main_waveform;
+        let whole = lane.stamp.is_some() && (lane.has_tracks || !work.job.has_tracks());
+        if !whole && self.main_waveform_target() == Some(work.target) {
+            self.arrangement.main_waveform.shown = Some(Arc::new(part));
         }
     }
 
@@ -163,6 +193,7 @@ impl App {
             }
         }
         lane.stamp = Some(work.target.1);
+        lane.has_tracks = work.job.has_tracks();
         lane.current = true;
     }
 
@@ -174,7 +205,13 @@ impl App {
             self.main_waveform.waiting = self.main_waveform_target().map(|target| (target, f64::NEG_INFINITY));
             self.step_main_waveform(ctx, 0.0);
             if let Some(work) = self.main_waveform.work.take() {
-                let result = work.result.recv().unwrap_or_else(|e| Err(e.to_string()));
+                let result = loop {
+                    match work.result.recv() {
+                        Ok(Sent::Part(_)) => {}
+                        Ok(Sent::Done(result)) => break result,
+                        Err(e) => break Err(e.to_string()),
+                    }
+                };
                 self.take_main_waveform(&work, result);
             }
         }
@@ -193,12 +230,12 @@ mod tests {
     fn a_render_waits_for_the_project_to_be_left_alone() {
         let mut session = session();
         let mut worker = Worker::default();
-        let first = (ProjectId(1), session.main_waveform_stamp());
+        let first = (ProjectId(1), session.main_waveform_stamp(), false);
         assert_eq!(worker.left(first, 10.0), QUIET);
         assert!(worker.left(first, 10.3) > 0.0);
         // An edit starts the wait again.
         session.execute("track.setSolo", &serde_json::json!({ "tracks": ["Bass"], "solo": true })).unwrap();
-        let second = (ProjectId(1), session.main_waveform_stamp());
+        let second = (ProjectId(1), session.main_waveform_stamp(), false);
         assert_ne!(first, second);
         assert_eq!(worker.left(second, 10.4), QUIET);
         assert!(worker.left(second, 10.7) > 0.0);
@@ -211,8 +248,8 @@ mod tests {
         let (_send, result) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let work = Work {
-            target: (ProjectId(1), session.main_waveform_stamp()),
-            job: Arc::new(session.main_waveform_job()),
+            target: (ProjectId(1), session.main_waveform_stamp(), false),
+            job: Arc::new(session.main_waveform_job(false)),
             cancel: cancel.clone(),
             result,
         };

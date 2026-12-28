@@ -1,0 +1,314 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Suno place in the whole window, on made-up songs. Nothing here starts a worker: the rows
+//! are given to the browser, and the one read asked for is refused by a page still pending.
+use super::*;
+use crate::settings::view_settings::BrowserView;
+use egui_kittest::{Harness, kittest::Queryable};
+use suhina_session::{Session, blank_project};
+use suhina_test_support::{WavFormat, write_wav};
+
+const FIRST: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const SECOND: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+struct Fixture {
+    h: Harness<'static, App>,
+    dir: std::path::PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn fixture(name: &str, view: BrowserView, width: u32) -> Fixture {
+    let dir = std::env::temp_dir().join(format!("suno-rows-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("local.wav");
+    let samples: Vec<f32> = (0..24_000).map(|i| (i as f32 * 0.05).sin() * (i % 6000) as f32 / 6000.).collect();
+    write_wav(&wav, 48_000, 1, WavFormat::Int16, &samples);
+    let mut app = App::new();
+    app.engineer.studio_enabled = true;
+    app.set_session(Session::new(blank_project()), &[]);
+    app.set_file_library(suhina_library::Library::new(Some(dir.clone())));
+    app.settings.browser_open = true;
+    app.settings.browser_width = width;
+    app.settings.preview_autoplay = false;
+    app.settings.view.browser_view = view;
+    app.browser.view = view;
+    app.browser.place = Some(Place::Studio("suno"));
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1280., 860.))
+        .with_step_dt(0.05)
+        .with_max_steps(40)
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    crate::kit::theme::install(&h.ctx);
+    h.run();
+    assert!(h.state().engineer.explorer.awaiting.is_none(), "opening the fixture asks the provider for nothing");
+    let app = h.state_mut();
+    let e = &mut app.engineer.explorer;
+    e.remote.receive(&json!({"ok":true,"songs":[
+        {"id":FIRST,"title":"Night Bus","status":"complete","style":"dub techno","created_at":"2026-12-12",
+         "duration_seconds":204.2,"group_ids":["split-one","split-two"]},
+        {"id":SECOND,"title":"Night Bus","status":"complete","group_ids":[]},
+        {"id":"cccccccc-3","title":"Draft","status":"processing"},
+        {"id":"dddddddd-4","title":"On Disk","status":"complete","path":wav}]}));
+    e.rebuild(&mut app.browser, &app.engineer.studio);
+    h.run();
+    h.state().browser.sync_visuals();
+    h.run();
+    Fixture { h, dir }
+}
+
+fn chosen(h: &Harness<'_, App>) -> Option<String> {
+    let b = &h.state().browser;
+    b.selected.first().and_then(|item| b.studio.songs.get(&item.key).cloned())
+}
+
+#[test]
+fn remote_songs_are_cards_told_apart_in_every_view() {
+    for (view, card) in [(BrowserView::List, false), (BrowserView::Detail, true), (BrowserView::Wave, true)] {
+        let f = fixture(view.title(), view, 420);
+        let first = f.h.get_by_label("Browser Night Bus · aaaaaaaa").rect();
+        let second = f.h.get_by_label("Browser Night Bus · bbbbbbbb").rect();
+        assert!(first.bottom() <= second.top() + 0.1);
+        // A title of its own needs no ID.
+        let local = f.h.get_by_label("Browser On Disk").rect();
+        assert_eq!(first.height() > 30., card, "{view:?}");
+        assert_eq!(first.height(), local.height(), "{view:?}: remote and local songs are the same kind of row");
+    }
+}
+
+#[test]
+fn a_click_selects_and_the_details_open_by_button_double_click_and_enter() {
+    let mut f = fixture("open", BrowserView::Wave, 420);
+    let h = &mut f.h;
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    assert_eq!(chosen(h).as_deref(), Some(FIRST));
+    assert!(h.query_by_label("Close details").is_none(), "a click only selects");
+    h.get_by_label("Show song details").click();
+    h.run();
+    h.get_by_label("Close details");
+    h.get_by_label("View stems");
+    h.get_by_label("View stems 2");
+    h.get_by_label("Close details").click();
+    h.run();
+    assert!(h.query_by_label("Close details").is_none());
+
+    // The keyboard: down to the second song, Enter opens it, Escape closes it.
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert_eq!(chosen(h).as_deref(), Some(SECOND));
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_label("Close details");
+    assert!(h.query_by_label("View stems").is_none(), "no split is known for this one");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().browser.studio.details);
+
+    let at = h.get_by_label("Browser Draft").rect().center();
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert!(h.state().browser.studio.details);
+    assert_eq!(chosen(h).as_deref(), Some("cccccccc-3"));
+    assert!(!h.state().session().unwrap().has_unsaved_changes(), "a remote song never enters the project");
+}
+
+#[test]
+fn stems_are_not_asked_for_while_a_page_is_pending() {
+    let mut f = fixture("stems", BrowserView::Detail, 420);
+    let app = f.h.state_mut();
+    app.engineer.explorer.awaiting = Some(json!({"pending":true}));
+    app.browser.studio.action = Some(("stems", format!("{REMOTE_SONG}{FIRST}")));
+    app.finish_explorer(&Context::default());
+    assert_eq!(app.browser.studio.message, "Wait for the current page");
+    assert_eq!(app.engineer.explorer.remote.songs.len(), 4, "the list stays as it was");
+}
+
+/// Frames until `done`, with the worker's and the reader's threads given their turn.
+fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(h.state()) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(30), "{what}");
+        h.step();
+        std::thread::yield_now();
+    }
+}
+
+/// A fixture whose project has a player, and the renderer that stands for the sound card.
+fn heard(name: &str) -> (Fixture, suhina_engine::Renderer) {
+    let mut f = fixture(name, BrowserView::Wave, 420);
+    let app = f.h.state_mut();
+    let project = blank_project();
+    let pool = suhina_engine::AudioPool::new();
+    let mut renderer = suhina_engine::Renderer::stopped(&project, &pool, 48_000, suhina_session::devices()).unwrap();
+    let session = app.projects.session_mut(None).unwrap();
+    session.attach_player(suhina_session::Player::new(renderer.controller(), None));
+    f.h.run();
+    (f, renderer)
+}
+
+fn sounds(app: &App, renderer: &mut suhina_engine::Renderer) -> bool {
+    let mut block = [0.; 8192];
+    renderer.process(&mut block);
+    let player = app.session().unwrap().player().unwrap();
+    player.preview_monitor().playing() && !player.monitor().running() && block.iter().any(|s| s.abs() > 0.001)
+}
+
+fn status_of(app: &App, id: &str) -> String {
+    let view = &app.browser.studio;
+    let row = view.entries.iter().find(|r| view.songs.get(&r.item.key).is_some_and(|song| song == id)).unwrap();
+    row.context.clone().unwrap()
+}
+
+#[test]
+fn play_gets_a_remote_song_once_and_sounds_through_the_preview_voice() {
+    let (mut f, mut renderer) = heard("listen");
+    let wav = f.dir.join("fetched.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(move |request| {
+        assert_eq!(request, json!({"op":"suno_play","audio_id":FIRST}), "no price, no consent, no format");
+        gate.lock().unwrap().recv().unwrap();
+        Ok(json!({"ok":true,"id":FIRST,"path":wav,"message":"Ready to play."}))
+    });
+    assert!(!h.state().settings.preview_autoplay, "an explicit Play does not need Auto");
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    assert!(h.state().engineer.studio.play_wanted().is_none(), "selecting alone asks for nothing");
+    h.get_by_label("Play song").click();
+    h.step();
+    h.step();
+    assert_eq!(status_of(h.state(), FIRST), "Loading");
+    h.get_by_label("Stop loading");
+    release.send(()).unwrap();
+    until(h, "the fetched song previews", |app| app.browser.previewing.is_some());
+    assert!(sounds(h.state(), &mut renderer));
+    assert_eq!(status_of(h.state(), FIRST), "Ready");
+    assert_eq!(chosen(h).as_deref(), Some(FIRST), "the same song stays selected as its row becomes a file");
+    assert_eq!(h.state().browser.studio.title(&h.state().browser.selected[0]), "Night Bus · aaaaaaaa");
+    assert!(!h.state().session().unwrap().has_unsaved_changes());
+}
+
+#[test]
+fn a_song_already_on_disk_still_plays_from_the_suno_list() {
+    let (mut f, mut renderer) = heard("cached");
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(|_| panic!("a local song asks the provider for nothing"));
+    h.get_by_label("Browser On Disk").click();
+    h.run();
+    h.get_by_label("Preview").click();
+    h.step();
+    until(h, "the local song previews", |app| app.browser.previewing.is_some());
+    assert!(sounds(h.state(), &mut renderer));
+}
+
+#[test]
+fn a_locked_song_says_so_and_offers_its_own_page() {
+    let (mut f, _renderer) = heard("locked");
+    let h = &mut f.h;
+    let link = format!("https://suno.com/song/{FIRST}");
+    let app = h.state_mut();
+    app.engineer.explorer.remote.songs[0]["song_url"] = json!(link);
+    app.engineer
+        .studio
+        .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Locked on Suno. No credit used."})));
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Play song").click();
+    h.step();
+    until(h, "the refusal shows", |app| status_of(app, FIRST) == "Locked");
+    h.run();
+    let app = h.state();
+    let key = format!("{REMOTE_SONG}{FIRST}");
+    assert_eq!(app.browser.studio.notes[&key].why, "Locked on Suno. No credit used.");
+    assert!(app.browser.previewing.is_none() && !app.browser.preview_pending());
+    assert_eq!(status_of(app, SECOND), "Remote", "one refusal says nothing of the other songs");
+    h.get_by_label("Play on Suno").click();
+    h.step();
+    let opened = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|command| matches!(command, egui::OutputCommand::OpenUrl(open) if open.url == link));
+    assert!(opened, "the song's own page opens in the person's browser");
+}
+
+#[test]
+fn choosing_something_else_or_stopping_keeps_a_late_song_silent() {
+    let (mut f, _renderer) = heard("late");
+    let wav = f.dir.join("late.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let h = &mut f.h;
+    h.state_mut().engineer.studio.play_with(move |request| {
+        gate.lock().unwrap().recv().unwrap();
+        if request["audio_id"] == FIRST {
+            return Ok(json!({"ok":true,"path":wav}));
+        }
+        Err("stopped".into())
+    });
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Play song").click();
+    h.step();
+    h.get_by_label("Browser Night Bus · bbbbbbbb").click();
+    h.step();
+    h.step();
+    assert!(h.state().engineer.studio.play_wanted().is_none());
+    // The second waits for the running one: never two workers.
+    h.get_by_label("Play song").click();
+    h.step();
+    assert_eq!(h.state().engineer.studio.play_wanted(), Some(SECOND));
+    release.send(()).unwrap();
+    until(h, "the late song is listed as local", |app| status_of(app, FIRST) == "Ready");
+    assert_eq!(chosen(h).as_deref(), Some(SECOND));
+    assert!(h.state().browser.previewing.is_none() && !h.state().browser.preview_pending());
+    release.send(()).unwrap();
+    until(h, "a lost worker is reported", |app| app.engineer.studio.play_wanted().is_none());
+    h.step();
+    let key = format!("{REMOTE_SONG}{SECOND}");
+    assert!(h.state().browser.studio.notes[&key].why.contains("Try again"));
+    assert_eq!(status_of(h.state(), SECOND), "Remote", "it can be asked for again");
+}
+
+/// Pictures for a person to look at: `SUNO_ROWS_SHOTS=<folder> cargo test … -- --ignored`.
+#[test]
+#[ignore = "writes pictures for a visual check"]
+fn pictures_of_every_view() {
+    let Some(out) = std::env::var_os("SUNO_ROWS_SHOTS").map(std::path::PathBuf::from) else { return };
+    for (view, width) in [
+        (BrowserView::List, 420),
+        (BrowserView::Detail, 420),
+        (BrowserView::Wave, 420),
+        (BrowserView::Wave, 224),
+        (BrowserView::Image, 420),
+    ] {
+        let mut f = fixture("shots", view, width);
+        f.h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+        f.h.run();
+        f.h.render().unwrap().save(out.join(format!("{}-{width}.png", view.title()))).unwrap();
+        f.h.get_by_label("Show song details").click();
+        f.h.run();
+        f.h.render().unwrap().save(out.join(format!("{}-{width}-details.png", view.title()))).unwrap();
+    }
+}

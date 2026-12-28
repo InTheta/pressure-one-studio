@@ -5,11 +5,13 @@
 use super::*;
 use crate::App;
 mod splice;
+pub(in crate::app::pressure) use splice::Checklist;
 
 #[derive(Default)]
 pub(in crate::app::pressure::studio) struct Library {
     splice_root: std::sync::OnceLock<Option<PathBuf>>,
     splice: Option<splice::Folder>,
+    panel: Option<splice::Panel>,
     query: String,
     kind: String,
     source: String,
@@ -278,7 +280,8 @@ impl Studio {
                     let (take, files) = matches[index];
                     let source = files.first().and_then(|f| f.metadata["source"].as_str()).unwrap_or("Preview");
                     let kind = if take.full_mix { "Track".into() } else { format!("{} stems", files.len()) };
-                    let title = take.name.strip_prefix("Full mix / ").unwrap_or(&take.name);
+                    let name = take.label(files);
+                    let title = name.strip_prefix("Full mix / ").unwrap_or(name);
                     let label = format!("{source} · {kind}   {title}");
                     let r = choice(ui, &label, self.active == *take).on_hover_text(&label);
                     show_focus(ui, &r);

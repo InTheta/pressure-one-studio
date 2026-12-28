@@ -3,7 +3,7 @@ description: Measurements, states and tokens of every UI component, from the min
 read_when: widget sizes, marker row, clip slot states, value field, slider, knob, toggle, meter, track header levels, device panel, plug-in Configure dialog, piano roll layout, audition button, velocity lane top edge, ghost menu, ghost notes look, Scale menu, scale rows, key column mark, folded rows
 type: spec
 status: draft
-last_verified: 2026-12-26
+last_verified: 2026-12-27
 covers:
   - crates/ui/src/kit/theme.rs
   - crates/ui/src/session/session_view.rs
@@ -607,6 +607,7 @@ top. Files dropped anywhere on it open as on the rest of the window.
 | Header | 20 px, `control.background`, 6 px padding: on switch, name, and what it is on the right in 9 px `text.hint` (Suhina, CLAP, VST3, VST2, or "Not supported (<format>)" for a device of another DAW). A right-click anywhere on the panel opens its menu: **Remove device** (`device.remove`); the panel's hover says so. A click on the panel selects the device: a 1 px `selection` outline (yellow; one at a time), and the Delete key takes the selected one off the track |
 | On switch | An 11 × 11 power symbol (a ring open at the top and a stroke down into it, 1.4 px); on: in `text.primary`, or the theme's `background-color` for `button#control-device-on[checked]`; off: in `text.hint`, or the theme's `border-color` for it, name `text.hint`. A click bypasses the device or enables it again (`device.setEnabled`): a bypassed **effect** passes the sound through untouched, and a bypassed **instrument**'s notes play the track's plain tones (as on a track without an instrument); either way its settings are kept. The switch's hover and label say which way a click goes: "Bypass <name>" / "Enable <name>" |
 | Parameters | The compact panel, at most 168 px high under the header ([sdk-custom-ui.md](../spec/sdk-custom-ui.md) › Compact and expanded panels): a layout's canvas, or the generated list, 260 px wide, one 24 px row a parameter in its order (its name on the left, the stock `.sd` control, the value with its unit on the right), scrolling past 168 px. Built-in effects, instruments and MIDI effects, `.sd` devices and running plug-ins all have one; a change is `device.setParam` |
+| Bowed-string panels | Violin, Viola, Cello and Double Bass use a compact 408 × 140 canvas and an expanded 428 × 204 canvas, each binding all 15 parameters and drawing the green Expression value graph; both canvases share the layout across the four instruments |
 | Expand | On a device with an expanded panel, a 12 px button left of what it is, two corners pointing out in `text.hint` (`text.primary` hovered or open): "Expand <name>". It opens the expanded panel over the main area: a 26 px title row in `control.background` with the name in 11 px and a 24 × 20 px close button ("Close expanded panel"), the canvas centred under it on `panel.background`, scrolling when the area is smaller. A canvas marked `strip` opens instead as a strip at the bottom of the main area, over the device row, its canvas stretched to it on each axis; its header is the strip's resize handle (drag up or down, 80 points to the whole area, or 238 for a strip with a display such as the EQ's, `ResizeVertical` cursor, a double click fits it to its canvas), and a dialog opened over it stays on top. Escape (once a menu open in it is closed and a value typed into is let go), the close button or a second click closes it |
 | Plug-in | A 16 px row with where it stands, 10 px: the plug-in's name and vendor (and its latency in frames) in `text.secondary` while it runs; "Loading …", "Not running" (the project is not playing) or "Not installed; kept with its settings" in `text.hint`; "Crashed: …" or "Could not start: …" in `recording`. Under it a 96 × 18 px button, `control.background` (hover `control.hoverBackground`), 1 px `border.strong` border, 10 px `text.primary`: "Open editor" or "Close editor" while it runs, "Restart" after a crash; none otherwise. It runs `device.openEditor`, `device.closeEditor` or `device.restart`. While the plug-in has listed parameters, a **Configure** word in its header, left of **Sidechain**, opens the plug-in's parameter manager over the main area, in the plug-in manager's style: a library sidebar, a searchable table of parameters with a check box, name, group, value, **Slider**/**Knob** control and shown/hidden state (its heading check box shows or hides every filtered row at once), a detail panel for the one picked last, **Show all** and **Done**; its title row drags it about the window ([plugin hosting](../spec/plugin-hosting.md) › Choosing the parameters a panel shows). With Settings › Plug-ins › Editors › Device view, an open editor sits under the button, 6 px in: in a row the device is as wide as the editor plus 12 px (at least 220 px) and the detail area at least as tall as the tallest open editor; stacked, the device is as tall as the editor needs; what does not fit is cut off at the panel's edge |
 | No parameters | Another DAW's device: "Kept so the chain keeps its shape"; a built-in effect or instrument without parameters: "No parameters" (10 px `text.hint`) |
@@ -646,7 +647,7 @@ until none is loading or it is sent to the background; a project opened next sho
 
 ## Splash
 
-Shown while Suhina starts (`crates/ui/src/app/splash.rs`), drawn inside the main window over its
+Shown while Pressure One starts (`crates/ui/src/app/splash.rs`), drawn inside the main window over its
 first frames rather than in a window of its own: a second window would need its own GL or wgpu
 context, the slowest part of starting, and one window that shrinks and grows would fight the
 main window's remembered size and position (and Wayland lets a program neither place nor
@@ -658,11 +659,10 @@ splash that went after them was never seen.
 
 | Part | Spec |
 |---|---|
-| Behind | The whole window `window.background`; clicks there do nothing until it has gone |
-| Panel | 300 × 200 px (smaller in a smaller window), centred, `panel.background`, 1 px `border.strong` border |
-| Logo | The Suhina logo (`assets/brand/suhina-logo.svg`) 200 px wide (24 px clear of the panel's sides in a narrower one), its centre 12 px above the middle; the name in `text.primary`, the wave in its own `#FFD97D`. The app fills the file's paths itself (`crates/ui/src/kit/logo.rs`, tiny-skia) at the screen's pixel density; if that fails, "Suhina" in 13 px `text.primary` instead |
-| Version | "Version x.y.z" (the app's `CARGO_PKG_VERSION`), 10 px mono `text.secondary`, under the logo |
-| Status | "Starting", 10 px `text.hint`, centred at the bottom |
+| Background | Paper or dark teal to follow the active theme. The overlay consumes clicks. |
+| Mark | Five peach bars on a teal square from the Pressure One website, scaled with the window |
+| Type | Pressure One and “Make music with your agent.” in Manrope 800, followed by the package version |
+| EQ | The website’s idle curves respond to pointer movement below the wordmark. With motion off they stay still. No audio device is opened by the splash. |
 | Going | Fades out in 120 ms once the start-up work has run, it has been shown for 1 s, and 0.3 s have passed since the first frame after that work (where the window comes on screen only once the work is done, it is still seen there); at once with animations off |
 
 ## Clip properties
@@ -912,7 +912,7 @@ Arrangement › Track sizes has Tiny, Compact, Small, Medium and Large defaults,
 tracks and returns. Each size has a tuning slider; Advanced offers directly editable pixel fields.
 Neighbouring sizes bound each slider, preserving strict order. The same presets are available
 through Resize all in the header corner beside the returns toggle and waveform zoom. Below
-210 px header width the returns toggle moves to the middle line to avoid overlap. Value-field
+260 px header width the returns toggle is a square "R" button on the same line. Value-field
 keyboard focus uses a neutral `text.secondary` outline. Ctrl/Cmd+wheel adjusts a value field;
 Alt+wheel remains available to zoom track heights.
 

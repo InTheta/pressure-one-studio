@@ -24,8 +24,11 @@ pub(super) struct Task {
 pub(super) struct Receipt {
     target: Target,
     thread: usize,
+    request: String,
     title: String,
     detail: String,
+    /// Folded until asked for. Any other outcome opens on its own.
+    verified: bool,
 }
 
 impl Workspace {
@@ -47,7 +50,9 @@ impl Workspace {
             self.receipts.push_back(Receipt {
                 target,
                 thread: 0,
-                title: "Claude Code · Failed · Demo mix".into(),
+                request: "demo-mix".into(),
+                title: "Claude Code · Failed".into(),
+                verified: false,
                 detail: "Connection interrupted before verification. Check Bass in the mixer before trying again."
                     .into(),
             });
@@ -87,8 +92,16 @@ impl Task {
         Receipt {
             target: self.target,
             thread: self.thread,
-            title: format!("{} · {} · Tab {} · {}", self.provider, status, self.target.0, self.request),
-            detail: format!("Requested: {}\n{detail}", self.settings),
+            request: self.request.clone(),
+            title: format!("{} · {status}", self.provider),
+            detail: format!(
+                "Requested: {}\n{}\nTab {} · Task {}",
+                self.settings,
+                detail.trim_end(),
+                self.target.0,
+                self.request
+            ),
+            verified: status == "Verified",
         }
     }
 }
@@ -167,8 +180,6 @@ impl Workspace {
         {
             return Err("Check the active project and agent connection.".into());
         }
-        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
-        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
         let random_id = || {
             let mut bytes = [0; 16];
             getrandom::fill(&mut bytes).map_err(|_| "Could not create a private task ID")?;
@@ -176,18 +187,7 @@ impl Workspace {
         };
         let key = random_id()?;
         let request = random_id()?;
-        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
-            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
-        let settings = if let Some(options) = &self.cli_options {
-            let model = options.model(provider)?;
-            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
-            payload["cli_options"] = json!({"model":model,"effort":effort});
-            format!("{} · {effort}", model_label(Some(model)))
-        } else if provider == "OpenRouter" {
-            format!("{ROUTER_DEFAULT} · default reasoning")
-        } else {
-            "CLI default · default reasoning".into()
-        };
+        let (payload, settings) = self.payload(s, target, provider, (&key, &request))?;
         let (send_result, result) = channel();
         let (cancel, cancelled) = channel();
         let (updates, progress) = sync_channel(8);
@@ -214,6 +214,38 @@ impl Workspace {
         });
         self.notice.clear();
         Ok(())
+    }
+
+    /// What the worker is sent, and the settings the receipt repeats. A focus that no longer
+    /// names what the user picked fails here, before anything is sent.
+    pub(super) fn payload(
+        &self,
+        s: &mut Session,
+        target: Target,
+        provider: &str,
+        (key, request): (&str, &str),
+    ) -> Result<(Value, String), String> {
+        let tab = target.0;
+        let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
+        let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
+        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
+            "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
+        let mut settings = if let Some(options) = &self.cli_options {
+            let model = options.model(provider)?;
+            let effort = EFFORTS.get(options.effort).ok_or("Unknown reasoning effort")?;
+            payload["cli_options"] = json!({"model":model,"effort":effort});
+            format!("{} · {effort}", model_label(Some(model)))
+        } else if provider == "OpenRouter" {
+            format!("{ROUTER_DEFAULT} · default reasoning")
+        } else {
+            "CLI default · default reasoning".into()
+        };
+        if let Some(focus) = &self.focus {
+            let label = focus.describe(s.project()).ok_or("The focus changed. Pick it again.")?;
+            payload["focus"] = focus.payload(&label);
+            settings.push_str(&format!(" · Focus {label}"));
+        }
+        Ok((payload, settings))
     }
 
     fn cancel_task(&mut self) {
@@ -259,9 +291,7 @@ impl Workspace {
     pub(super) fn task_button(&mut self, ui: &mut Ui) {
         if let Some(task) = &self.task {
             ui.label(format!("{} · Tab {}", task.phase, task.target.0));
-            let cancel = button_if(ui, "Cancel task", task.cancel.is_some());
-            show_focus(ui, &cancel);
-            if cancel.clicked() {
+            if Action::Cancel.draw(ui, task.cancel.is_some()).clicked() {
                 self.cancel_task();
             }
         }
@@ -271,20 +301,34 @@ impl Workspace {
         if let Some(task) = &self.task
             && Some(task.target) == target
         {
-            ui.strong(format!("{} · {}", task.provider, task.request));
-            ui.horizontal_wrapped(|ui| self.task_button(ui));
+            let (provider, tip) = (task.provider.clone(), format!("{} · Task {}", task.settings, task.request));
+            ui.spacing_mut().interact_size.y = composer::ICON_ROW;
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(provider).on_hover_text(tip);
+                self.task_button(ui);
+            });
         }
         // An external client works on the whole project, so its view shows every thread.
         let thread = if self.external { None } else { Some(self.threads.active(target)) };
         let shown = |r: &&Receipt| Some(r.target) == target && thread.is_none_or(|t| t == r.thread);
         if self.receipts.iter().any(|r| shown(&r)) {
+            ui.add_space(6.);
             ui.strong("Task history");
-            ui.small("Undo in the transport reverses the latest edit, including any manual changes.");
+            ui.small("Undo reverses the latest edit, including manual changes.");
             egui::ScrollArea::vertical().id_salt(("live-log", target, thread)).show(ui, |ui| {
                 for receipt in self.receipts.iter().filter(shown) {
-                    ui.strong(&receipt.title);
-                    ui.label(&receipt.detail);
-                    ui.separator();
+                    ui.push_id(&receipt.request, |ui| {
+                        let key = ui.scope_id().with("open");
+                        let open = ui.data(|d| d.get_temp(key)).unwrap_or(!receipt.verified);
+                        let row = crate::kit::controls::disclosure(ui, &receipt.title, open);
+                        show_focus(ui, &row);
+                        if row.clicked() {
+                            ui.data_mut(|d| d.insert_temp(key, !open));
+                        }
+                        if open {
+                            ui.label(&receipt.detail);
+                        }
+                    });
                 }
             });
         }
@@ -319,128 +363,5 @@ impl Engineer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    const TARGET: Target = (7, 100);
-    struct Fixture {
-        engineer: Engineer,
-        cancel: Receiver<()>,
-        result: Sender<Result<Value, String>>,
-        progress: Sender<String>,
-    }
-    fn fixture() -> Fixture {
-        let mut engineer = Engineer::default();
-        let (cancel, marker) = channel();
-        let (send, result) = channel();
-        let (updates, progress) = channel();
-        let w = &mut engineer.workspace;
-        w.current = Some(TARGET);
-        w.target = Some(TARGET);
-        w.grant = Some(("test-key".into(), Instant::now()));
-        w.task = Some(Task {
-            target: TARGET,
-            thread: 0,
-            request: "public-id".into(),
-            provider: "Codex".into(),
-            settings: "CLI default · low".into(),
-            connection: None,
-            cancel: Some(cancel),
-            progress,
-            phase: "Connecting".into(),
-            result,
-        });
-        Fixture { engineer, cancel: marker, result: send, progress: updates }
-    }
-
-    fn verified() -> Value {
-        json!({"project":7,"provider":"Codex","request_id":"public-id","ok":true,"status":"complete",
-            "message":"One edit", "actions":"Bass -3 dB to -4 dB", "receipts":[{"outcome":"verified"}]})
-    }
-
-    #[test]
-    fn switches_close_and_access_revocation_cancel_only_the_granted_connection() {
-        for (active, enabled) in [(Some((8, 100)), true), (Some((7, 101)), true), (None, true), (Some(TARGET), false)] {
-            let mut f = fixture();
-            assert!(f.engineer.consume_task("test-key", Some(TARGET), 81));
-            f.engineer.check_task_target(active, enabled);
-            assert!(f.cancel.try_recv().is_ok());
-            assert_eq!(f.engineer.take_task_disconnect(), Some(81));
-            f.engineer.check_task_target(active, enabled);
-            assert_eq!(f.engineer.take_task_disconnect(), None);
-            assert!(!f.engineer.consume_task("test-key", Some(TARGET), 82));
-        }
-    }
-
-    #[test]
-    fn cancel_button_revokes_unclaimed_grant_and_retains_original_project_receipt() {
-        let f = fixture();
-        f.progress.send("Editing".into()).unwrap();
-        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(520., 260.)).build_ui_state(
-            |ui, f: &mut Fixture| {
-                f.engineer.receive_task(ui);
-                let w = &mut f.engineer.workspace;
-                w.task_panel(ui, w.current);
-            },
-            f,
-        );
-        h.run();
-        h.get_by_label("Editing · Tab 7");
-        h.get_by_label("Cancel task").click();
-        h.run();
-        assert!(h.state().cancel.try_recv().is_ok());
-        assert!(h.state().engineer.workspace.grant.is_none());
-        h.state().result.send(Ok(verified())).unwrap();
-        h.run();
-        h.get_by_label("Codex · Partial · check changes · Tab 7 · public-id");
-        h.state_mut().engineer.check_task_target(Some((7, 101)), true);
-        h.run();
-        assert!(h.query_by_label("Task history").is_none());
-        h.state_mut().engineer.check_task_target(Some(TARGET), true);
-        h.run();
-        h.get_by_label("Task history");
-    }
-
-    #[test]
-    fn partial_or_mismatched_results_cannot_claim_verified_completion() {
-        let mut f = fixture();
-        f.engineer.reset_capture(Some((Some(7), 42)));
-        let task = f.engineer.workspace.task.as_ref().unwrap();
-        let mut v = verified();
-        assert!(task.receipt(Ok(v.clone())).title.contains("Verified"));
-        assert!(task.receipt(Ok(v.clone())).detail.contains("CLI default · low"));
-        v["receipts"][0]["outcome"] = json!("uncertain");
-        assert!(task.receipt(Ok(v.clone())).title.contains("Partial"));
-        for key in ["request_id", "provider", "project"] {
-            let mut wrong = verified();
-            wrong[key] = json!("unrelated");
-            let receipt = task.receipt(Ok(wrong));
-            assert!(!receipt.detail.contains("Bass"));
-            assert!(receipt.title.contains("Unverified"));
-        }
-    }
-
-    #[test]
-    fn receipts_stay_with_the_thread_that_started_the_task() {
-        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(520., 260.)).build_ui_state(
-            |ui, f: &mut Fixture| {
-                f.engineer.receive_task(ui);
-                let w = &mut f.engineer.workspace;
-                w.task_panel(ui, w.current);
-            },
-            fixture(),
-        );
-        h.state_mut().engineer.new_thread();
-        h.state().result.send(Ok(verified())).unwrap();
-        h.run();
-        assert!(h.query_by_label("Task history").is_none());
-        h.state_mut().engineer.workspace.external = true;
-        h.run();
-        h.get_by_label("Task history");
-        h.state_mut().engineer.workspace.external = false;
-        h.state_mut().engineer.open_thread(0);
-        h.run();
-        h.get_by_label("Task history");
-    }
-}
+#[path = "tasks_tests.rs"]
+mod tests;

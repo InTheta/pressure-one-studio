@@ -348,6 +348,31 @@ impl App {
             self.map_window.drag = None;
             return;
         }
+        // A floating plug-in can cover a folder, tag, or lane. Never dispatch behind it.
+        if suhina_plugins::over_break_lab() {
+            let files = drag_out_files(&items);
+            self.browser.drop_folder = None;
+            self.browser.drag = None;
+            self.map_window.drag = None;
+            self.view.drop = None;
+            self.arrangement.drop = None;
+            if !released && files.len() == items.len() && !files.is_empty() {
+                self.drag_out = Some(files);
+            } else {
+                self.status = Status::Hint("Drag an audio file into the plug-in while holding the mouse button".into());
+            }
+            return;
+        }
+        if self.create_audio_drop(ui, pointer, &items, released) {
+            if released {
+                self.browser.drag = None;
+                self.map_window.drag = None;
+                self.browser.drop_folder = None;
+                self.view.drop = None;
+                self.arrangement.drop = None;
+            }
+            return;
+        }
         if released {
             let kinds: Vec<String> = items.iter().map(|i| format!("{:?}", i.kind)).collect();
             suhina_plugins::trace!(
@@ -690,11 +715,34 @@ impl App {
         }
     }
 
+    fn create_audio_drop(&mut self, ui: &Ui, pointer: Option<Pos2>, items: &[BrowserItem], released: bool) -> bool {
+        if !self.engineer.creating() || self.dialog_holds_actions() || self.settings_open {
+            return false;
+        }
+        let Some(pos) = pointer.filter(|p| self.engineer.studio.upload_contains(ui, *p)) else { return false };
+        let files = drag_out_files(items);
+        if released {
+            if items.len() == 1 {
+                self.engineer.studio.stage_upload(&files);
+            } else {
+                self.engineer.studio.stage_upload(&[]);
+            }
+        } else {
+            let one = files.len() == 1 && items.len() == 1;
+            drag_pill(ui, pos, if one { "Review audio for Suno" } else { "Drop one local WAV or MP3" }, one);
+        }
+        true
+    }
+
     /// Samples and MIDI files from the system over the window: the label beside the pointer while
     /// they hover, and the drop where the views say. Without a pointer position (an OS drag on a
     /// platform that does not report one) they go where Enter puts them.
     pub(super) fn system_drag(&mut self, ui: &Ui, items: Vec<BrowserItem>, dropped: bool) {
         let pointer = self.drag_pointer(ui.ctx());
+        if self.create_audio_drop(ui, pointer, &items, dropped) {
+            self.system_separate = None;
+            return;
+        }
         let target = self.drop_target(&items, pointer);
         let separate = ui.input(|i| i.modifiers.command) != self.settings.drop_separate;
         if !dropped {

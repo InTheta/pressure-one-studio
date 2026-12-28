@@ -36,6 +36,28 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         policy: Policy::PREVIEW,
     },
     CommandSpec {
+        id: "preview.sliceOn",
+        label: "Audition a BreakLab waveform slice independently of the MIDI keys",
+        params: &[
+            TRACK,
+            DEVICE,
+            param("slice", ParamType::Integer, "zero-based slice index"),
+            param("token", ParamType::Integer, "positive audition identifier for preview.sliceOff"),
+            optional("velocity", ParamType::Number, "how hard, 1 to 127 (default 100)"),
+        ],
+        kind: CommandKind::TRANSPORT,
+        run: crate::preview::slice_on,
+        policy: Policy::DEFAULT,
+    },
+    CommandSpec {
+        id: "preview.sliceOff",
+        label: "Release the matching waveform audition",
+        params: &[TRACK, param("token", ParamType::Integer, "the identifier passed to preview.sliceOn")],
+        kind: CommandKind::TRANSPORT,
+        run: crate::preview::slice_off,
+        policy: Policy::DEFAULT,
+    },
+    CommandSpec {
         id: "preview.noteOn",
         label: "Play a note, or a chord, through a track's instrument and hold it until preview.noteOff, as the piano roll's key column does",
         params: &[

@@ -1185,11 +1185,10 @@ fn the_device_tokens_reach_the_panels_from_the_root_and_from_one_device() {
     assert_eq!(count(&expanded, display), count(&compact, display), "and none of the default");
 }
 
-/// A strip without a display (Multiband's) is not held at the EQ's readable height: it opens as
-/// tall as its canvas fits and its header drags it lower, so its stretched canvas is not
-/// distorted (#1745).
+/// Multiband's strip dragged down stops while its crossover display is as tall as it was drawn,
+/// so it can still be read and dragged on (#1772).
 #[test]
-fn a_strip_without_a_display_drags_lower_than_the_eqs_least() {
+fn multibands_strip_keeps_its_display_readable() {
     let mut project = project();
     let params = suhina_device_registry::info("multiband")
         .map(|info| info.params.iter().map(|p| DeviceParam::new(&*p.id, p.default)).collect())
@@ -1221,5 +1220,129 @@ fn a_strip_without_a_display_drags_lower_than_the_eqs_least() {
     harness.drop_at(header + vec2(0.0, 240.0));
     harness.run();
     let after = harness.get_by_label("Close expanded panel").rect();
-    assert!(after.top() - opened.top() > 100.0, "dragged down from {opened:?} to {after:?}");
+    assert!(after.top() > opened.top(), "the header still drags: {opened:?} to {after:?}");
+    let display =
+        harness.get_all_by_label("Low crossover").map(|handle| handle.rect().height()).fold(0.0_f32, f32::max);
+    assert!(display >= 159.0, "the display stays readable: {display} points tall");
+}
+
+/// The LFO panel's graph moves while the real engine renders and the window shows it.
+#[test]
+fn the_lfo_graph_moves_in_the_window_while_the_engine_plays() {
+    let mut project = demo_project();
+    project.channels[0].devices = vec![device("Subtractive"), device("LFO")];
+    let mut renderer =
+        suhina_engine::Renderer::stopped(&project, &suhina_engine::AudioPool::new(), 48_000, suhina_session::devices())
+            .unwrap();
+    let monitor = renderer.meter_monitor().clone();
+    let mut session = Session::new(project);
+    session.attach_player(suhina_session::Player::new(renderer.controller(), None));
+    let mut app = App::new();
+    app.set_browser_open(false);
+    app.set_session(session, &[]);
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1900.0, 900.0))
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(60)
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    theme::install(&harness.ctx);
+    harness.run();
+    harness.get_by_label("Track Drums").click();
+    harness.run();
+    // The Subtractive panel has an LFO scope of its own; the LFO device's graph is the larger one.
+    let scope = harness
+        .query_all_by_label("LFO waveform")
+        .map(|node| node.rect())
+        .max_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+        .expect("the LFO device's panel is shown");
+    assert!(scope.width() > 100.0 && scope.height() > 60.0, "the LFO graph is drawn: {scope:?}");
+    harness.get_by_label("Play").click();
+    harness.run_steps(2);
+    let trace = |harness: &Harness<'static, App>, scope: egui::Rect| -> Vec<egui::Pos2> {
+        let mut points = Vec::new();
+        fn walk(shape: &egui::Shape, scope: egui::Rect, points: &mut Vec<egui::Pos2>) {
+            match shape {
+                egui::Shape::Path(path)
+                    if path.points.len() > 4 && path.points.iter().all(|p| scope.expand(2.0).contains(*p)) =>
+                {
+                    points.extend_from_slice(&path.points);
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, scope, points)),
+                _ => {}
+            }
+        }
+        for clipped in &harness.output().shapes {
+            walk(&clipped.shape, scope, &mut points);
+        }
+        points
+    };
+    let mut block = vec![0.0f32; 480 * 2];
+    let mut traces = Vec::new();
+    for _ in 0..4 {
+        for _ in 0..40 {
+            renderer.process(&mut block);
+        }
+        let readouts = monitor.readouts(TrackId(1), &[1]).expect("the engine published the LFO's readouts");
+        assert_eq!(readouts[6], 1.0, "the LFO reports playing");
+        harness.step();
+        traces.push(trace(&harness, scope));
+    }
+    assert!(traces.iter().all(|trace| trace.len() > 8), "the graph is drawn every frame");
+    assert!(traces.windows(2).any(|w| w[0] != w[1]), "the graph moves while the engine plays");
+    // The expanded panel's graph has live readouts too. The playing panel keeps asking for
+    // frames, so step rather than run to settle.
+    harness.get_by_label("Expand LFO").click();
+    harness.run_steps(4);
+    let expanded = harness
+        .query_all_by_label("LFO waveform")
+        .map(|node| node.rect())
+        .max_by(|a, b| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+        .expect("the expanded LFO graph is drawn");
+    assert!(expanded.width() > 200.0 && expanded.height() > 100.0, "the expanded graph: {expanded:?}");
+    let mut expanded_traces = Vec::new();
+    for _ in 0..3 {
+        for _ in 0..40 {
+            renderer.process(&mut block);
+        }
+        harness.step();
+        expanded_traces.push(trace(&harness, expanded));
+    }
+    assert!(expanded_traces.windows(2).any(|w| w[0] != w[1]), "the expanded graph moves while the engine plays");
+}
+
+#[test]
+fn multiband_detector_and_target_buttons_edit_the_selected_band_in_both_views() {
+    let mut project = project();
+    let params = suhina_device_registry::info("multiband")
+        .map(|info| info.params.iter().map(|p| DeviceParam::new(&*p.id, p.default)).collect())
+        .unwrap_or_default();
+    project.channels[0].devices = vec![Device {
+        name: "Multiband".into(),
+        kind: DeviceKind::Builtin("multiband".into()),
+        params,
+        ..device("Multiband")
+    }];
+    let mut harness = arrangement();
+    harness.state_mut().set_session(Session::new(project), &[]);
+    harness.run();
+    open_clip(&mut harness, CLIP);
+    harness.get_by_label("Show Devices").click();
+    harness.run();
+    for (label, id, value) in [
+        ("Mid detector: Full", "midKey", 1.0),
+        ("Mid gain target: Side", "midTarget", 2.0),
+        ("Mid detector: Low", "midKey", 2.0),
+        ("Mid gain target: Mid", "midTarget", 1.0),
+    ] {
+        if label == "Mid detector: Low" {
+            harness.get_by_label("Expand Multiband").click();
+            harness.run();
+        }
+        harness.get_by_label(label).click();
+        harness.run();
+        let current = project_now(&harness);
+        let params = &current.channels[0].devices[0].params;
+        assert_eq!(params.iter().find(|p| p.id == id).map(|p| p.value), Some(value), "{label}");
+    }
 }

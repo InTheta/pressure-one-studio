@@ -418,3 +418,38 @@ fn a_key_switched_off_keeps_its_source_and_switches_back_on() {
     assert!(bad.is_err());
     assert!(session.project().validate().is_ok());
 }
+
+#[test]
+fn multiband_accepts_one_external_key_and_separate_detector_choices() {
+    let mut session = crate::support::toned(project());
+    run(&mut session, "device.add", json!({"track":"Lead","id":"multiband"})).unwrap();
+    run(&mut session, "device.setKey", json!({"track":"Lead","device":0,"source":"Bass"})).unwrap();
+    for (param, value) in [("lowKey", 0), ("midKey", 2), ("highKey", 1)] {
+        run(&mut session, "device.setParam", json!({"track":"Lead","device":0,"param":param,"value":value})).unwrap();
+    }
+    assert_eq!(keys(&session, 2)[0].source.channel(), ChannelId(1));
+    assert!(run(&mut session, "device.setKey", json!({"track":"Lead","device":0,"source":"Group"})).is_err());
+    run(&mut session, "device.setKey", json!({"track":"Lead","device":0,"source":"none"})).unwrap();
+    assert!(keys(&session, 2).is_empty());
+}
+
+#[test]
+fn multiband_key_controls_rendered_dynamics_without_leaking_into_the_mix() {
+    let mut session = crate::support::toned(project());
+    run(&mut session, "device.add", json!({"track":"Bass","id":"multiband"})).unwrap();
+    for (param, value) in [("midAboveThreshold", -55.0), ("midAboveSlope", 0.0)] {
+        run(&mut session, "device.setParam", json!({"track":"Bass","device":0,"param":param,"value":value})).unwrap();
+    }
+    let render = |s: &Session, frames| {
+        suhina_engine::render_offline(s.project(), 48000, frames, suhina_session::devices()).unwrap()
+    };
+    let normal = render(&session, 512);
+    // Lead is silent. Its external key releases compression on the audible Bass.
+    run(&mut session, "device.setKey", json!({"track":"Bass","device":0,"source":"Lead"})).unwrap();
+    let keyed = render(&session, 512);
+    let energy = |samples: &[f32]| samples.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
+    assert!(energy(&keyed) > 2.0 * energy(&normal));
+    assert!(keyed == render(&session, 333));
+    run(&mut session, "device.setKeyEnabled", json!({"track":"Bass","device":0,"enabled":false})).unwrap();
+    assert!(normal == render(&session, 512));
+}

@@ -21,7 +21,7 @@ licence.
   and the research posted on it (public papers, the models' own repositories and licence
   statements). No other program was observed for it.
 - **Status:** frequency splitting, model management and time-domain ONNX inference are implemented.
-  The background queue and clip context menu are planned.
+  The desktop editor runs one background job at a time from the audio clip menu.
 
 ## Offline frequency split (implemented)
 
@@ -31,7 +31,7 @@ with 250 Hz and 2500 Hz crossovers, 16384-frame Hann windows and an 8192-frame h
 This synchronous session command splits the complete source so the three clips can keep
 the original offset, loop, warp settings, fades and arrangement timing. It creates Low, Mid
 and High audio tracks after the source track and returns their `tracks` and `clips` ids.
-It disables only the selected clip unless `mute_source` is false. One undo restores the
+It disables only the selected clip unless `muteSource` is false. One undo restores the
 previous arrangement. Float WAV files in `Separated` beside the project (in temporary
 storage for an unsaved project) remain available for redo. Collect temporary files with
 the project to keep them permanently. No weights or network access are involved.
@@ -43,10 +43,28 @@ else (`.stem.mp4`, [`stems-format.md`](stems-format.md)), and nothing here is ca
 
 ## Models and their licences (implemented)
 
-No widely used separation model is published under terms that allow both its code and its weights
-to be shipped with a GPL-3.0 program: the weights are either for research only, under a
-non-commercial licence, or of unstated licence, and most are trained on a corpus that is itself
-non-commercial (#146 › The licence question). Therefore:
+### HTDemucs four-stem quick start
+
+1. Download [htdemucs_fp16weights.onnx from the pinned StemSplitio export](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx).
+   Keep the original filename. The model is 165,612,636 bytes. Review the publisher's terms first.
+2. In **Options → Separation models…**, choose **Browse…**, select the file and click **Install model**.
+   The app checks the byte count and SHA-256 against the [built-in manifest](../../crates/separation/src/htdemucs-4.json)
+   before copying. A different export needs its own accurate manifest.
+3. Stop playback and recording, right-click one arrangement audio clip and choose **Separate stems…**.
+   Check the selected model and whether the original clip should be muted. Run the split to create
+   **Drums**, **Bass**, **Other** and **Vocals** in that order. Undo removes the edit in one step.
+
+The [Demucs project](https://github.com/adefossez/demucs) publishes its own checkpoints.
+This preset takes the single-file ONNX conversion, not a Python checkpoint or a safetensors file.
+The [export card](https://huggingface.co/StemSplitio/htdemucs-onnx) lists MIT terms.
+Model terms and training data terms are separate considerations. No weights ship in the installer.
+
+The Rust CPU backend was exercised with synthetic input. A full window is 7.8 seconds at 44.1 kHz.
+Silent windows return exact silence. For this particular graph, a sparse impulse produced very large
+values in both tract and ONNX Runtime. The backend aborts when a stem peak exceeds both full scale
+and four times the input peak. This check does not limit normal output or certify separation quality.
+
+### Other models
 
 - Suhina ships no weights and downloads none. A user adds a model from a file they have
   (`separation.addModel`); it is kept in `<settings>/models/<id>/`.
@@ -129,12 +147,12 @@ nothing usable.
   or `[1, stems × channels, window]`. Installation checks metadata and files. Graph loading can
   still fail when separation starts. Spectrogram masking is unsupported.
 
-### Progress and cancel (implemented in the crate; the job is planned)
+### Progress and cancellation
 
 Progress is windows done out of windows in total, over every pass, starting at 0. Cancel is
 checked before every window; a cancelled run keeps nothing, since resuming would mean keeping the
-sums (about the size of the stems). The job that runs it (one at a time, on a pool of half the
-cores, a model kept loaded between jobs) belongs to the session (planned).
+sums (about the size of the stems). The editor starts a worker for the selected clip and checks the session identity and source before
+applying the result. Cancellation takes effect between windows, not during a single inference.
 
 ### Limits (implemented)
 
@@ -151,20 +169,19 @@ cores, a model kept loaded between jobs) belongs to the session (planned).
 - `separation.models` returns a `models` array with the built-in `band-splitter` first, then
   installed models by id. Entries give id, name, stems, license, installed and usable flags,
   and a reason when unavailable.
-- `separation.addModel { path }` installs a local manifest and its listed files.
+- `separation.addModel { path }` installs the pinned HTDemucs graph directly or a local manifest and its listed files.
   `separation.removeModel { model }` deletes the installed copy. Both return the id under
   `model`. These settings changes are outside project history and unavailable to agents
   attached to the editor.
-- `separation.separate { clip, model, mute_source? }` uses the same stopped transport, source,
+- `separation.separate { clip, model, muteSource?, stemMix? }` uses the same stopped transport, source,
   float WAV storage, alignment and single undo step as `separation.splitBands`. The built-in
   id runs that split. An installed model creates one track per manifest stem in output order,
   named after the source and stem, with the stem color. The synchronous command returns
-  `tracks` and `clips` arrays. It disables the original clip unless `mute_source` is false.
+  `tracks` and `clips` arrays. It disables the original clip unless `muteSource` is false.
 
 ## Planned
 
-An asynchronous background job queue with progress and cancellation, a clip context-menu
-action and a model picker. There are no session job ids, status or cancel commands yet.
+Queued jobs and remote job IDs, progress queries and cancellation commands remain future work.
 
 ## Tests
 
@@ -192,3 +209,16 @@ action and a model picker. There are no session job ids, status or cancel comman
 - Separating while playing, on input or while recording.
 - RoFormer-family models: they cut windows differently and the widely used checkpoints carry no
   licence.
+
+
+## Stem EQ and Master Rebalance
+
+Both `separation.separate` and `separation.splitBands` accept optional `stemMix`.
+Omit it to leave the new tracks free of inserts. When supplied, provide four numbers
+per output in the order returned by `separation.models`. Each group is Level (−24 to
++12 dB), Low, Mid and High (each −12 to +12 dB). The three-band frequency split uses
+Low, Mid, High order. For example, `[-3,0,0,0, 0,0,0,0, 0,0,0,1]` trims the low track
+by 3 dB and adds 1 dB of high shelf on the high track. The list is checked before
+inference and file creation. Each output gets an editable [Stem EQ](../../devices/stem-eq/README.md).
+The output WAVs remain unchanged. Creating these inserts is part of the same undo step
+as the split. For real instrument separation a compatible model is still required.

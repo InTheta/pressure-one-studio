@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use rpc::Peer;
+mod focus;
 mod job;
 pub(crate) mod master;
 mod receipt;
@@ -60,9 +61,10 @@ fn allowed(id: &str, p: &V) -> bool {
 fn builtin(d: &V) -> bool {
     d["kind"] == "builtin" && matches!(d["id"].as_str(), Some("eq" | "multiband" | "utility" | "limiter"))
 }
+// Only the devices whose parameters were read have any here (`Session::devices`).
 fn parameter(device: &V, p: &V) -> bool {
     let Some(value) = p["value"].as_f64() else { return false };
-    builtin(device)
+    device["kind"] == "builtin"
         && device["params"].as_array().is_some_and(|params| {
             params.iter().any(|item| {
                 item["id"] == p["param"]
@@ -101,7 +103,7 @@ impl Session {
         if self.live() {
             json!([
                 {"name":"studio_context","description":"Read tempo, track IDs, mixer settings, device names and arrangement clip IDs.","inputSchema":empty},
-                {"name":"studio_command","description":COMMANDS,"inputSchema":{"type":"object","properties":{"id":{"type":"string"},"params":{"type":"object"}},"required":["id","params"],"additionalProperties":false}}
+                {"name":"studio_command","description":commands(&self.scope["focus"]),"inputSchema":{"type":"object","properties":{"id":{"type":"string"},"params":{"type":"object"}},"required":["id","params"],"additionalProperties":false}}
             ])
         } else if self.scope["master"] == true {
             json!([{"name":"master_context","description":"Read measured master levels, ordered devices, native parameter ranges and mastering goal. No audio or editing access.","inputSchema":empty}])
@@ -201,11 +203,15 @@ impl Session {
             }
             context["project"] = self.scope["project"].clone();
             context["tempo"] = info["tempo_bpm"].clone();
+            if !self.scope["focus"].is_null() {
+                context["focus"] = self.scope["focus"].clone();
+                context["focus_devices"] = self.focus_devices()?;
+            }
             return Ok(context);
         }
         let id = a["id"].as_str().ok_or("Command required")?;
         let p = &a["params"];
-        if !self.read || name != "studio_command" || !allowed(id, p) {
+        if !self.read || name != "studio_command" || !allowed_in(&self.scope["focus"], id, p) {
             return Err("Not allowed".into());
         }
         self.edit(id, p)
@@ -257,20 +263,42 @@ impl TaskOptions<'_> {
     }
 }
 
-fn router_commands(plan: &V) -> R<&[V]> {
+fn allowed_in(focus: &V, id: &str, p: &V) -> bool {
+    allowed(id, p) || focus["kind"] == "lane" && focus::lane_command(id, p)
+}
+
+fn commands(focus: &V) -> String {
+    let lane = if focus["kind"] == "lane" { focus::LANE } else { "" };
+    let device = if focus["kind"] == "device" {
+        ". On the focused device any parameter in focus_devices can be set, on every built-in kind"
+    } else {
+        ""
+    };
+    format!("{COMMANDS}{lane}{device}")
+}
+
+fn live_prompt(rules: &str, focus: &V) -> String {
+    if focus.is_null() { rules.to_owned() } else { format!("{rules} {}", focus::PROMPT) }
+}
+
+fn router_commands<'a>(plan: &'a V, focus: &V) -> R<&'a [V]> {
     let complete = plan["complete"].as_bool().ok_or("Missing completion flag")?;
     let cmds = plan["commands"].as_array().ok_or("No plan")?;
     if (!complete && !cmds.is_empty())
         || cmds.len() > 12
-        || cmds.iter().any(|c| !allowed(c["id"].as_str().unwrap_or(""), &c["params"]))
+        || cmds.iter().any(|c| !allowed_in(focus, c["id"].as_str().unwrap_or(""), &c["params"]))
     {
         return Err("Invalid plan".into());
     }
     Ok(cmds)
 }
 
-fn router_body(live: bool, text: &str, input: &V, options: TaskOptions<'_>) -> V {
-    let system = if live { format!("{ROUTER_LIVE} Allowed commands: {COMMANDS}") } else { MIX.to_owned() };
+fn router_body(live: bool, text: &str, input: &V, options: TaskOptions<'_>, focus: &V) -> V {
+    let system = if live {
+        format!("{} Allowed commands: {}", live_prompt(ROUTER_LIVE, focus), commands(focus))
+    } else {
+        MIX.to_owned()
+    };
     let mut body = json!({
         "model": "openai/gpt-5-mini",
         "response_format": {"type":"json_object"},
@@ -287,7 +315,15 @@ fn router_body(live: bool, text: &str, input: &V, options: TaskOptions<'_>) -> V
     body
 }
 
-fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, options: TaskOptions<'_>) -> R<String> {
+fn provider(
+    name: &str,
+    dir: &Path,
+    live: bool,
+    text: &str,
+    job: Option<&Job>,
+    options: TaskOptions<'_>,
+    focus: &V,
+) -> R<String> {
     let cancelled = || job.is_some_and(Job::cancelled);
     if cancelled() {
         return Err("Cancelled".into());
@@ -297,7 +333,7 @@ fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, o
     let tools = if live { vec!["studio_context", "studio_command"] } else { vec!["current_mix"] };
     let prompt = format!(
         "{}\nUser request: {}",
-        if live { LIVE.to_owned() } else { format!("Call current_mix once. {MIX}") },
+        if live { live_prompt(LIVE, focus) } else { format!("Call current_mix once. {MIX}") },
         text
     );
     if name == "OpenRouter" {
@@ -306,7 +342,7 @@ fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, o
         let mut peer = Peer::new(c)?;
         peer.init()?;
         let input = peer.call(tools[0], json!({}))?;
-        let body = router_body(live, text, &input, options);
+        let body = router_body(live, text, &input, options, focus);
         if cancelled() {
             return Err("Cancelled".into());
         }
@@ -329,7 +365,7 @@ fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, o
         let raw = reply["choices"][0]["message"]["content"].as_str().ok_or("No reply")?;
         if live {
             let v = model_json(raw)?;
-            let cmds = router_commands(&v)?;
+            let cmds = router_commands(&v, focus)?;
             for cmd in cmds {
                 peer.call("studio_command", cmd.clone())?;
             }
@@ -341,6 +377,14 @@ fn provider(name: &str, dir: &Path, live: bool, text: &str, job: Option<&Job>, o
     cli_provider(name, dir, &tools, &prompt, options, cancelled)
 }
 
+pub(super) fn writing_cli(name: &str, prompt: &str) -> R<String> {
+    if !matches!(name, "Codex" | "Claude Code") {
+        return Err("Unknown writing provider".into());
+    }
+    let dir = tempfile::tempdir()?;
+    cli_provider(name, dir.path(), &[], prompt, TaskOptions::DEFAULT, || false)
+}
+
 fn cli_provider(
     name: &str,
     dir: &Path,
@@ -349,11 +393,25 @@ fn cli_provider(
     options: TaskOptions<'_>,
     cancelled: impl Fn() -> bool,
 ) -> R<String> {
+    let c = cli_command(&binary(name)?, name, dir, tools, options)?;
+    let raw = run_until(c, prompt, 220, cancelled)?;
+    if name == "Codex" {
+        return Ok(fs::read_to_string(dir.join("result.txt"))?);
+    }
+    let result: V = serde_json::from_str(&raw)?;
+    if result["is_error"] == true {
+        return Err("Provider failed".into());
+    }
+    Ok(result["result"].as_str().ok_or("Missing answer")?.into())
+}
+
+fn cli_command(binary_path: &Path, name: &str, dir: &Path, tools: &[&str], options: TaskOptions<'_>) -> R<Command> {
     let exe = env::current_exe()?;
     let scope = dir.join("scope.json");
-    let mut c = command(&binary(name)?);
+    let mut c = command(binary_path);
     c.current_dir(dir);
-    if tools == ["master_context"] {
+    let restricted = tools.is_empty() || tools == ["master_context"];
+    if restricted {
         for (key, _) in env::vars_os() {
             let upper = key.to_string_lossy().to_ascii_uppercase();
             if ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|s| upper.contains(s)) {
@@ -371,7 +429,7 @@ fn cli_provider(
         );
         c.arg("exec");
         options.apply(&mut c, name);
-        if tools == ["master_context"] {
+        if restricted {
             c.args([
                 "-c",
                 "features.shell_tool=false",
@@ -390,16 +448,17 @@ fn cli_provider(
             "--skip-git-repo-check",
             "--sandbox",
             "read-only",
-            "-c",
-            &config,
-            "-o",
-        ])
-        .arg(&out)
-        .arg("-");
-        run_until(c, prompt, 220, cancelled)?;
-        Ok(fs::read_to_string(out)?)
+        ]);
+        if !tools.is_empty() {
+            c.args(["-c", &config]);
+        }
+        c.arg("-o").arg(&out).arg("-");
     } else {
-        let cfg = json!({"mcpServers":{"pressure":{"command":exe,"args":args}}});
+        let cfg = if tools.is_empty() {
+            json!({"mcpServers":{}})
+        } else {
+            json!({"mcpServers":{"pressure":{"command":exe,"args":args}}})
+        };
         let names = tools.iter().map(|n| format!("mcp__pressure__{n}")).collect::<Vec<_>>().join(",");
         c.args([
             "-p",
@@ -411,17 +470,43 @@ fn cli_provider(
             &cfg.to_string(),
             "--tools",
             "",
-            "--allowedTools",
-            &names,
             "--setting-sources",
             "",
         ]);
-        options.apply(&mut c, name);
-        let result: V = serde_json::from_str(&run_until(c, prompt, 220, cancelled)?)?;
-        if result["is_error"] == true {
-            return Err("Provider failed".into());
+        if !tools.is_empty() {
+            c.args(["--allowedTools", &names]);
         }
-        Ok(result["result"].as_str().ok_or("Missing answer")?.into())
+        options.apply(&mut c, name);
+    }
+    Ok(c)
+}
+
+#[test]
+fn writing_commands_do_not_register_studio_tools() {
+    for name in ["Codex", "Claude Code"] {
+        let command = cli_command(Path::new("fixture"), name, Path::new("empty"), &[], TaskOptions::DEFAULT).unwrap();
+        let args = command.get_args().map(|arg| arg.to_str().unwrap()).collect::<Vec<_>>();
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("scope.json") || a.contains("mcp_servers.pressure") || a.contains("allowedTools"))
+        );
+        if name == "Codex" {
+            for flag in [
+                "--ignore-user-config",
+                "--ephemeral",
+                "features.shell_tool=false",
+                "features.unified_exec=false",
+                "features.apps=false",
+                "read-only",
+            ] {
+                assert!(args.contains(&flag));
+            }
+        } else {
+            assert!(args.contains(&"--strict-mcp-config"));
+            assert!(args.windows(2).any(|pair| pair == ["--tools", ""]));
+            assert!(args.windows(2).any(|pair| pair == ["--mcp-config", r#"{"mcpServers":{}}"#]));
+        }
     }
 }
 pub fn ask(v: &V, live: bool) -> R<V> {
@@ -431,6 +516,7 @@ pub fn ask(v: &V, live: bool) -> R<V> {
         return Err("Approval required".into());
     }
     let options = if live { TaskOptions::parse(name, v)? } else { TaskOptions::DEFAULT };
+    let focus = if live { focus::parse(v)? } else { V::Null };
     let job = if live { Some(Job::open(v)?) } else { None };
     if let Some(job) = &job {
         job.progress("Connecting")?;
@@ -438,9 +524,10 @@ pub fn ask(v: &V, live: bool) -> R<V> {
     let dir = tempfile::tempdir()?;
     let base = dir.path();
     let capture = Uuid::new_v4().to_string();
-    let scope = json!({"live":live,"job_dir":v["job_dir"],"request_id":v["request_id"],"provider":name,"editor":v["editor"],"task_key":v["task_key"],"project":v["project"],"identity":v["identity"],"source":v["source"],"main":v["main"],"capture":{"capture_id":capture,"tracks":v["tracks"],"sample_peak":v["sample_peak"]}});
+    let scope = json!({"live":live,"job_dir":v["job_dir"],"request_id":v["request_id"],"provider":name,"editor":v["editor"],"task_key":v["task_key"],"project":v["project"],"identity":v["identity"],"source":v["source"],"main":v["main"],"focus":focus,"capture":{"capture_id":capture,"tracks":v["tracks"],"sample_peak":v["sample_peak"]}});
     fs::write(base.join("scope.json"), serde_json::to_vec(&scope)?)?;
-    let result = provider(name, base, live, &request.chars().take(1500).collect::<String>(), job.as_ref(), options);
+    let result =
+        provider(name, base, live, &request.chars().take(1500).collect::<String>(), job.as_ref(), options, &focus);
     let read = base.join("read").exists();
     if let Some(job) = &job {
         let _ = fs::remove_file(base.join("scope.json"));
@@ -518,11 +605,31 @@ mod cli_task_tests {
     #[test]
     fn router_checks_the_full_plan_before_any_writes() {
         let stop = json!({"id":"transport.stop","params":{}});
-        assert!(router_commands(&json!({"complete":true,"commands":vec![stop.clone();12]})).is_ok());
-        assert!(router_commands(&json!({"complete":true,"commands":vec![stop.clone();13]})).is_err());
-        assert!(router_commands(&json!({"complete":false,"commands":[stop]})).is_err());
-        assert!(router_commands(&json!({"complete":false,"commands":[]})).is_ok());
-        assert!(router_commands(&json!({"commands":[]})).is_err());
+        let none = V::Null;
+        assert!(router_commands(&json!({"complete":true,"commands":vec![stop.clone();12]}), &none).is_ok());
+        assert!(router_commands(&json!({"complete":true,"commands":vec![stop.clone();13]}), &none).is_err());
+        assert!(router_commands(&json!({"complete":false,"commands":[stop]}), &none).is_err());
+        assert!(router_commands(&json!({"complete":false,"commands":[]}), &none).is_ok());
+        assert!(router_commands(&json!({"commands":[]}), &none).is_err());
+        let point = json!({"complete":true,"commands":[{"id":"automation.addPoint",
+            "params":{"track":3,"param":"volume","beat":4.0,"value":-6.0}}]});
+        assert!(router_commands(&point, &none).is_err());
+        assert!(router_commands(&point, &json!({"kind":"track","track":3})).is_err());
+        assert!(router_commands(&point, &json!({"kind":"lane","track":3,"param":"volume"})).is_ok());
+    }
+
+    #[test]
+    fn a_focus_reaches_both_prompts_and_the_router_context() {
+        let focus = json!({"kind":"lane","track":3,"param":"volume","label":"Bass · Volume"});
+        assert_eq!(live_prompt(LIVE, &V::Null), LIVE);
+        assert!(live_prompt(LIVE, &focus).ends_with(focus::PROMPT));
+        assert_eq!(commands(&V::Null), COMMANDS);
+        assert!(commands(&focus).contains("automation.addPoint"));
+        assert!(!commands(&json!({"kind":"track","track":3})).contains("automation."));
+        let body = router_body(true, "Fade in", &json!({"focus":focus.clone()}), TaskOptions::DEFAULT, &focus);
+        let system = body["messages"][0]["content"].as_str().unwrap();
+        assert!(system.contains(focus::PROMPT) && system.contains("automation.movePoint"));
+        assert!(body["messages"][1]["content"].as_str().unwrap().contains("Bass · Volume"));
     }
 
     #[test]
@@ -531,7 +638,7 @@ mod cli_task_tests {
         let options = TaskOptions::parse("OpenRouter", &request).unwrap();
         let input = json!({"project":7});
         assert_eq!(
-            router_body(true, "edit", &input, options),
+            router_body(true, "edit", &input, options, &V::Null),
             json!({
                 "model":"vendor/model:free","reasoning":{"effort":"medium"},
                 "response_format":{"type":"json_object"},
@@ -539,7 +646,10 @@ mod cli_task_tests {
                     {"role":"user","content":json!({"request":"edit","context":input}).to_string()}]
             })
         );
-        for body in [router_body(false, "", &input, options), router_body(true, "", &input, TaskOptions::DEFAULT)] {
+        for body in [
+            router_body(false, "", &input, options, &V::Null),
+            router_body(true, "", &input, TaskOptions::DEFAULT, &V::Null),
+        ] {
             assert_eq!(body["model"], "openai/gpt-5-mini");
             assert!(body.get("reasoning").is_none());
         }

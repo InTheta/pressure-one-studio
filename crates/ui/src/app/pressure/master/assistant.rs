@@ -52,6 +52,15 @@ fn stereo(a: &[[f32; 2]], levels: &mut Value) {
     levels["headroom_db"] = json!(levels["true_peak_dbtp"].as_f64().map(|v| -v));
 }
 
+pub(super) fn draft_render(data: ExportData) -> Result<Analysis, String> {
+    let dir = std::env::temp_dir().join(format!("pressure-draft-{}", token()?));
+    std::fs::create_dir(&dir).map_err(|_| "Cannot prepare temporary audio")?;
+    let scratch = Scratch(dir);
+    let current = scratch.0.join("Current.wav");
+    render(&data, &current)?;
+    analyze(vec![current], true)
+}
+
 fn snapshot(mut data: ExportData, candidate: Option<suhina_engine::model::Project>) -> Result<Outcome, String> {
     let dir = std::env::temp_dir().join(format!("pressure-review-{}", token()?));
     std::fs::create_dir(&dir).map_err(|_| "Cannot prepare temporary audio")?;
@@ -62,7 +71,7 @@ fn snapshot(mut data: ExportData, candidate: Option<suhina_engine::model::Projec
         data.project = project;
         let proposed = scratch.0.join("Proposed.wav");
         render(&data, &proposed)?;
-        let pair = analyze(vec![current, proposed])?;
+        let pair = analyze(vec![current, proposed], false)?;
         Ok(Outcome::Pair(Box::new(pair)))
     } else {
         let (audio, rate, _) = decode(&current)?;

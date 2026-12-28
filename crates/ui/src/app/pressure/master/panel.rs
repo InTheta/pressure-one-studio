@@ -9,7 +9,7 @@ fn reading(v: &Value, key: &str) -> String {
 }
 
 impl Master {
-    pub(in crate::app::pressure) fn panel(&mut self, ui: &mut Ui, s: &Session, locked: bool) {
+    pub(in crate::app::pressure) fn panel(&mut self, ui: &mut Ui, s: &mut Session, locked: bool) {
         self.poll();
         ui.heading("Master comparison");
         ui.small("WAV renders · System default output");
@@ -18,6 +18,16 @@ impl Master {
                 if button_if(ui, label, self.pending.is_none() && !locked).clicked() {
                     self.stop();
                     self.picker = Some(pair);
+                }
+            }
+            if button_if(ui, "Prepare SoundCloud draft", !locked && !blocked(s) && self.pending.is_none()).clicked() {
+                self.stop();
+                let revision = (s.studio_identity(), s.change_count());
+                let data = s.export_data();
+                if let Err(error) = self.measure(move || assistant::draft_render(data)) {
+                    self.error = Some(error);
+                } else {
+                    self.prepared = Some(revision);
                 }
             }
             if !locked && self.analysis.is_some() && button(ui, "Clear").clicked() {
@@ -79,7 +89,13 @@ impl Master {
             if !self.blind
                 && let Some(source) = data.sources.last()
             {
-                delivery::show(ui, source, data.rate, data.delivery_channels, pair);
+                delivery::show(ui, source, data.rate, data.delivery_channels, pair, !blocked(s) && !self.playing());
+                if data.render.is_some() && self.prepared != Some((s.studio_identity(), s.change_count())) {
+                    self.draft = draft::Draft::default();
+                    ui.small("The project changed. Prepare a new draft before uploading.");
+                } else {
+                    self.draft.show(ui, data, locked || blocked(s));
+                }
             }
             if pair {
                 let playing = self.playing();
