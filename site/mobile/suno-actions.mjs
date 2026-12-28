@@ -130,8 +130,22 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
       node(output, "p", [song.status, song.model, song.style].filter(Boolean).join(" · "));
       link(output, song.url);
       if (caps.stems) song.groups.forEach((group, i) => groupButton(id, group, "Inspect existing stem group " + (i + 1)));
-      if (!song.groups.length) node(output, "p", creditAccess ? "No existing stems found." :
-        "No existing stems found. Reconnect with credit access to review a new split.");
+      if (!song.groups.length) {
+        const prefix = song.title.trim().toLowerCase() + " - ";
+        const candidates = songs.filter(s=>s.id && s.id!==id && s.title.toLowerCase().startsWith(prefix) &&
+          /^(instrumental|vocals|backing vocals|drums|bass|guitar|piano|keyboard|percussion|strings|synth|fx|brass|woodwinds|other)$/i
+            .test(s.title.slice(prefix.length).trim()));
+        node(output,"p",candidates.length ?
+          "Suno returned no group. These library titles match. Check the take before adding." :
+          "Suno returned no stem group. Check the library for individual parts.");
+        for (const part of candidates) {
+          const entry = node(output,"div");
+          node(entry,"strong",part.title.slice(prefix.length)+" · "+part.id.slice(0,8));
+          link(entry,part.url);
+          arrange(entry,part.id,part.title);
+        }
+        if (!creditAccess) node(output,"p","For a new split, reconnect with credit access and review the price.");
+      }
       if (song.canSplit) for (const {mode, cost} of caps.modes) {
         const label = "Review " + (mode === "two" ? 2 : 12) + "-part split · " + cost + " credits";
         if (caps.credits >= cost) button(output, label, () => review({ id, mode }));
@@ -145,6 +159,7 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     if (!song.id || !row) return;
     arrange(row,song.id,song.title);
     button(row,"Get stems",()=>{
+      if (busy) return;
       row.append(section);
       output.replaceChildren();
       return run("sunoCapabilities",{},result=>{

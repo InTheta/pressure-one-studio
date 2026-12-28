@@ -213,7 +213,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
       const rows = [];
       if (result.songs?.length) {
         const list = node("ol", "");
-        for (const { title, url, style, duration } of result.songs) {
+        for (const { id, title, url, style, duration } of result.songs) {
           const item = node("li", "", list);
           item.className = "suno-song";
           rows.push(item);
@@ -221,7 +221,8 @@ export function mountSuno(root, api, onUseSong, onImport) {
           meta.className = "suno-meta";
           if (url) link(url, title + " ↗", meta);
           else node("strong", title, meta);
-          const details = [duration && Math.round(duration) + " s", style].filter(Boolean);
+          const duplicate = id && result.songs.some(s=>s.title===title && s.id!==id);
+          const details = [duration && Math.round(duration) + " s", duplicate && id.slice(0,8), style].filter(Boolean);
           if (details.length) node("p", details.join(" · "), meta);
           if (onUseSong) {
             const use = node("button", "Use in Create", item);
