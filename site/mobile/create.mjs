@@ -60,7 +60,7 @@ export function writingModels(rows) {
   return result.sort((a,b) => a.output-b.output || a.input-b.input || a.id.localeCompare(b.id));
 }
 
-export function mount(root, { run, check, say }) {
+export function mount(root, { run, check, say, arrangement }) {
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
     <div class="composer"><div class="prompt-pane">
@@ -76,6 +76,7 @@ export function mount(root, { run, check, say }) {
       <p>Review what to share. Remove private names.</p>
       <button data-id="detach">Remove context</button>
     </div>
+    <button data-id="part" hidden>Draft part for selected clip</button>
     <p data-id="agent-state" role="status"></p>
     <details class="writer"><summary>Writing model · OpenRouter</summary>
     <button data-id="prices">Compare writing costs</button>
@@ -122,6 +123,7 @@ export function mount(root, { run, check, say }) {
   let active = mode.value;
   function render(data = {}) {
     el("brief").placeholder = prompts[active];
+    el("part").hidden = !arrangement || !["sound","lyria"].includes(active);
     el("undo").hidden = !previous.has(active);
     host.replaceChildren();
     for (const k of Object.keys(controls)) delete controls[k];
@@ -160,6 +162,27 @@ export function mount(root, { run, check, say }) {
     el("brief").value = saved?.brief || "";
     render(saved?.data);
     el("status").textContent = "";
+  };
+  el("part").onclick = () => {
+    const clip = arrangement.selection()?.clip;
+    const part = el("brief").value.trim();
+    if (!clip || !part) {
+      el("status").textContent = "Select a clip and describe one part in Brief.";
+      return;
+    }
+    const text = ["One isolated part only, no backing track. " + part,
+      "Start immediately. Target duration " + clip.length.toFixed(3) + " seconds.",
+      el("context").value.trim(), el("mix").value.trim()].filter(Boolean).join("\n");
+    const limit = active === "sound" ? 500 : 4000;
+    if (text.length > limit) {
+      el("status").textContent = "Shorten the brief or context by " + (text.length-limit) + " characters.";
+      return;
+    }
+    const before = values();
+    previous.set(active, before);
+    render(active === "sound" ? {...before, description:text, loop:true} : {...before, prompt:text});
+    el("status").textContent = "Local text draft · return at " + clip.start.toFixed(3) +
+      " s. Review timing and key. No audio sent or credits used.";
   };
   el("snapshot").onclick = () => {
     const tracks = Array.from(document.querySelectorAll("#tracks article"), card =>

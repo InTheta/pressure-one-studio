@@ -37,7 +37,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
         json:{choices:[{message:{content:JSON.stringify({title:"Test",lyrics:"example",style:"house",weirdness:33,style_influence:85,submit:true})}}]}});
     }
     if (url === "https://example.test/") return route.fulfill({contentType:"text/html", body:
-      '<link rel="stylesheet" href="/mobile.css"><link rel="stylesheet" href="/create.css"><input id="title" value="Test mix"><div id="create"></div><script type="module">import {mount} from "/create.mjs";window.clean=mount(document.querySelector("#create"),{run:f=>f(1),check:()=>{},say:()=>{}})</script>'});
+      '<link rel="stylesheet" href="/mobile.css"><link rel="stylesheet" href="/create.css"><input id="title" value="Test mix"><div id="create"></div><script type="module">import {mount} from "/create.mjs";window.clean=mount(document.querySelector("#create"),{run:f=>f(1),check:()=>{},say:()=>{},arrangement:{selection:()=>({clip:{start:3.25,length:2.5}})}})</script>'});
     const path = new URL(url).pathname;
     if (!["/mobile.css","/create.css","/create.mjs"].includes(path)) return route.abort();
     return route.fulfill({contentType:path.endsWith("css")?"text/css":"text/javascript",body:await readFile(new URL("../site/mobile"+path,import.meta.url))});
@@ -60,6 +60,16 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
     await get("mode").selectOption(mode);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await get("brief").inputValue(),mode === "song" ? "Write a chorus" : "");
+    if (mode === "sound" || mode === "lyria") {
+      await get("brief").fill("Muted guitar");
+      await get("part").click();
+      const field = mode === "sound" ? "description" : "prompt";
+      const input = p.locator('[data-field="'+field+'"] textarea');
+      assert.match(await input.inputValue(), /Muted guitar.*2\.500 seconds/s);
+      assert.match(await get("status").textContent(),/3\.250 s/);
+      await get("undo").click();
+      assert.equal(await input.inputValue(),"");
+    }
   }
   const download = p.waitForEvent("download");
   await get("save").click();
