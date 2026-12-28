@@ -120,6 +120,12 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
     ctx.clip();
     ctx.fillStyle = i === selected ? clipSelected : clipBody;
     ctx.fillRect(x1, 0, x2 - x1, height);
+    if (labels) {
+      ctx.fillStyle = i === selected ? "#ffffff33" : "#ffffff1c";
+      ctx.fillRect(x1, 0, x2 - x1, 26);
+      ctx.fillStyle = "#0b0e0d2e";
+      ctx.fillRect(x1, 25, x2 - x1, 1);
+    }
     const top = labels ? 26 : 0, mid = (height + top) / 2;
     ctx.fillStyle = "#0b0e0d66";
     ctx.fillRect(x1, mid - 1, x2 - x1, 1);
@@ -308,7 +314,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
   stage.setAttribute("aria-describedby", "clipHelp clipKeys");
   const keys = document.createElement("p");
   keys.id = "clipKeys";
-  keys.textContent = "With the timeline focused, use Space to play or pause, Left and Right to seek, Up and Down to choose a track, A to audition, S to split, Delete to remove a clip, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
+  keys.textContent = "With the timeline focused, use Space to play or pause, Left and Right to seek, Up and Down to choose a track, M to mute, A to audition, S to split, Delete to remove a clip, Escape to exit Move mode, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
   $("arrangement").append(keys);
   stage.onkeydown = event => {
     if (event.target !== stage || event.altKey || $("desk").disabled || !tracks.length || drag) return;
@@ -325,9 +331,12 @@ export function timeline({ position, duration, span = duration, seek, check, tog
         arrowup: () => select(lane - 1),
         arrowdown: () => select(lane + 1),
         delete: () => $("delete").click(),
+        backspace: () => $("delete").click(),
+        escape: () => moving && mode(false),
         home: () => seek(0),
         end: () => seek(duration()),
         a: () => $("audition").click(),
+        m: () => toggle(lane, "mute"),
         s: () => $("split").click(),
       })[key];
     }
@@ -469,9 +478,9 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     const i = [...$("lanes").children].indexOf(event.target);
     const time = at(event);
     const j = i < 0 ? -1 : clipsFor(tracks[i]).findIndex(c => c.start <= time && time < end(c));
-    if (j >= 0) {
+    if (i >= 0) {
       lane = i;
-      index = j;
+      index = j >= 0 ? j : Math.min(index, clipsFor(tracks[i]).length - 1);
       describe();
       paint();
     }
@@ -491,7 +500,9 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     paint();
   };
   stage.onpointerup = event => {
-    if (drag?.id === event.pointerId && preview) edit("move", preview[index].start);
+    if (drag?.id !== event.pointerId) return;
+    if (preview) edit("move", preview[index].start);
+    else drag = undefined;
   };
   stage.onlostpointercapture = () => {
     drag = preview = undefined;

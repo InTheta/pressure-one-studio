@@ -316,7 +316,8 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
   #desk #laneLabels .mute{width:32px;flex:none}
   #desk #laneLabels .solo{width:28px;flex:none}
   /* As on the desktop, a lit track number means the track is on. */
-  #desk :is(#laneLabels,#tracks) .mute[aria-pressed=false],#desk :is(#laneLabels,#tracks) .solo[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+  #desk :is(#laneLabels,#tracks) .mute[aria-pressed=false]{background:var(--accent);color:var(--bg)}
+  #desk :is(#laneLabels,#tracks) .solo[aria-pressed=true]{background:var(--warm);color:var(--bg)}
   #desk :is(#laneLabels,#tracks) .mute[aria-pressed=true]{background:var(--raised);color:var(--muted)}
   #laneLabels label{display:block;position:relative;flex:1;height:var(--toggle)}
   #laneLabels input{display:block;appearance:none;width:100%;height:100%;min-height:0;margin:0;padding:0;border:0;border-radius:4px;touch-action:pan-y;cursor:ew-resize;
@@ -352,7 +353,7 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
   .strips{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--line)}
   #tracks{margin:0;gap:1px}
   #tracks article{flex:0 0 var(--strip-width);max-width:none;border:0;border-left:var(--band) solid var(--strip);border-radius:0;padding:0 5px 6px;background:var(--panel)}
-  #tracks article.selected{background:color-mix(in oklab,var(--panel),var(--warm) 10%)}
+  #tracks article.selected{background:color-mix(in oklab,var(--panel),var(--warm) 12%);box-shadow:inset 0 0 0 1px var(--warm)}
   #tracks article .row:first-child{height:var(--toggle);margin:0 -5px 0 calc(-5px - var(--band));padding:0 0 0 7px;gap:5px;border-radius:0}
   #tracks article.selected .row:first-child{background:var(--warm)}
   #tracks strong{font-size:12px;font-weight:600}
@@ -385,12 +386,13 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
   #browser{grid-area:1/1/3/2;width:clamp(232px,19vw,320px);margin:0 var(--gap) 0 0;padding:8px}
   #browser:not([open]),#browser>summary{display:none}
   #browser label{position:relative;display:block;height:0;font-size:0}
-  #browser kbd{float:none;position:absolute;right:10px;top:0;line-height:var(--control);font-size:11px;font-weight:400}
-  #desk #find{margin:0 0 8px;padding:0 56px 0 28px;border:1px solid var(--line);border-radius:12px;background:color-mix(in oklab,var(--panel),var(--text) 7%)}
+  #browser kbd{float:none;position:absolute;right:8px;top:0;line-height:var(--control);font-size:11px;font-weight:400;opacity:.75}
+  #desk #find{margin:0 0 8px;padding:0 46px 0 28px;border:1px solid var(--line);border-radius:12px;background:color-mix(in oklab,var(--panel),var(--text) 7%)}
   /* A magnifier drawn in CSS: a ring and its handle. */
   #browser label:before{content:"";position:absolute;left:10px;top:calc(var(--control)/2 - 6px);width:7px;height:7px;border:1.5px solid var(--muted);border-radius:50%;pointer-events:none}
   #browser label:after{content:"";position:absolute;left:18px;top:calc(var(--control)/2 + 3px);width:5px;height:1.5px;rotate:45deg;background:var(--muted);pointer-events:none}
-  #desk #filters button{height:calc(var(--toggle) - 2px);min-height:0;padding:0 9px;border-radius:9px;font-size:11px}
+  #filters{gap:3px}
+  #desk #filters button{height:calc(var(--toggle) - 2px);min-height:0;padding:0 7px;border-radius:9px;font-size:11px}
   #matches{margin:8px 2px 0;font-size:11px}
   #results{max-height:none;overflow:visible}
   #results h3{margin:10px 7px 2px;font-size:11px;font-weight:600}
@@ -417,6 +419,7 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
   #desk #create summary{padding:8px 0;font-size:12px}
   #desk #create output[role=status]{font-size:12px}
   #needle{width:2px;margin-left:-1px}
+  #needle:before{left:-4px}
   #desk #create h3{font-size:12px;font-weight:600;letter-spacing:0;color:var(--text)}
   #desk #create .prompt-pane section{margin-top:10px;padding-top:10px}
   #desk #create [data-id=local]{background:color-mix(in oklab,var(--panel),var(--accent) 24%)}
