@@ -305,11 +305,15 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#play");
   await page.waitForSelector("text=Pause");
   await page.context().setOffline(true);
-  await page.waitForSelector("#login");
-  await locked();
-  assert.equal(await page.locator("article").count(), 0);
+  // Offline hides and stops the mix but keeps it in this tab until the account is confirmed.
+  await page.waitForSelector("#message:has-text('Offline.')");
+  assert.equal(await page.isVisible("#desk"), false);
+  assert.equal(await page.isVisible("#login"), false);
+  assert.equal(await page.locator("article").count(), 1);
   assert.equal(await page.textContent("#play"), "Play");
   await page.context().setOffline(false);
+  await page.waitForSelector("#desk:visible");
+  assert.equal(await page.inputValue("#title"), "Phone mix");
   await page.reload();
   await openMix(page);
   await page.waitForSelector("article");

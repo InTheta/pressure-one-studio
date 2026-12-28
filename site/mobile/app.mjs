@@ -74,7 +74,9 @@ const duration = () => Math.max(0, ...tracks.map(trackEnd));
 const position = () => playing ? audio.currentTime - start : offset;
 const bytesUsed = () => tracks.reduce((sum, t) => sum + t.size, 0);
 const discard = () => !dirty || confirm("Discard unsaved changes?");
-const expired = () => !owner || Date.now() >= expiry || !navigator.onLine;
+const expired = () => !owner || Date.now() >= expiry;
+// An open workspace survives an interruption in this tab's memory. A sign-in in progress does not.
+const working = () => !!owner && $("login").hidden;
 
 function pause(reset = false) {
   offset = reset ? 0 : position();
@@ -85,8 +87,23 @@ function pause(reset = false) {
   $("play").textContent = "Play";
   $("play").classList.remove("running");
 }
+// Hide the workspace until the server confirms the same account. Keep the mix in memory:
+// only sign-out, expiry, a rejected session or another account clears it, through lock().
+let interruptions = 0, suspended = false;
+function suspend(message) {
+  interruptions++;
+  suspended = true;
+  pause();
+  $("desk").hidden = true;
+  say(message);
+}
+function interrupted(message) {
+  suspend(message);
+  verify().catch(() => { /* A rejected session has already locked the workspace. */ });
+}
 function lock(message = "") {
   generation++;
+  suspended = false;
   clearTimeout(timer);
   resetAnalysis();
   loadMaster({},[]);
@@ -133,6 +150,13 @@ function check(epoch) {
 }
 async function api(action, fields = {}) {
   const epoch = generation;
+  const provider = /^(suno|splice|agent)/.test(action);
+  // The identity check retries by itself. Any other failed request starts one.
+  const unavailable = message => {
+    if (!working()) lock(message);
+    else if (action !== "status") interrupted("Connection interrupted. Your mix is still in this tab. Reconnecting…");
+    throw Object.assign(Error("Request interrupted. Your mix is still in this tab. Try again."), { interrupted: true });
+  };
   let response, data;
   try {
     response = await fetch("/v1/mobile" + (action === "save" ? "/save" : ""), {
@@ -143,16 +167,18 @@ async function api(action, fields = {}) {
     });
     data = response.status === 429 ? {} : await response.json();
   } catch {
-    if (epoch === generation && !action.startsWith("suno") && !action.startsWith("splice") && !action.startsWith("agent")) lock("Connection lost. Reconnect to continue.");
-    throw Error();
+    if (epoch !== generation || provider) throw Error();
+    unavailable("Connection lost. Reconnect to continue.");
   }
   if (epoch !== generation) throw Error();
-  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno") && !action.startsWith("splice") && !action.startsWith("agent"))) {
+  if (response.status === 401) {
     lock(owner ? "Session unavailable. Sign in again." : "");
     throw Error();
   }
+  if (response.status >= 500 && !provider) unavailable(owner ? "Session unavailable. Sign in again." : "");
   if (response.status === 429) throw Object.assign(Error("Too many attempts. Try later."), { limited:true });
-  if (!response.ok) throw Error(response.status === 409 ? "Mix changed elsewhere. Export your edits before reloading." :
+  if (response.status === 409) throw Object.assign(Error("Mix changed elsewhere. Use Save a copy to keep your edits."), { conflict:true });
+  if (!response.ok) throw Error(
     action === "password" ? "Check your email and password, or use Forgot password." :
     data.error === "code" ? "Check your code or request another." : "Request failed. Please try again.");
   return data;
@@ -215,14 +241,22 @@ async function verifySession() {
   let identity, delay = 2000;
   // Retry only read-only identity checks. Never replay a save or a provider call.
   for (;;) {
-    try { identity = await api("status"); break; }
-    catch (error) {
-      if (!error.limited || !owner || generation !== epoch) throw error;
+    const seen = interruptions;
+    try {
+      identity = await api("status");
+      // An interruption during this request needs a newer answer.
+      if (epoch === generation && seen !== interruptions) continue;
+      break;
+    } catch (error) {
+      if (!working() || generation !== epoch) throw error;
       if (expired()) { lock("Session ended. Sign in again."); throw Error(); }
-      pause();
-      $("desk").hidden = true;
-      say("Checking session again shortly. Your changes are still in this tab.");
-      await new Promise(resolve => setTimeout(resolve, Math.min(delay, expiry-Date.now())));
+      suspend(navigator.onLine ? "Checking session again shortly. Your changes are still in this tab."
+        : "Offline. Your changes are still in this tab. Keep it open and reconnect.");
+      await new Promise(resolve => {
+        const wake = () => { clearTimeout(wait); window.removeEventListener("online", wake); resolve(); };
+        const wait = setTimeout(wake, Math.min(delay, expiry-Date.now()));
+        window.addEventListener("online", wake);
+      });
       if (epoch !== generation) throw Error();
       if (expired()) { lock("Session ended. Sign in again."); throw Error(); }
       delay = Math.min(delay*2, 30000);
@@ -230,7 +264,8 @@ async function verifySession() {
   }
   if (epoch !== generation) throw Error();
   if (owner && owner !== identity.owner) { lock("Account changed."); throw Error(); }
-  if (delay > 2000) {
+  if (suspended) {
+    suspended = false;
     $("desk").hidden = document.hidden;
     say(dirty ? "Unsaved changes" : "");
   }
@@ -478,13 +513,31 @@ $("out").onclick = async () => {
   catch { say("Workspace cleared. Remote sign-out unconfirmed."); }
   finally { $("send").disabled = false; }
 };
-channel.onmessage = () => lock("Session changed in another window.");
+channel.onmessage = () => {
+  if (!working()) return lock("Session changed in another window.");
+  // Another tab may have signed out, switched account or only refreshed this one.
+  suspend("Session changed in another window. Checking your account…");
+  const epoch = generation;
+  verify().then(identity => { if (epoch === generation) showIdentity(identity); })
+    .catch(() => { /* A rejected session has already locked the workspace. */ });
+};
 window.addEventListener("focus", () => {
   if (owner && !document.hidden) suno.refresh();
 });
-window.onoffline = () => lock("Offline. Reconnect to sign in.");
-window.onpagehide = () => lock();
-window.onpageshow = event => { if (event.persisted) run(enter, false); };
+window.onoffline = () => working()
+  ? interrupted("Offline. Your changes are still in this tab. Keep it open and reconnect.")
+  : lock("Offline. Reconnect to sign in.");
+window.onbeforeunload = event => { if (working() && dirty) event.preventDefault(); };
+// Safari can leave without the warning above and restore the page on Back.
+window.onpagehide = event => {
+  if (event.persisted && working() && dirty) suspend("Checking your session…");
+  else lock();
+};
+window.onpageshow = event => {
+  if (!event.persisted) return;
+  if (working()) interrupted("Checking your session…");
+  else run(enter, false);
+};
 document.onvisibilitychange = () => {
   if (!owner) return;
   if (document.hidden) { pause(); $("desk").hidden = true; }
@@ -1128,17 +1181,49 @@ $("undo").onclick = () => run(() => {
 
 $("save").onclick = () => save(false);
 $("copy").onclick = () => save(true);
+const same = (a, b) => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" &&
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every(key => same(a[key], b[key])));
+// The connection dropped before the reply. Look at the slot instead of repeating the save.
+async function savedAnyway(epoch, target, base, mix) {
+  await verify();
+  check(epoch);
+  await list(epoch);
+  const row = rows.find(r => r.slot === target);
+  if (row && row.revision !== base) {
+    const { name, master, tracks } = await api("load", { slot: target });
+    check(epoch);
+    if (same({ name, master, tracks }, mix)) return { revision: row.revision };
+  }
+  throw Error("Save not confirmed. Your mix is still in this tab. Save again.");
+}
 function save(copy) {
   return run(async epoch => {
-    const target = (copy ? undefined : slot) ?? Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
-    if (target === undefined) throw Error("Eight mixes saved. Delete one to free up space.");
+    const free = () => Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
     const title = $("title").value.trim();
     const name = copy ? title.slice(0, 73) + " (copy)" : title;
     const master = masterSettings();
     if(master?.sidechain && master.sidechain.source===master.sidechain.target) throw Error("Choose different sidechain tracks.");
     if(master && [...$("masterPanel").querySelectorAll("input[type=number]")].some(el=>!el.value||!el.validity.valid))throw Error("Check the mastering values.");
-    const result = await api("save", { master, slot: target, revision: copy ? "" : revision, name,
-      tracks: tracks.map(({ buffer, size, seconds, manualBpm, ...track }) => track) });
+    const base = copy ? "" : revision;
+    const mix = { master, name, tracks: tracks.map(({ buffer, size, seconds, manualBpm, ...track }) => track) };
+    let target, result;
+    for (let tries = 0; !result; tries++) {
+      target = base ? slot : free();
+      // The desktop or another tab may have used or freed a slot since the last list.
+      if (target === undefined) {
+        await list(epoch);
+        target = free();
+        if (target === undefined) throw Error("Eight mixes saved. Delete one in another tab, then save again.");
+      }
+      try { result = await api("save", { ...mix, slot: target, revision: base }); }
+      catch (error) {
+        if (epoch !== generation) throw error;
+        if (error.interrupted) result = await savedAnyway(epoch, target, base, mix);
+        // A new mix is only ever inserted, so a conflict means that nothing was written.
+        else if (!error.conflict || base || tries >= 8) throw error;
+        else await list(epoch);
+      }
+    }
     check(epoch);
     $("title").value = name;
     revision = result.revision;
@@ -1310,6 +1395,7 @@ $("play").onclick = () => {
 function startPlayback(only, clip) {
   run(async epoch => {
     check(epoch);
+    const seen = interruptions;
     if (!audio || audio.state === "closed") {
       const context = audio = new AudioContext();
       context.onstatechange = () => {
@@ -1332,7 +1418,8 @@ function startPlayback(only, clip) {
       clearTimeout(timeout);
     }
     check(epoch);
-    if (document.hidden) return;
+    // Do not start by surprise after a long reconnection.
+    if (document.hidden || seen !== interruptions) return;
     if (audio.state !== "running") throw Error(message);
     resumePlayback(only, clip);
   }, false);
@@ -1443,6 +1530,9 @@ $("wav").onclick = () => run(async epoch => {
   link.href = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  const { chain = [], ...fixed } = masterSettings() ?? {};
+  if (chain.some(insert => !insert.bypass) || Object.keys(fixed).length)
+    say("Exported without mastering." + ($("nativeRender").hidden ? "" : " For the mastered mix, save and use Export saved mix · Cloud in the mix menu."));
 });
 navigator.serviceWorker?.register("/sw.js").catch(() => say("Installation unavailable."));
 const loginResult = new URLSearchParams(location.search).get("login");
