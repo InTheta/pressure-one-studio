@@ -146,13 +146,13 @@ You can also load compatible Ozone or FabFilter plug-ins beside the built-in eff
 
 The [development build](https://github.com/InTheta/pressure-one-studio/tree/pressure) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
-- **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
-- **[Pressure One Mobile](https://mobile.pressureone.app/) (live beta).** Use an email code to get started. Google sign-in is limited to test accounts. [Mobile guide](accounts/MOBILE.md). Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Use the project browser and agent panel alongside Arrange on wide screens. On phones, rotate to landscape to edit clips. Build a 16-step sampler pattern and render it to a new track. Try a level balance, undo it or save a separate cloud copy. Import up to eight files, including downloaded Suno MP3s and licensed Splice WAVs. The mixer supports 16-bit and 24-bit PCM WAV and MPEG-1 Layer III at 44.1 or 48 kHz, with 10 MiB and six minutes of combined audio per mix. In the cloud editor, split, trim, move and audition clips in Arrange. Preview and undo local edits or ask OpenRouter, a paired Codex CLI or Claude Code in Create. The optional Suno connection brings song details into drafts. Audio editing still requires an authorized file. Native desktop sessions, plug-ins and automation stay on desktop.
+- **Focus and floating prompt (`Ctrl+F10`).** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Press `Ctrl+F10` in Arrangement to open the floating agent prompt with the same draft, focus, model, effort and approval state as the `F10` side panel. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
+- **[Cloud Studio](https://mobile.pressureone.app/) (live beta).** Sign in with an email code (Google sign-in is limited to designated testers; physical phone and tablet checks are pending). [Mobile guide](accounts/MOBILE.md) · [Cloud Studio guide](docs/guide/cloud-studio.md). The integrated workspace pairs a bar/beat ruler (with vertical drag zoom) and a summed **Main** mix waveform with an 8-track mixer, up to four shared Reverb/Delay **Returns**, and a **Pattern** editor (piano roll, `.mid`/`.midi` import, and audio slicing). Import up to eight authorized files (16/24-bit PCM WAV, declared-duration FLAC, or MPEG-1 Layer III MP3 at 44.1 or 48 kHz, within 10 MiB and six minutes combined), preview local edits free in the floating **Pressure Agent** prompt, or connect OpenRouter / pair your desktop Codex or Claude Code CLI. Optional **Suno** access supports **Use in Create**, **Add to Arrange** (authorized audio only), **Get stems**, and **Download file**. Standard 48 kHz WAV export runs locally in the browser; **Cloud Mastering** (`FX` on Main) and **Cloud WAV** native rendering are implemented in source and await operator/account enablement. Native desktop sessions, plug-ins and automation stay on desktop.
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
 - **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the cog in the Windows title bar or press `Ctrl+,`.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
-- **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for reverse swells, throws and flutter. Leave headroom for its wet signal.
+- **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for **Reverse** swells, **Halo** room tails, **Throw** dotted-eighth cross-channel repeats, and **Flutter** sixteenth repeats. Leave headroom for its wet signal.
 - **Playback review.** After stopping, review sustained renderer load, missed plug-in deadlines and peaks. The assistant suggests next steps without changing tracks. For a recorded set, choose a marker and preview a phrase before splitting it or preparing a scoped request.
 - **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
 - **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source build has 45 built-in devices, up from 20 in beta 2. New effects include a resonant [Vintage Filter](devices/vintage-filter/src/lib.rs) and the [mastering tools above](#mix-master-and-split-stems).
@@ -160,6 +160,19 @@ The [development build](https://github.com/InTheta/pressure-one-studio/tree/pres
 - **Four-stem separation.** [Install a model once](#split-a-recording-into-stems), then split a clip into drums, bass, other and vocals on your own computer.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
 - **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
+
+### Cloud Studio screenshots
+
+*Captured from offline synthetic fixture harnesses (no live accounts, private audio or provider tokens).*
+
+<p>
+  <a href="assets/pressure-one/cloud-timeline.png"><img src="assets/pressure-one/cloud-timeline.png" width="49%" alt="Cloud Studio timeline with bar/beat ruler, Main summed waveform, three tracks and mixer"></a>
+  <a href="assets/pressure-one/cloud-midi.png"><img src="assets/pressure-one/cloud-midi.png" width="49%" alt="Cloud Studio Pattern editor with piano roll, MIDI import and Keys synth"></a>
+</p>
+<p>
+  <a href="assets/pressure-one/cloud-returns.png"><img src="assets/pressure-one/cloud-returns.png" width="49%" alt="Cloud Studio Mixer with shared Reverb and Delay returns and per-track sends"></a>
+  <a href="assets/pressure-one/cloud-suno.png"><img src="assets/pressure-one/cloud-suno.png" width="49%" alt="Cloud Studio Suno library browser and floating Pressure Agent prompt"></a>
+</p>
 
 ### Connecting other music tools
 
@@ -172,7 +185,7 @@ You can open, edit and export local projects without a Pressure One account. Exp
 
 1. **Mastering devices.** Qualify the new inserts against independent meters, check delay compensation on real sessions and measure CPU use across buffer sizes.
 2. **Release checks.** Exercise a licensed four-source model on real audio, visually check RGB clips across zoom and display scales, and verify SoundCloud sign-in and a private upload with approved audio.
-3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets before wider rollout. Desktop export stays free offline.
+3. **Cloud access.** Verify signup, sign-in and project recovery on physical phones and tablets, and enable Cloud Mastering and native Cloud WAV rendering (`PRESSURE_NATIVE_RENDER=1`) for eligible accounts. Desktop export stays free offline.
 4. **Signed installers.** Build and test on clean Linux and macOS systems, verify signatures and complete macOS notarization before offering downloads.
 
 ## Writing and Suno capabilities

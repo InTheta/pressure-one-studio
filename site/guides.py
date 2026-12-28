@@ -16,6 +16,10 @@ CAPTIONS = {
     "night-wave": "Audio waveforms and MIDI notes in the browser",
     "night-create": "Song draft controls under the clip launcher",
     "night-artwork": "Local sample packs in Image view",
+    "cloud-timeline": "Integrated Cloud Studio timeline with bar/beat ruler, Main waveform and mixer",
+    "cloud-midi": "Cloud Studio Pattern editor with piano roll and MIDI import",
+    "cloud-returns": "Cloud Studio Mixer with shared Reverb and Delay returns",
+    "cloud-suno": "Cloud Studio Suno library browser and floating Pressure Agent prompt",
 }
 
 
@@ -42,6 +46,7 @@ def render(item, related, base):
         action = '<a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Connect an agent</a>'
     elif slug == "stem-splitter":
         action = '<a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
+    preview_label = "Cloud Studio preview with synthetic fixture data" if image.startswith("cloud-") else "Desktop source preview with sample data"
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -61,7 +66,7 @@ def render(item, related, base):
 <span class="cap-kicker">{escape(item['edition'])}</span><h1>{title}</h1>
 <p>{desc}</p><div class="go">{action}<a href="/#{item['anchor']}">See the workflow</a></div>
 </div><figure><a href="/{image}.png"><img src="/{image}.png" alt="{alt}"></a>
-<figcaption>{alt} · Desktop source preview with sample data</figcaption></figure></div>
+<figcaption>{alt} · {preview_label}</figcaption></figure></div>
 <div class="recipe">{sections}</div></article>
 <aside><h2>Keep exploring</h2><div class="guide-links">{''.join(map(link, related))}</div></aside>
 </main><footer class="wrap"><a href="/">Pressure One</a><a href="/#compare">Compare features</a>

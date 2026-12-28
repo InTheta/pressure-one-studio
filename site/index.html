@@ -131,6 +131,20 @@
 <div class="library-pair"><a class="shot-frame" href="night-wave.png" aria-label="Open full screenshot of audio waveforms and MIDI notes in Wave view"><img src="night-wave.png" alt="audio waveforms and MIDI notes in Wave view" width="720" height="1600" loading="lazy" decoding="async"></a><a class="shot-frame" href="night-artwork.png" aria-label="Open full screenshot of local pack covers in Image view"><img src="night-artwork.png" alt="local pack covers in Image view" width="1240" height="1600" loading="lazy" decoding="async"></a></div></figure>
 </div>
 </div>
+<div class="gallery" id="cloud-studio" aria-labelledby="cloud-title">
+<div class="gallery-head"><h3 id="cloud-title">Cloud Studio in the browser</h3>
+<p>Live beta at <a href="https://mobile.pressureone.app/">mobile.pressureone.app</a>. Captured from offline synthetic fixture harnesses with no live accounts or private audio. Email sign-in, timeline, Main waveform, Pattern, Returns and local WAV export are live; physical phone checks and native Cloud Mastering/WAV rendering are pending.</p></div>
+<div class="shot-grid">
+<figure class="shot"><a class="shot-frame" href="cloud-timeline.png" aria-label="Open full screenshot of Cloud Studio timeline with bar and beat ruler, Main summed waveform and mixer"><img src="cloud-timeline.png" alt="Cloud Studio timeline with bar/beat ruler, Main summed waveform and mixer" width="1440" height="900" loading="lazy" decoding="async"></a>
+<figcaption><strong>Integrated cloud timeline</strong>Zoom on the bar/beat ruler and inspect the summed Main mix waveform across gain, mute, solo and phase.</figcaption></figure>
+<figure class="shot"><a class="shot-frame" href="cloud-midi.png" aria-label="Open full screenshot of Cloud Studio Pattern editor with piano roll and MIDI import"><img src="cloud-midi.png" alt="Cloud Studio Pattern editor with piano roll, MIDI import and Keys synth" width="1280" height="800" loading="lazy" decoding="async"></a>
+<figcaption><strong>Pattern editor &amp; MIDI</strong>Edit notes in the piano roll, import <code>.mid</code> files or slice audio clips, then render to an editable WAV track.</figcaption></figure>
+<figure class="shot"><a class="shot-frame" href="cloud-returns.png" aria-label="Open full screenshot of Cloud Studio Mixer with shared Reverb and Delay returns"><img src="cloud-returns.png" alt="Cloud Studio Mixer with shared Reverb and Delay returns and per-track sends" width="1440" height="900" loading="lazy" decoding="async"></a>
+<figcaption><strong>Shared Reverb &amp; Delay returns</strong>Add up to four shared return channels in the mixer and adjust per-track sends.</figcaption></figure>
+<figure class="shot"><a class="shot-frame" href="cloud-suno.png" aria-label="Open full screenshot of Cloud Studio Suno library browser and floating Pressure Agent prompt"><img src="cloud-suno.png" alt="Cloud Studio Suno library browser and floating Pressure Agent prompt" width="1440" height="900" loading="lazy" decoding="async"></a>
+<figcaption><strong>Pressure Agent &amp; Suno</strong>Preview local mix edits free, pair a desktop CLI or OpenRouter, and connect Suno with explicit import opt-in.</figcaption></figure>
+</div>
+</div>
 </section>
 <section class="wrap" id="engine">
 <div class="sectionhead"><h2>Built for speed,<br>safety &amp; open workflows.</h2>
@@ -320,7 +334,7 @@
 <li><strong>Four browser views</strong>Press <kbd>Ctrl+Alt+B</kbd> to switch between List, Detail, Wave and Image. Find a loop by its waveform, MIDI notes or local artwork.</li>
 <li><strong>Local stems &amp; Splice</strong>Browse synced Splice samples. <a href="#stems">Split a clip</a> into drums, bass, other and vocals with a model you install.</li>
 <li><strong>SoundCloud preview</strong>Prepare a local arrangement render and confirm a private track upload. The account flow still needs live testing.</li>
-<li><strong>BreakLab &amp; AirLift</strong>Chop a loop into a 16-step pattern, change the speed of individual slices and add reverse swells or flutter.</li>
+<li><strong>BreakLab &amp; AirLift</strong>Chop a loop into a 16-step pattern, change the speed of individual slices and add Reverse swells, Halo room, Throw dotted-eighth repeats or Flutter.</li>
 <li><strong>Create &amp; Visuals</strong>Draft lyrics and styles, choose image or video settings from the Suno catalog and review the price before generation. Live generation still needs testing.</li>
 <li><strong>Playback review</strong>Check for overloads after stopping. Preview a phrase around a marker in a recorded set before making an edit.</li>
 <li><strong>Mastering checks</strong>Qualify the native mastering chain, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
@@ -332,7 +346,7 @@
 <div><h3 id="roadmap-title">On the roadmap</h3><p>What still needs building or testing before release.</p></div>
 <ul>
 <li><strong>Mastering devices</strong>Check exports against independent true-peak meters and measure device CPU use at several buffer sizes.</li>
-<li><strong>Cloud editor</strong>Sign in to the <a href="/cloud/">mobile beta</a> to edit clips, review agent suggestions and export WAV. Import downloaded MP3s or 16-bit and 24-bit PCM WAVs. Each mix allows eight tracks, 10 MiB and six minutes of audio in total. Physical device checks are pending. Desktop export stays free offline.</li>
+<li><strong>Cloud Studio</strong>Live beta at <a href="/cloud/">mobile.pressureone.app</a> with email-code sign-in, integrated timeline, Main waveform, Pattern/MIDI editor, shared Returns, floating Pressure Agent and local WAV export. Physical phone/tablet checks, Google sign-in rollout and Cloud Mastering / Cloud WAV native rendering (implemented in source) are pending. Desktop export stays free offline.</li>
 <li><strong>Signed Linux and macOS installers</strong>Test the new packaging scripts on native hosts, verify signatures and notarize the Mac package.</li>
 <li><strong>Release checks</strong>Test a licensed four-source model, inspect clip colors at different scales and verify a private SoundCloud upload with approved audio.</li>
 </ul>

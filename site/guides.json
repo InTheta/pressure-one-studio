@@ -159,25 +159,25 @@
     "slug": "cloud",
     "title": "Cloud music editor for phone and iPad",
     "edition": "Live cloud beta",
-    "image": "night-wave",
-    "anchor": "engine",
-    "summary": "Sign in to mix stems, edit clips in a browser and export WAV. Use a phone for quick checks or a tablet for a wider arrangement.",
+    "image": "cloud-timeline",
+    "anchor": "cloud-studio",
+    "summary": "Sign in to mix stems, edit clips and MIDI patterns on an integrated timeline, add shared Reverb or Delay returns and export WAV.",
     "sections": [
       [
         "Open a cloud mix",
-        "Sign in with an email code. Choose a saved mix or add up to eight authorized MP3 or PCM WAV files. WAV supports 16 or 24 bits. Use 44.1 or 48 kHz and stay within 10 MiB and six minutes combined."
+        "Sign in with an email code (Google sign-in is limited to designated testers; physical phone and tablet checks are pending). Choose a saved mix or add up to eight authorized WAV, FLAC or MP3 files within 10 MiB and six minutes combined."
       ],
       [
-        "Edit on the timeline",
-        "Turn a phone sideways for Arrange. On a tablet you can also work in portrait. Select a clip, audition it, split at the playhead and move or trim the new section. Duplicate shifts later clips on that lane. Use Undo to compare."
+        "Edit on the timeline and Pattern editor",
+        "Drag vertically on the bar/beat ruler to zoom and check the summed Main mix waveform. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
       ],
       [
-        "Review agent edits",
-        "In Create, enter “track 1 80%” and choose Preview locally. Review and apply the change. Check it against the original with Undo. Save the mix to keep the edit or export WAV for sharing. Save before leaving or losing connectivity."
+        "Review agent edits and Suno takes",
+        "Use the floating Pressure Agent prompt to preview local edits free in the browser, connect OpenRouter, or pair your desktop Codex or Claude Code CLI. Optional Suno access starts read-only and requires opt-in for Arrange imports or stem splits."
       ],
       [
-        "Can I open a full desktop session?",
-        "The cloud editor works with audio mixes. Render desktop instruments, MIDI parts and plug-in processing to aligned stems first. Cloud sign-in is required. Desktop export remains available without an account."
+        "What is live vs pending?",
+        "Email sign-in, timeline, Main waveform, Pattern, Returns and local 48 kHz WAV export are live. Cloud Mastering and native Cloud WAV rendering are implemented in source and await account enablement. Desktop sessions, AirLift, BreakLab and VSTs stay on desktop."
       ]
     ]
   },
