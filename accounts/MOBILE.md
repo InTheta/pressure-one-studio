@@ -78,3 +78,11 @@ Set MOBILE_BROWSER to chrome or msedge to run the mixer integration case with an
 Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
 
 The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow, simultaneous timeline and mixer, file drops, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.
+
+## Native cloud export
+
+When enabled for your account, save the mix, open its name and choose **Export saved mix · Cloud WAV**. The server renders that exact revision through the headless Rust engine to 48 kHz stereo PCM16. Standard **Export WAV** remains local. Both use the saved tracks, clip start times, source offsets, lengths, mute, solo and gain. Different decoders and resampling may produce different waveform samples. There is no plug-in execution, provider request or additional file upload during a native render.
+
+Hosting requires a private socket shared between the account service and an isolated worker. Run the accounts process with PRESSURE_NATIVE_RENDER=1 and mount the socket directory read-only at /ipc. Access requires an unexpired renderAccess record keyed by the authenticated owner with a BSON date expiresAt. This is an entitlement check, not billing. The feature defaults off. Never accept a client-supplied owner as proof of access.
+
+Run accounts/render-worker.mjs in a separate network-disabled, read-only container with a memory limit, capped CPU and processes, no credentials, a private temporary filesystem and a writable /ipc directory. Put the pressure-render binary at /worker/pressure-render. Use the same unprivileged UID for the two services. One process renders one validated job with a 40 second deadline. The worker uses generated file names in a fresh temporary directory. Set PRESSURE_RENDER_BIN to an absolute executable path on Linux to include native tests in node --test accounts/render.test.mjs.

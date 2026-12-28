@@ -47,7 +47,7 @@ export async function googleCallback(req, res, handle) {
   return res.writeHead(303, { location: "/?login=failed" }).end();
 }
 
-export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno) {
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -98,7 +98,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const identity = await session();
   const { owner, expires } = identity;
   if (!owner || !(expires > Date.now())) return reply(401);
-  if (!save && action === "status") return reply(200, identity);
+  if (!save && action === "status") return reply(200, render && await render.allowed(owner) ? { ...identity, nativeRender: true } : identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
   if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect"].includes(action)) {
     if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
@@ -125,6 +125,20 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     return row ? reply(200, row) : reply(404);
   }
   if (typeof revision !== "string" || revision.length > 36) return reply(400);
+  if (!save && action === "render") {
+    if (!render || !await render.allowed(owner)) return reply(404);
+    if (!revision) return reply(400);
+    const snapshot = { ...key, revision };
+    const row = await projects.findOne(snapshot);
+    if (!row) return reply(409);
+    let wav;
+    try { wav = await render.run(validate(row).tracks); } catch { return reply(503); }
+    if (!wav) return reply(429);
+    if (!await authorized() || !await render.allowed(owner)) return reply(401);
+    if (!await projects.findOne(snapshot, { projection: { _id: 1 } })) return reply(409);
+    return res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length,
+      "content-disposition": 'attachment; filename="Pressure One.wav"' }).end(wav);
+  }
   if (!save && action === "delete") {
     const result = await projects.deleteOne({ ...key, revision });
     return reply(result.deletedCount ? 200 : 409);

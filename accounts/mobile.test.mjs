@@ -89,7 +89,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const httpPort = await port();
   const origin = "http://127.0.0.1:" + httpPort;
   let rejectLogout = false;
-  const server = accountServer(handle, db.collection("mixes"), origin);
+  const server = accountServer(handle, db.collection("mixes"), origin, undefined, undefined, {
+    allowed: async () => true,
+    run: async tracks => Buffer.from(tracks[0].audio, "base64"), // HTTP/UI fixture, DSP tested on Linux
+  });
   server.prependListener("request", req => {
     req.headers["cf-connecting-ip"] = "192.0.2.1";
     // Model a gateway refusing a POST before the account service sees it.
@@ -237,6 +240,12 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.locator("article input").fill("50");
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
+  await menu(true);
+  const cloudDownload = page.waitForEvent("download");
+  await page.click("#nativeRender");
+  const cloudFile = await cloudDownload;
+  assert.equal(cloudFile.suggestedFilename(), "Pressure One - Cloud.wav");
+  assert.deepEqual(await readFile(await cloudFile.path()), wav);
   // Keep the original at one stem. Balance a two-stem copy on a phone.
   await page.setViewportSize({ width: 800, height: 390 });
   assert.equal(await page.isVisible("#stage"), true);

@@ -129,6 +129,7 @@ async function verify() {
   if (owner && owner !== identity.owner) { lock("Account changed."); throw Error(); }
   owner = identity.owner;
   expiry = identity.expires;
+  $("nativeRender").hidden = !identity.nativeRender;
   check(epoch);
   clearTimeout(timer);
   timer = setTimeout(() => verify().catch(() => {
@@ -1117,6 +1118,31 @@ function refreshClock() {
   arrangement.tick(!!playing);
 }
 setInterval(refreshClock, 50);
+$("nativeRender").onclick = () => run(async epoch => {
+  $("menu").open = false;
+  if (dirty || slot === undefined || !revision) throw Error("Save the mix before rendering it in the cloud.");
+  say("Rendering saved mix on Pressure One…");
+  const response = await fetch("/v1/mobile", {
+    method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner },
+    body: JSON.stringify({ action: "render", slot, revision }), signal: AbortSignal.timeout(50000),
+  });
+  check(epoch);
+  if (response.status === 401) return lock("Session ended. Sign in again.");
+  if (response.status === 409) throw Error("Mix changed elsewhere. Reopen it before rendering.");
+  if (!response.ok || response.headers.get("content-type") !== "audio/wav")
+    throw Error("Cloud render unavailable. Use Export WAV on this device.");
+  const wav = await response.blob();
+  check(epoch);
+  await verify();
+  check(epoch);
+  const link = document.createElement("a");
+  link.download = "Pressure One - Cloud.wav";
+  link.href = URL.createObjectURL(wav);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  say("Rendered saved mix · 48 kHz stereo WAV");
+});
 $("wav").onclick = () => run(async epoch => {
   pause();
   const offline = new OfflineAudioContext(2, Math.ceil(duration() * 48000), 48000);

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { nativeRenderer } from "./render.mjs";
 import { mobile, googleCallback } from "./mobile.mjs";
 import { clientMetadata, sunoSessions } from "./suno.mjs";
 import { desktopStorage } from "./desktop.mjs";
@@ -84,7 +85,13 @@ async function start() {
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
   const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
-  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop).listen(Number(port), "127.0.0.1");
+  const render = process.env.PRESSURE_NATIVE_RENDER === "1" ? {
+    run: nativeRenderer("/ipc/render.sock"),
+    allowed: async owner => !!await db.collection("renderAccess").findOne({
+      _id: owner, expiresAt: { $gt: new Date() },
+    }, { projection: { _id: 1 } }),
+  } : undefined;
+  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
@@ -108,7 +115,7 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop) {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render) {
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -140,7 +147,7 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render).catch(() => res.writeHead(503).end("{}"));
     }
     if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
       try {
