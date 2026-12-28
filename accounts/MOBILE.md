@@ -127,4 +127,4 @@ To continue editing a saved cloud mix on desktop, open **Options → Pressure On
 
 The new project keeps clip positions, offsets, lengths, levels, mutes, solos and tempo. If the mix has no saved tempo, the grid defaults to 120 BPM and clips keep their timing in seconds. Master effects, sidechain processing, returns and sends do not transfer. To hear those together, use Cloud WAV on an eligible account.
 
-To retrieve a source on desktop, refresh Web mixes and choose Download original. This gives you the original track audio. Use web WAV export to preserve the audible result of edits and mixer changes. Use a separate desktop cloud copy for a native project backup.
+To retrieve a source on desktop, refresh Web mixes, check the slot number, choose **Show originals** and select **Download original** beside the track. This gives you the original track audio. Use web WAV export to preserve the audible result of edits and mixer changes. Use a separate desktop cloud copy for a native project backup.

@@ -34,7 +34,7 @@ In File → Export, choose MP3 at 44.1 or 48 kHz. A 192 kbps export fits comfort
 
 Choose **Refresh web mixes**, then **Bring mix into Arrange** to download one saved revision into a new local project. The worker checks each file's length and SHA-256. Review omitted effects and routing before choosing **Open mix in new tab**. If the revision changes, refresh the list and choose it again.
 
-Select **Refresh web mixes** and **Download original** to save individual source tracks to new local files. Web gain, mute, solo and clip edits are excluded. A changed revision requires a refresh.
+Select **Refresh web mixes**, check the slot number and choose **Show originals** then **Download original** to save individual source tracks to new local files. Web gain, mute, solo and clip edits are excluded. A changed revision requires a refresh.
 
 These routes use the same desktop feature flag, bearer authentication, edge protections and no-store responses as native copies. Allow these routes separately for web mix transfers.
 
