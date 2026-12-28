@@ -12,7 +12,7 @@ async function post(action, owner = "", fields = {}) {
 const status = document.querySelector("p");
 const linkHome = () => {
   const home = document.createElement("a");
-  home.href = "/";
+  home.href = "/#suno";
   home.textContent = "Open Pressure One here";
   status.after(home);
 };
@@ -25,11 +25,28 @@ try {
     const { owner } = await post("status");
     const result = await post("sunoFinish", owner, { code: params.get("code"), state: params.get("state") });
     if (!result.connected) throw Error();
-    status.textContent = "Suno connected. Return to your studio tab to browse songs. You can close this tab.";
-    const channel = new BroadcastChannel("pressure-suno");
-    channel.postMessage("refresh");
-    channel.close();
+    status.textContent = "Suno connected. Returning to Pressure One…";
+    try {
+      const channel = new BroadcastChannel("pressure-suno");
+      channel.postMessage("refresh");
+      channel.close();
+    } catch { /* Focus or the return navigation rechecks the server session. */ }
     linkHome();
+    // A script-opened tab can close, preserving the original unsaved arrangement.
+    // Browsers that refuse to close it return here without OAuth parameters.
+    setTimeout(() => {
+      let popup = false;
+      try {
+        popup = sessionStorage.getItem("pressure-suno-popup") === "1";
+        sessionStorage.removeItem("pressure-suno-popup");
+      } catch { /* Storage disabled. Use the clean return URL. */ }
+      if (!popup) {
+        location.replace("/#suno");
+        return;
+      }
+      window.close();
+      setTimeout(() => location.replace("/#suno"), 250);
+    }, 750);
   }
 } catch {
   status.textContent = "Suno did not connect. Return to Pressure One and try again in the same browser.";

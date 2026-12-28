@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {mountSunoActions} from "./suno-actions.mjs";
-export function mountSuno(root, api, onUseSong) {
+export function mountSuno(root, api, onUseSong, onImport) {
   let epoch = 0, timer, busy = false, queued = false, songsLoaded = false, nextLibraryAt = 0;
   const nav = document.getElementById("library");
   function indicator(state) {
@@ -194,7 +194,7 @@ export function mountSuno(root, api, onUseSong) {
         indicator("Check connection");
         refresh();
       }, 300000);
-      status.textContent = result.creditAccess ? "Review credit access on Suno. Every charge requires approval." : "Approve read-only access in a new tab within five minutes. This panel updates automatically.";
+      status.textContent = result.downloadAccess ? "Approve Suno imports in the new tab. No automatic unlocks." : result.creditAccess ? "Review credit access on Suno. Every charge requires approval." : "Approve read-only access in a new tab within five minutes. This panel updates automatically.";
       link(result.url, "Continue to Suno ↗");
       button("Check connection", "sunoStatus");
       button("Cancel", "sunoDisconnect");
@@ -203,18 +203,20 @@ export function mountSuno(root, api, onUseSong) {
       const loading = !result.songs && !songsLoaded && Date.now() >= nextLibraryAt;
       status.textContent = loading
         ? "Suno connected · Loading latest songs…"
-        : result.creditAccess ? "Suno connected · Review each charge" : "Suno connected · Read-only for this session, up to one hour.";
+        : result.downloadAccess ? "Suno connected · Imports enabled" : result.creditAccess ? "Suno connected · Review each charge" : "Suno connected · Read-only for this session, up to one hour.";
       timer = setTimeout(refresh, 60000);
       const actions = node("div", "");
       actions.className = "row suno-actions";
       button("Show latest songs", "sunoLibrary", undefined, actions);
       button("Disconnect Suno", "sunoDisconnect", undefined, actions);
       if (result.songs) songsLoaded = true;
+      const rows = [];
       if (result.songs?.length) {
         const list = node("ol", "");
         for (const { title, url, style, duration } of result.songs) {
           const item = node("li", "", list);
           item.className = "suno-song";
+          rows.push(item);
           const meta = node("div", "", item);
           meta.className = "suno-meta";
           if (url) link(url, title + " ↗", meta);
@@ -237,7 +239,8 @@ export function mountSuno(root, api, onUseSong) {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
         });
       }
-      mountSunoActions(root,api,{songs:result.songs||[],creditAccess:result.creditAccess===true});
+      mountSunoActions(root,api,{songs:result.songs||[], rows, onImport,
+        downloadAccess: result.downloadAccess===true,creditAccess:result.creditAccess===true});
     } else {
       songsLoaded = false;
       status.textContent = result.issue === "reconnect"
@@ -252,15 +255,23 @@ export function mountSuno(root, api, onUseSong) {
       consent.type = "checkbox";
       consent.style.cssText = "width:auto;min-height:0;margin:3px 0 0;flex:0 0 auto;accent-color:var(--accent)";
       label.append(consent, "Allow this session-only Suno access (up to one hour)");
+      const download = document.createElement("input");
+      download.type = "checkbox";
+      download.style.cssText = consent.style.cssText;
+      if (onImport) {
+        const permission = node("label", "");
+        permission.style.cssText = label.style.cssText;
+        permission.append(download, "Also allow download for Add to Arrange. Only unlocked songs and stems. No automatic credit use.");
+      }
       button("Connect Suno", "sunoStart", () => {
         if (!consent.checked) {
           status.textContent = "Confirm the Suno access notice above before connecting.";
           consent.focus();
           return;
         }
-        return run("sunoStart", false, { apiAccess: true });
+        return run("sunoStart", false, { apiAccess: true, ...(download.checked ? {downloadAccess:true} : {}) });
       });
-      mountSunoActions(root,api,{start:()=>run("sunoStart",false,{apiAccess:true,creditAccess:true})});
+      mountSunoActions(root,api,{start:()=>run("sunoStart",false,{apiAccess:true,creditAccess:true,...(download.checked?{downloadAccess:true}:{})})});
     }
   }
   reset();

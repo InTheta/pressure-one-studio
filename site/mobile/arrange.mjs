@@ -11,7 +11,7 @@ const clipBody = "#d48132", clipSelected = "#f0a05c";
 const inks = [[109, 42, 38], [26, 77, 57], [38, 63, 112]];
 const weights = [1, 1.96, 4.84];
 
-export const trackName = track => track.name.replace(/\.(wav|mp3)$/i, "") || track.name;
+export const trackName = track => track.name.replace(/\.(wav|mp3|flac)$/i, "") || track.name;
 export const decibels = gain => gain > 0 ? (20 * Math.log10(gain)).toFixed(1).replace("-", "−") : "−∞";
 export const audioIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 6v4M5 4v8M8 2v12M11 5v6M14 7v2"/></svg>';
 

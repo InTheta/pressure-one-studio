@@ -2,7 +2,8 @@
 import { analyzeAudio, warpAudio, adjustTempo } from "./analysis.mjs";
 import { mountSuno } from "./suno.mjs";
 import { trackColor, trackName, decibels, audioIcon, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
-import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
+import { effects } from "./effects.mjs";
+import { stripFlacTags, budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
 const suno = mountSuno($("suno"), api, song => {
@@ -34,7 +35,25 @@ const suno = mountSuno($("suno"), api, song => {
   prefill("style", "textarea", song.style);
   context.focus();
   say("Suno song details added to Context and empty Draft fields. Review before filling or saving.");
-});
+}, (id,title)=>run(async epoch=>{
+  if (tracks.length >= trackLimit || bytesUsed() >= budget)
+    throw Error("This mix is full. Open a new mix before importing.");
+  say("Checking Suno for an unlocked MP3…");
+  const result = await api("sunoImport",{id});
+  check(epoch);
+  if (!result.audio) throw Error(({
+    locked:"Locked on Suno. Unlock there first. No credit used.",
+    processing:"Suno is preparing the file. Try again shortly.",
+    permission:"Reconnect Suno with download permission.",
+    size:"The file exceeds the 10 MiB mix limit."
+  })[result.issue] || "Suno could not provide the MP3. Try a downloaded file.");
+  if (tracks.some(t=>t.audio===result.audio)) return say("Already in this mix.");
+  const bytes=Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0));
+  const file = new File([bytes],(title||"Suno").slice(0,74)+".mp3",{type:"audio/mpeg"});
+  await importAudio([file],epoch);
+  view(portraitPhone.matches?"edit":"arrange");
+  say("Added to the mix. Save to keep this audio in your cloud project.");
+}));
 const say = message => {
   $("message").classList.toggle("compact", message === "Unsaved changes");
   $("message").textContent = message;
@@ -115,7 +134,7 @@ async function api(action, fields = {}) {
   try {
     response = await fetch("/v1/mobile" + (action === "save" ? "/save" : ""), {
       method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
-      signal: AbortSignal.timeout(action === "sunoCommit" ? 45000 : action === "save" || action === "load" ? 55000 : /^(spliceFinish|sunoLibrary|sunoCapabilities|sunoInfo|sunoStems|sunoReview|sunoCommit)$/.test(action) ? 18000 : 8000),
+      signal: AbortSignal.timeout(action === "sunoImport" ? 68000 : action === "sunoCommit" ? 45000 : action === "save" || action === "load" ? 55000 : /^(spliceFinish|sunoLibrary|sunoCapabilities|sunoInfo|sunoStems|sunoReview|sunoCommit)$/.test(action) ? 18000 : 8000),
       headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner || "" },
       body: JSON.stringify({ action, ...fields }),
     });
@@ -214,7 +233,7 @@ async function verifySession() {
   }
   owner = identity.owner;
   expiry = identity.expires;
-  $("nativeRender").hidden = !identity.nativeRender;
+  $("cloudOutput").hidden = $("nativeRender").hidden = !identity.nativeRender;
   check(epoch);
   clearTimeout(timer);
   scheduleCheck(epoch);
@@ -288,7 +307,12 @@ async function enter(epoch) {
   $("signin").reset();
   setMix();
   suno.load().then(() => {
-    if (epoch === generation && owner) $("library").hidden = $("suno").hidden;
+    if (epoch !== generation || !owner) return;
+    $("library").hidden = $("suno").hidden;
+    if (location.hash === "#suno" && !$("suno").hidden) {
+      history.replaceState(null, "", "/");
+      view("library");
+    }
   });
   if (!createAvailable) return;
   import("/assistant.mjs").then(({ mount }) => {
@@ -477,18 +501,19 @@ async function decode(track, seconds, bytes) {
   }
   let info;
   try { info = inspectAudio(bytes); }
-  catch { throw Error("Choose a complete MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz, up to six minutes."); }
+  catch { throw Error("Choose a complete MP3 or 16/24-bit FLAC or PCM WAV at 44.1 or 48 kHz, up to six minutes."); }
   const { channels, rate, frames, view, start, stride } = info;
   const length = frames / rate;
   if (seconds + length > secondsLimit) throw Error("Use at most six minutes across all stems.");
   let buffer;
-  if (info.mp3) {
+  if (info.mp3 || info.flac) {
     // Pass only verified frame ranges, never embedded artwork or other metadata.
     try {
       const decoder = new OfflineAudioContext(2, 1, rate);
       buffer = await decoder.decodeAudioData(bytes.slice(start, info.end).buffer);
+      if (info.flac && (buffer.length !== frames || buffer.numberOfChannels !== channels)) throw Error();
       if (buffer.length > frames || buffer.numberOfChannels > 2) throw Error();
-    } catch { throw Error("Cannot decode this MP3. Try a PCM WAV instead."); }
+    } catch { throw Error("Cannot decode this MP3 or FLAC. Try a PCM WAV instead."); }
   } else {
     buffer = new AudioBuffer({ length: frames, numberOfChannels: channels, sampleRate: rate });
     for (let c = 0; c < channels; c++) {
@@ -539,14 +564,60 @@ function connect(context, from, only, clip) {
 }
 // Compare only the editable controls. A changed stem list invalidates the
 // baseline without retaining a second copy of the private audio.
+let inserts = [];
+$("effectType").replaceChildren(...effects.map(d=>new Option(d.name,d.id)));
+function drawInserts() {
+  $("addEffect").disabled = inserts.length >= 12;
+  $("inserts").replaceChildren(...inserts.map((item,i)=>{
+    const device = effects.find(d=>d.id===item.id);
+    const panel = document.createElement("details");
+    const title = document.createElement("summary");
+    title.textContent = (i+1)+". "+device.name+(item.bypass?" · bypassed":"");
+    panel.append(title);
+    const row = document.createElement("div");
+    row.className = "row";
+    const action = (label,fn,disabled=false)=>{
+      const b = document.createElement("button");
+      b.type="button"; b.textContent=label; b.disabled=disabled;
+      b.onclick=()=>{ fn(); drawInserts(); changed(); };
+      row.append(b);
+    };
+    action(item.bypass?"Enable":"Bypass",()=>{item.bypass=!item.bypass;});
+    action("Up",()=>inserts.splice(i-1,0,...inserts.splice(i,1)),i===0);
+    action("Down",()=>inserts.splice(i+1,0,...inserts.splice(i,1)),i===inserts.length-1);
+    action("Remove",()=>inserts.splice(i,1));
+    panel.append(row);
+    panel.ontoggle=()=>{
+      if (!panel.open || panel.childElementCount>2) return;
+      for (const p of device.params) {
+        const label=document.createElement("label");
+        label.textContent=[p.group,p.name].filter(Boolean).join(" · ");
+        const input=document.createElement(p.choices.length?"select":"input");
+        if (p.choices.length) input.replaceChildren(...p.choices.map((s,n)=>new Option(s,n)));
+        else { input.type="number"; input.min=p.min; input.max=p.max; input.step=p.integer?1:"any"; input.required=true; }
+        input.value=item.params[p.id]??p.default;
+        input.oninput=()=>{ item.params[p.id]=input.value===""?null:Number(input.value); changed(); };
+        label.append(input); panel.append(label);
+      }
+    };
+    return panel;
+  }));
+}
+$("addEffect").onclick=()=>{
+  if(inserts.length>=12)return;
+  inserts.push({id:$("effectType").value,params:{},bypass:false});
+  drawInserts(); $("inserts").lastElementChild.open=true; changed();
+};
 function masterSettings() {
   const settings={};
+  if(inserts.length)settings.chain=inserts;
   if($("masterWidth").checked)settings.imager={width:Number($("widthAmount").value)};
   if($("masterMax").checked)settings.maximizer={threshold:Number($("maxThreshold").value),ceiling:Number($("maxCeiling").value)};
   if($("masterDuck").checked)settings.sidechain={source:Number($("duckKey").value),target:Number($("duckTarget").value),threshold:Number($("duckThreshold").value)};
   return Object.keys(settings).length ? settings : undefined;
 }
 function loadMaster(m={},list=tracks){
+  inserts=structuredClone(m.chain??[]); drawInserts();
   $("masterPanel").open=false;
   $("masterWidth").checked=!!m.imager;
   $("widthAmount").value=m.imager?.width??1.1;
@@ -565,7 +636,7 @@ function refreshBus(list,sidechain){
   $("masterDuck").disabled=list.length<2;
   $("masterPanel").hidden=!list.length||$("nativeRender").hidden;
 }
-$("masterPanel").onchange=()=>changed();
+$("masterPanel").onchange=e=>{if(e.target!==$("effectType"))changed();};
 function controls() {
   return JSON.stringify([$("title").value, masterSettings(), tracks.map(t => [t.gain, t.mute, t.solo, t.clips])]);
 }
@@ -645,6 +716,7 @@ function view(active, focus = true) {
       if (!inline.matches) $("browser").open = false;
     }
     if (active === "library" && focus) {
+      $("browser").scrollTop = 0;
       scope = "Suno";
       $("browser").open = true;
       browse();
@@ -795,6 +867,7 @@ function browse() {
 new MutationObserver(browse).observe($("suno"), {childList:true, subtree:true, attributes:true, attributeFilter:["hidden"]});
 $("filters").onclick = event => {
   if (!event.target.dataset.scope) return;
+  $("browser").scrollTop = 0;
   scope = event.target.dataset.scope;
   browse();
 };
@@ -1094,7 +1167,7 @@ async function importAudio(files, epoch) {
   const additions = [];
   let seconds = tracks.reduce((sum, t) => sum + t.seconds, 0);
   for (const file of files) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = stripFlacTags(new Uint8Array(await file.arrayBuffer()));
     check(epoch);
     let audio = "";
     for (let i = 0; i < bytes.length; i += 24576)
@@ -1311,26 +1384,27 @@ $("nativeRender").onclick = () => run(async epoch => {
   $("menu").open = false;
   if (dirty || slot === undefined || !revision) throw Error("Save the mix before rendering it in the cloud.");
   say("Rendering saved mix on Pressure One…");
+  const format = $("cloudFormat").value;
   const response = await fetch("/v1/mobile", {
     method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
     headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner },
-    body: JSON.stringify({ action: "render", slot, revision }), signal: AbortSignal.timeout(50000),
+    body: JSON.stringify({ action: "render", slot, revision, format }), signal: AbortSignal.timeout(50000),
   });
   check(epoch);
   if (response.status === 401) return lock("Session ended. Sign in again.");
   if (response.status === 409) throw Error("Mix changed elsewhere. Reopen it before rendering.");
-  if (!response.ok || response.headers.get("content-type") !== "audio/wav")
+  if (!response.ok || response.headers.get("content-type") !== "audio/"+format)
     throw Error("Cloud render unavailable. Use Export WAV on this device.");
   const wav = await response.blob();
   check(epoch);
   await verify();
   check(epoch);
   const link = document.createElement("a");
-  link.download = "Pressure One - Cloud.wav";
+  link.download = "Pressure One - Cloud."+format;
   link.href = URL.createObjectURL(wav);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  say("Rendered saved mix · 48 kHz stereo WAV");
+  say("Rendered saved mix · 48 kHz stereo "+format.toUpperCase());
 });
 $("wav").onclick = () => run(async epoch => {
   pause();

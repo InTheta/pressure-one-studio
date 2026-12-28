@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 suhina-engine.workspace = true
 suhina-media.workspace = true
+suhina-device-api.workspace = true
 suhina-device-registry.workspace = true
 
 [lints]

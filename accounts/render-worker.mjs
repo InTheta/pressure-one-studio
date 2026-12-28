@@ -35,14 +35,16 @@ export function worker(binary) {
       let bytes = 0;
       child.stdout.on("data", part => {
         bytes += part.length;
-        if (bytes > 69120044) abort();
+        if (bytes > 110000000) abort();
         else parts.push(part);
       });
       const ok = await done;
       await rm(cwd, { recursive: true, force: true });
       cwd = undefined;
       if (!ok || !req.complete || bytes < 48) return res.writeHead(422).end();
-      res.writeHead(200, {"content-type":"audio/wav","content-length":bytes}).end(Buffer.concat(parts));
+      const data = Buffer.concat(parts);
+      const type = data.toString("ascii",0,4) === "fLaC" ? "audio/flac" : "audio/wav";
+      res.writeHead(200, {"content-type":type,"content-length":bytes}).end(data);
     } catch { res.writeHead(503).end(); }
     finally {
       if (cwd) await rm(cwd, { recursive: true, force: true });

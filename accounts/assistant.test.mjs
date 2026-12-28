@@ -54,7 +54,9 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
       if (action === "sunoDisconnect") connected = false;
       const data = {options:{create:true},sunoStatus:{connected},
         sunoStart:{url:"https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=test"},sunoFinish:{connected},sunoDisconnect:{connected},
-        sunoLibrary:{songs:[{title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
+        sunoImport:action==="sunoImport"?{audio:audio.toString("base64")}:{},sunoInfo:{title:"Last train",groups:["group"],status:"complete"},
+        sunoCapabilities:{info:true,stems:true,modes:[]},sunoStems:{status:"complete",stems:[{id:"stem",part:"vocals",take:1,status:"complete"}]},
+        sunoLibrary:{downloadAccess:true,songs:[{id:"song",title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
       return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
     }
     if (url.pathname === "/api/auth/callback/suno") return route.fulfill({contentType:"text/html",
@@ -220,6 +222,14 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await returned.waitForSelector("#suno li",{timeout:5000});
   assert.equal(returned.url(),"https://example.test/");
   await desktop.waitForSelector("#suno li");
+  await returned.click("#suno li .suno-use + button");
+  await returned.waitForSelector("#tracks article");
+  await returned.getByText("Get stems",{exact:true}).click();
+  await returned.getByText("Inspect existing stem group 1").click();
+  await returned.getByText(/vocals · Take 1/).waitFor();
+  await returned.locator("#suno section").getByText("Add to Arrange",{exact:true}).click();
+  await returned.getByText("Already in this mix.").waitFor();
+  assert.equal(await returned.locator("#tracks article").count(),1);
   await returned.close();
   await desktop.close();
   p.on("dialog",dialog => dialog.accept());

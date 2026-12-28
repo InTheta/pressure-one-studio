@@ -139,3 +139,13 @@ test("worker independently rejects unsafe master requests", {skip:!process.env.P
     assert.equal(result.stdout.length,0);
   }
 });
+
+test("insert order, bypass and typed parameters survive cloud validation",()=>{
+  const insert={id:"utility",params:{gain:-3},bypass:false};
+  const master={chain:[insert,{...insert,bypass:true}]};
+  assert.deepEqual(validateMaster(master,1),master);
+  for (const bad of [{...insert,id:"file.exe"},{...insert,params:{gain:500}},
+    {...insert,params:{unknown:1}},{...insert,bypass:1},{...insert,path:"a"}])
+    assert.throws(()=>validateMaster({chain:[bad]},1));
+  assert.throws(()=>validateMaster({chain:Array(13).fill(insert)},1));
+});

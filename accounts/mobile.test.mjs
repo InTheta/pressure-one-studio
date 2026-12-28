@@ -481,13 +481,13 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   if (process.env.FFMPEG) {
     const fixtures = [];
     for (const [name, codec, seconds, hz] of [
-      ["Export.mp3", "libmp3lame", 180, 44100], ["Sample.wav", "pcm_s24le", 1, 48000],
+      ["Export.mp3", "libmp3lame", 180, 44100], ["Sample.wav", "pcm_s24le", 1, 48000], ["Lossless.flac","flac",1,48000],
     ]) {
       const path = join(dbpath, name);
       execFileSync(process.env.FFMPEG, ["-v", "error", "-f", "lavfi", "-i",
         "sine=frequency=440:duration=" + seconds + ":sample_rate=" + hz,
         "-ac", "2", "-c:a", codec, path], { windowsHide: true });
-      fixtures.push({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : "audio/wav",
+      fixtures.push({ name, mimeType: name.endsWith("mp3") ? "audio/mpeg" : name.endsWith("flac") ? "audio/flac" : "audio/wav",
         buffer: await readFile(path) });
     }
     await page.setInputFiles("#files", [fixtures[1], { ...fixtures[0], buffer: fixtures[0].buffer.subarray(0, -1) }]);
@@ -497,6 +497,11 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     await page.waitForSelector("#tracks article:nth-child(2)");
     await menu(true);
     await page.fill("#title", "Codec test");
+    await page.click("#masterPanel > summary");
+    await page.selectOption("#effectType","utility");
+    await page.click("#addEffect");
+    await page.fill("#inserts input[type=number] >> nth=0","-3");
+    await page.click("#masterPanel > summary");
     await menu(false);
     await page.click("#save");
     await page.waitForSelector("text=Saved to your cloud.");
@@ -504,8 +509,13 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     await page.waitForSelector("#desk:enabled");
     await openMix(page, "Codec test");
     await page.waitForSelector("#tracks article:nth-child(2)");
-    assert.deepEqual(await page.locator("article strong").allTextContents(), ["Export", "Sample"]);
-    // Audition the short WAV on its own, then seek beyond it into the MP3.
+    assert.deepEqual(await page.locator("article strong").allTextContents(), ["Export", "Sample", "Lossless"]);
+    await menu(true);
+    await page.click("#masterPanel > summary");
+    await page.click("#inserts summary");
+    assert.equal(await page.locator("#inserts input[type=number]").first().inputValue(),"-3");
+    await menu(false);
+    // Audition the short FLAC on its own, then seek beyond it into the MP3.
     const solo = page.locator("article .solo").last();
     await solo.click();
     await page.click("#play");

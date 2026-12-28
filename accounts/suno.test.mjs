@@ -454,25 +454,34 @@ const creditScope = "api:v0 credits:spend library:read profile:read";
 
 async function syntheticActions(options = {}) {
   const calls = [];
+  const scope = options.download ? "api:v0 download library:read profile:read" : options.readOnly ? baseScope : creditScope;
   const schema = (name, ...keys) => ({ name, inputSchema: { type: "object",
     properties: Object.fromEntries(keys.map(key => [key, key === "mode" ? { enum:["two","twelve"] } : {type:"string"}])) } });
   const run = sunoSessions(origin, async (url, init) => {
     if (url.endsWith("/token/")) {
-      assert.equal(init.body.get("client_id"),origin + (options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
-      return Response.json({ ...token, scope: options.readOnly ? baseScope : options.scope ?? creditScope });
+      assert.equal(init.body.get("client_id"),origin + (options.download ? "/suno-import-client.json" : options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
+      return Response.json({ ...token, scope: options.scope ?? scope });
+    }
+    if (url === "https://cdn1.suno.ai/fixture.mp3") {
+      assert.equal(init.redirect,"error");
+      assert.equal(init.headers,undefined);
+      const frame = Buffer.alloc(417);
+      frame.set([255,251,144,0]);
+      return new Response(Buffer.concat([frame,frame]),{headers:{"content-length":"834"}});
     }
     const {method, id, params} = JSON.parse(init.body);
     const reply = result => Response.json({id,result});
     if (method === "initialize") return reply({protocolVersion:"2025-06-18"});
     if (method === "notifications/initialized") return new Response();
     if (method === "tools/list") return reply({tools:[
-      schema("account-usage"), schema("audio-costs"), schema("audio-retrieve","id"),
+      schema("audio-download","id","format"), schema("account-usage"), schema("audio-costs"), schema("audio-retrieve","id"),
       schema("audio-stems-retrieve","id","group_id"), schema("audio-stems-create","id","mode","idempotency_key"),
       schema("audio-create","description",options.noKey ? "unused" : "idempotency_key"),
     ]});
     calls.push(params);
     const success = structuredContent => reply({ structuredContent });
     switch (params.name) {
+      case "audio-download": return success(options.downloadResult ?? {status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"});
       case "library-list": return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
         duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:"M",lyrics:"private" }});
@@ -490,9 +499,9 @@ async function syntheticActions(options = {}) {
   });
   const call = (action, fields={}, active=true) =>
     run("session","owner",expires,{action,...fields},async()=>active);
-  const start = await call("sunoStart",{apiAccess:true,creditAccess:!options.readOnly});
+  const start = await call("sunoStart",{apiAccess:true,creditAccess:!options.readOnly,downloadAccess:!!options.download});
   const params = new URL(start.url).searchParams;
-  assert.equal(params.get("scope"),options.readOnly ? baseScope : creditScope);
+  assert.equal(params.get("scope"),scope);
   const result = await call("sunoFinish",{code:"fixture",state:params.get("state")});
   return { run, call, result, calls, writes:()=>calls.filter(c=>c.name.endsWith("create")) };
 }
@@ -612,4 +621,20 @@ test("credit actions mobile endpoint rechecks active owner before the one write"
   assert.equal(writes().length,1);
   valid=false;
   assert.equal((await post("sunoCommit",approve)).status,401);
+});
+
+test("Arrange imports require a listed ID and download scope, never confirm a charge",async()=>{
+  const basic = await syntheticActions({readOnly:true});
+  await basic.call("sunoLibrary");
+  assert.equal((await basic.call("sunoImport",{id:songId})).issue,"permission");
+  for (const downloadResult of [undefined,{status:"requires_credit"},{status:"ok",format:"mp3",url:"https://example.org/private"}]) {
+    const {call,calls}=await syntheticActions({readOnly:true,download:true,downloadResult});
+    assert.equal((await call("sunoImport",{id:songId})).issue,"permission");
+    await call("sunoLibrary");
+    const result=await call("sunoImport",{id:songId,confirm:true});
+    if (!downloadResult) assert.equal(Buffer.from(result.audio,"base64").length,834);
+    else if (downloadResult.status==="requires_credit") assert.equal(result.issue,"locked");
+    else assert.equal(result.issue,"unavailable");
+    assert.deepEqual(calls.filter(c=>c.name==="audio-download").map(c=>c.arguments),[{id:songId,format:"mp3"}]);
+  }
 });

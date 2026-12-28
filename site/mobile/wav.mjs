@@ -5,7 +5,44 @@ export const trackLimit = 8;
 // Bound expansion before decoding. Accept only complete MPEG-1 Layer III
 // frames at a stable sample rate, optionally wrapped in ID3 tags.
 export const secondsLimit = 360;
+// STREAMINFO is mandatory. Resolve the 36-bit sample count without truncating it.
+function inspectFlac(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 48 || v.getUint32(0) !== 0x664c6143 ||
+      (v.getUint32(4) & 0x7fffffff) !== 34 || v.getUint16(8) < 16 ||
+      v.getUint16(10) < v.getUint16(8)) throw Error("FLAC header");
+  const rate = v.getUint32(18) >>> 12;
+  const channels = ((bytes[20] >> 1) & 7) + 1;
+  const bits = ((v.getUint16(20) >> 4) & 31) + 1;
+  const frames = (bytes[21] & 15) * 2 ** 32 + v.getUint32(22);
+  if (![44100,48000].includes(rate) || channels > 2 || ![16,24].includes(bits) ||
+      !frames || frames > secondsLimit * rate) throw Error("FLAC format");
+  let offset = 42, last = bytes[4] & 128;
+  while (!last) {
+    const header = v.getUint32(offset);
+    last = header >>> 31;
+    const type = (header >>> 24) & 127;
+    if (!type || type > 6) throw Error("FLAC metadata");
+    offset += 4 + (header & 0xffffff);
+  }
+  if (offset + 8 > bytes.length || bytes[offset] !== 255 || (bytes[offset+1] & 254) !== 248)
+    throw Error("FLAC frame");
+  return { flac:true, rate, channels, bits, frames, start:0, end:bytes.length, offset };
+}
+
+// Keep STREAMINFO and the lossless frames. Drop pictures, comments and seek tables.
+export function stripFlacTags(bytes) {
+  if (bytes[0] !== 102) return bytes;
+  const {offset} = inspectFlac(bytes);
+  const clean = new Uint8Array(42 + bytes.length - offset);
+  clean.set(bytes.subarray(0,42));
+  clean[4] = 128;
+  clean.set(bytes.subarray(offset),42);
+  return clean;
+}
+
 export function inspectAudio(bytes) {
+  if (bytes[0] === 102) return inspectFlac(bytes);
   if (bytes[0] === 82) return inspect(bytes);
   let start = 0, end = bytes.length;
   if (bytes[0] === 73 && bytes[1] === 68 && bytes[2] === 51) {

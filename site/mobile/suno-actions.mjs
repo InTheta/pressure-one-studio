@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mounted on a freshly rendered connection panel. Never persist prompts or approval tickets.
-export function mountSunoActions(root, api, { start, songs = [], creditAccess = false }) {
+export function mountSunoActions(root, api, { start, songs = [], creditAccess = false, rows = [], downloadAccess = false, onImport }) {
   function node(parent, kind, text = "") {
     const el = document.createElement(kind);
     el.textContent = text;
@@ -27,7 +27,7 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
   const status = node(section, "p");
   status.setAttribute("role", "status");
   if (start) {
-    const consent = check(section, "Allow credits:spend in addition to library and profile access for this session. Each generation or split needs separate approval. No download permission.");
+    const consent = check(section, "Allow credits:spend in addition to library and profile access for this session. Each generation or split needs separate approval. Import permission follows the checkbox above.");
     button(section, "Connect with credit access", () => {
       if (consent.checked) return start();
       status.textContent = "Confirm optional credit access first.";
@@ -67,6 +67,16 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     a.target = "_blank";
     a.rel = "noopener noreferrer";
   }
+  function arrange(parent,id,title) {
+    if (!onImport || !id) return;
+    button(parent,"Add to Arrange",()=>{
+      if (downloadAccess) return onImport(id,title);
+      if (parent.querySelector(".import-note")) return;
+      const note = node(parent,"p","Reconnect Suno with download enabled, or import your downloaded audio from Files.");
+      note.className = "import-note";
+      note.setAttribute("role","status");
+    });
+  }
   function groupButton(id, group, label) {
     button(output, label, () => run("sunoStems", { id, group }, result => {
       output.replaceChildren();
@@ -74,6 +84,7 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
       for (const stem of result.stems) {
         const p = node(output, "p", [stem.part, stem.take && "Take " + stem.take, stem.status].filter(Boolean).join(" · ") + " ");
         link(p, stem.url);
+        if (stem.status === "complete") arrange(p,stem.id,[stem.part,stem.take].filter(Boolean).join(" "));
       }
       groupButton(id, group, "Refresh stem group");
     }));
@@ -119,7 +130,8 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
       node(output, "p", [song.status, song.model, song.style].filter(Boolean).join(" · "));
       link(output, song.url);
       if (caps.stems) song.groups.forEach((group, i) => groupButton(id, group, "Inspect existing stem group " + (i + 1)));
-      if (!song.groups.length) node(output, "p", "Suno returned no stem group IDs for this song.");
+      if (!song.groups.length) node(output, "p", creditAccess ? "No existing stems found." :
+        "No existing stems found. Reconnect with credit access to review a new split.");
       if (song.canSplit) for (const {mode, cost} of caps.modes) {
         const label = "Review " + (mode === "two" ? 2 : 12) + "-part split · " + cost + " credits";
         if (caps.credits >= cost) button(output, label, () => review({ id, mode }));
@@ -128,6 +140,22 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
       infoButton(output, id, "Refresh song details");
     }));
   }
+  songs.forEach((song,index)=>{
+    const row = rows[index];
+    if (!song.id || !row) return;
+    arrange(row,song.id,song.title);
+    button(row,"Get stems",()=>{
+      row.append(section);
+      output.replaceChildren();
+      return run("sunoCapabilities",{},result=>{
+        caps=result;
+        if (!caps.info) return node(output,"p","Song inspection is unavailable.");
+        infoButton(output,song.id,"Check stems");
+        const inspect = output.lastElementChild;
+        queueMicrotask(()=>inspect?.click());
+      });
+    });
+  });
   button(controls, "Check available Suno tools", () => run("sunoCapabilities", {}, result => {
     caps = result;
     controls.replaceChildren();

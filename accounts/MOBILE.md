@@ -4,7 +4,7 @@ This is a cloud-only audio editor for mobile browsers. The [mobile beta](https:/
 
 ## Workspace
 
-From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. It follows the desktop editor: project tabs, a centered transport, the library on the left, track headers on the right and channel strips with Main below. Bars and track controls each use one shared height, 26 and 20 pixels with a mouse, 36 and 32 with touch. The ruler and grid use seconds and work before any audio is added. Drop WAV or MP3 files on the page, choose **Choose files** on an empty timeline, or use **+ Audio track** under the last clip. The timeline leaves a quarter of the mix length free after the last clip.
+From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. It follows the desktop editor: project tabs, a centered transport, the library on the left, track headers on the right and channel strips with Main below. Bars and track controls each use one shared height, 26 and 20 pixels with a mouse, 36 and 32 with touch. The ruler and grid use seconds and work before any audio is added. Drop WAV, FLAC or MP3 files on the page, choose **Choose files** on an empty timeline, or use **+ Audio track** under the last clip. The timeline leaves a quarter of the mix length free after the last clip.
 
 - Saved mixes are tabs. Choose one to open it, or **+ New** for an empty mix. The control bar holds the library toggle, the transport and the **Mixer**, **Create** and **Suno** switches. Open the mix menu from the mix name to rename, copy or delete a mix, and to manage your account.
 - Pan and zoom from the corner above the track headers. The status bar shows messages and the space used.
@@ -28,7 +28,16 @@ Choose **Add pattern track** to render one bar of 4/4 into a new stereo WAV at t
 
 ## Connections and edits
 
-In **Suno**, approve access in a new tab, then return to the studio. **Suno ✓** appears after the server confirms access. The latest ten songs load automatically. Suno requires api:v0, library:read and profile:read and can add visuals. Pressure One only requests the song list. If the browser opens a different profile, reconnect in the same browser as your studio. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
+In **Suno**, approve your chosen access in the sign-in tab. The studio returns to your library and loads up to ten songs. Access lasts up to an hour or until disconnect, sign-out or a service restart. The default connection requests api:v0, library:read and profile:read. Suno can add visuals. **Use in Create** copies details into the draft.
+
+Select the additional download checkbox when connecting to use **Add to Arrange**. Only your unlocked MP3s can be imported. The app checks without confirming a charge, strips tags and checks for matching audio in the open mix. **Get stems** shows existing groups. Choose a group and add individual completed parts. For a new split, connect with credit access and review the price before confirming. Save the mix to keep the new tracks.
+
+## Cloud mastering
+
+For accounts with cloud rendering, open the mix menu and choose **Mastering**. Insert up to twelve native effects in order. Each has bypass, move and remove actions. The vocal sidechain acts on a track before the Main chain. The optional stereo imager and maximizer follow the inserts. Save before exporting 48 kHz stereo WAV (16-bit) or FLAC (24-bit). Browser playback and local WAV export remain dry. The master supports self-contained native audio effects. Desktop instruments, MIDI effects, external files and third-party plug-ins are outside this chain.
+
+Regenerate the catalog with `pressure-render --catalog` when the device registry changes. The worker needs a private temporary filesystem large enough for a six-minute stereo 24-bit export. Allow 160 MiB. Serve `/effects.mjs`, `/suno-import-client.json` and `/suno-studio-client.json` at ingress.
+
 
 Open **Connections** in the mix menu for Splice. Connecting checks the tools available to this account. It does not retrieve samples or spend credits.
 
@@ -36,13 +45,13 @@ In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with *
 
 ## Using the mixer
 
-Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original audio bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
+Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the audio bytes (FLAC tags and artwork removed), embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
 
 Use **Add stems** to select downloaded audio you have permission to use, including Suno exports and licensed Splice samples. The optional Suno connection opens songs on Suno. Import an authorized local copy to edit its audio. Create drafts do not generate audio.
 
-Each account has eight fixed project slots. A mix holds up to eight aligned mono or stereo files at 44.1 or 48 kHz. Choose 16/24-bit PCM WAV or MPEG-1 Layer III MP3. MP3 playback requires browser decoding support. The app checks frame boundaries and skips ID3 tags for playback. Encoder padding can affect alignment. Use WAV for precise loops.
+Each account has eight fixed project slots. A mix holds up to eight aligned mono or stereo files at 44.1 or 48 kHz. Choose 16/24-bit PCM WAV, 16/24-bit FLAC with a declared duration, or MPEG-1 Layer III MP3. FLAC and MP3 playback requires browser decoding support. The app checks frame boundaries and skips ID3 tags for playback. Encoder padding can affect alignment. Use WAV for precise loops.
 
-New mixes store the original audio bytes in MongoDB as BSON binary. Existing base64 mixes remain readable. The web API uses base64 in JSON and does not re-encode the sound. The mix limit is 10 MiB before base64 encoding and six minutes summed across tracks, including MP3 padding. At 48 kHz, 16-bit stereo WAV uses the byte budget in about 54 seconds. A three-minute 128 kbps MP3 uses about 2.75 MiB. Long mixes and WAV export need more memory on the device.
+New mixes store the audio bytes (FLAC tags and artwork removed) in MongoDB as BSON binary. Existing base64 mixes remain readable. The web API uses base64 in JSON and does not re-encode the sound. The mix limit is 10 MiB before base64 encoding and six minutes summed across tracks, including MP3 padding. At 48 kHz, 16-bit stereo WAV uses the byte budget in about 54 seconds. A three-minute 128 kbps MP3 uses about 2.75 MiB. Long mixes and WAV export need more memory on the device.
 
 Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
@@ -77,7 +86,7 @@ Run npm ci --ignore-scripts in accounts. Run npm test. The full integration case
 
 Set MOBILE_BROWSER to chrome or msedge to run the mixer integration case with an installed browser. The default is Playwright Chromium. The test measures synthetic audio before the device output. It cannot verify physical speakers.
 
-Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
+Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3, FLAC and 24-bit WAV import, save, reopen, seek and export checks.
 
 The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow, simultaneous timeline and mixer, file drops, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.
 

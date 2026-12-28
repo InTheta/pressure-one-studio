@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pinned from https://api.suno.com/.well-known/oauth-protected-resource/mcp
 // and the issuer's RFC 8414 authorization server metadata.
+import { inspectAudio, budget } from "../site/mobile/wav.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const issuer = "https://studio-api-prod.suno.com/api/v2/external/oauth";
@@ -14,11 +15,14 @@ const allowedGrants = new Set([
 const hash = value => createHash("sha256").update(value).digest("base64url");
 const nonce = () => randomBytes(32).toString("base64url");
 
-export function clientMetadata(origin, creditAccess = false) {
-  return { client_id: origin + (creditAccess ? "/suno-actions-client.json" : "/suno-client.json"), client_name: "Pressure One",
+export function clientMetadata(origin, creditAccess = false, downloadAccess = false) {
+  const scope = [creditAccess ? creditScope : apiScope, ...(downloadAccess ? ["download"] : [])].join(" ").split(" ").sort().join(" ");
+  const route = downloadAccess ? (creditAccess ? "/suno-studio-client.json" : "/suno-import-client.json") :
+    creditAccess ? "/suno-actions-client.json" : "/suno-client.json";
+  return { client_id: origin + route, client_name: "Pressure One",
     client_uri: origin + "/", redirect_uris: [origin + "/api/auth/callback/suno"],
     grant_types: ["authorization_code"], response_types: ["code"],
-    token_endpoint_auth_method: "none", scope: creditAccess ? creditScope : apiScope };
+    token_endpoint_auth_method: "none", scope };
 }
 
 export async function boundedJson(response, limit, eventId) {
@@ -140,8 +144,9 @@ export function sunoSessions(origin, request = fetch) {
     if (entry && entry.until <= Date.now()) records.delete(id);
     const current = records.get(id);
     const elevated = action === "sunoStart" ? body.creditAccess === true : !!current?.creditAccess;
-    const client = clientMetadata(origin, elevated);
-    const grant = elevated ? { creditAccess: true } : {};
+    const download = action === "sunoStart" ? body.downloadAccess === true : !!current?.downloadAccess;
+    const client = clientMetadata(origin, elevated, download);
+    const grant = {...(elevated ? {creditAccess:true} : {}), ...(download ? {downloadAccess:true} : {})};
     if (action === "sunoStatus") return { available: true, connected: !!current?.token, ...grant };
     if (action === "sunoDisconnect" || action === "logout") {
       records.delete(id);
@@ -169,7 +174,7 @@ export function sunoSessions(origin, request = fetch) {
           typeof data.scope === "string" ? [...new Set(data.scope.trim().split(/ +/).filter(Boolean))].sort().join(" ") : null;
         if (typeof data.access_token !== "string" || !/^\S{1,16384}$/.test(data.access_token) ||
             data.token_type?.toLowerCase() !== "bearer" ||
-            (elevated ? ![creditScope, creditScope + " visuals"].includes(granted)
+            (elevated || download ? ![client.scope, client.scope + " visuals"].includes(granted)
               : granted !== undefined && !allowedGrants.has(granted)) ||
             !Number.isFinite(data.expires_in) || data.expires_in <= 0 || records.get(id) !== current ||
             current.until <= Date.now()) throw Error();
@@ -203,7 +208,7 @@ export function sunoSessions(origin, request = fetch) {
         return { connected: true, issue: "response" };
       }
     }
-    if (current?.token && ["sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
+    if (current?.token && ["sunoImport", "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
       const valid = () => records.get(id) === current && current.until > Date.now();
       try {
         const result = await operation(request, current, body, async () => await authorized() && valid());
@@ -282,6 +287,36 @@ async function details(client, current, id) {
   return result;
 }
 
+// The browser supplies only an ID already returned for this grant. Neither the
+// provider token nor the temporary download URL leaves the account service.
+async function importOwnAudio(request, client, id, authorized) {
+  const result = await client.call("audio-download", {id, format:"mp3"});
+  if (result.status === "requires_credit") return {issue:"locked"};
+  if (result.status === "processing") return {issue:"processing"};
+  if (result.status !== "ok" || result.format !== "mp3" || !await authorized()) throw Error();
+  const url = new URL(result.url);
+  if (url.protocol !== "https:" || url.username || url.password || url.port ||
+    !["suno-data-uploads.s3.amazonaws.com","cdn1.suno.ai","cdn1.suno.com"].includes(url.hostname)) throw Error();
+  const response = await request(url.href,{redirect:"error",signal:AbortSignal.timeout(12000)});
+  const size = Number(response.headers.get("content-length"));
+  if (response.status !== 200 || !Number.isSafeInteger(size) || size < 45 || size > budget) {
+    await response.body?.cancel();
+    return {issue:size>budget?"size":"download"};
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body) {
+    total += chunk.length;
+    if (total > size) throw Error();
+    chunks.push(chunk);
+  }
+  if (total !== size) throw Error();
+  const bytes = Buffer.concat(chunks);
+  const info = inspectAudio(bytes);
+  if (!info.mp3) throw Error();
+  return {audio:bytes.subarray(info.start,info.end).toString("base64")};
+}
+
 async function operation(request, current, body, authorized) {
   const { action, id, group } = body;
   const write = action === "sunoCommit";
@@ -300,17 +335,25 @@ async function operation(request, current, body, authorized) {
   let sent = false;
   try {
     if (write || action === "sunoReview") delete current.review;
-    const client = await connect(request, current.token, write ? 30000 : 14000);
+    const importing = action === "sunoImport";
+    if (importing && (!current.downloadAccess || !current.songs.has(id) || !uuid(id) || !await authorized()))
+      return {issue:"permission"};
+    const client = await connect(request, current.token, importing ? 52000 : write ? 30000 : 14000);
     const tools = await client.discover();
+    if (importing) {
+      if (!supports(tools,"audio-download",["id","format"])) return {issue:"download"};
+      return await importOwnAudio(request,client,id,authorized);
+    }
     if (action === "sunoInfo" && supports(tools, "audio-retrieve", ["id"])) return await details(client, current, id);
     if (action === "sunoStems" && supports(tools, "audio-stems-retrieve", ["id", "group_id"])) {
       const row = await client.call("audio-stems-retrieve", { id, group_id: group });
       if (row.group_id && row.group_id !== group) throw Error();
       const stems = (row.stems ?? []).slice(0,24).filter(s => uuid(s.audio_id)).map(s => ({
-        part: clean(s.stem_type ?? s.part ?? s.type ?? s.name), take: ["1","2"].includes(String(s.take)) ? String(s.take) : "",
+        id:s.audio_id, part: clean(s.stem_type ?? s.part ?? s.type ?? s.name), take: ["1","2"].includes(String(s.take)) ? String(s.take) : "",
         status: clean(s.status), url: typeof s.song_url === "string" &&
           /^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(s.song_url) ? s.song_url : null,
       }));
+      for (const stem of stems) remember(current,{id:stem.id,title:stem.part});
       return { status: clean(row.status), stems };
     }
     if (action === "sunoStems" || action === "sunoInfo") throw Error();

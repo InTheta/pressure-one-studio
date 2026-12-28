@@ -88,7 +88,7 @@ async function mixes(req, res, projects, owner, authorized) {
   const row = await projects.findOne({ _id: id(slot), owner, revision });
   if (!row || !row.tracks[index]) return fail(res, 404, "missing");
   const bytes = Buffer.from(validate(row).tracks[index].audio, "base64");
-  res.writeHead(200, { "content-type": inspectAudio(bytes).mp3 ? "audio/mpeg" : "audio/wav",
+  res.writeHead(200, { "content-type": inspectAudio(bytes).mp3 ? "audio/mpeg" : bytes[0] === 102 ? "audio/flac" : "audio/wav",
     "content-length": bytes.length, "x-project-sha256": hash(bytes), "content-disposition": "attachment" });
   res.end(bytes);
 }

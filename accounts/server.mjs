@@ -82,7 +82,7 @@ async function start() {
   });
   // Dedicated loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
-  if (!["8789", "8790", "8791", "8792"].includes(port)) throw Error("Invalid account port");
+  if (!["8789", "8790", "8791", "8792", "8793"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
   const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
@@ -113,6 +113,7 @@ const assets = new Map([
   ["/create.css", ["create.css", "text/css"]],
   ["/arrange.mjs", ["arrange.mjs", "text/javascript"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
+  ["/effects.mjs", ["effects.mjs", "text/javascript"]],
   ["/wav.mjs", ["wav.mjs", "text/javascript"]],
   ["/sw.js", ["sw.js", "text/javascript"]],
   ["/mobile.css", ["mobile.css", "text/css"]],
@@ -131,6 +132,8 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
     res.setHeader("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
       (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    if (suno && req.method === "GET" && ["/suno-import-client.json","/suno-studio-client.json"].includes(route))
+      return res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify(clientMetadata(origin,route==="/suno-studio-client.json",true)));
     if (suno && req.method === "GET" && route === "/suno-actions-client.json")
       return res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify(clientMetadata(origin,true)));
     if (suno && req.method === "GET" && route === "/suno-client.json")

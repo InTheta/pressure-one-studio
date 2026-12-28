@@ -117,7 +117,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     return reply(result.error ? 400 : 200, result);
   }
   if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect",
-    "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
+    "sunoImport", "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
     if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
     const result = await suno(token, owner, expires, body, authorized);
     if (!await authorized()) return reply(401);
@@ -153,13 +153,15 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     const snapshot = { ...key, revision };
     const row = await projects.findOne(snapshot);
     if (!row) return reply(409);
+    const format = body.format ?? "wav";
+    if (!["wav","flac"].includes(format)) return reply(400);
     let wav;
-    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master); } catch { return reply(503); }
+    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format); } catch { return reply(503); }
     if (!wav) return reply(429);
     if (!await authorized() || !await render.allowed(owner)) return reply(401);
     if (!await projects.findOne(snapshot, { projection: { _id: 1 } })) return reply(409);
-    return res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length,
-      "content-disposition": 'attachment; filename="Pressure One.wav"' }).end(wav);
+    return res.writeHead(200, { "content-type": "audio/"+format, "content-length": wav.length,
+      "content-disposition": `attachment; filename="Pressure One.${format}"` }).end(wav);
   }
   if (!save && action === "delete") {
     const result = await projects.deleteOne({ ...key, revision });
