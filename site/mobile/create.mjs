@@ -88,6 +88,12 @@ export function mount(root, options) {
     </div>
     <button data-id="part" hidden>Draft part for selected clip</button>
     <div class="model-bar">
+      <div class="agent-routes" role="group" aria-label="Model family on OpenRouter">
+        <button type="button" data-family="all" aria-pressed="true">All models</button>
+        <button type="button" data-family="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-family="codex" aria-pressed="false">Codex</button>
+        <button type="button" data-id="handoff-link" title="Use Codex, Claude Code or T3 Code on desktop">Desktop ↗</button>
+      </div>
       <label>Agent model<select data-id="catalog"><option value="">Load models…</option></select></label>
       <label>Reasoning<select data-id="effort" disabled><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
       <button data-id="prices" aria-label="Load OpenRouter models and prices" title="Load OpenRouter models and prices">↻</button>
@@ -230,18 +236,56 @@ export function mount(root, options) {
     render(before);
     el("status").textContent = "Previous draft restored.";
   };
-  let supported = new Set();
+  let supported = new Set(), available = [], family = "all";
+  const routes = root.querySelectorAll("[data-family]");
+  const belongs = id => family === "all" || (family === "claude" ? id.startsWith("anthropic/claude-") : /^openai\/.*codex/.test(id));
+  const tokenPrice = n => "$"+Number(n.toPrecision(5));
+  function showModels() {
+    const rows = available.filter(m => belongs(m.id));
+    const title = family === "all" ? "model" : family === "claude" ? "Claude model" : "Codex model";
+    catalog.replaceChildren(new Option(rows.length ? "Choose "+title+"…" : "No matching models",""));
+    for (const {id,input,output} of rows) catalog.add(new Option(id+" · "+tokenPrice(input)+" / "+tokenPrice(output)+" per 1M tokens",id));
+    syncModel();
+  }
+  function selectFamily(next) {
+    family = next;
+    for (const b of routes) b.setAttribute("aria-pressed", String(b.dataset.family === family));
+  }
+  for (const b of routes) b.onclick = () => {
+    selectFamily(b.dataset.family);
+    if (!belongs(el("writer").value.trim())) {
+      el("writer").value = "";
+      effort.value = "";
+      syncModel();
+      agentState();
+    }
+    if (available.length) showModels();
+    else el("prices").click();
+  };
+  el("handoff-link").onclick = () => {
+    options.openAgent?.();
+    const panel = root.querySelector(".agent-handoff");
+    panel.open = true;
+    panel.querySelector("summary").focus();
+    panel.scrollIntoView({block:"nearest"});
+  };
   const catalog = el("catalog"), effort = el("effort");
   function syncModel() {
     const id = el("writer").value.trim();
     catalog.value = [...catalog.options].some(o => o.value === id) ? id : "";
     effort.disabled = !supported.has(id);
     if (effort.disabled) effort.value = "";
-    el("rate-note").textContent = (id ? id + (effort.disabled ? " · Default reasoning only" : " · Reasoning available") : "Choose a model or enter a custom ID in Writing model.");
+    const selected = available.find(m => m.id === id);
+    el("rate-note").textContent = id ? "OpenRouter · "+id+(selected ? " · "+tokenPrice(selected.input)+" in / "+tokenPrice(selected.output)+" out per 1M tokens" : " · custom ID") :
+      "OpenRouter · Select a model for drafts and edits.";
   }
   options.reasoning = () => supported.has(el("writer").value.trim()) && ["low","medium","high"].includes(effort.value)
     ? {reasoning:{effort:effort.value,exclude:true},provider:{require_parameters:true}} : {};
-  el("writer").addEventListener("input", syncModel);
+  el("writer").addEventListener("input", () => {
+    effort.value = "";
+    if (!belongs(el("writer").value.trim())) { selectFamily("all"); showModels(); }
+    else syncModel();
+  });
   catalog.add(new Option("Load OpenRouter models","@load"));
   catalog.onchange = () => {
     if (catalog.value === "@load") { catalog.value = ""; el("prices").click(); return; }
@@ -253,6 +297,7 @@ export function mount(root, options) {
   el("prices").onclick = () => run(async epoch => {
     const pricesBtn = el("prices");
     pricesBtn.textContent = "…";
+    el("rate-note").textContent = "Loading OpenRouter models…";
     let models;
     try {
       const response = await fetch("https://openrouter.ai/api/v1/models", {
@@ -267,10 +312,8 @@ export function mount(root, options) {
     } catch { el("rate-note").textContent = "Models unavailable. Retry or enter an ID in Writing model."; return; }
     finally { pricesBtn.textContent = "↻"; }
     check(epoch);
-    catalog.replaceChildren(new Option("Choose model…",""));
-    const price = n => "$"+Number(n.toPrecision(5));
-    for (const {id,input,output} of models) catalog.add(new Option(id+" · "+price(input)+" / "+price(output)+" per 1M tokens",id));
-    syncModel();
+    available = models.filter(m => !m.id.endsWith(":batch"));
+    showModels();
   });
   let routerKey = "", pending, routerVersion = 0;
   const router = new BroadcastChannel("pressure-router");

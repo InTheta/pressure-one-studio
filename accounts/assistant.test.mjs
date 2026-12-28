@@ -36,7 +36,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     if (url.href === "https://openrouter.ai/api/v1/models") {
       const base = {architecture:{input_modalities:["text"],output_modalities:["text"]},pricing:{prompt:"0",completion:"0"}};
       return route.fulfill({headers:{"Access-Control-Allow-Origin":"*"},json:{data:[
-        {...base,id:"fixture/model",supported_parameters:["reasoning"]},{...base,id:"fixture/plain"}
+        {...base,id:"fixture/model",supported_parameters:["reasoning"]},{...base,id:"fixture/plain"},{...base,id:"anthropic/claude-test"},{...base,id:"openai/test-codex",supported_parameters:["reasoning"]},{...base,id:"openai/test-codex:batch"}
       ]}});
     }
     if (url.href === "https://openrouter.ai/api/v1/auth/keys") {
@@ -115,7 +115,18 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("target").selectOption("song");
   await get("brief").fill("Add a title and style");
   await p.locator(".writer summary").click();
-  await click("prices");
+  await p.locator('[data-family="claude"]').click();
+  await get("catalog").selectOption("anthropic/claude-test");
+  assert.equal(await get("catalog").locator("option").count(),2);
+  await p.locator('[data-family="codex"]').click();
+  assert.equal(await get("writer").inputValue(),"");
+  await get("catalog").selectOption("openai/test-codex");
+  assert.equal(await get("catalog").locator("option").count(),2);
+  assert.ok(await get("effort").isEnabled());
+  await p.locator('[data-family="all"]').click();
+  await click("handoff-link");
+  assert.ok(await p.locator(".agent-handoff").evaluate(e=>e.open));
+  await p.locator(".agent-handoff summary").click();
   await get("catalog").selectOption("fixture/plain");
   assert.ok(await get("effort").isDisabled());
   await get("catalog").selectOption("fixture/model");

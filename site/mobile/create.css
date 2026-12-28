@@ -27,7 +27,10 @@
 #create .model-bar label{margin:0;min-width:0;font-size:11px}
 #create .model-bar select{font-size:13px;padding:5px;min-height:36px;text-overflow:ellipsis;border-radius:7px}
 #create .model-bar button{min-height:36px;min-width:36px;padding:4px;color:var(--accent);font-size:18px}
-#create .model-bar small{grid-column:1/-1;overflow-wrap:anywhere}
+#create .model-bar small{grid-column:1/-1;overflow-wrap:anywhere;color:var(--muted);font-size:11px}
+#create .agent-routes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
+#desk #create .agent-routes button{flex:1 1 auto;font-size:12px;min-height:30px;padding:4px 6px;border-radius:7px;background:var(--raised);color:var(--muted)}
+#desk #create .agent-routes button[aria-pressed=true]{background:var(--accent);color:#092c21}
 #create .writer{margin:14px 0 0;border-block:1px solid var(--line)}
 #create .writer summary{font-size:14px}
 #create p{font-size:13px;color:var(--muted);line-height:1.55;margin:14px 0}
@@ -60,7 +63,7 @@
     & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
     & label:has([data-id=brief]){display:block;margin:0;font-size:0}
     & [data-id=brief]{min-height:var(--control);height:var(--control);max-height:120px;field-sizing:content;resize:none;margin:0;padding:4px 8px;line-height:1.55}
-    & .prompt-pane>.row{float:left;margin:6px 0 8px}
+    & .prompt-pane>.row{margin:6px 0 8px;justify-content:flex-start}
     & output:empty{display:none}
     & #agentMore{display:block;background:none}
     & .prompt-pane section{border:0;margin:0;padding:0}

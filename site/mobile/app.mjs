@@ -319,6 +319,7 @@ async function enter(epoch) {
     check(epoch);
     $("compose").hidden = false;
     releaseCreate = mount($("create"), { run, api, say, check, owner, arrangement, readPattern, writePattern,
+      openAgent: () => view("compose"),
       reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); },
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
