@@ -88,7 +88,12 @@ export function mount(root, options) {
     </div>
     <button data-id="part" hidden>Draft part for selected clip</button>
     <div class="model-bar" data-id="subscriptions">
-      <label>Agent<select data-id="route"><option>OpenRouter</option><option>Codex</option><option>Claude Code</option></select></label>
+      <div class="agent-routes" role="group" aria-label="Agent provider">
+        <button type="button" data-provider="Codex" aria-pressed="false">Codex</button>
+        <button type="button" data-provider="Claude Code" aria-pressed="false">Claude Code</button>
+        <button type="button" data-provider="OpenRouter" aria-pressed="true">OpenRouter · API</button>
+        <button type="button" data-id="handoff-link" title="Manual brief and reply for desktop or T3 Code">Handoff ↗</button>
+      </div>
       <label data-id="paired-choice" hidden>Desktop model<select data-id="local-model"><option value="">CLI default</option></select></label>
       <label data-id="paired-effort" hidden>Reasoning<select data-id="local-effort"><option>low</option><option selected>medium</option><option>high</option></select></label>
       <div class="agent-routes" data-id="pair-controls" hidden>
@@ -99,13 +104,7 @@ export function mount(root, options) {
       <code data-id="pair-code" hidden></code>
     </div>
     <div class="model-bar" data-id="router-models">
-      <div class="agent-routes" role="group" aria-label="Model family on OpenRouter">
-        <button type="button" data-family="all" aria-pressed="true">All models</button>
-        <button type="button" data-family="claude" aria-pressed="false">Claude</button>
-        <button type="button" data-family="codex" aria-pressed="false">Codex</button>
-        <button type="button" data-id="handoff-link" title="Use Codex, Claude Code or T3 Code on desktop">Desktop ↗</button>
-      </div>
-      <label>Agent model<select data-id="catalog"><option value="">Load models…</option></select></label>
+      <label>OpenRouter model<select data-id="catalog"><option value="">Load models…</option></select></label>
       <label>Reasoning<select data-id="effort" disabled><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
       <button data-id="prices" aria-label="Load OpenRouter models and prices" title="Load OpenRouter models and prices">↻</button>
       <small data-id="rate-note" role="status">Load models to see prices and reasoning support.</small>
@@ -247,32 +246,14 @@ export function mount(root, options) {
     render(before);
     el("status").textContent = "Previous draft restored.";
   };
-  let supported = new Set(), available = [], family = "all";
-  const routes = root.querySelectorAll("[data-family]");
-  const belongs = id => family === "all" || (family === "claude" ? id.startsWith("anthropic/claude-") : /^openai\/.*codex/.test(id));
+  let supported = new Set(), available = [];
   const tokenPrice = n => "$"+Number(n.toPrecision(5));
   function showModels() {
-    const rows = available.filter(m => belongs(m.id));
-    const title = family === "all" ? "model" : family === "claude" ? "Claude model" : "Codex model";
-    catalog.replaceChildren(new Option(rows.length ? "Choose "+title+"…" : "No matching models",""));
+    const rows = available;
+    catalog.replaceChildren(new Option(rows.length ? "Choose OpenRouter model…" : "No matching models",""));
     for (const {id,input,output} of rows) catalog.add(new Option(id+" · "+tokenPrice(input)+" / "+tokenPrice(output)+" per 1M tokens",id));
     syncModel();
   }
-  function selectFamily(next) {
-    family = next;
-    for (const b of routes) b.setAttribute("aria-pressed", String(b.dataset.family === family));
-  }
-  for (const b of routes) b.onclick = () => {
-    selectFamily(b.dataset.family);
-    if (!belongs(el("writer").value.trim())) {
-      el("writer").value = "";
-      effort.value = "";
-      syncModel();
-      agentState();
-    }
-    if (available.length) showModels();
-    else el("prices").click();
-  };
   el("handoff-link").onclick = () => {
     options.openAgent?.();
     const panel = root.querySelector(".agent-handoff");
@@ -294,8 +275,7 @@ export function mount(root, options) {
     ? {reasoning:{effort:effort.value,exclude:true},provider:{require_parameters:true}} : {};
   el("writer").addEventListener("input", () => {
     effort.value = "";
-    if (!belongs(el("writer").value.trim())) { selectFamily("all"); showModels(); }
-    else syncModel();
+    syncModel();
   });
   catalog.add(new Option("Load OpenRouter models","@load"));
   catalog.onchange = () => {
@@ -331,26 +311,43 @@ export function mount(root, options) {
   const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const nonce = () => encode(crypto.getRandomValues(new Uint8Array(32)));
   options.routerKey = () => routerKey;
-  const desktop = () => el("route").value !== "OpenRouter";
+  const routes = [...root.querySelectorAll("[data-provider]")];
+  const preference = "pressure.agent.provider";
+  let route = "OpenRouter", chosen=false;
+  try {
+    const saved = sessionStorage.getItem(preference);
+    if (routes.some(b=>b.dataset.provider===saved)) { route=saved; chosen=true; }
+  } catch { /* Private browsing can disable storage. */ }
+  const desktop = () => route !== "OpenRouter";
   options.isDesktop = desktop;
   let catalogLocal={}, polling, version=0;
   const note=message=>{el("pair-note").textContent=message;};
   function showDesktop() {
-    const active=desktop(), name=el("route").value;
+    const active=desktop(), name=route;
+    for (const b of routes) b.setAttribute("aria-pressed",String(b.dataset.provider===route));
     for (const id of ["paired-choice","paired-effort","pair-controls","pair-note"]) el(id).hidden=!active;
     for (const id of ["router-models","fill-note","agent-state"]) el(id).hidden=active;
     root.querySelector(".writer").hidden=active;
     const list=catalogLocal[name];
+    const previous=el("local-model").value;
+    el("paired-choice").hidden=el("paired-effort").hidden=!active || !list;
     el("local-model").replaceChildren(new Option("CLI default",""),...(list||[]).map(m=>new Option(m,m)));
+    if (list?.includes(previous)) el("local-model").value=previous;
     el("leave").hidden=!Object.keys(catalogLocal).length && !el("pair-code").textContent;
     el("pair-code").hidden=!active || !el("pair-code").textContent;
-    el("pair").hidden=!!list;
-    note(list ? name+" via desktop · text only. Approve each request in Setup guide. Account usage applies." :
-      "Sign in to "+name+" in Pressure One desktop → Setup guide → Choose a writer. Pair here and paste the code there. Keep that step open.");
+    el("pair").hidden=!!list || !!el("pair-code").textContent;
+    note(list ? name+" · paired desktop · subscription. Approve each request in Setup guide. Usage limits apply." :
+      (el("pair-code").textContent ? "Paste this private code in desktop Setup guide within 5 minutes. Keep the guide open." :
+        "Use your "+(name==="Codex"?"ChatGPT":"Claude")+" subscription. Sign in on desktop under Setup guide → Choose a writer, then pair this browser."));
   }
-  async function refreshPair(v) {
+  async function refreshPair(v,restore=false) {
     const state=await options.api("agentState");
-    if (controller.signal.aborted || v!==version) return;
+    if (controller.signal.aborted || v!==version || (restore && chosen)) return;
+    if (restore) {
+      const paired=["Codex","Claude Code"].find(name=>Array.isArray(state.models?.[name]));
+      if (!paired) return;
+      route=paired;
+    }
     if (state.ok) {
       clearInterval(polling);
       el("pair-code").textContent="";
@@ -358,10 +355,20 @@ export function mount(root, options) {
     catalogLocal=state.models||{};
     showDesktop();
   }
-  el("route").onchange=()=>{
+  function chooseRoute(name) {
+    chosen=true;
+    route=name;
+    try { sessionStorage.setItem(preference,name); } catch { /* Optional preference. */ }
     showDesktop();
-    if (desktop() && !Object.keys(catalogLocal).length) refreshPair(version).catch(()=>note("Check your connection."));
-  };
+    if (desktop()) refreshPair(version).catch(()=>{
+      catalogLocal={};
+      showDesktop();
+      note("Unable to verify desktop pairing. Check your connection.");
+    });
+  }
+  for (const b of routes) b.onclick=()=>chooseRoute(b.dataset.provider);
+  if (desktop()) chooseRoute(route);
+  else if (!chosen && options.api) refreshPair(version,true).catch(()=>{});
   el("pair-refresh").onclick=()=>refreshPair(version).catch(()=>note("Check your connection."));
   el("pair").onclick=()=>run(async epoch=>{
     const v=++version;
@@ -393,11 +400,14 @@ export function mount(root, options) {
   });
   controller.signal.addEventListener("abort",()=>clearInterval(polling));
   options.askDesktop=async (instruction,input)=>{
-    const provider=el("route").value;
+    const provider=route;
     if (!catalogLocal[provider]) throw Error("Pair your signed-in desktop first.");
     const {id}=await options.api("agentSubmit",{provider,model:el("local-model").value,
       effort:el("local-effort").value,instruction,input:JSON.stringify(input)});
-    if (!id) throw Error("Check desktop pairing or finish the pending request.");
+    if (!id) {
+      await refreshPair(version);
+      throw Error("Check desktop pairing or finish the pending request.");
+    }
     try {
       note("Approve once in Pressure One desktop → Setup guide.");
       for (let n=0;n<130;n++) {
@@ -474,7 +484,7 @@ export function mount(root, options) {
     }
     if (version === routerVersion) {
       agentState();
-      if (routerKey && catalog.options.length === 2 && catalog.options[1]?.value === "@load") el("prices").click();
+      if (!desktop() && routerKey && catalog.options.length === 2 && catalog.options[1]?.value === "@load") el("prices").click();
     }
   };
   for (const id of ["writer","key","catalog"]) el(id).addEventListener("input", agentState);

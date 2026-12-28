@@ -124,13 +124,11 @@ fn status(name: &str) -> R<&'static str> {
     let mut c = command(&binary(name)?);
     c.current_dir(dir.path());
     if name == "Codex" {
-        c.args(["login", "status"]).stderr(Stdio::null());
-        run(c, "", 15)?;
-        return Ok("Connected · Codex");
+        return paired::signed_in(name).then_some("Connected · Codex").ok_or_else(|| "Sign in with ChatGPT".into());
     }
     c.args(["auth", "status", "--json"]);
     let v: V = serde_json::from_str(&run(c, "", 15)?)?;
-    if v["loggedIn"] == true && v["authMethod"] == "claude.ai" {
+    if paired::claude_subscription(&v) {
         return Ok("Connected · Claude");
     }
     Err("Sign in".into())

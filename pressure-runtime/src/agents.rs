@@ -414,6 +414,9 @@ fn cli_provider(
     options: TaskOptions<'_>,
     cancelled: impl Fn() -> bool,
 ) -> R<String> {
+    if cancelled() || !paired::signed_in(name) {
+        return Err("Sign in with ChatGPT or Claude Code before running a subscription task".into());
+    }
     let c = cli_command(&binary(name)?, name, dir, tools, options)?;
     let raw = run_until(c, prompt, 220, cancelled)?;
     if name == "Codex" {

@@ -2,6 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
+pub(super) fn claude_subscription(v: &V) -> bool {
+    v["loggedIn"] == true && v["authMethod"] == "claude.ai"
+}
+
+fn chatgpt_subscription(output: &[u8]) -> bool {
+    String::from_utf8_lossy(output).lines().any(|s| s.trim().eq_ignore_ascii_case("Logged in using ChatGPT"))
+}
+
+#[test]
+fn api_credentials_do_not_qualify_as_subscription_sign_ins() {
+    assert!(chatgpt_subscription(b"Logged in using ChatGPT\r\n"));
+    assert!(!chatgpt_subscription(b"Logged in using an API key"));
+    assert!(!chatgpt_subscription(b"Not logged in using ChatGPT"));
+    assert!(claude_subscription(&json!({"loggedIn":true,"authMethod":"claude.ai"})));
+    assert!(!claude_subscription(&json!({"loggedIn":true,"authMethod":"api_key"})));
+    assert!(!claude_subscription(&json!({"loggedIn":false,"authMethod":"claude.ai"})));
+}
+
 pub(super) fn signed_in(name: &str) -> bool {
     if name == "Claude Code" {
         return status(name).is_ok();
@@ -11,12 +29,12 @@ pub(super) fn signed_in(name: &str) -> bool {
     }
     let Ok(path) = binary(name) else { return false };
     let Ok(dir) = tempfile::tempdir() else { return false };
-    command(&path).current_dir(dir.path()).args(["login", "status"]).stderr(Stdio::piped()).output().is_ok_and(|out| {
-        out.status.success()
-            && [&out.stdout, &out.stderr]
-                .iter()
-                .any(|s| String::from_utf8_lossy(s).to_ascii_lowercase().contains("logged in using chatgpt"))
-    })
+    command(&path)
+        .current_dir(dir.path())
+        .args(["login", "status"])
+        .stderr(Stdio::piped())
+        .output()
+        .is_ok_and(|out| out.status.success() && [&out.stdout, &out.stderr].iter().any(|s| chatgpt_subscription(s)))
 }
 
 fn post(body: V) -> R<V> {
