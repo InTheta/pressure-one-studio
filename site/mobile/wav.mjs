@@ -83,3 +83,16 @@ export function encode(buffer) {
   }
   return bytes;
 }
+
+// Times are seconds. Adjacent clips may differ by floating point roundoff.
+export function validateClips(clips, sourceDuration) {
+  if (!Array.isArray(clips) || !clips.length || clips.length > 64) throw Error();
+  let end = 0;
+  return clips.map(({ start, offset, length }) => {
+    if (![start, offset, length].every(Number.isFinite) ||
+        start < 0 || start < end - 1e-9 || offset < 0 || length < 1 / 48000 ||
+        offset + length > sourceDuration + 1e-9 || start + length > secondsLimit + 1e-9) throw Error();
+    end = start + length;
+    return { start, offset, length };
+  });
+}

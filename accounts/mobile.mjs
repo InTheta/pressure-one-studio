@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { randomUUID } from "node:crypto";
-import { inspectAudio, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
+import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
 
 const cookie = "__Host-pressure-mobile";
 const validName = s => typeof s === "string" && s.trim() && s.length <= 80;
@@ -9,7 +9,7 @@ const validSlot = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
 export function validate({ name, tracks }) {
   if (!validName(name) || !Array.isArray(tracks) || !tracks.length || tracks.length > trackLimit) throw Error();
   let remaining = budget, seconds = 0;
-  return { name, tracks: tracks.map(({ name, gain, mute, solo, audio }) => {
+  return { name, tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
         typeof mute !== "boolean" || typeof solo !== "boolean" || typeof audio !== "string") throw Error();
     const bytes = Buffer.from(audio, "base64");
@@ -18,7 +18,9 @@ export function validate({ name, tracks }) {
     const { frames, rate } = inspectAudio(bytes);
     seconds += frames / rate;
     if (seconds > secondsLimit) throw Error();
-    return { name, gain, mute, solo, audio };
+    const track = { name, gain, mute, solo, audio };
+    if (clips !== undefined) track.clips = validateClips(clips, frames / rate);
+    return track;
   }) };
 }
 
