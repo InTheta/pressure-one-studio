@@ -727,3 +727,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.locator("#lanes canvas").count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test("mobile controls have unique IDs across provider panels", async () => {
+  const html = await (await import("node:fs/promises")).readFile(new URL("../site/mobile/index.html", import.meta.url), "utf8");
+  const ids = Array.from(html.matchAll(/\bid="([^"]+)"/g), m => m[1]);
+  assert.ok(ids.length > 10);
+  assert.equal(ids.length, new Set(ids).size);
+});

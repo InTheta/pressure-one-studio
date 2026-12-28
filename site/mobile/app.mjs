@@ -127,7 +127,7 @@ let spliceEpoch = 0, spliceConnected = false;
 function spliceReset() {
   spliceEpoch++;
   spliceConnected = false;
-  $("connections").open = false;
+  $("providerConnections").open = false;
   $("spliceConnect").textContent = "Connect Splice";
   $("spliceLink").hidden = true;
   $("spliceLink").removeAttribute("href");
@@ -160,7 +160,7 @@ async function spliceAction(action) {
   }
 }
 $("spliceConnect").onclick = () => spliceAction(spliceConnected ? "spliceDisconnect" : "spliceStart");
-$("connections").ontoggle = () => { if ($("connections").open) spliceAction("spliceStatus"); };
+$("providerConnections").ontoggle = () => { if ($("providerConnections").open) spliceAction("spliceStatus"); };
 const spliceUpdates = new BroadcastChannel("pressure-splice");
 spliceUpdates.onmessage = () => spliceAction("spliceStatus");
 
