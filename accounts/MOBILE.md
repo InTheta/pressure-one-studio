@@ -42,7 +42,7 @@ Use **Add stems** to select downloaded audio you have permission to use, includi
 
 Each account has eight fixed project slots. A mix holds up to eight aligned mono or stereo files at 44.1 or 48 kHz. Choose 16/24-bit PCM WAV or MPEG-1 Layer III MP3. MP3 playback requires browser decoding support. The app checks frame boundaries and skips ID3 tags for playback. Encoder padding can affect alignment. Use WAV for precise loops.
 
-The mix limit is 10 MiB before base64 encoding and six minutes summed across tracks, including MP3 padding. At 48 kHz, 16-bit stereo WAV uses the byte budget in about 54 seconds. A three-minute 128 kbps MP3 uses about 2.75 MiB. Long mixes and WAV export need more memory on the device.
+New mixes store the original audio bytes in MongoDB as BSON binary. Existing base64 mixes remain readable. The web API uses base64 in JSON and does not re-encode the sound. The mix limit is 10 MiB before base64 encoding and six minutes summed across tracks, including MP3 padding. At 48 kHz, 16-bit stereo WAV uses the byte budget in about 54 seconds. A three-minute 128 kbps MP3 uses about 2.75 MiB. Long mixes and WAV export need more memory on the device.
 
 Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
@@ -92,3 +92,9 @@ Run accounts/render-worker.mjs in a separate network-disabled, read-only contain
 ## Draft a single part
 
 Select a clip and open Create. Choose Suno sound or Lyria. Describe a part in Brief and optionally add a key, BPM and musical notes in Context. **Draft part for selected clip** uses that text and the clip duration, then shows where the part should return. Review the fields and remove private information before sharing. Undo fill restores the previous draft. Saving a draft downloads JSON for the desktop. No media, provider request or charge is involved in preparing it. An isolated result or exact timing is not guaranteed.
+
+## Move between desktop and Cloud Studio
+
+Export MP3 on desktop. In Options, open Pressure One account, then Web mixes. Choose Use last MP3 export, enter a title, review the file and confirm Upload as new web mix. This creates a new stereo track in a free cloud slot. The web mix does not include the desktop instrument or plug-in chain. To keep stems independently editable, import separate licensed files in Cloud Studio.
+
+To retrieve a source on desktop, refresh Web mixes and choose Download original. This gives you the original track audio. Use web WAV export to preserve the audible result of edits and mixer changes. Use a separate desktop cloud copy for a native project backup.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { Binary } from "mongodb";
 import { randomUUID } from "node:crypto";
 import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
 
@@ -6,10 +7,12 @@ const cookie = "__Host-pressure-mobile";
 const validName = s => typeof s === "string" && s.trim() && s.length <= 80;
 const validSlot = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
 
-export function validate({ name, tracks }) {
+export function validate({ name, tracks }, forStorage = false) {
   if (!validName(name) || !Array.isArray(tracks) || !tracks.length || tracks.length > trackLimit) throw Error();
   let remaining = budget, seconds = 0;
   return { name, tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
+    // Only Mongo returns Binary. An HTTP JSON object cannot supply a BSON instance.
+    if (audio instanceof Binary) audio = audio.toString("base64");
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
         typeof mute !== "boolean" || typeof solo !== "boolean" || typeof audio !== "string") throw Error();
     const bytes = Buffer.from(audio, "base64");
@@ -18,7 +21,7 @@ export function validate({ name, tracks }) {
     const { frames, rate } = inspectAudio(bytes);
     seconds += frames / rate;
     if (seconds > secondsLimit) throw Error();
-    const track = { name, gain, mute, solo, audio };
+    const track = { name, gain, mute, solo, audio: forStorage ? new Binary(bytes) : audio };
     if (clips !== undefined) track.clips = validateClips(clips, frames / rate);
     return track;
   }) };
@@ -97,6 +100,8 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     return result.error ? reply(result.error === "limit" ? 429 : 400, { error: result.error }) : reply(200);
   }
   const identity = await session();
+  if (identity.error === "limit") return reply(429);
+  if (identity.error === "offline") return reply(503);
   const { owner, expires } = identity;
   if (!owner || !(expires > Date.now())) return reply(401);
   if (!save && action === "status") return reply(200, render && await render.allowed(owner) ? { ...identity, nativeRender: true } : identity);
@@ -132,7 +137,12 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const key = { _id: id(slot), owner };
   if (!save && action === "load") {
     const row = await projects.findOne(key, { projection: { _id: 0, owner: 0 } });
-    return row ? reply(200, row) : reply(404);
+    if (!row) return reply(404);
+    // Previous versions stored base64. Preserve the browser wire format for both.
+    for (const track of row.tracks) {
+      if (track.audio instanceof Binary) track.audio = track.audio.toString("base64");
+    }
+    return reply(200, row);
   }
   if (typeof revision !== "string" || revision.length > 36) return reply(400);
   if (!save && action === "render") {
@@ -155,7 +165,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   }
   if (!save || action !== "save") return reply(400);
   let project;
-  try { project = validate(body); } catch { return reply(400); }
+  try { project = validate(body, true); } catch { return reply(400); }
   const next = randomUUID();
   const row = { ...key, ...project, slot, revision: next };
   if (!revision) {

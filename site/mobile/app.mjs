@@ -166,7 +166,17 @@ $("providerConnections").ontoggle = () => { if ($("providerConnections").open) s
 const spliceUpdates = new BroadcastChannel("pressure-splice");
 spliceUpdates.onmessage = () => spliceAction("spliceStatus");
 
-async function verify() {
+// Focus, transport and the session timer can request the same identity together.
+// Never reuse a pending check after logout or an account change.
+let checking;
+function verify() {
+  if (checking?.epoch === generation) return checking.promise;
+  const work = { epoch: generation };
+  checking = work;
+  work.promise = verifySession().finally(() => { if (checking === work) checking = undefined; });
+  return work.promise;
+}
+async function verifySession() {
   const epoch = generation;
   const identity = await api("status");
   if (epoch !== generation) throw Error();
@@ -176,10 +186,20 @@ async function verify() {
   $("nativeRender").hidden = !identity.nativeRender;
   check(epoch);
   clearTimeout(timer);
-  timer = setTimeout(() => verify().catch(() => {
-    if (generation === epoch) lock("Session unavailable.");
-  }), Math.min(5000, expiry - Date.now()));
+  scheduleCheck(epoch);
   return identity;
+}
+function scheduleCheck(epoch) {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (epoch !== generation) return;
+    if (expired()) { lock("Session ended. Reconnect and sign in."); return; }
+    // A background tab is already hidden and must revalidate before becoming visible.
+    if (document.hidden) { scheduleCheck(epoch); return; }
+    verify().catch(() => {
+      if (generation === epoch) lock("Session unavailable.");
+    });
+  }, Math.min(document.hidden ? 60000 : 5000, expiry - Date.now()));
 }
 async function run(work, authenticate = true) {
   if (busy) return;

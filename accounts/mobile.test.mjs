@@ -128,6 +128,13 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const save = { action: "save", slot: 0, revision: "", name: "Private", tracks: [track] };
   const { revision } = await (await a(save)).json();
   assert.ok(revision);
+  const stored = await db.collection("mixes").findOne({ revision });
+  assert.equal(stored.tracks[0].audio._bsontype, "Binary");
+  assert.equal(stored.tracks[0].audio.length(), wav.length);
+  assert.deepEqual(validate(stored).tracks, [track]);
+  assert.deepEqual((await (await a({action:"load", slot:0})).json()).tracks, [track]);
+  await db.collection("mixes").updateOne({ revision }, { $set: { "tracks.0.audio": track.audio } });
+  assert.deepEqual((await (await a({action:"load", slot:0})).json()).tracks, [track]);
   assert.equal((await a(save)).status, 409);
   assert.equal((await b({ action: "load", slot: 0 })).status, 404);
   assert.equal((await b({ ...save, revision })).status, 409);
@@ -729,7 +736,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
 });
 
 test("mobile controls have unique IDs across provider panels", async () => {
-  const html = await (await import("node:fs/promises")).readFile(new URL("../site/mobile/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../site/mobile/index.html", import.meta.url), "utf8");
   const ids = Array.from(html.matchAll(/\bid="([^"]+)"/g), m => m[1]);
   assert.ok(ids.length > 10);
   assert.equal(ids.length, new Set(ids).size);
