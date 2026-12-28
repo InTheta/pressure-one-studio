@@ -67,7 +67,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await once(server, "listening");
   t.after(() => server.close());
   assert.equal((await fetch(origin + "/server.mjs")).status, 400);
-  for (const path of ["/", "/brand.css", "/manrope.woff2", "/Manrope-LICENSE.txt", "/arrange.mjs"]) {
+  for (const path of ["/", "/brand.css", "/manrope.woff2", "/Manrope-LICENSE.txt", "/arrange.mjs",
+    "/timeline.mjs", "/timeline.css", "/returns.mjs", "/returns.css", "/midi.mjs", "/midi-editor.mjs", "/midi.css"]) {
     const response = await fetch(origin + path, { method: "HEAD" });
     assert.equal(response.status, 200, path);
     assert.equal(await response.text(), "");
@@ -226,11 +227,17 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
   await menu(true);
+  await page.click("#masterPanel > summary");
+  await page.click("#listenMaster");
+  await page.waitForSelector("#masterAudio[src]");
+  await page.waitForFunction(() => document.querySelector("#masterAudio").readyState >= 1);
+  assert.equal(await page.locator("#masterAudio").evaluate(el => el.duration > 0), true);
+  await page.click("#masterPanel > summary");
   const cloudDownload = page.waitForEvent("download");
   await page.click("#nativeRender");
   const cloudFile = await cloudDownload;
   assert.equal(cloudFile.suggestedFilename(), "Pressure One - Cloud.wav");
-  assert.deepEqual(await readFile(await cloudFile.path()), wav);
+  assert.ok((await readFile(await cloudFile.path())).equals(wav), "cloud download matches the saved WAV bytes");
   // Keep the original at one stem. Balance a two-stem copy on a phone.
   await page.setViewportSize({ width: 800, height: 390 });
   assert.equal(await page.isVisible("#stage"), true);
@@ -720,6 +727,36 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.reload();
   await openMix(page, "Night Lines");
   await page.waitForSelector("#laneLabels strong:has-text('pattern')");
+  // A MIDI note in a standard format-0 file. Exercise the real file input,
+  // web mix persistence and restoration rather than the editor in isolation.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.fill("#projectTempo", "128");
+  await page.press("#projectTempo", "Tab");
+  await page.setInputFiles("#files", {name:"Pulse.mid", mimeType:"audio/midi",
+    buffer:Buffer.from("4d546864000000060000000100604d54726b0000000c00903c6060803c0000ff2f00","hex")});
+  const midi = page.locator("#midi");
+  await midi.locator('[data-midi="status"]').filter({hasText:/Imported 1 note/}).waitFor();
+  await midi.locator('[data-midi="render"]').click();
+  await page.waitForSelector("#tracks article:nth-child(6)", {state:"attached"});
+  await midi.locator('[data-midi="close"]').click();
+  await page.getByRole("button", {name:"Add delay return"}).click();
+  await page.locator("#returns .sends input").last().fill("35");
+  await page.click("#mainFx");
+  await page.selectOption("#effectType","airlift");
+  await page.click("#addEffect");
+  await menu(false);
+  await page.click("#save");
+  await page.waitForSelector("text=Saved to your cloud.");
+  await page.reload();
+  await openMix(page, "Night Lines");
+  await page.waitForSelector("#tracks article:nth-child(6)", {state:"attached"});
+  assert.equal(await page.inputValue("#projectTempo"), "128");
+  assert.equal(await page.locator("#returns .sends input").last().inputValue(), "35");
+  assert.match(await page.textContent("#inserts"), /AirLift FX/);
+  await page.click("#patterns");
+  await midi.locator('[data-midi="pattern"]').selectOption("5");
+  await midi.locator('[data-midi="render"]').filter({hasText:"Update track"}).waitFor();
+  await midi.locator('[data-midi="close"]').click();
   await page.fill("#find", "kick");
   await page.click("#out");
   await page.waitForSelector("text=Signed out.");

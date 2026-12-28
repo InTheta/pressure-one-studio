@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { analyzeAudio, warpAudio, adjustTempo } from "./analysis.mjs";
 import { mountSuno } from "./suno.mjs";
+import { mountReturns, finishTail } from "./returns.mjs";
+import { mountMidi } from "./midi-editor.mjs";
 import { importIssues } from "./suno-actions.mjs";
 import { trackColor, trackName, decibels, audioIcon, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { effects } from "./effects.mjs";
@@ -36,21 +38,25 @@ const suno = mountSuno($("suno"), api, song => {
   prefill("style", "textarea", song.style);
   context.focus();
   say("Suno song details added to Context and empty Draft fields. Review before filling or saving.");
-}, async (id,title)=>{
+}, async (id,title,format="mp3")=>{
   let issue;
   await run(async epoch=>{
     if (tracks.length >= trackLimit || bytesUsed() >= budget)
       throw Error("This mix is full. Open a new mix before importing.");
-    say("Checking Suno for an MP3 you can download…");
-    const result = await api("sunoImport",{id});
+    if (format !== "mp3" && format !== "wav") throw Error("Choose MP3 or WAV.");
+    say("Checking Suno for " + (format === "wav" ? "a WAV" : "an MP3") + " you can download…");
+    const result = await api("sunoImport",{id, format});
     check(epoch);
-    if (!result.audio) {
-      issue = Object.hasOwn(importIssues,result.issue) ? result.issue : "unavailable";
+    if (!result.audio || result.format !== format) {
+      issue = !result.audio && Object.hasOwn(importIssues,result.issue) ? result.issue : "unavailable";
       throw Error(importIssues[issue]);
     }
     if (tracks.some(t=>t.audio===result.audio)) return say("Already in this mix.");
     const bytes=Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0));
-    const file = new File([bytes],(title||"Suno").slice(0,74)+".mp3",{type:"audio/mpeg"});
+    const info = inspectAudio(bytes);
+    if (format === "mp3" ? !info.mp3 : info.mp3 || info.flac) throw Error("Suno returned a different audio format.");
+    const file = new File([bytes], (title || "Suno").slice(0,74) + "." + format,
+      {type: format === "wav" ? "audio/wav" : "audio/mpeg"});
     await importAudio([file],epoch);
     view(portraitPhone.matches?"edit":"arrange");
     say("Added to the mix. Save to keep this audio in your cloud project.");
@@ -71,9 +77,11 @@ const inline = matchMedia("(min-width: 1024px) and (min-height: 541px)");
 const taller = pixels => matchMedia("(min-height: " + pixels + "px)").matches;
 const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
 const duration = () => Math.max(0, ...tracks.map(trackEnd));
-const position = () => playing ? audio.currentTime - start : offset;
+const clock = () => playing ? audio.currentTime - start : offset;
+const position = () => Math.min(clock(), duration());
+let projectTempo = 120;
 const bytesUsed = () => tracks.reduce((sum, t) => sum + t.size, 0);
-const discard = () => !dirty || confirm("Discard unsaved changes?");
+const discard = () => !(dirty || midi.pending()) || confirm("Discard unsaved changes?");
 const expired = () => !owner || Date.now() >= expiry;
 // An open workspace survives an interruption in this tab's memory. A sign-in in progress does not.
 const working = () => !!owner && $("login").hidden;
@@ -81,6 +89,8 @@ const working = () => !!owner && $("login").hidden;
 function pause(reset = false) {
   offset = reset ? 0 : position();
   if (playing) for (const { sources } of playing) for (const source of sources) source.stop();
+  returns.stop();
+  $("masterAudio").pause();
   if (playing) for (const meter of document.querySelectorAll("#workbench .signal")) meter.style.setProperty("--peak", "0%");
   playing = null;
   auditionEnd = undefined;
@@ -111,7 +121,11 @@ function lock(message = "") {
   pause(true);
   if (audio && audio.state !== "closed") audio.close();
   audio = owner = slot = revision = undefined;
+  clearMasterPreview();
   rows = []; tracks = [];
+  midi.reset();
+  returns.load();
+  projectTempo = 120;
   // Hide first so that the empty timeline is not redrawn for a locked session.
   $("desk").hidden = $("out").hidden = true;
   $("find").value = $("matches").textContent = "";
@@ -243,7 +257,9 @@ async function verifySession() {
   for (;;) {
     const seen = interruptions;
     try {
+      if (!navigator.onLine) throw Error("Offline");
       identity = await api("status");
+      if (!navigator.onLine) throw Error("Offline");
       // An interruption during this request needs a newer answer.
       if (epoch === generation && seen !== interruptions) continue;
       break;
@@ -527,10 +543,10 @@ window.addEventListener("focus", () => {
 window.onoffline = () => working()
   ? interrupted("Offline. Your changes are still in this tab. Keep it open and reconnect.")
   : lock("Offline. Reconnect to sign in.");
-window.onbeforeunload = event => { if (working() && dirty) event.preventDefault(); };
+window.onbeforeunload = event => { if (working() && (dirty || midi.pending())) event.preventDefault(); };
 // Safari can leave without the warning above and restore the page on Back.
 window.onpagehide = event => {
-  if (event.persisted && working() && dirty) suspend("Checking your session…");
+  if (event.persisted && working() && (dirty || midi.pending())) suspend("Checking your session…");
   else lock();
 };
 window.onpageshow = event => {
@@ -545,7 +561,7 @@ document.onvisibilitychange = () => {
     const epoch = generation;
     verify().then(() => {
       check(epoch);
-      if (!document.hidden) {
+      if (!document.hidden && !suspended && navigator.onLine) {
         $("desk").hidden = false;
         suno.refresh();
       }
@@ -592,7 +608,7 @@ function level(track) {
 }
 let mainMeters, mainPeak = 0;
 function connect(context, from, only, clip) {
-  const when = context.currentTime, live = context === audio;
+  const live = context === audio;
   // Meters tap the live signal in stereo. Exports never pass through them.
   const tap = node => {
     node.channelCount = 2;
@@ -612,10 +628,17 @@ function connect(context, from, only, clip) {
     mainMeters = tap(main);
     mainPeak = 0;
   }
-  const nodes = tracks.map(track => {
+  const gains = tracks.map(track => {
     const gain = context.createGain();
     gain.gain.value = level(track);
     gain.connect(main);
+    return gain;
+  });
+  returns.connect(context, gains, main, live);
+  // Prepare convolution before scheduling so the first hit reaches every send.
+  const when = context.currentTime;
+  const nodes = tracks.map((track, i) => {
+    const gain = gains[i];
     const sources = only && only !== track ? [] :
       schedule(context, clip ? { ...track, clips: [clip] } : track, gain, when, from);
     return live ? { sources, gain, meters: tap(gain) } : { sources, gain };
@@ -624,6 +647,7 @@ function connect(context, from, only, clip) {
 }
 // Compare only the editable controls. A changed stem list invalidates the
 // baseline without retaining a second copy of the private audio.
+const returns = mountReturns($("returns"), { readTracks: () => tracks, check: () => check(generation), changed });
 let inserts = [];
 $("effectType").replaceChildren(...effects.map(d=>new Option(d.name,d.id)));
 function drawInserts() {
@@ -694,13 +718,15 @@ function refreshBus(list,sidechain){
     if(list[value])$(id).value=value;
   }
   $("masterDuck").disabled=list.length<2;
-  $("masterPanel").hidden=!list.length||$("nativeRender").hidden;
+  $("mainFx").hidden=$("masterPanel").hidden=!list.length||$("nativeRender").hidden;
 }
 $("masterPanel").onchange=e=>{if(e.target!==$("effectType"))changed();};
 function controls() {
-  return JSON.stringify([$("title").value, masterSettings(), tracks.map(t => [t.gain, t.mute, t.solo, t.clips])]);
+  return JSON.stringify([$("title").value, masterSettings(), projectTempo, returns.settings(), tracks.map(t => [t.gain, t.mute, t.solo, t.clips, t.sends])]);
 }
 function changed() {
+  clearMasterPreview();
+  returns.sync();
   dirty = savedControls !== controls();
   arrangement.sync();
   say(dirty ? "Unsaved changes" : "");
@@ -708,6 +734,13 @@ function changed() {
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
 const arrangement = timeline({ position, duration, level, seek,
+  tempo: () => projectTempo,
+  setTempo(bpm) {
+    check(generation);
+    if (!Number.isFinite(bpm) || bpm < 20 || bpm > 400 || bpm === projectTempo) return;
+    projectTempo = bpm;
+    if (tracks.length) changed();
+  },
   // Leave room after the last clip for moving it later.
   span: () => (duration() || 60) * (studio.matches && tracks.length ? 1.25 : 1),
   audition(track, clip) {
@@ -730,6 +763,8 @@ const arrangement = timeline({ position, duration, level, seek,
     slider.dispatchEvent(new Event("input"));
   },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
+const midi = mountMidi($("desk"), { run, readTracks: () => tracks, importAudio, pause,
+  selection: () => arrangement.selection(), tempo: () => projectTempo });
 const agentHint = "Try “mute 2”, “track 1 80%” or “split 4s”";
 let scope = "All", center = "edit", mixer = true, docked = false, arranged;
 function layout() {
@@ -979,7 +1014,11 @@ function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
   $("create").dispatchEvent(new Event("mixchange"));
   resetAnalysis();
+  clearMasterPreview();
+  midi.reset();
   tracks = next;
+  projectTempo = mix.tempo ?? 120;
+  returns.load(mix.returns);
   loadMaster(mix.master);
   previousLevels = undefined;
   view("edit", false);
@@ -1123,6 +1162,7 @@ function draw() {
     return card;
   }));
   arrangement.reset(tracks);
+  returns.draw();
   drawTabs();
   browse();
   refreshClock();
@@ -1190,9 +1230,9 @@ async function savedAnyway(epoch, target, base, mix) {
   await list(epoch);
   const row = rows.find(r => r.slot === target);
   if (row && row.revision !== base) {
-    const { name, master, tracks } = await api("load", { slot: target });
+    const { name, master, tracks, tempo, returns } = await api("load", { slot: target });
     check(epoch);
-    if (same({ name, master, tracks }, mix)) return { revision: row.revision };
+    if (same({ name, master, tracks, tempo, returns }, mix)) return { revision: row.revision };
   }
   throw Error("Save not confirmed. Your mix is still in this tab. Save again.");
 }
@@ -1205,7 +1245,7 @@ function save(copy) {
     if(master?.sidechain && master.sidechain.source===master.sidechain.target) throw Error("Choose different sidechain tracks.");
     if(master && [...$("masterPanel").querySelectorAll("input[type=number]")].some(el=>!el.value||!el.validity.valid))throw Error("Check the mastering values.");
     const base = copy ? "" : revision;
-    const mix = { master, name, tracks: tracks.map(({ buffer, size, seconds, manualBpm, ...track }) => track) };
+    const mix = { master, name, tempo: projectTempo, returns: returns.settings(), tracks: tracks.map(({ buffer, size, seconds, manualBpm, ...track }) => track) };
     let target, result;
     for (let tries = 0; !result; tries++) {
       target = base ? slot : free();
@@ -1262,19 +1302,30 @@ window.addEventListener("drop", event => {
   dropping(false);
   const files = [...event.dataTransfer.files];
   if (!owner || $("desk").hidden || !files.length) return;
-  run(epoch => importAudio(files, epoch));
+  importFiles(files);
 });
 $("files").onchange = () => {
   const files = [...$("files").files];
   $("files").value = "";
   if (!files.length) return;
-  run(epoch => importAudio(files, epoch));
+  importFiles(files);
 };
-async function importAudio(files, epoch) {
-  if (tracks.length + files.length > trackLimit || files.reduce((n, f) => n + f.size, bytesUsed()) > budget)
+function importFiles(files) {
+  if (busy) return;
+  if (files.some(file => /\.midi?$/i.test(file.name))) {
+    if (files.length !== 1) return say("Open one MIDI file at a time, separately from audio.");
+    return midi.importFile(files[0]);
+  }
+  run(epoch => importAudio(files, epoch));
+}
+async function importAudio(files, epoch, replace) {
+  const index = replace ? tracks.indexOf(replace) : -1;
+  if (replace && (index < 0 || files.length !== 1)) throw Error("Choose an existing pattern track.");
+  if (tracks.length + files.length - Number(!!replace) > trackLimit ||
+      files.reduce((n, f) => n + f.size, bytesUsed() - (replace?.size ?? 0)) > budget)
     throw Error("Use up to eight stems and 10 MiB per mix.");
   const additions = [];
-  let seconds = tracks.reduce((sum, t) => sum + t.seconds, 0);
+  let seconds = tracks.reduce((sum, t) => sum + (t === replace ? 0 : t.seconds), 0);
   for (const file of files) {
     const bytes = stripFlacTags(new Uint8Array(await file.arrayBuffer()));
     check(epoch);
@@ -1286,9 +1337,17 @@ async function importAudio(files, epoch) {
     additions.push(decoded);
     seconds += decoded.seconds;
   }
+  if (replace) {
+    if (tracks[index] !== replace) throw Error("The pattern track changed. Try again.");
+    const { gain, mute, solo, clips, sends } = replace;
+    if (clips?.some(c => c.offset + c.length > additions[0].seconds + 1e-9))
+      throw Error("This pattern is shorter than your edits. Save as a new track instead.");
+    Object.assign(additions[0], { gain, mute, solo, clips, sends });
+  }
   pause(true);
   previousLevels = savedControls = undefined;
-  tracks.push(...additions);
+  if (replace) tracks[index] = additions[0];
+  else tracks.push(...additions);
   changed();
   draw();
 }
@@ -1393,6 +1452,7 @@ $("play").onclick = () => {
   startPlayback();
 };
 function startPlayback(only, clip) {
+  $("masterAudio").pause();
   run(async epoch => {
     check(epoch);
     const seen = interruptions;
@@ -1471,7 +1531,7 @@ function refreshClock() {
     const end = auditionEnd;
     pause();
     offset = end;
-  } else if (playing && position() >= duration()) pause(true);
+  } else if (playing && clock() >= duration() + returns.tail()) pause(true);
   if (playing && !portraitPhone.matches) {
     playing.forEach(({ meters }, i) => {
       const peaks = meters.map(peakOf);
@@ -1491,11 +1551,37 @@ function refreshClock() {
   arrangement.tick(!!playing);
 }
 setInterval(refreshClock, 50);
-$("nativeRender").onclick = () => run(async epoch => {
-  $("menu").open = false;
+$("mainFx").onclick = () => {
+  check(generation);
+  $("menu").open = true;
+  $("masterPanel").open = true;
+  $("masterPanel").scrollIntoView({block:"nearest"});
+  $("effectType").focus({preventScroll:true});
+};
+function clearMasterPreview() {
+  const player = $("masterAudio");
+  if (player.hasAttribute("src")) {
+    player.pause();
+    URL.revokeObjectURL(player.src);
+    player.removeAttribute("src");
+    player.load();
+  }
+  player.hidden = true;
+  $("masterNotice").textContent = "";
+}
+$("masterAudio").onplay = () => {
+  if (!working() || suspended || expired() || document.hidden || dirty) return clearMasterPreview();
+  if (playing) pause();
+};
+$("masterPanel").addEventListener("toggle", () => {
+  if (!$("masterPanel").open) $("masterAudio").pause();
+});
+$("menu").addEventListener("toggle", () => {
+  if (!$("menu").open) $("masterAudio").pause();
+});
+async function renderSaved(epoch, format) {
   if (dirty || slot === undefined || !revision) throw Error("Save the mix before rendering it in the cloud.");
   say("Rendering saved mix on Pressure One…");
-  const format = $("cloudFormat").value;
   const response = await fetch("/v1/mobile", {
     method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
     headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner },
@@ -1510,6 +1596,39 @@ $("nativeRender").onclick = () => run(async epoch => {
   check(epoch);
   await verify();
   check(epoch);
+  return wav;
+}
+$("listenMaster").onclick = () => run(async epoch => {
+  pause();
+  clearMasterPreview();
+  const notice = $("masterNotice");
+  notice.textContent = "Rendering saved master…";
+  const version = revision, seen = interruptions;
+  try {
+    const wav = await renderSaved(epoch, "wav");
+    if (!wav || version !== revision || dirty || seen !== interruptions || document.hidden) {
+      notice.textContent = "";
+      return;
+    }
+    const player = $("masterAudio");
+    player.src = URL.createObjectURL(wav);
+    player.hidden = false;
+    notice.textContent = "Saved master · 48 kHz stereo";
+    say("Saved master ready.");
+    // Some browsers only permit playback after a second gesture.
+    if ($("menu").open && $("masterPanel").open) {
+      try { await player.play(); } catch { if (!player.hidden) notice.textContent = "Press play to hear the saved master."; }
+    }
+  } catch (error) {
+    if (epoch === generation) notice.textContent = error.message;
+    throw error;
+  }
+});
+$("nativeRender").onclick = () => run(async epoch => {
+  $("menu").open = false;
+  const format = $("cloudFormat").value;
+  const wav = await renderSaved(epoch, format);
+  if (!wav) return;
   const link = document.createElement("a");
   link.download = "Pressure One - Cloud."+format;
   link.href = URL.createObjectURL(wav);
@@ -1519,9 +1638,10 @@ $("nativeRender").onclick = () => run(async epoch => {
 });
 $("wav").onclick = () => run(async epoch => {
   pause();
-  const offline = new OfflineAudioContext(2, Math.ceil(duration() * 48000), 48000);
+  const frames = Math.ceil(duration() * 48000);
+  const offline = new OfflineAudioContext(2, frames + Math.ceil(returns.tail() * 48000), 48000);
   connect(offline, 0);
-  const bytes = encode(await offline.startRendering());
+  const bytes = encode(finishTail(await offline.startRendering(), frames));
   check(epoch);
   await verify();
   check(epoch);

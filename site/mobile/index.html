@@ -12,6 +12,9 @@
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="arrange.css">
+<link rel="stylesheet" href="timeline.css">
+<link rel="stylesheet" href="returns.css">
+<link rel="stylesheet" href="midi.css">
 <script type="module" src="app.mjs"></script>
 <!-- Google, Suno and OpenRouter marks from @lobehub/icons-static-svg 1.107.0.
 MIT License
@@ -96,7 +99,10 @@ SOFTWARE.
 <button id="nativeRender" hidden title="Render the saved mix on the Pressure One server at 48 kHz">Export saved mix · Cloud</button>
 <p>Save before leaving. Unsaved edits stay in this tab during a brief outage and clear on sign-out or session expiry.</p>
 <details id="masterPanel" hidden><summary>Mastering · Cloud</summary>
-<p class="hint">Save, then export Cloud WAV or FLAC to hear native processing. Browser playback and local WAV stay dry.</p>
+<p class="hint">Preview the saved mix through the native chain. The transport and local WAV include returns but skip Main inserts and mastering.</p>
+<button type="button" id="listenMaster">Preview saved master</button>
+<audio id="masterAudio" controls hidden preload="none" aria-label="Saved master preview"></audio>
+<output id="masterNotice" role="status"></output>
 <h3>Main inserts</h3>
 <div class="row"><select id="effectType" aria-label="Native audio effect"></select><button type="button" id="addEffect">+ Add</button></div>
 <div id="inserts"></div>
@@ -190,15 +196,15 @@ SOFTWARE.
 <div class="heads"><div class="laneHead"><span>Tracks</span></div><div id="laneLabels"></div></div>
 <div id="stage"><div id="ruler"></div><div id="lanes"></div><p id="dropHint" hidden>Drop audio files to add a track</p><div id="needle"></div></div>
 </div>
-<div id="empty"><strong>Add audio to start</strong><p>Drop WAV or MP3 files here, or choose them.<br>Up to 8 stems, 10 MiB and six minutes.</p><button id="choose">Choose files</button></div>
+<div id="empty"><strong>Add audio to start</strong><p>Drop WAV, FLAC, MP3 or a MIDI file here.<br>Up to 8 stems, 10 MiB and six minutes.</p><button id="choose">Choose files</button></div>
 </section>
 <section id="editor" aria-label="Mixer">
 <div class="row tools"><button id="add">+ Add stems</button>
-<input hidden type="file" id="files" accept=".wav,.flac,.mp3,audio/wav,audio/flac,audio/mpeg" multiple>
+<input hidden type="file" id="files" accept=".mid,.midi,audio/midi,.wav,.flac,.mp3,audio/wav,audio/flac,audio/mpeg" multiple>
 <button id="balance">Auto balance</button><button id="undo">Undo balance</button><span id="space"></span></div>
 <p class="rotate-note">Rotate for Mixer and Arrange</p>
-<div class="strips"><div id="tracks"></div>
-<div id="main" role="group" aria-label="Main output"><strong>Main</strong>
+<div class="strips"><div id="tracks"></div><section id="returns" aria-label="Returns"></section>
+<div id="main" role="group" aria-label="Main output"><strong>Main <button hidden type="button" id="mainFx" aria-controls="masterPanel" aria-label="Main effects and mastering" title="Main effects and mastering">FX</button></strong>
 <output id="peak" title="Highest output peak since playback started, in dB"></output>
 <span class="meter" aria-hidden="true"><i class="signal"></i><i class="signal"></i></span></div></div>
 </section>

@@ -5,6 +5,7 @@ import { validate } from "./mobile.mjs";
 import { fileURLToPath } from "node:url";
 import { clipsFor, editedClips, schedule, trackEnd } from "../site/mobile/arrange.mjs";
 import { encode } from "../site/mobile/wav.mjs";
+import { assertSameTrack } from "./audio-assert.mjs";
 
 const audio = Buffer.from(encode({ sampleRate: 48000, length: 48000,
   getChannelData: () => new Float32Array(48000) })).toString("base64");
@@ -14,8 +15,8 @@ const mix = clips => validate({ name: "Mix", tracks: [{ ...stem, clips }] }).tra
 test("optional clip lists are bounded and normalized at cloud save", () => {
   const a = { start: 0, offset: 0.1, length: 0.5 };
   const b = { start: 1, offset: 0, length: 1 };
-  assert.deepEqual(mix(undefined), stem);
-  assert.deepEqual(mix([{ ...a, ignored: true }, b]), { ...stem, clips: [a, b] });
+  assertSameTrack(mix(undefined), stem, "stem without clips");
+  assertSameTrack(mix([{ ...a, ignored: true }, b]), { ...stem, clips: [a, b] }, "stem with clips");
   for (const clips of [null, [], [b, a], [a, a], [null], [{ ...a, start: NaN }],
     [{ ...a, start: -1 }], [{ ...b, start: 360 }], [{ ...a, offset: -1 }],
     [{ ...b, offset: 0.1 }], [{ ...a, length: 0 }], [{ ...a, length: "1" }],
@@ -85,7 +86,9 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
     const start = AudioBufferSourceNode.prototype.start;
     window.fixtureSources = [];
     AudioBufferSourceNode.prototype.start = function(...args) {
-      window.fixtureSources.push(args);
+      // The return delay measures its feedback timing in an offline graph.
+      // Only sources on the live context can sound during a clip audition.
+      if (this.context instanceof AudioContext) window.fixtureSources.push(args);
       return start.apply(this, args);
     };
   });
