@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One request per process in an empty private directory. No project paths, plug-ins or commands.
+mod master;
+
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::{
@@ -17,6 +19,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[serde(deny_unknown_fields)]
 struct Mix {
     tracks: Vec<Stem>,
+    #[serde(default)]
+    master: master::Master,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +48,7 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
     project.transport.tempo_bpm = 60.0;
     let mut pool = AudioPool::new();
     let mut budget = 10 * 1024 * 1024usize;
+    let mut duration = 0.0_f64;
     let mut remaining = 360.0;
     for (index, stem) in mix.tracks.into_iter().enumerate() {
         let id = u32::try_from(index + 1)?;
@@ -114,6 +119,7 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             clips.push(clip);
             end = cut.start + cut.length;
         }
+        duration = duration.max(end);
         project.arrangement.lanes.push(ArrangementLane {
             id: Default::default(),
             name: String::new(),
@@ -121,9 +127,18 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             clips,
         });
     }
+    let latency = mix.master.apply(&mut project)?;
     project.assign_ids()?;
     let inputs = RenderInputs::from_audio(&pool, suhina_device_registry::factory());
-    Ok(render_offline_from(&project, inputs, RATE, 512, None)?)
+    let mut samples = render_offline_from(&project, inputs, RATE, 512, None)?;
+    // These devices have no musical release tail. Keep the saved duration and alignment.
+    let frames = (duration * f64::from(RATE)).round() as usize;
+    if latency * 2 > samples.len() {
+        return Err("short render".into());
+    }
+    samples.drain(..latency * 2);
+    samples.truncate(frames * 2);
+    Ok(samples)
 }
 
 fn main() -> Result<()> {

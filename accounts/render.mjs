@@ -2,14 +2,45 @@
 // Runs in the account service. Only saved revisions go to the private socket.
 import { request } from "node:http";
 
+const controls = {
+  imager: {width:[0,2]},
+  maximizer: {threshold:[-18,-1], ceiling:[-3,-0.1]},
+  sidechain: {source:[0,7], target:[0,7], threshold:[-48,-6]},
+};
+const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+export function validateMaster(master, count) {
+  if (!record(master)) throw Error("master");
+  const result = {};
+  for (const [id, settings] of Object.entries(master)) {
+    if (!Object.hasOwn(controls,id) || !record(settings)) throw Error("device");
+    const ranges = controls[id];
+    if (Object.keys(settings).length !== Object.keys(ranges).length) throw Error("parameters");
+    const clean = {};
+    for (const [name,[min,max]] of Object.entries(ranges)) {
+      const value = settings[name];
+      if (!Object.hasOwn(settings,name) || !Number.isFinite(value) || value < min || value > max)
+        throw Error("parameter");
+      clean[name] = value;
+    }
+    if (id === "sidechain") {
+      const {source,target} = clean;
+      if (!Number.isInteger(source) || !Number.isInteger(target) || source === target ||
+          source >= count || target >= count) throw Error("sidechain");
+    }
+    result[id] = clean;
+  }
+  return result;
+}
+
 export function nativeRenderer(socketPath) {
   let busy = false;
-  return async tracks => {
+  return async (tracks, master) => {
     if (busy) return null;
     busy = true;
     try {
       const payload = JSON.stringify({ tracks: tracks.map(({ audio, gain, mute, solo, clips }) =>
-        ({ audio, gain, mute, solo, clips })) });
+        ({ audio, gain, mute, solo, clips })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
       return await new Promise((resolve, reject) => {
         const req = request({ socketPath, method: "POST", path: "/render", agent: false,
           signal: AbortSignal.timeout(45000), headers: { "content-length": Buffer.byteLength(payload) } }, res => {
