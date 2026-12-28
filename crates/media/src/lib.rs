@@ -23,6 +23,7 @@ pub mod verified_source;
 pub mod write;
 
 use std::collections::HashMap;
+use std::io::Seek;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -32,8 +33,9 @@ use suhina_model::{LaneData, Project};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::formats::well_known::FORMAT_ID_MP3;
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::io::{MediaSource, MediaSourceStream, ReadBytes, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 
 /// Longest decoded duration; the independent byte budget also applies.
@@ -501,10 +503,31 @@ fn decode_file_with_limit(path: &Path, seconds: Option<f64>) -> Result<AudioData
     decode_stream(stream, &hint, seconds)
 }
 
-fn decode_stream(stream: MediaSourceStream, hint: &Hint, seconds: Option<f64>) -> Result<AudioData, MediaError> {
-    let mut format = symphonia::default::get_probe()
+fn probe<'s>(stream: MediaSourceStream<'s>, hint: &Hint) -> Result<Box<dyn FormatReader + 's>, MediaError> {
+    symphonia::default::get_probe()
         .probe(hint, stream, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| format!("unsupported or unreadable format: {e}"))?;
+        .map_err(|e| format!("unsupported or unreadable format: {e}").into())
+}
+
+/// Opens a stream to decode all of it. For an MP3 without a Xing, Info or VBRI tag, symphonia
+/// estimates the length of a seekable stream from its first frames and cuts the audio there: a
+/// variable bitrate loses its end. It makes no estimate for a stream that cannot seek, so an MP3
+/// is opened again as one and plays until its frames end. A tag's length, delay and padding are
+/// read either way.
+fn open_whole<'s>(stream: MediaSourceStream<'s>, hint: &Hint) -> Result<Box<dyn FormatReader + 's>, MediaError> {
+    let start = stream.pos();
+    let seekable = stream.is_seekable();
+    let format = probe(stream, hint)?;
+    if !seekable || format.format_info().format != FORMAT_ID_MP3 {
+        return Ok(format);
+    }
+    let mut stream = format.into_inner();
+    stream.seek(std::io::SeekFrom::Start(start)).map_err(|e| format!("read error: {e}"))?;
+    probe(MediaSourceStream::new(Box::new(ReadOnlySource::new(stream)), Default::default()), hint)
+}
+
+fn decode_stream(stream: MediaSourceStream, hint: &Hint, seconds: Option<f64>) -> Result<AudioData, MediaError> {
+    let mut format = open_whole(stream, hint)?;
     let track = format.default_track(TrackType::Audio).ok_or("no audio track")?;
     let track_id = track.id;
     let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no audio codec parameters")?.clone();

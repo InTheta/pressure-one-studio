@@ -42,67 +42,75 @@ fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0, |most, s| most.max(s.abs()))
 }
 
-fn decoded_seconds(audio: &[u8]) -> f64 {
-    let path = std::env::temp_dir().join(format!("pressure-render-decode-{}.mp3", std::process::id()));
-    std::fs::write(&path, audio).unwrap();
-    let data = suhina_media::decode_file(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    data.samples.len() as f64 / f64::from(data.channels) / f64::from(data.sample_rate)
-}
-
-/// A 44.1 kHz MP3 without its first frame, the one with the LAME tag, and its length in seconds
-/// by frame count, as the browser and the account service see it. The native decoder estimates
-/// the length from the first frames instead: the stream starts where that comes out one short.
-fn mp3_without_header() -> (Vec<u8>, f64) {
-    let path = std::env::temp_dir().join(format!("pressure-render-{}.mp3", std::process::id()));
-    let samples: Vec<f32> = (0..44_100 * 5).flat_map(|i| [(i as f32 * 0.05).sin() * 0.5; 2]).collect();
+/// A 44.1 kHz stereo MP3 without its first frame, the one with the LAME tag, and its length in
+/// seconds by frame count, as the browser and the account service see it.
+fn mp3_without_header(rate: suhina_media::write::Mp3Rate, samples: &[f32]) -> (Vec<u8>, f64) {
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let file = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("pressure-render-{}-{file}.mp3", std::process::id()));
     let spec = AudioFileSpec {
         format: AudioFormat::Mp3,
         depth: BitDepth::Pcm16,
         sample_rate: 44_100,
         dither: false,
         seed: 7,
-        mp3_rate: Default::default(),
+        mp3_rate: rate,
         title: String::new(),
     };
-    write_audio_file(&path, &samples, &spec, WriteMode::Export { overwrite: true }).unwrap();
+    write_audio_file(&path, samples, &spec, WriteMode::Export { overwrite: true }).unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     const KBPS: [usize; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
     let size = |b: &[u8]| 144_000 * KBPS[usize::from(b[2] >> 4)] / 44_100 + usize::from(b[2] >> 1 & 1);
-    let mut start = 0;
-    if bytes.starts_with(b"ID3") {
-        start = 10 + bytes[6..10].iter().fold(0, |n, b| n * 128 + usize::from(*b));
+    bytes.drain(..size(&bytes));
+    let (mut at, mut frames) = (0, 0);
+    while at < bytes.len() {
+        at += size(&bytes[at..]);
+        frames += 1152;
     }
-    bytes.drain(..start + size(&bytes[start..]));
-    let mut ends = vec![0];
-    while let Some(at) = ends.last().copied().filter(|at| *at < bytes.len()) {
-        ends.push(at + size(&bytes[at..]));
-    }
-    for first in 0..60 {
-        let length = ((ends.len() - 1 - first) * 1152) as f64 / 44_100.0;
-        let short = (length - decoded_seconds(&bytes[ends[first]..])) * 44_100.0;
-        if (short - 1152.0).abs() < 0.5 {
-            return (bytes.split_off(ends[first]), length);
-        }
-    }
-    panic!("the decoder now counts every frame: the fixture no longer shows the difference");
+    assert_eq!(at, bytes.len());
+    (bytes, f64::from(frames) / 44_100.0)
+}
+
+/// Loud noise, then a quiet tone: a variable bitrate's first frames are far larger than the rest.
+fn noise_then_tone() -> Vec<f32> {
+    let mut seed = 1u32;
+    (0..44_100 * 5)
+        .flat_map(|i| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let noise = ((seed >> 16) as f32 / 32_768.0 - 1.0) * 0.8;
+            [if i < 44_100 * 2 { noise } else { (i as f32 * 0.05).sin() * 0.5 }; 2]
+        })
+        .collect()
 }
 
 #[test]
-fn an_mp3_without_a_header_exports_when_split_at_the_browsers_end() {
-    let (mp3, browser) = mp3_without_header();
-    let native = decoded_seconds(&mp3);
-    assert_eq!(((browser - native) * 44_100.0).round(), 1152.0);
-    let split = |end: f64| json!([{"start": 0.0, "offset": 0.0, "length": 1.0}, {"start": 1.0, "offset": 1.0, "length": end - 1.0}]);
-    let samples = export(&mp3, split(browser), json!({})).unwrap();
-    assert_eq!(samples.len() / 2, (browser * f64::from(RATE)).round() as usize, "the saved length is kept");
-    assert!(peak(&samples[SECOND * 2 + 4800..SECOND * 3]) > 0.4, "the second part plays");
-    // A sliver after the decoded end is silent, not an error.
-    let sliver = json!([{"start": 0.0, "offset": 0.0, "length": 1.0},
-        {"start": 1.0, "offset": native + 0.001, "length": 0.01}]);
-    assert_eq!(peak(&export(&mp3, sliver, json!({})).unwrap()[SECOND * 2 + 960..]), 0.0);
-    assert!(export(&mp3, split(native + 2305.0 / 44_100.0), json!({})).is_err());
+fn an_mp3_without_a_header_exports_to_its_end_whole_or_split() {
+    use suhina_media::write::Mp3Rate;
+    for rate in [Mp3Rate::Vbr(2), Mp3Rate::Cbr(128)] {
+        let (mp3, browser) = mp3_without_header(rate, &noise_then_tone());
+        let frames = (browser * f64::from(RATE)).round() as usize;
+        let split = |end: f64| {
+            json!([{"start": 0.0, "offset": 0.0, "length": 1.0},
+                {"start": 1.0, "offset": 1.0, "length": end - 1.0}])
+        };
+        for clips in [Value::Null, split(browser)] {
+            let samples = export(&mp3, clips, json!({})).unwrap();
+            assert_eq!(samples.len() / 2, frames, "{rate:?}");
+            // The encoder pads the last frames with silence, so look just before them.
+            let end = samples.len() - SECOND / 5;
+            assert!(peak(&samples[end - SECOND / 10..end]) > 0.4, "{rate:?} loses its end");
+        }
+        // A browser may still count up to two frames more. The saved length is kept.
+        let slack = MP3_END_FRAMES / 44_100.0;
+        let longer = export(&mp3, split(browser + slack), json!({})).unwrap();
+        assert_eq!(longer.len() / 2, ((browser + slack) * f64::from(RATE)).round() as usize);
+        // A sliver after the decoded end is silent, not an error.
+        let sliver = json!([{"start": 0.0, "offset": 0.0, "length": 1.0},
+            {"start": 1.0, "offset": browser + 0.001, "length": 0.01}]);
+        assert_eq!(peak(&export(&mp3, sliver, json!({})).unwrap()[SECOND * 2 + 960..]), 0.0);
+        assert!(export(&mp3, split(browser + slack + 1.0 / 44_100.0), json!({})).is_err());
+    }
 }
 
 #[test]

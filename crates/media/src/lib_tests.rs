@@ -174,6 +174,118 @@ fn a_compressed_prefix_matches_the_full_decode_and_short_files_are_kept() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+const MP3_FRAME: usize = 1152;
+
+/// Three seconds of noise and three of a quiet tone, in either order, as a variable bitrate MP3
+/// at 44.1 kHz: its first frames say nothing about the size of the rest.
+fn vbr_mp3(dir: &Path, loud_first: bool) -> Vec<u8> {
+    use crate::write::{AudioFileSpec, AudioFormat, BitDepth, WriteMode, write_audio_file};
+    let mut seed = 1u32;
+    let samples: Vec<f32> = (0..6 * 44_100)
+        .flat_map(|i| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let noise = (seed >> 16) as f32 / 32_768.0 - 1.0;
+            let loud = (i < 3 * 44_100) == loud_first;
+            [if loud { noise * 0.8 } else { (i as f32 * 0.05).sin() * 0.25 }; 2]
+        })
+        .collect();
+    let spec = AudioFileSpec {
+        format: AudioFormat::Mp3,
+        depth: BitDepth::Pcm16,
+        mp3_rate: suhina_mp3::Mp3Rate::Vbr(2),
+        ..AudioFileSpec::float_wav(44_100)
+    };
+    let path = dir.join("tagged.mp3");
+    write_audio_file(&path, &samples, &spec, WriteMode::Replace).unwrap();
+    std::fs::read(&path).unwrap()
+}
+
+/// Where each MPEG-1 Layer III frame of a 44.1 kHz stream starts, and where the last one ends.
+fn mp3_frames(bytes: &[u8]) -> Vec<usize> {
+    const KBPS: [usize; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+    let mut starts = vec![0];
+    let mut at = 0;
+    while at < bytes.len() {
+        assert_eq!(bytes[at], 0xff);
+        at += 144_000 * KBPS[usize::from(bytes[at + 2] >> 4)] / 44_100 + usize::from(bytes[at + 2] >> 1 & 1);
+        starts.push(at);
+    }
+    assert_eq!(at, bytes.len());
+    starts
+}
+
+fn decode_bytes(bytes: Vec<u8>, seconds: Option<f64>) -> Result<AudioData, MediaError> {
+    let stream = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default());
+    decode_stream(stream, &Hint::new(), seconds)
+}
+
+#[test]
+fn an_mp3_without_a_length_tag_decodes_to_its_last_frame() {
+    let dir = temp_dir("mp3-untagged");
+    for loud_first in [true, false] {
+        let tagged = vbr_mp3(&dir, loud_first);
+        let frames = mp3_frames(&tagged);
+        let audio = tagged[frames[1]..].to_vec();
+        let expected = (frames.len() - 2) * MP3_FRAME;
+
+        // The decoder's own estimate is wrong by far more than a frame: what this guards against.
+        let stream = MediaSourceStream::new(Box::new(std::io::Cursor::new(audio.clone())), Default::default());
+        let estimate = probe(stream, &Hint::new()).unwrap().default_track(TrackType::Audio).unwrap().num_frames;
+        assert!(estimate.unwrap().abs_diff(expected as u64) > 10 * MP3_FRAME as u64);
+
+        let whole = decode_bytes(audio.clone(), None).unwrap();
+        assert_eq!((whole.sample_rate, whole.channels, whole.frames()), (44_100, 2, expected));
+        // Through a file too, and the last second holds the sound that was cut off.
+        let path = dir.join("untagged.mp3");
+        std::fs::write(&path, &audio).unwrap();
+        assert_eq!(decode_file(&path).unwrap().samples, whole.samples);
+        assert_eq!(decode_file_prefix(&path, 60.0).unwrap().samples, whole.samples);
+        let end = &whole.samples[whole.samples.len() - 2 * 44_100..whole.samples.len() - 2 * 4_410];
+        assert!(end.iter().fold(0.0f32, |peak, s| peak.max(s.abs())) > 0.2);
+
+        // Metadata around the audio, larger than the decoder's buffer, adds and removes nothing.
+        let size = 300_000usize;
+        let mut wrapped = b"ID3\x04\0\0".to_vec();
+        wrapped.extend([21, 14, 7, 0].map(|shift| (size >> shift & 0x7f) as u8));
+        wrapped.resize(wrapped.len() + size, 0);
+        wrapped.extend(&audio);
+        wrapped.extend(b"TAG");
+        wrapped.resize(wrapped.len() + 125, 0);
+        assert_eq!(decode_bytes(wrapped, None).unwrap().samples, whole.samples);
+
+        // The tag of the same stream still trims the encoder's delay and padding: gapless.
+        let gapless = decode_bytes(tagged, None).unwrap();
+        assert_eq!(gapless.frames(), 6 * 44_100);
+        let delay = 576 + 529;
+        assert_eq!(gapless.samples[20_000..40_000], whole.samples[20_000 + 2 * delay..40_000 + 2 * delay]);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_untagged_mp3_keeps_the_prefix_bound_and_stops_reading() {
+    let dir = temp_dir("mp3-prefix");
+    let tagged = vbr_mp3(&dir, true);
+    let audio = tagged[mp3_frames(&tagged)[1]..].to_vec();
+    let whole = decode_bytes(audio.clone(), None).unwrap();
+    // The quiet half is small, so the sound asked for sits in the first bytes of a longer file.
+    let long = audio.repeat(8);
+    let total = long.len();
+    let read = Arc::new(AtomicUsize::new(0));
+    let source = CountedSource { cursor: std::io::Cursor::new(long.clone()), read: Arc::clone(&read) };
+    let stream = MediaSourceStream::new(Box::new(source), Default::default());
+    let prefix = decode_stream(stream, &Hint::new(), Some(0.5)).unwrap();
+    assert_eq!(prefix.samples, whole.samples[..44_100]);
+    assert!(read.load(Ordering::Relaxed) < total / 4, "the rest of the file is not read");
+    // A stream cut inside a frame ends at the last whole one.
+    let cut = decode_bytes(audio[..audio.len() - 10].to_vec(), None).unwrap();
+    assert_eq!(cut.frames(), whole.frames() - MP3_FRAME);
+    for broken in [&audio[..1], &audio[..40], &[0xff, 0xfb, 0x90][..], &[0; 4096]] {
+        assert!(decode_bytes(broken.to_vec(), None).is_err());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn project_paths_stay_inside_the_project_folder() {
     let dir = temp_dir("resolve");
