@@ -60,7 +60,7 @@ async function connect(request, token, timeout = 5500) {
   const signal = AbortSignal.timeout(timeout);
   const headers = { authorization: "Bearer " + token, accept: "application/json, text/event-stream",
     "content-type": "application/json" };
-  async function rpc(id, method, params) {
+  async function rpc(id, method, params, refusal = false) {
     const response = await request(resource, { method: "POST", headers: { ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), redirect: "error", signal });
     if (!response.ok) {
@@ -74,8 +74,9 @@ async function connect(request, token, timeout = 5500) {
       if (!response.ok) throw Error();
       return;
     }
-    const message = await boundedJson(response, 1024 * 1024, id);
-    if (message.id !== id || !message.result || message.result.isError) throw Error();
+    // Fifty songs with lyrics, sent as both structured data and text, can pass 1 MiB.
+    const message = await boundedJson(response, 4 * 1024 * 1024, id);
+    if (message.id !== id || !message.result || (message.result.isError && !refusal)) throw Error();
     if (id === 1 && response.headers.has("mcp-session-id"))
       headers["mcp-session-id"] = response.headers.get("mcp-session-id");
     return message.result;
@@ -91,6 +92,14 @@ async function connect(request, token, timeout = 5500) {
       const result = await rpc(++sequence, "tools/call", { name, arguments: args });
       return result.structuredContent ?? JSON.parse(result.content.find(x => x.type === "text").text);
     },
+    // A download refusal can be a tool error that carries the reason. Its data never counts as a file.
+    async download(args) {
+      const result = await rpc(++sequence, "tools/call", { name: "audio-download", arguments: args }, true);
+      let data = result.structuredContent;
+      try { data ??= JSON.parse(result.content.find(x => x.type === "text").text); }
+      catch { if (!result.isError) throw Error(); }
+      return { data: data ?? {}, refused: !!result.isError };
+    },
     async discover() {
       const tools = new Map();
       let cursor;
@@ -105,10 +114,18 @@ async function connect(request, token, timeout = 5500) {
   };
 }
 
-async function library(request, token) {
-  const page = await (await connect(request, token)).call("library-list", { limit: 10 });
+// Suno accepts at most 50 songs a page. The page count only stops a runaway list.
+const pageSize = 50, pageLimit = 200;
+// One provider page. The cursor stays here; the browser gets a random token for it.
+async function library(request, token, { cursor, seen = [] } = {}) {
+  const page = await (await connect(request, token, 12000)).call("library-list", { limit: pageSize, ...(cursor ? { cursor } : {}) });
   if (!Array.isArray(page.items)) throw Error();
-  return page.items.slice(0, 10).map(row => ({
+  const next = page.next_cursor;
+  const more = next !== undefined && next !== null && next !== "";
+  const visited = cursor ? [...seen, cursor] : [];
+  // A repeated or malformed cursor, or a very long list, ends here instead of looping.
+  const valid = typeof next === "string" && next.length <= 8192 && !visited.includes(next) && visited.length + 1 < pageLimit;
+  const songs = page.items.slice(0, pageSize).map(row => ({
     ...(uuid(row.id) ? { id: row.id, groups: groupIds(row) } : {}),
     title: typeof row.title === "string" && row.title.trim() ? row.title.slice(0, 160) : "Untitled",
     style: typeof row.metadata?.style === "string" ? row.metadata.style.trim().slice(0, 512) || null : null,
@@ -117,6 +134,7 @@ async function library(request, token) {
     url: typeof row.song_url === "string" && /^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(row.song_url)
       ? row.song_url : null,
   }));
+  return { songs, ...(more && valid ? { following: { cursor: next, seen: visited } } : {}), ...(more && !valid ? { limited: true } : {}) };
 }
 
 // Bound to one authenticated session. No database, refresh tokens or cross-device grants.
@@ -178,7 +196,7 @@ export function sunoSessions(origin, request = fetch) {
               : granted !== undefined && !allowedGrants.has(granted)) ||
             !Number.isFinite(data.expires_in) || data.expires_in <= 0 || records.get(id) !== current ||
             current.until <= Date.now()) throw Error();
-        records.set(id, { owner, token: data.access_token, ...grant, songs: new Map(),
+        records.set(id, { owner, token: data.access_token, ...grant, songs: new Map(), pages: new Map(), kept: [],
           until: Math.min(expires, Date.now() + Math.min(data.expires_in, 3600) * 1000) });
         return { connected: true, ...grant };
       } catch {
@@ -186,19 +204,46 @@ export function sunoSessions(origin, request = fetch) {
       }
     }
     if (action === "sunoLibrary" && current?.token) {
-      // The original studio and OAuth return tab can open together. Share the
-      // same bounded read during cooldown, scoped to this exact grant.
-      if (!current.libraryRead || current.next <= Date.now()) {
-        current.next = Date.now() + 6000;
-        current.libraryRead = library(request, current.token);
+      const page = body.page === undefined ? undefined : current.pages.get(body.page);
+      if (body.page !== undefined && !page) return { connected: true, issue: "stale" };
+      const load = async from => {
+        const { following, ...result } = await library(request, current.token, from);
+        if (following) {
+          result.next = nonce();
+          current.pages.set(result.next, following);
+          if (current.pages.size > 2 * pageLimit) current.pages.delete(current.pages.keys().next().value);
+        }
+        return result;
+      };
+      let read;
+      if (page) {
+        // Repeated clicks, lost responses and a second tab share one read of each page.
+        if (!page.read) {
+          if (!admit(current, "pageReads", 30)) return { connected: true, issue: "limit" };
+          page.read = load(page);
+          // Older results are read again when asked for, not held in memory.
+          current.kept.push(page);
+          if (current.kept.length > 8) delete current.kept.shift().read;
+        }
+        read = page.read;
+      } else {
+        // The original studio and OAuth return tab can open together. Share the
+        // same bounded read during cooldown, scoped to this exact grant.
+        if (!current.libraryRead || current.next <= Date.now()) {
+          current.next = Date.now() + 6000;
+          current.libraryRead = load();
+        }
+        read = current.libraryRead;
       }
       try {
-        const songs = await current.libraryRead;
+        const result = await read;
         if (records.get(id) === current && current.until > Date.now()) {
-          for (const song of songs) if (song.id) remember(current, song);
-          return { songs, ...grant };
+          for (const song of result.songs) if (song.id) remember(current, song);
+          return { ...result, ...grant };
         }
       } catch (error) {
+        // Only a failed page can be asked for again.
+        if (page?.read === read) delete page.read;
         if (records.get(id) !== current) return { error: "suno" };
         if (error.status === 401) {
           records.delete(id);
@@ -229,11 +274,17 @@ function groupIds(row) {
   }
   return [...new Set(values.filter(uuid))].slice(0, 12);
 }
+function admit(current, key, limit) {
+  current[key] = (current[key] ?? []).filter(t => t > Date.now() - 60000);
+  return current[key].length < limit && !!current[key].push(Date.now());
+}
+// Room for every page a list can show, plus stems and new takes.
 function remember(current, song) {
   const prior = current.songs.get(song.id);
   const groups = [...new Set([...(song.groups || []), ...(prior?.groups || [])])].slice(0, 12);
+  current.songs.delete(song.id);
   current.songs.set(song.id, { title: song.title || prior?.title || "Untitled", groups });
-  if (current.songs.size > 64) current.songs.delete(current.songs.keys().next().value);
+  if (current.songs.size > pageSize * pageLimit + 2000) current.songs.delete(current.songs.keys().next().value);
   song.groups = groups;
 }
 
@@ -388,13 +439,24 @@ async function details(client, current, id) {
   return result;
 }
 
+// Reason codes also handled by the desktop library. Anything else stays "unavailable".
+function refusalIssue(data) {
+  const reason = data.reason ?? data.code;
+  if (["plan_required","format_unsupported"].includes(reason)) return "plan";
+  if (["no_permission","forbidden","permission_denied"].includes(reason)) return "denied";
+  if (["quota_exhausted","daily_limit_exceeded","rate_limited"].includes(reason)) return "quota";
+  if (["unauthorized","unauthenticated","invalid_token"].includes(reason)) return "permission";
+}
 // The browser supplies only an ID already returned for this grant. Neither the
 // provider token nor the temporary download URL leaves the account service.
 async function importOwnAudio(request, client, id, authorized) {
-  const result = await client.call("audio-download", {id, format:"mp3"});
+  // Never sends confirm. Without it Suno answers requires_credit instead of unlocking.
+  const {data:result, refused} = await client.download({id, format:"mp3"});
   if (result.status === "requires_credit") return {issue:"locked"};
   if (result.status === "processing") return {issue:"processing"};
-  if (result.status !== "ok" || result.format !== "mp3" || !await authorized()) throw Error();
+  const issue = refusalIssue(result);
+  if (issue) return {issue};
+  if (refused || result.status !== "ok" || result.format !== "mp3" || !await authorized()) throw Error();
   const url = new URL(result.url);
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
     !["suno-data-uploads.s3.amazonaws.com","cdn1.suno.ai","cdn1.suno.com"].includes(url.hostname)) throw Error();
@@ -420,13 +482,15 @@ async function importOwnAudio(request, client, id, authorized) {
 
 async function operation(request, current, body, authorized) {
   const { action, id, group } = body;
-  const write = action === "sunoCommit";
+  const write = action === "sunoCommit", importing = action === "sunoImport";
   if (write && current.last && current.last.ticket === body.ticket) return current.last.receipt;
+  if (importing && current.busy) return { issue: "busy" };
   if (current.busy) throw Error();
   if (action === "sunoStems" && !current.songs.get(id)?.groups.includes(group)) throw Error();
-  current.reads = (current.reads ?? []).filter(t => t > Date.now() - 60000);
-  if (current.reads.length >= 24) throw Error();
-  current.reads.push(Date.now());
+  if (!admit(current, "reads", 24)) {
+    if (importing) return { issue: "busy" };
+    throw Error();
+  }
   if ((write || action === "sunoReview") && !current.creditAccess) throw Error();
   const review = current.review;
   if (write && (!review || body.ticket !== review.ticket || review.until <= Date.now() ||
@@ -436,9 +500,8 @@ async function operation(request, current, body, authorized) {
   let sent = false;
   try {
     if (write || action === "sunoReview") delete current.review;
-    const importing = action === "sunoImport";
-    if (importing && (!current.downloadAccess || !current.songs.has(id) || !uuid(id) || !await authorized()))
-      return {issue:"permission"};
+    if (importing && (!current.downloadAccess || !await authorized())) return {issue:"permission"};
+    if (importing && (!uuid(id) || !current.songs.has(id))) return {issue:"unlisted"};
     const client = await connect(request, current.token, importing ? 52000 : write ? 30000 : 14000);
     const tools = await client.discover();
     if (importing) {
@@ -523,7 +586,9 @@ async function operation(request, current, body, authorized) {
       current.last.receipt = { ids, moderationWarning: !!row.moderation_warning, ...(args.model ? { model: args.model } : {}) };
     }
     return current.last.receipt;
-  } catch {
+  } catch (error) {
+    if (importing && [401, 403].includes(error.status)) return { issue: "permission" };
+    if (importing && error.status === 429) return { issue: "quota" };
     return { issue: sent ? "uncertain" : "unavailable" };
   } finally {
     current.busy = false;

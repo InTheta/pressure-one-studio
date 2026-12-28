@@ -2,7 +2,10 @@
 import {mountSunoActions} from "./suno-actions.mjs";
 export function mountSuno(root, api, onUseSong, onImport) {
   let epoch = 0, timer, busy = false, queued = false, songsLoaded = false, nextLibraryAt = 0;
-  let review, notice = "", pendingState;
+  let review, notice = "", pendingState, connectionNote = "";
+  // What a search can see, and whether another page can widen it.
+  const empty = () => ({ count: 0, more: false, loading: false });
+  let library = empty(), loadMore;
   const nav = document.getElementById("library");
   function indicator(state) {
     if (nav) {
@@ -58,7 +61,8 @@ export function mountSuno(root, api, onUseSong, onImport) {
     }).observe(container, { attributes: true, attributeFilter: ["hidden"] });
   }
   function reset() {
-    review = pendingState = undefined;
+    review = pendingState = loadMore = undefined;
+    library = empty();
     notice = "";
     epoch++;
     clearTimeout(timer);
@@ -182,7 +186,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
       timer = setTimeout(refresh, 60000);
       const status = root.querySelector("p");
       if (songsLoaded && status?.textContent.includes("Retrying shortly"))
-        status.textContent = "Suno connected · Showing latest songs.";
+        status.textContent = connectionNote;
       if (!songsLoaded && container && !container.hidden && Date.now() >= nextLibraryAt) {
         queueMicrotask(() => {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
@@ -199,7 +203,8 @@ export function mountSuno(root, api, onUseSong, onImport) {
     }
     clearTimeout(timer);
     songsLoaded = false;
-    review = undefined;
+    review = loadMore = undefined;
+    library = empty();
     root.replaceChildren();
     indicator("Disconnected");
     pendingState = undefined;
@@ -238,26 +243,28 @@ export function mountSuno(root, api, onUseSong, onImport) {
         ? "Suno connected · Loading latest songs…"
         : "Suno connected" + (result.downloadAccess ? " · Imports enabled" : "") + (result.creditAccess ? " · Review each charge" : "") +
           (result.downloadAccess || result.creditAccess ? "" : " · Read-only for this session, up to one hour.");
+      connectionNote = status.textContent;
       timer = setTimeout(refresh, 60000);
       const actions = node("div", "");
       actions.className = "row suno-actions";
       button("Show latest songs", "sunoLibrary", undefined, actions);
       button("Disconnect Suno", "sunoDisconnect", undefined, actions);
       if (result.songs) songsLoaded = true;
-      const rows = [];
-      if (result.songs?.length) {
-        const list = node("ol", "");
-        for (const { id, title, url, style, duration } of result.songs) {
+      const shown = [], keys = new Set();
+      let list;
+      // Appends songs not listed yet and returns them with their rows.
+      function show(songs) {
+        const added = [];
+        for (const song of songs) {
+          const { id, title, url, style, duration } = song, key = id || url;
+          if (key && keys.has(key)) continue;
+          if (key) keys.add(key);
           const item = node("li", "", list);
           item.className = "suno-song";
-          rows.push(item);
           const meta = node("div", "", item);
           meta.className = "suno-meta";
           if (url) link(url, title + " ↗", meta);
           else node("strong", title, meta);
-          const duplicate = id && result.songs.some(s=>s.title===title && s.id!==id);
-          const details = [duration && Math.round(duration) + " s", duplicate && id.slice(0,8), style].filter(Boolean);
-          if (details.length) node("p", details.join(" · "), meta);
           if (onUseSong) {
             const use = node("button", "Use in Create", item);
             use.type = "button";
@@ -266,7 +273,25 @@ export function mountSuno(root, api, onUseSong, onImport) {
             use.setAttribute("aria-label", "Use in Create — " + title);
             use.onclick = () => onUseSong({ title, style, duration });
           }
+          added.push({ song, item, meta });
         }
+        shown.push(...added);
+        library.count = shown.length;
+        const titles = new Map();
+        for (const { song } of shown) titles.set(song.title, (titles.get(song.title) ?? 0) + 1);
+        // A later page can repeat an earlier title, so earlier rows may need their ID too.
+        for (const row of shown) {
+          const { id, title, style, duration } = row.song;
+          const text = [duration && Math.round(duration) + " s", id && titles.get(title) > 1 && id.slice(0,8), style].filter(Boolean).join(" · ");
+          if (text) row.detail ??= node("p", "", row.meta);
+          if (row.detail) row.detail.textContent = text;
+        }
+        return added;
+      }
+      if (result.songs && (result.songs.length || result.next)) {
+        list = node("ol", "");
+        show(result.songs);
+        if (result.next || result.limited) pager(result.next, result.limited);
       } else if (result.songs) {
         status.textContent = "Suno connected · No finished songs found.";
       } else if (loading) {
@@ -274,8 +299,75 @@ export function mountSuno(root, api, onUseSong, onImport) {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
         });
       }
-      review = mountSunoActions(root,api,{songs:result.songs||[], rows, onImport,
+      review = mountSunoActions(root,api,{songs:shown.map(row=>row.song), rows:shown.map(row=>row.item), onImport,
         downloadAccess: result.downloadAccess===true,creditAccess:result.creditAccess===true});
+      function pager(next, limited) {
+        const area = node("div", "");
+        const progress = node("p", "", area);
+        progress.setAttribute("role", "status");
+        const count = () => shown.length + (shown.length === 1 ? " song" : " songs") + " shown.";
+        const ended = "Suno returned no usable next page. Open Suno to see older songs.";
+        progress.textContent = count() + (limited ? " " + ended : "");
+        if (!next) return;
+        const more = node("button", "Load more songs", area);
+        more.type = "button";
+        more.className = "suno-more";
+        let reading = false;
+        const view = library;
+        view.more = true;
+        more.onclick = loadMore = async () => {
+          // Not the disabled attribute: it would drop keyboard focus from the button.
+          if (reading || more.disabled) return;
+          reading = busy = view.loading = true;
+          const active = ++epoch;
+          more.setAttribute("aria-disabled", "true");
+          more.textContent = "Loading more…";
+          progress.textContent = "Loading more songs…";
+          let page, failure;
+          try { page = await api("sunoLibrary", { page: next }); } catch (error) { failure = error; }
+          reading = view.loading = false;
+          more.setAttribute("aria-disabled", "false");
+          more.textContent = "Load more songs";
+          // Disconnect, sign-out or a refreshed list replaced this one.
+          if (active !== epoch) { progress.textContent = count(); return; }
+          busy = false;
+          clearTimeout(timer);
+          timer = setTimeout(refresh, 60000);
+          if (page?.issue === "reconnect") {
+            nextLibraryAt = 0;
+            songsLoaded = false;
+            updates?.postMessage("refresh");
+            notice = "Suno rejected library access. Reconnect to browse songs.";
+            return run("sunoStatus");
+          }
+          if (!Array.isArray(page?.songs)) {
+            progress.textContent = count() + " " + (page?.issue === "stale"
+              ? "This list is out of date. Choose Show latest songs to start again."
+              : page?.issue === "limit" || failure?.limited ? "Too many requests. Wait a minute, then try again."
+              : page?.issue === "provider" ? "Suno library unavailable (" + page.status + "). Try again shortly."
+              : "Couldn’t load more songs. Try again.");
+            // The grant may have ended. This shows the sign-in form when it has.
+            if (!page || queued) queueMicrotask(refresh);
+            queued = false;
+            return;
+          }
+          if (queued) {
+            queued = false;
+            queueMicrotask(refresh);
+          }
+          const added = show(page.songs);
+          review?.add(added.map(row=>row.song), added.map(row=>row.item));
+          next = page.next;
+          view.more = !!next;
+          progress.textContent = count() + (next ? added.length ? "" : " That page had no new songs. Load more to continue."
+            : " " + (page.limited ? ended : "End of your Suno library."));
+          if (next) return;
+          const focused = document.activeElement === more;
+          more.hidden = true;
+          if (focused) (added[0]?.item.querySelector("a") ?? added[0]?.item.querySelector("button") ??
+            root.querySelector("button"))?.focus();
+        };
+      }
     } else {
       songsLoaded = false;
       status.textContent = result.issue === "reconnect"
@@ -284,7 +376,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
         ? "Disconnected locally. Suno could not confirm revocation. Review access in your Suno account."
         : notice || "Browse your latest songs here. Connecting never spends credits.";
       notice = "";
-      node("p", "Read-only by default, for up to one hour: your latest 10 songs, song and stem details. Requests api:v0, library:read, and profile:read. Suno may include visuals.");
+      node("p", "Read-only by default, for up to one hour: your song library in pages of 50, song and stem details. Requests api:v0, library:read, and profile:read. Suno may include visuals.");
       const option = text => {
         const label = node("label", "");
         label.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:8px 0 12px;cursor:pointer";
@@ -295,7 +387,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
         return box;
       };
       // Both start off on every render, so a retry never carries a wider grant over.
-      const download = onImport && option("Optional: add songs to Arrange (download). Only unlocked songs and stems. No automatic credit use.");
+      const download = onImport && option("Optional: add songs to Arrange (download). Only songs and stems Suno already lets you download. Never unlocks a song or uses a credit.");
       const credit = option("Optional: generate and split stems (credits:spend). You review and approve every charge separately.");
       button("Connect Suno", "sunoStart", () => {
         // A second start would replace the sign-in that is already open.
@@ -316,5 +408,5 @@ export function mountSuno(root, api, onUseSong, onImport) {
     if (busy) throw Error("Please wait for the Suno library to finish loading.");
     return review.models();
   }
-  return { reset, refresh, load: () => run("sunoStatus"), reviewDraft, models };
+  return { reset, refresh, library: () => ({...library}), loadMore: () => loadMore?.(), load: () => run("sunoStatus"), reviewDraft, models };
 }

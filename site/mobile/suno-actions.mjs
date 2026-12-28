@@ -1,4 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Why Suno gave no file. Only a requires_credit answer is described as locked.
+export const importIssues = {
+  locked: "Suno asks for a download credit to unlock this song. Pressure One did not unlock it or spend a credit. Unlock it on Suno, then choose Add to Arrange again.",
+  plan: "Suno offers no MP3 of this song on your current plan. Import a file you already have from Files.",
+  denied: "Suno does not let this account download this song. Import a file you have permission to use from Files.",
+  permission: "This Suno connection has no download access. Disconnect Suno, then connect again with the add songs to Arrange option selected.",
+  quota: "Suno’s download limit is reached. Try again later.",
+  processing: "Suno is still preparing the MP3. Try again shortly.",
+  unlisted: "This song is no longer in the loaded list. Choose Show latest songs, find it again, then add it.",
+  size: "This MP3 is larger than the 10 MiB mix limit.",
+  busy: "Another Suno request is running or there were too many. Wait a moment, then try again.",
+  unavailable: "Suno did not provide an MP3 and gave no reason. Try again, or import a file from Files.",
+};
 // Mounted on a freshly rendered connection panel. Never persist prompts or approval tickets.
 export function mountSunoActions(root, api, { songs = [], creditAccess = false, rows = [], downloadAccess = false, onImport }) {
   function node(parent, kind, text = "") {
@@ -22,6 +35,8 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     control.onclick = run;
     return control;
   }
+  songs = [...songs];
+  let importing = false;
   const section = node(root, "section");
   node(section, "h4", "Song details and tools");
   const status = node(section, "p");
@@ -60,12 +75,27 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
   }
   function arrange(parent,id,title) {
     if (!onImport || !id) return;
-    button(parent,"Add to Arrange",()=>{
-      if (downloadAccess) return onImport(id,title);
-      if (parent.querySelector(".import-note")) return;
-      const note = node(parent,"p","Reconnect Suno with download enabled, or import your downloaded audio from Files.");
-      note.className = "import-note";
-      note.setAttribute("role","status");
+    let note;
+    function tell(text, live) {
+      if (!note) {
+        if (!text) return;
+        note = node(parent,"p");
+        note.className = "import-note";
+        note.style.cssText = "flex-basis:100%";
+        // The studio already announces an import result.
+        if (live) note.setAttribute("role","status");
+      }
+      note.textContent = text;
+    }
+    button(parent,"Add to Arrange",async()=>{
+      if (!downloadAccess) return tell(importIssues.permission + " Or import your downloaded audio from Files.", true);
+      if (importing) return;
+      importing = true;
+      tell("");
+      try {
+        const issue = await onImport(id,title);
+        if (issue) tell(importIssues[issue] ?? importIssues.unavailable);
+      } finally { importing = false; }
     });
   }
   function groupButton(id, group, label) {
@@ -209,8 +239,7 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       infoButton(output, id, "Refresh song details",choices);
     }));
   }
-  songs.forEach((song,index)=>{
-    const row = rows[index];
+  function songTools(song,row) {
     if (!song.id || !row) return;
     arrange(row,song.id,song.title);
     button(row,"Get stems",()=>{
@@ -225,14 +254,18 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
         queueMicrotask(()=>inspect?.click());
       });
     });
-  });
+  }
+  songs.forEach((song,index)=>songTools(song,rows[index]));
+  let inspecting = false;
   button(controls, "Check available Suno tools", () => run("sunoCapabilities", {}, result => {
     caps = result;
     controls.replaceChildren();
+    const inspectors = node(controls,"div");
+    inspecting = caps.info ? inspectors : false;
     if (caps.info) for (const song of songs) {
-      if (song.id) infoButton(controls, song.id, "Inspect " + song.title);
+      if (song.id) infoButton(inspectors, song.id, "Inspect " + song.title);
     }
-    if (!controls.children.length) node(controls, "p", "Song inspection unavailable. Try refreshing the library.");
+    if (!inspectors.children.length) node(controls, "p", "Song inspection unavailable. Try refreshing the library.");
     if (!creditAccess) return;
     node(controls, "p", caps.credits === null ? "Credit balance unavailable." : "Song credits available: " + caps.credits);
     if (caps.generate) {
@@ -295,5 +328,11 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     if (!models?.length) throw Error("No models received from Suno. Check the connection, or keep Suno default.");
     return models;
   };
+  // Another library page. Open details, reviews and approvals stay as they are.
+  reviewDraft.add = (more,moreRows) => more.forEach((song,index)=>{
+    songs.push(song);
+    songTools(song,moreRows[index]);
+    if (inspecting && song.id) infoButton(inspecting,song.id,"Inspect "+song.title);
+  });
   return reviewDraft;
 }

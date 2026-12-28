@@ -12,7 +12,7 @@ const baseScope = "api:v0 library:read profile:read";
 const token = { expires_in: 300, token_type: "Bearer", scope: baseScope, access_token: "fixture-only", refresh_token: "ignored" };
 const expires = Date.now() + 600000;
 
-test("authenticated mobile PKCE, read-only MCP, 10-song sanitization, revocation", async t => {
+test("authenticated mobile PKCE, read-only MCP, 50-song sanitization, revocation", async t => {
   let exchanges = 0, revokes = 0, challenge;
   const suno = sunoSessions(origin, async (url, init) => {
     assert.equal(init.redirect, "error");
@@ -36,12 +36,12 @@ test("authenticated mobile PKCE, read-only MCP, 10-song sanitization, revocation
     assert.equal(init.headers["mcp-session-id"], "fixture-id");
     if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
     assert.equal(rpc.method, "tools/call");
-    assert.deepEqual(rpc.params, { name: "library-list", arguments: { limit: 10 } });
+    assert.deepEqual(rpc.params, { name: "library-list", arguments: { limit: 50 } });
     const items = [
       { title: "Example", song_url: "https://suno.com/song/song-1", audio_url: "private",
         metadata: { style: "  Dub  ", duration: 61.5, lyrics: "private" } },
       { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, metadata: { style: [] } },
-      ...Array.from({ length: 9 }, (_, i) => ({
+      ...Array.from({ length: 49 }, (_, i) => ({
         title: "Track " + (i + 3),
         song_url: "https://suno.com/song/song-" + (i + 3),
         duration_s: 120 + i,
@@ -89,7 +89,7 @@ test("authenticated mobile PKCE, read-only MCP, 10-song sanitization, revocation
   assert.equal((await post("sunoGenerate", { accept_cost: true, credits: 1 })).status, 400);
   assert.equal((await post("sunoLibrary", {}, "two")).status, 400);
   const { songs } = await (await post("sunoLibrary")).json();
-  assert.equal(songs.length, 10);
+  assert.equal(songs.length, 50);
   // A newly opened callback tab can ask for the same library during cooldown.
   assert.deepEqual(await (await post("sunoLibrary")).json(),{songs});
   assert.deepEqual(songs.slice(0, 2), [
@@ -484,8 +484,13 @@ async function syntheticActions(options = {}) {
     calls.push(params);
     const success = structuredContent => reply({ structuredContent });
     switch (params.name) {
-      case "audio-download": return success(options.downloadResult ?? {status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"});
-      case "library-list": return success({items:[{id:songId, title:"Fixture"}]});
+      case "audio-download":
+        if (options.downloadStatus) return new Response("private", {status:options.downloadStatus});
+        if (options.downloadError) return reply({isError:true,content:[{type:"text",text:options.downloadError}]});
+        return success(options.downloadResult ?? {status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"});
+      case "library-list":
+        if (options.library) return options.library(params.arguments,success);
+        return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
         duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
@@ -649,7 +654,7 @@ test("Arrange imports require a listed ID and download scope, never confirm a ch
   assert.equal((await basic.call("sunoImport",{id:songId})).issue,"permission");
   for (const downloadResult of [undefined,{status:"requires_credit"},{status:"ok",format:"mp3",url:"https://example.org/private"}]) {
     const {call,calls}=await syntheticActions({readOnly:true,download:true,downloadResult});
-    assert.equal((await call("sunoImport",{id:songId})).issue,"permission");
+    assert.equal((await call("sunoImport",{id:songId})).issue,"unlisted");
     await call("sunoLibrary");
     const result=await call("sunoImport",{id:songId,confirm:true});
     if (!downloadResult) assert.equal(Buffer.from(result.audio,"base64").length,834);
@@ -860,6 +865,261 @@ test("changing the model in review needs fresh approval and the take shows Suno'
   await button("Refresh song details").onclick();
   assert.match(dom.root.textContent,/has not reported a model/);
   await assert.rejects(mountSunoActions(dom.root,call,{}).models(),/credit access/);
+});
+
+const libraryId = n => "00000000-0000-4000-8000-" + n.toString(16).padStart(12,"0");
+// 814 songs in 17 pages, as one real account reports. Cursors are the provider's own strings.
+function fullLibrary(options = {}) {
+  const pages = [];
+  return Object.assign(options, {pages, library:async ({limit,cursor},success)=>{
+    pages.push(cursor);
+    assert.equal(limit,50);
+    if (options.gate) await options.gate;
+    if (options.fail) return new Response("private",{status:options.fail});
+    const first = cursor ? Number(cursor.replace("provider-cursor-","")) : 0;
+    const items = Array.from({length:Math.min(50,814-first)},(_,i)=>({id:libraryId(first+i),title:"Song "+(first+i)}));
+    return success({items,next_cursor:options.cursor !== undefined && cursor ? options.cursor
+      : first+50 < 814 ? "provider-cursor-"+(first+50) : null});
+  }});
+}
+
+test("every page of a large library is reachable and stays importable without exposing cursors",async()=>{
+  const options=fullLibrary({readOnly:true,download:true});
+  const {call,calls}=await syntheticActions(options);
+  let page=await call("sunoLibrary");
+  const ids=page.songs.map(song=>song.id);
+  while (page.next) {
+    assert.doesNotMatch(JSON.stringify(page),/provider-cursor/);
+    page=await call("sunoLibrary",{page:page.next});
+    ids.push(...page.songs.map(song=>song.id));
+  }
+  assert.equal(page.limited,undefined);
+  assert.equal(page.songs.length,14);
+  assert.equal(options.pages.length,17);
+  assert.equal(new Set(ids).size,814);
+  for (const n of [813,0,400]) assert.ok((await call("sunoImport",{id:libraryId(n)})).audio);
+  assert.equal((await call("sunoImport",{id:libraryId(814)})).issue,"unlisted");
+  const downloads=calls.filter(c=>c.name==="audio-download");
+  assert.equal(downloads.length,3);
+  assert.ok(downloads.every(c=>!("confirm" in c.arguments)));
+});
+
+test("library pages share duplicate reads, retry failures and refuse stale or provider cursors",async()=>{
+  const options=fullLibrary({readOnly:true});
+  const {call}=await syntheticActions(options);
+  const {next}=await call("sunoLibrary");
+  const [a,b]=await Promise.all([call("sunoLibrary",{page:next}),call("sunoLibrary",{page:next})]);
+  assert.deepEqual(a,b);
+  assert.deepEqual(await call("sunoLibrary",{page:next}),a);
+  assert.equal(options.pages.length,2);
+  for (const page of ["provider-cursor-50","",null,7,{}])
+    assert.deepEqual(await call("sunoLibrary",{page}),{connected:true,issue:"stale"});
+  options.fail=503;
+  assert.equal((await call("sunoLibrary",{page:a.next})).issue,"provider");
+  delete options.fail;
+  assert.equal((await call("sunoLibrary",{page:a.next})).songs[0].title,"Song 100");
+  assert.equal(options.pages.length,4);
+  // A repeated or malformed cursor ends the list and says so.
+  for (const cursor of ["provider-cursor-50",7,"x".repeat(8193)]) {
+    const loop=fullLibrary({readOnly:true,cursor});
+    const session=await syntheticActions(loop);
+    const last=await session.call("sunoLibrary",{page:(await session.call("sunoLibrary")).next});
+    assert.deepEqual([last.songs.length,last.next,last.limited],[50,undefined,true]);
+  }
+  const {next:third}=await call("sunoLibrary",{page:a.next});
+  options.fail=401;
+  assert.equal((await call("sunoLibrary",{page:third})).issue,"reconnect");
+  assert.equal((await call("sunoStatus")).connected,false);
+});
+
+test("a disconnect discards a library page still in flight",async()=>{
+  const options=fullLibrary({readOnly:true});
+  const {call}=await syntheticActions(options);
+  const {next}=await call("sunoLibrary"), gate=Promise.withResolvers();
+  options.gate=gate.promise;
+  const read=call("sunoLibrary",{page:next});
+  await call("sunoDisconnect");
+  gate.resolve();
+  assert.deepEqual(await read,{error:"suno"});
+  assert.deepEqual(await call("sunoLibrary",{page:next}),{error:"suno"});
+});
+
+test("only requires_credit is locked; other refusals keep their own reason and never confirm",async()=>{
+  const {importIssues}=await import("../site/mobile/suno-actions.mjs");
+  const error=code=>({downloadError:JSON.stringify({code,message:"private"})});
+  for (const [options,issue] of [
+    [{downloadResult:{status:"requires_credit"}},"locked"],
+    [{downloadError:JSON.stringify({status:"requires_credit"})},"locked"],
+    [{downloadResult:{status:"processing"}},"processing"],
+    [{downloadResult:{reason:"plan_required"}},"plan"],
+    [{downloadResult:{status:"unavailable",reason:"format_unsupported"}},"plan"],
+    [error("no_permission"),"denied"],
+    [{downloadResult:{reason:"quota_exhausted"}},"quota"],
+    [error("rate_limited"),"quota"],
+    [error("invalid_token"),"permission"],
+    [{downloadStatus:403},"permission"],
+    [{downloadStatus:429},"quota"],
+    [{downloadStatus:503},"unavailable"],
+    [{downloadError:"private text"},"unavailable"],
+    [{downloadResult:{status:"new_state"}},"unavailable"],
+    // A tool error never counts as a file, even when it looks like one.
+    [{downloadError:JSON.stringify({status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"})},"unavailable"],
+  ]) {
+    const {call,calls}=await syntheticActions({readOnly:true,download:true,...options});
+    await call("sunoLibrary");
+    assert.deepEqual(await call("sunoImport",{id:songId,confirm:true}),{issue});
+    assert.ok(importIssues[issue]);
+    assert.deepEqual(calls.filter(c=>c.name==="audio-download").map(c=>c.arguments),[{id:songId,format:"mp3"}]);
+  }
+  assert.deepEqual(Object.entries(importIssues).filter(([,text])=>/unlock/i.test(text)).map(([issue])=>issue),["locked"]);
+  const {call}=await syntheticActions({readOnly:true,download:true});
+  await call("sunoLibrary");
+  const [first,second]=await Promise.all([call("sunoImport",{id:songId}),call("sunoImport",{id:songId})]);
+  assert.ok(first.audio);
+  assert.equal(second.issue,"busy");
+});
+
+test("Load more appends once, keeps the list on failure and shows a lost grant",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const song=(n,title="Song "+n)=>({id:libraryId(n),title});
+  let connected=true, answer;
+  const requests=[], imports=[];
+  const suno=mountSuno(dom.root,async (action,fields)=>{
+    if (action==="sunoStatus") return {available:true,connected,downloadAccess:true};
+    if (action==="sunoDisconnect") { connected=false; return {connected:false,revoked:true}; }
+    if (action!=="sunoLibrary") throw Error(action);
+    if (!fields?.page) return {songs:[song(1,"Same"),song(2)],next:"two",downloadAccess:true};
+    requests.push(fields.page);
+    return answer();
+  },()=>{},(id,title)=>{ imports.push([id,title]); return "locked"; });
+  t.after(()=>suno.reset());
+  await suno.load();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  const button=label=>dom.root.querySelectorAll("button").find(b=>b.textContent===label && !b.hidden);
+  const rows=()=>dom.root.querySelectorAll("li"), more=button("Load more songs");
+  assert.deepEqual(suno.library(),{count:2,more:true,loading:false});
+  for (const [reply,message] of [[()=>{throw Error();},/Couldn’t load more songs/],
+      [()=>({connected:true,issue:"provider",status:503}),/unavailable \(503\)/],
+      [()=>({connected:true,issue:"stale"}),/Show latest songs/],
+      [()=>({connected:true,issue:"limit"}),/Wait a minute/]]) {
+    answer=reply;
+    await more.onclick();
+    assert.match(dom.root.textContent,message);
+    assert.equal(rows().length,2);
+    assert.equal(suno.library().loading,false);
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  requests.length=0;
+  const page=Promise.withResolvers();
+  answer=()=>page.promise;
+  const loading=more.onclick();
+  more.onclick();
+  suno.loadMore();
+  assert.equal(suno.library().loading,true);
+  assert.equal(more.getAttribute("aria-disabled"),"true");
+  // The provider can repeat a song when the library changes between pages.
+  page.resolve({songs:[song(2),song(3,"Same")],next:"three"});
+  await loading;
+  assert.deepEqual(requests,["two"]);
+  assert.deepEqual(rows().length,3);
+  assert.match(rows()[0].textContent,/00000000/);
+  assert.match(dom.root.textContent,/3 songs shown/);
+  const add=rows()[2].querySelectorAll("button").find(b=>b.textContent==="Add to Arrange");
+  await add.onclick();
+  await add.onclick();
+  assert.deepEqual(imports,[[libraryId(3),"Same"],[libraryId(3),"Same"]]);
+  assert.equal(rows()[2].textContent.split("Suno asks for a download credit").length,2);
+  // A disconnect while a page loads wins.
+  const late=Promise.withResolvers();
+  answer=()=>late.promise;
+  const discarded=more.onclick();
+  await button("Disconnect Suno").onclick();
+  late.resolve({songs:[song(4)]});
+  await discarded;
+  assert.equal(rows().length,0);
+  assert.equal(dom.root.dataset.state,"Disconnected");
+  assert.deepEqual(suno.library(),{count:0,more:false,loading:false});
+  // A rejected grant returns to one Connect action.
+  suno.reset();
+  connected=true;
+  await suno.load();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  answer=()=>{ connected=false; return {connected:false,issue:"reconnect",stage:"list"}; };
+  await button("Load more songs").onclick();
+  assert.match(dom.root.textContent,/Reconnect to browse songs/);
+  assert.ok(button("Connect Suno"));
+});
+
+test("an 814-song library loads by keyboard and explains a locked import", {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+  const { fileURLToPath } = await import("node:url");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const viewport of [{width:390,height:844},{width:1440,height:900}]) {
+    const context = await browser.newContext({serviceWorkers:"block",viewport});
+    const calls = [], errors = [];
+    let failed = false, issue = "locked";
+    await context.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== "https://example.test") return route.abort();
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON(), {action} = body;
+        calls.push(body);
+        if (action === "sunoLibrary") {
+          const first = Number(body.page ?? 0);
+          if (first === 100 && !failed) { failed = true; return route.fulfill({status:400,json:{error:"suno"}}); }
+          return route.fulfill({json:{downloadAccess:true,...(first+50<814 ? {next:String(first+50)} : {}),
+            songs:Array.from({length:Math.min(50,814-first)},(_,i)=>({id:libraryId(first+i),title:"Song "+(first+i),
+              url:"https://suno.com/song/fixture-"+(first+i)}))}});
+        }
+        const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+600000},list:[],
+          sunoStatus:{available:true,connected:true,downloadAccess:true},sunoImport:{issue}};
+        return route.fulfill({json:data[action] ?? {}});
+      }
+      const file = url.pathname.slice(1) || "index.html";
+      if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status:404});
+      return route.fulfill({path:fileURLToPath(new URL("../site/mobile/" + file,import.meta.url))});
+    });
+    const p = await context.newPage();
+    p.setDefaultTimeout(8000);
+    p.on("pageerror", error => errors.push(error.message));
+    await p.goto("https://example.test/#suno");
+    const panel = p.locator("#suno"), rows = panel.locator("li"), more = panel.getByRole("button",{name:"Load more songs"});
+    await panel.getByText("50 songs shown.").waitFor();
+    await more.focus();
+    for (let count=100; count<814; count+=50) {
+      await p.keyboard.press("Enter");
+      if (count === 150) {
+        await panel.getByText(/Couldn’t load more songs/).waitFor();
+        assert.equal(await rows.count(),100);
+        await p.keyboard.press("Enter");
+      }
+      await panel.getByText(count + " songs shown.").waitFor();
+      assert.equal(await more.evaluate(el=>el===document.activeElement),true);
+    }
+    await p.keyboard.press("Enter");
+    await panel.getByText("814 songs shown. End of your Suno library.").waitFor();
+    assert.equal(await rows.count(),814);
+    assert.equal(await more.count(),0);
+    // Focus moves to the first song of the last page, not back to the top of the document.
+    assert.match(await p.evaluate(()=>document.activeElement.textContent),/Song 800/);
+    const last = rows.nth(813);
+    for (const [answer,message] of [["locked",/asks for a download credit.*did not unlock it/],["plan",/no MP3 of this song on your current plan/],
+        ["denied",/does not let this account download/],["permission",/no download access/]]) {
+      issue = answer;
+      await last.getByRole("button",{name:"Add to Arrange"}).click();
+      await last.getByText(message).waitFor();
+      assert.match(await p.locator("#message").textContent(),message);
+      assert.equal(await last.locator(".import-note").count(),1);
+    }
+    assert.ok(calls.filter(c=>c.action==="sunoImport").every(c=>c.id===libraryId(813) && Object.keys(c).length===2));
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(calls.some(c => ["sunoReview","sunoCommit"].includes(c.action)),false);
+    if (process.env.SUNO_SHOTS) await p.screenshot({path:process.env.SUNO_SHOTS + "/" + viewport.width + ".png"});
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
 });
 
 test("one Suno sign-in from consent to connected, with denial, failure, cancel and retry", {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {
