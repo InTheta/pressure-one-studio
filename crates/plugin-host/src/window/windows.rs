@@ -80,7 +80,7 @@ struct State {
     /// An embedded editor's clip window, shown over the engine's window where the panel is;
     /// the window itself (the view) is inside it.
     clip: Option<HWND>,
-    /// The engine's window an embedded editor is shown over (it owns the clip).
+    /// The engine's window that owns the floating frame or the embedded editor's clip.
     owner: Option<HWND>,
     /// Where an embedded editor was last put, and the screen point the engine's window's
     /// inside started at then: when that window moves, the editor moves with it.
@@ -769,7 +769,7 @@ impl Window {
             size,
             style,
             clip: None,
-            owner: None,
+            owner: (!owner.is_null()).then_some(owner),
             placed: None,
             view: Some(view),
             resizable,
@@ -1097,7 +1097,54 @@ pub(crate) fn set_title(id: WindowId, title: &str) {
 
 /// Whether the user asked window `id` to close since the last call.
 pub(crate) fn take_close_request(id: WindowId) -> bool {
-    with_state(id, |s| std::mem::take(&mut s.close_requested)).unwrap_or(false)
+    let Some((true, floating, owner)) =
+        with_state(id, |s| (std::mem::take(&mut s.close_requested), s.view.is_some(), s.owner))
+    else {
+        return false;
+    };
+    if floating && let Some(owner) = owner {
+        return_focus(id.0 as HWND, owner);
+    }
+    true
+}
+
+/// Hand the foreground back before the plug-in detaches its child window. Once that
+/// happens Windows can activate an unrelated window behind the editor. Never restore a
+/// minimized app or move focus away from a different editor, dialog or application.
+fn return_focus(frame: HWND, owner: HWND) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GW_OWNER, GetForegroundWindow, IsIconic, IsWindowVisible, SetForegroundWindow,
+    };
+    // SAFETY: the queries take opaque handles only. Check the actual owner again in
+    // case the editor was reparented after it opened.
+    let visible = unsafe { IsWindowVisible(owner) } != 0;
+    // SAFETY: as above.
+    let minimized = unsafe { IsIconic(owner) } != 0;
+    // SAFETY: as above.
+    let enabled = unsafe { IsWindowEnabled(owner) } != 0;
+    // SAFETY: as above.
+    let same_owner = unsafe { GetWindow(frame, GW_OWNER) } == owner;
+    // SAFETY: no arguments, returns an opaque window handle.
+    let active = unsafe { GetForegroundWindow() } == frame;
+    if should_return_focus(active, same_owner, visible, minimized, enabled) {
+        // SAFETY: the frame's original, still visible owner. A refused request is final.
+        unsafe { SetForegroundWindow(owner) };
+    }
+}
+
+fn should_return_focus(active: bool, same_owner: bool, visible: bool, minimized: bool, enabled: bool) -> bool {
+    active && same_owner && visible && !minimized && enabled
+}
+
+#[test]
+fn closing_editor_only_returns_focus_to_its_available_owner() {
+    assert!(should_return_focus(true, true, true, false, true));
+    assert!(!should_return_focus(false, true, true, false, true));
+    assert!(!should_return_focus(true, false, true, false, true));
+    assert!(!should_return_focus(true, true, false, false, true));
+    assert!(!should_return_focus(true, true, true, true, true));
+    assert!(!should_return_focus(true, true, true, false, false));
 }
 
 /// Window `id`'s inside size as the system last reported it.
