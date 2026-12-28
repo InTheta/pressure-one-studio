@@ -171,3 +171,25 @@ fn a_render_in_parts_ends_with_the_whole() {
 fn session_clip(session: &Session, lane: usize) -> u32 {
     session.project().arrangement.lanes[lane].clips[0].id.0
 }
+
+#[test]
+fn main_key_follows_the_solo_bus() {
+    let mut session = session();
+    let mut pool = suhina_engine::AudioPool::new();
+    for (name, root) in [("low.wav", 261.626), ("high.wav", 293.665)] {
+        let samples = (0..RATE * 2)
+            .map(|i| {
+                let t = f64::from(i) * std::f64::consts::TAU / f64::from(RATE);
+                [0., 4., 7.].map(|n| (t * root * 2f64.powf(n / 12.)).sin() as f32 * 0.15).iter().sum()
+            })
+            .collect();
+        pool.files.insert(name.into(), Arc::new(suhina_engine::AudioData { sample_rate: RATE, channels: 1, samples }));
+    }
+    session.set_audio(pool);
+    for (track, name) in [("Low", "C major"), ("High", "D major")] {
+        run(&mut session, "track.setSolo", json!({ "tracks": [track], "solo": true, "exclusive": true })).unwrap();
+        let job = session.main_waveform_job(false);
+        assert_eq!(job.main_key(&AtomicBool::new(false)).unwrap().unwrap().name, name);
+        assert!(job.main_key(&AtomicBool::new(true)).unwrap().is_none());
+    }
+}

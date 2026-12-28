@@ -657,7 +657,7 @@ impl App {
     /// `project.setDefaultScale`, one undo step. The field reads the active project every frame, so
     /// every tab shows and sets its own.
     fn scale_field(
-        &self,
+        &mut self,
         ui: &mut Ui,
         painter: &egui::Painter,
         rect: Rect,

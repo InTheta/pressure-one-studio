@@ -74,6 +74,16 @@ pub fn detect_interleaved(samples: &[f32], sample_rate: u32, channels: usize) ->
         for ((out, w), block) in buffer.iter_mut().zip(&window).zip(slice.chunks_exact(stride * channels)) {
             *out = w * block.iter().map(|&x| f64::from(x)).sum::<f64>() / block.len() as f64;
         }
+        // A stereo difference signal disappears in a mono fold-down. Fall back
+        // to the first channel only when mixing has cancelled most of its energy.
+        if channels == 2 {
+            let side_energy = slice.chunks_exact(2).map(|x| f64::from(x[0]).powi(2)).sum::<f64>();
+            if buffer.iter().map(|x| x * x).sum::<f64>() * (stride as f64) < 0.01 * side_energy {
+                for ((out, w), block) in buffer.iter_mut().zip(&window).zip(slice.chunks_exact(stride * 2)) {
+                    *out = w * block.iter().step_by(2).map(|&x| f64::from(x)).sum::<f64>() / stride as f64;
+                }
+            }
+        }
         let energy = buffer.iter().map(|x| x * x).sum::<f64>();
         if !energy.is_finite() || energy < len as f64 * 1e-10 {
             continue;
@@ -216,6 +226,18 @@ mod tests {
             }
         }
         assert_eq!(classify([1.; 12]), None);
+    }
+
+    #[test]
+    fn stereo_phase_cancellation_does_not_hide_a_chord() {
+        let samples = (0..16000)
+            .flat_map(|i| {
+                let t = f64::from(i) * TAU / 8000.;
+                let x = [261.626, 329.628, 391.995].map(|hz| (t * hz).sin() as f32 * 0.2).iter().sum::<f32>();
+                [x, -x]
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(detect_interleaved(&samples, 8000, 2).unwrap().name, "C major");
     }
 
     #[test]
