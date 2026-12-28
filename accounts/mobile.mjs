@@ -3,15 +3,19 @@ import { validateMaster } from "./render.mjs";
 import { Binary } from "mongodb";
 import { randomUUID } from "node:crypto";
 import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
+import { validateReturns, validateSends } from "../site/mobile/returns.mjs";
 
 const cookie = "__Host-pressure-mobile";
 const validName = s => typeof s === "string" && s.trim() && s.length <= 80;
 const validSlot = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
 
-export function validate({ name, tracks, master }, forStorage = false) {
+export function validate({ name, tracks, master, returns, tempo }, forStorage = false) {
   if (!validName(name) || !Array.isArray(tracks) || !tracks.length || tracks.length > trackLimit) throw Error();
+  if (tempo !== undefined && !(Number.isFinite(tempo) && tempo >= 20 && tempo <= 400)) throw Error();
+  const buses = returns === undefined ? undefined : validateReturns(returns);
   let remaining = budget, seconds = 0;
-  return { name, ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
+  return { name, ...(tempo === undefined ? {} : { tempo }), ...(buses ? { returns: buses } : {}),
+    ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, clips, sends }) => {
     // Only Mongo returns Binary. An HTTP JSON object cannot supply a BSON instance.
     if (audio instanceof Binary) audio = audio.toString("base64");
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
@@ -24,6 +28,7 @@ export function validate({ name, tracks, master }, forStorage = false) {
     if (seconds > secondsLimit) throw Error();
     const track = { name, gain, mute, solo, audio: forStorage ? new Binary(bytes) : audio };
     if (clips !== undefined) track.clips = validateClips(clips, frames / rate);
+    if (sends !== undefined) track.sends = validateSends(sends, buses?.length);
     return track;
   }) };
 }
@@ -144,7 +149,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const id = slot => owner + "/" + slot;
   if (!save && action === "list") {
     const rows = await projects.find({ owner, _id: { $in: Array.from({length: 8}, (_, i) => id(i)) } },
-      { projection: { _id: 0, name: 1, slot: 1, revision: 1 } }).sort({ slot: 1 }).toArray();
+      { projection: { _id: 0, name: 1, slot: 1, revision: 1, tempo: 1 } }).sort({ slot: 1 }).toArray();
     return reply(200, rows);
   }
   if (!validSlot(slot)) return reply(400);
@@ -168,7 +173,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     const format = body.format ?? "wav";
     if (!["wav","flac"].includes(format)) return reply(400);
     let wav;
-    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format); } catch { return reply(503); }
+    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format,valid.returns); } catch { return reply(503); }
     if (!wav) return reply(429);
     if (!await authorized()) return reply(authFailure);
     if (!await render.allowed(owner)) return reply(401);

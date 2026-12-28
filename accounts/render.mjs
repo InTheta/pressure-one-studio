@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs in the account service. Only saved revisions go to the private socket.
 import { effects } from "../site/mobile/effects.mjs";
+import { validateReturns, validateSends } from "../site/mobile/returns.mjs";
 import { request } from "node:http";
 
 // The longest arrangement (secondsLimit in site/mobile/wav.mjs) and TAIL_SECONDS in
@@ -68,13 +69,14 @@ export function validateMaster(master, count) {
 
 export function nativeRenderer(socketPath) {
   let busy = false;
-  return async (tracks, master, format = "wav") => {
+  return async (tracks, master, format = "wav", returns) => {
     if (!["wav","flac"].includes(format)) throw Error("format");
     if (busy) return null;
     busy = true;
     try {
-      const payload = JSON.stringify({ format, tracks: tracks.map(({ audio, gain, mute, solo, clips }) =>
-        ({ audio, gain, mute, solo, clips })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
+      const buses = returns === undefined ? undefined : validateReturns(returns);
+      const payload = JSON.stringify({ format, returns: buses, tracks: tracks.map(({ audio, gain, mute, solo, clips, sends }) =>
+        ({ audio, gain, mute, solo, clips, sends: sends && validateSends(sends, buses?.length) })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
       return await new Promise((resolve, reject) => {
         const req = request({ socketPath, method: "POST", path: "/render", agent: false,
           signal: AbortSignal.timeout(47000), headers: { "content-length": Buffer.byteLength(payload) } }, res => {

@@ -3,6 +3,7 @@
 
 //! One request per process in an empty private directory. No project paths, plug-ins or commands.
 mod master;
+mod returns;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
@@ -34,6 +35,8 @@ struct Mix {
     tracks: Vec<Stem>,
     #[serde(default)]
     master: master::Master,
+    #[serde(default)]
+    returns: Vec<returns::Return>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +46,7 @@ struct Stem {
     mute: bool,
     solo: bool,
     clips: Option<Vec<Cut>>,
+    sends: Option<Vec<f64>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +106,7 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
     let mut budget = 10 * 1024 * 1024usize;
     let mut duration = 0.0_f64;
     let mut remaining = 360.0;
+    let mut sends = Vec::new();
     for (index, stem) in mix.tracks.into_iter().enumerate() {
         let id = u32::try_from(index + 1)?;
         if !(0.0..=1.5).contains(&stem.gain) {
@@ -157,6 +162,7 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             extensions: Extensions::default(),
             scale: None,
         });
+        sends.push(stem.sends);
         let cuts = stem.clips.unwrap_or_else(|| vec![Cut { start: 0.0, offset: 0.0, length }]);
         if !(1..=64).contains(&cuts.len()) {
             return Err("clip limit".into());
@@ -184,10 +190,17 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
         });
     }
     let master::Applied { latency, tail } = mix.master.apply(&mut project)?;
+    let parallel = !mix.returns.is_empty();
+    let tail = returns::apply(&mix.returns, sends, &mut project)? || tail;
     project.assign_ids()?;
     let inputs = RenderInputs::from_audio(&pool, suhina_device_registry::factory());
     let mut renderer = Renderer::build(&project, inputs, RATE, RenderOptions::PLAYING)?;
     renderer.set_offline(true);
+    if parallel {
+        // Several effects over a long mix would pass the worker's time limit on one thread. The
+        // samples are the same on any number.
+        renderer.set_render_threads(suhina_engine::automatic_render_threads());
+    }
     renderer.set_follow_loop(false);
     // Without a reverb or an echo, the export keeps the saved duration.
     let frames = (duration * f64::from(RATE)).round() as usize;
