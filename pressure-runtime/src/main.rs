@@ -134,6 +134,9 @@ fn status(name: &str) -> R<&'static str> {
     Err("Sign in".into())
 }
 fn http() -> ureq::Agent {
+    http_with_timeout(Duration::from_secs(360))
+}
+fn http_with_timeout(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()
@@ -142,7 +145,7 @@ fn http() -> ureq::Agent {
                 .build(),
         )
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(360)))
+        .timeout_global(Some(timeout))
         .build()
         .into()
 }

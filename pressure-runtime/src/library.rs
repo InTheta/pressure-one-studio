@@ -3,6 +3,7 @@
 mod audio;
 mod browser;
 mod collect;
+mod cover;
 pub(super) mod create;
 mod insight;
 mod inventory;
@@ -265,6 +266,7 @@ fn prepare(
         if dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
             return Err("Bad folder".into());
         }
+        cover::cache(&dir, &song, Duration::from_secs(2));
         return Ok(ResultData::Audio(dir.join(format!("Suno - {title}.{fmt}")), raw));
     }
     Err("No format".into())

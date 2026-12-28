@@ -148,6 +148,8 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
     let data = read(tool, args)?;
     let rows = data[field].as_array().ok_or("Missing list")?;
     let mut songs = vec![];
+    // Bound the whole page, even if several older downloads lack covers.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
     for row in rows.iter().take(512) {
         let id = if matches!(field, "voices" | "custom_models") {
             let Some(id) = create::provider_id(&row["id"]) else { continue };
@@ -163,7 +165,13 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
         }
         let mut song = json!({"id":id,"title":clean(title),"status":row["status"],"can_use":row["can_use"].as_bool().unwrap_or(true),"group_ids":[],"path":null});
         if field == "items" {
-            song["path"] = json!(cached(&id));
+            let local = cached_in(root, &id, None);
+            if let Some(dir) = local.as_deref().and_then(Path::parent)
+                && let Some(left) = deadline.checked_duration_since(std::time::Instant::now())
+            {
+                cover::cache(dir, row, left);
+            }
+            song["path"] = json!(local);
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
             song["created_at"] = day(row);
