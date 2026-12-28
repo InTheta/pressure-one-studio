@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { request } from "node:http";
+import { isolatedMongo } from "./mongo-fixture.mjs";
 import { Socket } from "node:net";
 import { accounts } from "./auth.mjs";
 import { accountServer } from "./server.mjs";
@@ -100,8 +101,17 @@ function sound(seed) {
 const track = (name, seed) => ({ name, gain: 1, mute: false, solo: false, audio: sound(seed),
   clips: [{ start: 0, offset: 0, length: 0.05 }] });
 
+let db, sequence = 0;
+if (process.env.MONGOD) {
+  let close;
+  test.before(async () => {
+    ({ db } = await isolatedMongo({ after: fn => { close = fn; } }));
+  });
+  test.after(async () => { await close?.(); });
+}
+
 async function studio(t) {
-  const codes = new Map(), projects = collection();
+  const codes = new Map(), projects = db ? db.collection("projects" + ++sequence) : collection();
   const handle = accounts({ secret: randomBytes(32).toString("hex"), limit: async () => true,
     deliver: async (email, code) => { codes.set(email, code); } });
   const server = accountServer(handle, projects, origin, undefined, undefined, undefined, undefined, { mcp: true });
@@ -158,7 +168,7 @@ test("harness: synthetic sessions own separate projects and nothing leaves the m
   assert.notEqual(a.owner, b.owner);
   const revision = await a.save(0, "Alpha", [track("Kick", 11)]);
   await b.save(0, "Beta", [track("Pad", 22)]);
-  assert.equal(projects.rows.size, 2);
+  assert.equal(db ? await projects.countDocuments() : projects.rows.size, 2);
   const mine = await a.load(0);
   assert.deepEqual([mine.name, mine.revision, mine.tracks[0].audio], ["Alpha", revision, sound(11)]);
   assert.equal((await b.load(0)).name, "Beta");
@@ -439,7 +449,7 @@ test("a read grant initializes, lists and reads one project without audio or cre
     ...[11, 12, 13, 22].map(seed => sound(seed).slice(400, 440))].filter(Boolean);
   for (const reply of mcp.seen) for (const secret of secrets)
     assert.ok(!reply.includes(secret), "leaked " + secret.slice(0, 12));
-  assert.equal(projects.rows.size, 3);
+  assert.equal(db ? await projects.countDocuments() : projects.rows.size, 3);
 });
 
 test("an edit grant changes only the mix, survives its own edits and rejects stale revisions", async t => {

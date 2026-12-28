@@ -3,12 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { isolatedMongo, port } from "./mongo-fixture.mjs";
 import { join } from "node:path";
-import { createServer } from "node:net";
-import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { accounts } from "./auth.mjs";
 import { accountServer } from "./server.mjs";
@@ -46,42 +44,9 @@ test("MP3 frame boundaries, metadata, rate changes and combined duration", () =>
   assert.throws(() => inspectAudio(Buffer.concat([pair, Buffer.alloc(8)])));
 });
 
-async function port() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const number = server.address().port;
-  await new Promise(resolve => server.close(resolve));
-  return number;
-}
 test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.env.MONGOD }, async t => {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
-  const dbpath = await mkdtemp(join(tmpdir(), "pressure-test-"));
-  const dbport = await port();
-  const child = spawn(process.env.MONGOD, ["--dbpath", dbpath, "--bind_ip", "127.0.0.1",
-    "--port", String(dbport), "--logpath", join(dbpath, "test.log")], { windowsHide: true });
-  const exited = once(child, "exit");
-  const uri = "mongodb://127.0.0.1:" + dbport;
-  const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 60000 });
-  t.after(async () => {
-    await mongo.close();
-    // A failed initial connection leaves its client closed. Use a fresh client
-    // and check the temporary directory before stopping this fixture.
-    if (child.exitCode === null && child.signalCode === null) {
-      const admin = new MongoClient(uri, { serverSelectionTimeoutMS: 30000 });
-      try {
-        const db = admin.db("admin");
-        const opts = await db.command({ getCmdLineOpts: 1 });
-        assert.equal(opts.parsed.storage.dbPath, dbpath);
-        await db.command({ shutdown: 1 }).catch(() => {});
-      } finally {
-        await admin.close();
-      }
-    }
-    await exited;
-    await rm(dbpath, { recursive: true, force: true });
-  });
-  await mongo.connect();
-  const db = mongo.db("fixture");
+  const { db, dbpath } = await isolatedMongo(t);
   const codes = new Map();
   const handle = accounts({ database: mongodbAdapter(db, { transaction: false }),
     secret: randomBytes(32).toString("hex"), limit: async () => true,
