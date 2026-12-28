@@ -304,6 +304,8 @@ impl App {
                     ui.add(egui::ProgressBar::new((g.step + 1) as f32 / STEPS.len() as f32).desired_height(3.));
                     egui::ScrollArea::vertical()
                         .id_salt(("setup-step", g.step))
+                        // Keep navigation still while a provider check or Splice scan fills in.
+                        .auto_shrink([true, false])
                         .max_height((room.height() - 185.).clamp(52., 340.))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
@@ -418,6 +420,22 @@ mod tests {
         assert!(state.settings.studio_guide_seen && !state.settings.agents);
         assert!(state.engineer.workspace.guide.pending.is_none());
         assert!(state.engineer.workspace.view == View::Generation && state.engineer.studio.reveal_brief);
+    }
+
+    #[test]
+    fn a_check_result_does_not_move_next_under_the_pointer() {
+        let mut h = app(290.);
+        let guide = &mut h.state_mut().engineer.workspace.guide;
+        guide.open = true;
+        guide.step = 2;
+        h.run();
+        let next = h.get_by_label("Next").rect();
+        h.state_mut().engineer.workspace.guide.suno = Some(json!({"message": "Account details ".repeat(60)}));
+        h.run();
+        assert_eq!(h.get_by_label("Next").rect(), next);
+        h.get_by_label("Next").click();
+        h.run();
+        h.get_by_label("Add Splice samples");
     }
 
     #[test]
