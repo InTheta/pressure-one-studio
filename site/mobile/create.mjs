@@ -73,7 +73,6 @@ export function mount(root, options) {
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
     <div class="composer"><div class="prompt-pane">
-    <p class="workflow-steps">1. Brief &amp; context · 2. Draft or edit · 3. Review &amp; save</p>
     <label>Draft for<select data-id="mode"></select></label>
     <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Describe an edit, sound or song…"></textarea></label>
     <div class="row">
@@ -87,44 +86,47 @@ export function mount(root, options) {
       <button data-id="detach">Remove context</button>
     </div>
     <button data-id="part" hidden>Draft part for selected clip</button>
-    <div class="model-bar" data-id="subscriptions">
-      <div class="agent-routes" role="group" aria-label="Agent provider">
+    <div class="agent-card" data-id="router-models">
+      <h3>Writing model · OpenRouter</h3>
+      <div class="row"><button type="button" class="connect-provider" data-id="router"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-openrouter"/></svg><span>Connect OpenRouter</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button><small data-id="agent-state" role="status"></small></div>
+      <a data-id="router-link" hidden target="_blank" rel="noopener noreferrer">Continue to OpenRouter ↗</a>
+      <div class="model-bar">
+        <label>Model<select data-id="catalog"><option value="">Choose a model…</option></select></label>
+        <label>Reasoning<select data-id="effort" disabled><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <button type="button" data-id="prices" aria-label="Load OpenRouter models and prices" title="Load OpenRouter models and prices">↻</button>
+        <small data-id="rate-note" role="status">Load models to see prices and reasoning support.</small>
+      </div>
+      <details class="writer"><summary>Use an API key</summary>
+        <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
+        <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
+        <p data-id="router-note">A key entered here clears after one request. A connected account stays in this tab until disconnect or sign-out. Set a spending limit, or revoke access, on OpenRouter.</p>
+      </details>
+    </div>
+    <details class="agent-card desktop-options"><summary data-id="desktop-summary">Use a desktop subscription instead (optional)</summary>
+      <p>Pair Pressure One on your computer to use a Codex or Claude Code sign-in. You approve each request there.</p>
+      <div class="agent-routes" role="group" aria-label="Desktop subscription">
         <button type="button" data-provider="Codex" aria-pressed="false">Codex</button>
         <button type="button" data-provider="Claude Code" aria-pressed="false">Claude Code</button>
-        <button type="button" data-provider="OpenRouter" aria-pressed="true">OpenRouter · API</button>
-        <button type="button" data-id="handoff-link" title="Manual brief and reply for desktop or T3 Code">Handoff ↗</button>
       </div>
-      <label data-id="paired-choice" hidden>Desktop model<select data-id="local-model"><option value="">CLI default</option></select></label>
-      <label data-id="paired-effort" hidden>Reasoning<select data-id="local-effort"><option>low</option><option selected>medium</option><option>high</option></select></label>
+      <div class="model-bar" data-id="paired-options" hidden>
+        <label>Desktop model<select data-id="local-model"><option value="">CLI default</option></select></label>
+        <label>Reasoning<select data-id="local-effort"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+      </div>
       <div class="agent-routes" data-id="pair-controls" hidden>
-        <button data-id="pair">Pair desktop</button><button data-id="pair-refresh">Check desktop</button>
-        <button data-id="leave" hidden>Disconnect</button>
+        <button type="button" data-id="pair">Pair desktop</button><button type="button" data-id="pair-refresh">Check pairing</button>
+        <button type="button" data-id="leave" hidden>Disconnect</button>
       </div>
       <small data-id="pair-note" role="status" hidden></small>
       <code data-id="pair-code" hidden></code>
-    </div>
-    <div class="model-bar" data-id="router-models">
-      <label>OpenRouter model<select data-id="catalog"><option value="">Load models…</option></select></label>
-      <label>Reasoning<select data-id="effort" disabled><option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-      <button data-id="prices" aria-label="Load OpenRouter models and prices" title="Load OpenRouter models and prices">↻</button>
-      <small data-id="rate-note" role="status">Load models to see prices and reasoning support.</small>
-    </div>
-    <p data-id="agent-state" role="status"></p>
-    <details class="writer"><summary data-id="writer-summary">Writing model · OpenRouter</summary>
-    <button class="connect-provider" data-id="router"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-openrouter"/></svg><span>Connect OpenRouter</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button>
-    <a data-id="router-link" hidden target="_blank" rel="noopener noreferrer">Continue to OpenRouter ↗</a>
-    <p data-id="router-note">Choose a spending limit on OpenRouter. Access stays in this tab until disconnect or sign-out. Revoke the key on OpenRouter to invalidate it.</p>
-
-    <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
-    <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
+      <button type="button" data-provider="OpenRouter" hidden>Switch to OpenRouter (API billing)</button>
     </details>
-    <p data-id="fill-note">Fill sends your brief and attached text to OpenRouter. Charges may apply. Manually entered keys clear after one request.</p>
+    <p data-id="fill-note"></p>
     <button data-id="fill" class="primary">✦ Fill draft</button>
     <output role="status" data-id="status"></output></div>
-    <div class="review-pane"><div class="row"><h3>Draft</h3><button data-id="undo" hidden>Undo fill</button></div>
+    <div class="review-pane"><div class="row"><h3>Your draft</h3><button data-id="undo" hidden>Undo fill</button></div>
     <div data-id="fields"></div>
     <button class="primary" data-id="review-suno" hidden>Review in Suno →</button>
-    <p>Review the credit cost before submitting, or save an editable draft without generating.</p>
+    <p>Suno shows any credit cost before you submit. Downloading a draft generates nothing.</p>
     <div class="row"><button data-id="save">Download draft (.json)</button><button data-id="clear">Clear</button></div>
     </div></div></details>`;
   const el = id => root.querySelector('[data-id="'+id+'"]');
@@ -250,17 +252,10 @@ export function mount(root, options) {
   const tokenPrice = n => "$"+Number(n.toPrecision(5));
   function showModels() {
     const rows = available;
-    catalog.replaceChildren(new Option(rows.length ? "Choose OpenRouter model…" : "No matching models",""));
+    catalog.replaceChildren(new Option(rows.length ? "Choose a model…" : "No matching models",""));
     for (const {id,input,output} of rows) catalog.add(new Option(id+" · "+tokenPrice(input)+" / "+tokenPrice(output)+" per 1M tokens",id));
     syncModel();
   }
-  el("handoff-link").onclick = () => {
-    options.openAgent?.();
-    const panel = root.querySelector(".agent-handoff");
-    panel.open = true;
-    panel.querySelector("summary").focus();
-    panel.scrollIntoView({block:"nearest"});
-  };
   const catalog = el("catalog"), effort = el("effort");
   function syncModel() {
     const id = el("writer").value.trim();
@@ -269,7 +264,7 @@ export function mount(root, options) {
     if (effort.disabled) effort.value = "";
     const selected = available.find(m => m.id === id);
     el("rate-note").textContent = id ? "OpenRouter · "+id+(selected ? " · "+tokenPrice(selected.input)+" in / "+tokenPrice(selected.output)+" out per 1M tokens" : " · custom ID") :
-      "OpenRouter · Select a model for drafts and edits.";
+      "Choose a model to see its price.";
   }
   options.reasoning = () => supported.has(el("writer").value.trim()) && ["low","medium","high"].includes(effort.value)
     ? {reasoning:{effort:effort.value,exclude:true},provider:{require_parameters:true}} : {};
@@ -300,7 +295,7 @@ export function mount(root, options) {
       models = writingModels(rows);
       supported = new Set(rows.filter(r => Array.isArray(r?.supported_parameters) && r.supported_parameters.includes("reasoning")).map(r => r.id));
       if (!models.length) throw Error();
-    } catch { el("rate-note").textContent = "Models unavailable. Retry or enter an ID in Writing model."; return; }
+    } catch { el("rate-note").textContent = "Models unavailable. Retry, or enter a model ID under Use an API key."; return; }
     finally { pricesBtn.textContent = "↻"; }
     check(epoch);
     available = models.filter(m => !m.id.endsWith(":batch"));
@@ -313,10 +308,10 @@ export function mount(root, options) {
   options.routerKey = () => routerKey;
   const routes = [...root.querySelectorAll("[data-provider]")];
   const preference = "pressure.agent.provider";
-  let route = "OpenRouter", chosen=false;
+  let route = "OpenRouter";
   try {
     const saved = sessionStorage.getItem(preference);
-    if (routes.some(b=>b.dataset.provider===saved)) { route=saved; chosen=true; }
+    if (routes.some(b=>b.dataset.provider===saved)) route=saved;
   } catch { /* Private browsing can disable storage. */ }
   const desktop = () => route !== "OpenRouter";
   options.isDesktop = desktop;
@@ -324,30 +319,33 @@ export function mount(root, options) {
   const note=message=>{el("pair-note").textContent=message;};
   function showDesktop() {
     const active=desktop(), name=route;
-    for (const b of routes) b.setAttribute("aria-pressed",String(b.dataset.provider===route));
-    for (const id of ["paired-choice","paired-effort","pair-controls","pair-note"]) el(id).hidden=!active;
-    for (const id of ["router-models","fill-note","agent-state"]) el(id).hidden=active;
-    root.querySelector(".writer").hidden=active;
+    for (const b of routes) {
+      if (b.dataset.provider==="OpenRouter") b.hidden=!active;
+      else b.setAttribute("aria-pressed",String(b.dataset.provider===route));
+    }
+    for (const id of ["pair-controls","pair-note"]) el(id).hidden=!active;
+    el("router-models").hidden=active;
+    el("desktop-summary").textContent=active ? "Desktop subscription · "+name :
+      Object.keys(catalogLocal).length ? "Use your paired desktop instead (optional)" : "Use a desktop subscription instead (optional)";
+    el("fill-note").textContent=active ?
+      "Requests send your brief and attached text to "+name+" on your paired desktop. Usage limits and charges can apply." :
+      "Requests send your brief and attached text to OpenRouter. Charges may apply.";
     const list=catalogLocal[name];
     const previous=el("local-model").value;
-    el("paired-choice").hidden=el("paired-effort").hidden=!active || !list;
+    el("paired-options").hidden=!active || !list;
     el("local-model").replaceChildren(new Option("CLI default",""),...(list||[]).map(m=>new Option(m,m)));
     if (list?.includes(previous)) el("local-model").value=previous;
     el("leave").hidden=!Object.keys(catalogLocal).length && !el("pair-code").textContent;
     el("pair-code").hidden=!active || !el("pair-code").textContent;
     el("pair").hidden=!!list || !!el("pair-code").textContent;
-    note(list ? name+" · paired desktop · subscription. Approve each request in Setup guide. Usage limits apply." :
+    note(list ? "Paired. Approve each request on desktop in Setup guide." :
       (el("pair-code").textContent ? "Paste this private code in desktop Setup guide within 5 minutes. Keep the guide open." :
         "Use your "+(name==="Codex"?"ChatGPT":"Claude")+" subscription. Sign in on desktop under Setup guide → Choose a writer, then pair this browser."));
   }
-  async function refreshPair(v,restore=false) {
+  // An existing pairing is offered, never selected. Only a click changes the provider.
+  async function refreshPair(v) {
     const state=await options.api("agentState");
-    if (controller.signal.aborted || v!==version || (restore && chosen)) return;
-    if (restore) {
-      const paired=["Codex","Claude Code"].find(name=>Array.isArray(state.models?.[name]));
-      if (!paired) return;
-      route=paired;
-    }
+    if (controller.signal.aborted || v!==version) return;
     if (state.ok) {
       clearInterval(polling);
       el("pair-code").textContent="";
@@ -356,7 +354,6 @@ export function mount(root, options) {
     showDesktop();
   }
   function chooseRoute(name) {
-    chosen=true;
     route=name;
     try { sessionStorage.setItem(preference,name); } catch { /* Optional preference. */ }
     showDesktop();
@@ -366,9 +363,17 @@ export function mount(root, options) {
       note("Unable to verify desktop pairing. Check your connection.");
     });
   }
-  for (const b of routes) b.onclick=()=>chooseRoute(b.dataset.provider);
-  if (desktop()) chooseRoute(route);
-  else if (!chosen && options.api) refreshPair(version,true).catch(()=>{});
+  for (const b of routes) b.onclick=()=>{
+    chooseRoute(b.dataset.provider);
+    if (!desktop()) el("desktop-summary").focus();
+  };
+  if (desktop()) {
+    root.querySelector(".desktop-options").open=true;
+    chooseRoute(route);
+  } else {
+    showDesktop();
+    if (options.api) refreshPair(version).catch(()=>{});
+  }
   el("pair-refresh").onclick=()=>refreshPair(version).catch(()=>note("Check your connection."));
   el("pair").onclick=()=>run(async epoch=>{
     const v=++version;
@@ -385,6 +390,7 @@ export function mount(root, options) {
       if (Date.now()>=expiry) {
         clearInterval(polling);
         el("pair-code").textContent="";
+        showDesktop();
         note("Pairing expired. Request another code.");
       } else refreshPair(v).catch(()=>note("Check your connection."));
     },5000);
@@ -430,11 +436,8 @@ export function mount(root, options) {
   const agentState = () => {
     const model = el("writer").value.trim();
     const ready = model && el("key").value.trim();
-    const stateLabel = routerKey ? (model ? "Connected" : "Choose model") : ready ? "1-request key" : "Setup needed";
-    el("writer-summary").textContent = "Writing model · OpenRouter · " + stateLabel;
-    el("agent-state").textContent = "Local edits ready · OpenRouter " +
-      (routerKey ? (model ? "connected" : "connected · choose a model") :
-       ready ? "key entered for one request" : "needs a model and key");
+    el("agent-state").textContent = routerKey ? (model ? "Connected" : "Connected · choose a model") :
+      ready ? "Key entered for one request" : model ? "Not connected" : "Not set up";
     el("key").disabled = !!routerKey;
     el("router").classList.toggle("linked", !!routerKey);
     el("router").querySelector("span").textContent = routerKey ? "Disconnect OpenRouter" : pending ? "Cancel connection" : "Connect OpenRouter";
@@ -496,7 +499,7 @@ export function mount(root, options) {
     const brief = el("brief").value.trim(), context = [el("context").value, el("mix").value].filter(Boolean).join("\n");
     if (!desktop() && (!model || !key)) root.querySelector(".writer").open = true;
     if (desktop() && !brief) throw Error("Enter a brief.");
-    if (!desktop() && (!brief || !model || !key)) throw Error("Enter a brief, writing model and API key.");
+    if (!desktop() && (!brief || !model || !key)) throw Error("Enter a brief, choose a model and connect OpenRouter or add a key.");
     if (!desktop()) el("key").value = "";
     agentState();
     const fields = modes[active].slice(1);

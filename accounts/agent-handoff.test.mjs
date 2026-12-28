@@ -66,6 +66,9 @@ test("desktop handoff is opt-in, previewed, revocable, undoable and network-free
     await id("key").evaluate(el=>el.value="private-fixture");
     await id("context-toggle").click();
     await id("context").fill("Secret section");
+    // The whole desktop route stays closed until someone asks for it.
+    assert.equal(await page.locator(".agent-handoff").isVisible(),false);
+    await page.locator(".desktop-options > summary").click();
     await page.locator(".agent-handoff summary").click();
     const panel=page.locator(".agent-handoff");
     const button=name=>panel.getByRole("button",{name,exact:true});

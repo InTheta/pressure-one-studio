@@ -51,7 +51,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   await p.locator("summary").first().click();
   await get("snapshot").click();
   await get("brief").fill("Write a chorus");
-  await p.locator(".writer summary").click();
+  await p.getByText("Use an API key",{exact:true}).click();
   await get("prices").click();
   await get("catalog").selectOption("fixture/model");
   await get("effort").selectOption("high");

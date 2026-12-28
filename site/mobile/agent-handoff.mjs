@@ -69,8 +69,8 @@ export function mountHandoff(root, {apply}) {
   const field = id => root.querySelector('[data-id="' + id + '"]');
   const panel = document.createElement("details");
   panel.className = "agent-handoff";
-  panel.innerHTML = `<summary>Codex · Claude Code · T3 Code</summary>
-    <p>Use your signed-in desktop app. Copy the instructions into a new chat and paste its JSON reply here. Your plan may charge for that chat.</p>
+  panel.innerHTML = `<summary>Copy and paste without pairing</summary>
+    <p>Works with Codex, Claude Code or T3 Code. Copy the instructions into a new chat and paste its JSON reply here. Your plan may charge for that chat.</p>
     <label><input type="checkbox">Include attached song context and mix details</label>
     <label>Text to share<textarea readonly rows="5"></textarea></label>
     <div class="row"><button type="button">Copy brief</button><button type="button">Download text</button></div>
@@ -79,7 +79,7 @@ export function mountHandoff(root, {apply}) {
     <div hidden><label>Fields to replace<textarea readonly rows="5"></textarea></label>
     <button type="button">Apply to draft</button></div>
     <output role="status"></output>`;
-  root.querySelector(".writer").before(panel);
+  root.querySelector(".desktop-options").append(panel);
   const include = panel.querySelector("input");
   const [outgoing, reply, preview] = panel.querySelectorAll("textarea");
   const [copy, download, review, accept] = panel.querySelectorAll("button");

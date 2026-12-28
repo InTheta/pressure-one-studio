@@ -94,8 +94,16 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   const click = id => get(id).click();
   await p.click("#compose");
   await get("brief").fill("A synthetic draft");
-  await p.locator('[data-provider="Codex"][aria-pressed=true]').waitFor();
+  // A paired desktop is offered without replacing the visible OpenRouter choice.
+  const desk = p.locator(".desktop-options > summary");
+  await desk.getByText("Use your paired desktop instead (optional)").waitFor();
+  assert.equal(await get("router").isVisible(),true);
+  assert.equal(await get("local-model").isVisible(),false);
+  assert.match(await get("fill-note").textContent(),/to OpenRouter.*Charges may apply/);
+  await desk.click();
+  assert.equal(await p.locator("[data-provider][aria-pressed=true]").count(),0);
   await p.locator('[data-provider="Codex"]').click();
+  assert.match(await get("fill-note").textContent(),/to Codex on your paired desktop/);
   await get("local-model").selectOption("local-test");
   assert.equal(await get("catalog").isVisible(),false);
   assert.equal(await get("local-model").innerText().then(t=>t.includes("$")),false);
@@ -109,7 +117,11 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("apply").waitFor({timeout:8000});
   await click("apply");
   await click("revert");
+  assert.equal(await get("router").isVisible(),false);
   await p.locator('[data-provider="OpenRouter"]').click();
+  assert.equal(await get("router").isVisible(),true);
+  assert.equal(await p.locator("[data-provider][aria-pressed=true]").count(),0);
+  await desk.click();
   await get("brief").fill("pattern 116 1 7 10");
   await click("local");
   await click("apply");
@@ -146,9 +158,6 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("catalog").selectOption("anthropic/claude-test");
   await get("catalog").selectOption("openai/test-codex");
   assert.ok(await get("effort").isEnabled());
-  await click("handoff-link");
-  assert.ok(await p.locator(".agent-handoff").evaluate(e=>e.open));
-  await p.locator(".agent-handoff summary").click();
   await get("catalog").selectOption("fixture/plain");
   assert.ok(await get("effort").isDisabled());
   await get("catalog").selectOption("fixture/model");
@@ -164,18 +173,17 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     channel.close();
   },auth.searchParams.get("state"));
   await p.getByText("Disconnect OpenRouter").waitFor();
-  assert.match(await get("writer-summary").textContent(), /Connected/);
+  assert.match(await get("agent-state").textContent(), /^Connected/);
   assert.equal(await get("key").inputValue(),"");
   await get("router").click();
   await get("key").fill("fixture-key");
-  assert.match(await get("writer-summary").textContent(), /1-request key/);
-  assert.match(await get("agent-state").textContent(), /key entered/);
+  assert.match(await get("agent-state").textContent(), /Key entered/);
   await click("ask");
   await get("apply").waitFor();
   assert.deepEqual(requests.at(-1).reasoning,{effort:"medium",exclude:true});
   assert.equal(requests.at(-1).model,"fixture/model");
   assert.equal(await get("key").inputValue(),"");
-  assert.match(await get("agent-state").textContent(), /needs a model and key/);
+  assert.match(await get("agent-state").textContent(), /Not connected/);
   assert.doesNotMatch(JSON.stringify(requests),/private|fixture-key/i);
   assert.equal(await get("proposal").locator("b").count(),0);
   const title = p.locator('[data-field="title"] input');
@@ -282,6 +290,77 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.click("#out");
   assert.equal(await p.locator("#create *").count(),0);
   assert.deepEqual(errors,[]);
+});
+
+test("provider choice survives a lost pairing without a paid request, at phone, iPad and desktop sizes",
+  {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const wav = Buffer.from(encode({sampleRate:48000,length:48000,getChannelData:()=>new Float32Array(48000)}));
+  for (const [width,height,touch] of [[390,844,true],[844,390,true],[820,1180,true],[1180,820,true],[1440,900,false]]) {
+    const context = await browser.newContext({serviceWorkers:"block",viewport:{width,height},hasTouch:touch,isMobile:touch});
+    const p = await context.newPage();
+    p.setDefaultTimeout(5000);
+    const external = [], submitted = [], errors = [];
+    let paired = true;
+    p.on("pageerror", error => errors.push(error.message));
+    await context.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== "https://example.test") { external.push(url.href); return route.abort(); }
+      if (route.request().method() === "POST") {
+        const {action} = route.request().postDataJSON();
+        if (action === "agentSubmit") submitted.push(action);
+        const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},
+          list:[],sunoStatus:{connected:false},agentState:paired ? {ok:true,models:{Codex:[]}} : {ok:false}};
+        return route.fulfill({json:data[action] ?? {}});
+      }
+      const file = url.pathname.slice(1) || "index.html";
+      if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status:404});
+      return route.fulfill({path:fileURLToPath(new URL("../site/mobile/"+file,import.meta.url))});
+    });
+    const get = id => p.locator('[data-id="'+id+'"]');
+    const wide = width >= 720 && height > 540;
+    await p.goto("https://example.test/");
+    await p.setInputFiles("#files",{name:"Stem.wav",mimeType:"audio/wav",buffer:wav});
+    await p.waitForSelector("#tracks input",{state:"attached"});
+    await p.waitForSelector("#compose:not([hidden])");
+    if (wide) {
+      // The floating prompt holds one local action. No provider or model setup.
+      if (!await get("brief").isVisible()) await p.locator("#create > details > summary").click();
+      for (const id of ["router","catalog","fill","ask","fill-note"]) assert.equal(await get(id).isVisible(),false,id);
+      assert.equal(await p.locator(".desktop-options").isVisible(),false);
+      assert.ok((await p.locator("#create").boundingBox()).height < 130);
+      await get("brief").fill("mute 1");
+      await get("brief").press("Enter");
+      await get("apply").click();
+      assert.equal(await p.locator("#tracks .mute").getAttribute("aria-pressed"),"true");
+      await get("revert").click();
+      await p.click("#agentMore");
+    } else await p.click("#compose");
+    assert.equal(await get("router").isVisible(),true);
+    assert.equal(await get("local-model").isVisible(),false);
+    if (touch && !wide) for (const id of ["local","router","prices","catalog","fill","ask"])
+      assert.ok((await get(id).boundingBox()).height >= 44,id);
+    await p.locator(".desktop-options > summary").click();
+    await p.locator('[data-provider="Codex"]').click();
+    await get("local-model").waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    paired = false;
+    await p.reload();
+    await p.waitForSelector("#compose:not([hidden])");
+    await p.click("#compose");
+    await get("pair").waitFor();
+    assert.equal(await p.locator('[data-provider="Codex"]').getAttribute("aria-pressed"),"true");
+    assert.equal(await get("router").isVisible(),false);
+    await get("brief").fill("A dub chord");
+    await get("fill").click();
+    await p.getByText("Pair your signed-in desktop first.").waitFor();
+    assert.deepEqual(external,[],"no provider request replaces the desktop choice");
+    assert.deepEqual(submitted,[]);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
 });
 
 test("local mix batches reject conflicting or mixed actions", () => {

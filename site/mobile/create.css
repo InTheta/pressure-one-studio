@@ -7,7 +7,6 @@
 }
 #create :is(.prompt-pane,.review-pane)>:first-child{margin-top:0}
 #create h3{font-size:17px;letter-spacing:-.04em;margin:0}
-#create .workflow-steps{margin:0 0 10px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:-.01em}
 #create [data-id=rate-note]{margin:6px 0 0;font-size:12px;color:var(--accent)}
 #create label{display:block;margin:14px 0;color:var(--muted);font-size:13px;font-weight:650}
 #create :is(textarea,select,input:not([type=range],[type=checkbox])){
@@ -24,14 +23,31 @@
 #create button[data-id=save]{color:var(--accent);flex:1}
 #create .primary{background:var(--accent);color:#092c21;width:100%;font-size:15px;border-color:transparent}
 #create .model-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,.65fr) auto;align-items:end;gap:6px;margin:9px 0}
-#create .model-bar label{margin:0;min-width:0;font-size:11px}
+#create .model-bar label,#desk #create .model-bar label{margin:0;min-width:0;font-size:11px}
 #create .model-bar select{font-size:13px;padding:5px;min-height:36px;text-overflow:ellipsis;border-radius:7px}
 #create .model-bar button{min-height:36px;min-width:36px;padding:4px;color:var(--accent);font-size:18px}
 #create .model-bar small{grid-column:1/-1;overflow-wrap:anywhere;color:var(--muted);font-size:11px}
 #create .agent-routes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
 #desk #create .agent-routes button{flex:1 1 auto;font-size:12px;min-height:30px;padding:4px 6px;border-radius:7px;background:var(--raised);color:var(--muted)}
 #desk #create .agent-routes button[aria-pressed=true]{background:var(--accent);color:#092c21}
-#create .writer{margin:14px 0 0;border-block:1px solid var(--line)}
+#create .writer{margin:8px 0 0;border-top:1px solid var(--line)}
+#create .writer summary{padding-bottom:0}
+/* Setup for the cloud model, then the optional desktop route. */
+#create .agent-card{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;min-width:0}
+#create .agent-card[hidden],#create .agent-card [hidden]{display:none!important}
+#create .agent-card>:is(p,small,code){display:block;margin:8px 0}
+#create .agent-card>.row{margin-top:8px}
+#create .agent-card small{color:var(--muted);font-size:12px}
+#create .agent-card .agent-routes{margin-top:8px}
+#create .agent-card>[data-provider]{width:100%;margin-top:8px}
+#create .desktop-options{padding-block:0}
+#create .desktop-options>summary{color:var(--muted);font-size:13px;font-weight:600}
+#create .desktop-options[open]{padding-bottom:12px}
+#create .quick-edit{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px}
+#create .quick-edit>:not([data-id=local],small){grid-column:1/-1}
+#create .quick-edit small{color:var(--muted);font-size:12px}
+#create .quick-edit .row{justify-content:flex-start}
+#create .quick-edit .primary{width:auto}
 #create .writer summary{font-size:14px}
 #create p{font-size:13px;color:var(--muted);line-height:1.55;margin:14px 0}
 #create input[type=checkbox]{display:inline-block;width:22px;height:22px;vertical-align:middle;margin:0 10px}
@@ -56,22 +72,23 @@
     max-height:calc(100% - 28px);overflow:auto
   }
   #workspace:not(.docked)>#create:has(>details:not([open])){width:auto}
+  /* Only the brief, its local preview and the way to the dock. */
   #desk #workspace:not(.docked)>#create{
     & summary{padding:7px 0;font-size:12px;color:var(--accent)}
-    & .composer,& .prompt-pane{display:block;padding:0;border:0;background:none}
-    & :is(.sampler,.writer,.agent-handoff,.review-pane,.examples,#song-notes,.workflow-steps,h3,label:not(:has([data-id=brief])):not(.model-bar label),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
-    & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
-    & label:has([data-id=brief]){display:block;margin:0;font-size:0}
+    & .composer{display:block;padding:0}
+    & .prompt-pane{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:0 0 8px;border:0;background:none}
+    & .review-pane,& .prompt-pane>:not(.row,.quick-edit,label:has([data-id=brief])),& .prompt-pane>.row>:not(#agentMore),& .examples{display:none}
+    & .quick-edit{display:contents}
+    & label:has([data-id=brief]){grid-column:1/-1;margin:0;font-size:0}
     & [data-id=brief]{min-height:var(--control);height:var(--control);max-height:120px;field-sizing:content;resize:none;margin:0;padding:4px 8px;line-height:1.55}
-    & .prompt-pane>.row{margin:6px 0 8px;justify-content:flex-start}
-    & output:empty{display:none}
+    & .prompt-pane>.row{grid-area:2/2}
     & #agentMore{display:block;background:none}
-    & .prompt-pane section{border:0;margin:0;padding:0}
-    & [data-id=local]{float:right;width:auto;margin:6px 0 8px}
-    & [data-id=feedback]:not(:empty),& [data-id=proposal]{clear:both;margin:0;padding:0 2px 8px}
-    & [data-id=proposal]>p{margin:0;color:var(--text)}
-    & section .row{clear:both;justify-content:flex-end}
-    & section .row button{margin-bottom:10px}
+    & [data-id=local]{grid-area:2/3}
+    & [data-id=local-note]{grid-area:2/1;font-size:11px}
+    & output:empty,& [data-id=proposal]:empty,& .quick-edit>.row:not(:has(button:not([hidden]))){display:none}
+    & [data-id=feedback]{margin:0;padding:0 2px}
+    & [data-id=proposal]>p{margin:0;padding:0 2px;color:var(--text)}
+    & .quick-edit>.row{justify-content:flex-end}
   }
 }
 
@@ -82,6 +99,9 @@
 #create .router-video a{color:var(--accent);display:block;margin-block:8px}
 #create .router-video [hidden]{display:none!important}
 
-#create [data-id=subscriptions] code{grid-column:1/-1;overflow-wrap:anywhere;user-select:all;color:var(--accent)}
-#create .model-bar[hidden],#create .model-bar [hidden]{display:none!important}
-#create [data-id=subscriptions]:has([data-id=pair-controls][hidden]){grid-template-columns:1fr}
+#create .desktop-options code{overflow-wrap:anywhere;user-select:all;color:var(--accent)}
+/* Phones: full touch targets, and 16px fields so that Safari does not zoom on focus. */
+@media(max-width:719px),(max-height:540px){
+  #create .model-bar select{min-height:44px;font-size:16px}
+  #create .model-bar button,#desk #create .agent-routes button{min-width:44px;min-height:44px}
+}

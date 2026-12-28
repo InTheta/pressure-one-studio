@@ -319,7 +319,6 @@ async function enter(epoch) {
     check(epoch);
     $("compose").hidden = false;
     releaseCreate = mount($("create"), { run, api, say, check, owner, arrangement, readPattern, writePattern,
-      openAgent: () => view("compose"),
       reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); },
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
@@ -753,13 +752,13 @@ function view(active, focus = true) {
     $("create").scrollIntoView({block:"nearest"});
   }
 }
-// The compact prompt offers local edits only. Model requests stay in the dock,
+// The compact prompt offers local edits only. Model setup and requests stay in the dock,
 // next to their target, attached context and cost notes.
 function mountPrompt() {
   const more = document.createElement("button");
   more.id = "agentMore";
   more.type = "button";
-  more.textContent = "Draft & edit →";
+  more.textContent = "Drafts & models →";
   more.onclick = () => view("compose");
   $("create").querySelector(".prompt-pane > .row").append(more);
   const agent = $("create").firstElementChild;
