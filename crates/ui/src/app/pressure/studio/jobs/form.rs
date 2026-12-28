@@ -60,8 +60,10 @@ impl Form {
         context: Option<&Context>,
         current: &Value,
         analysis: Option<String>,
+        key_known: Option<bool>,
     ) -> Option<Value> {
         let mut request = None;
+        ui.small("1. Add project or form context · 2. Choose writer · 3. Review & apply draft");
         ui.horizontal_wrapped(|ui| {
             for (i, (_, name)) in TARGETS.iter().enumerate() {
                 ui.selectable_value(&mut self.target, i, *name);
@@ -80,6 +82,12 @@ impl Form {
                 text_input(ui, egui::TextEdit::singleline(&mut self.model).char_limit(96).hint_text("vendor/model"))
                     .labelled_by(label.id);
                 reason = writing::model_error(&self.model);
+                if key_known == Some(false) {
+                    ui.colored_label(
+                        crate::kit::element::warning_ink(),
+                        "Local OpenRouter key missing. Run pressure-runtime key in the Studio folder, then check Connections.",
+                    );
+                }
                 ui.small("One paid OpenRouter text request. Actual cost shown when reported.");
             }
             "T3 Code" => {
@@ -188,9 +196,10 @@ impl Studio {
 
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {
         let open = std::mem::take(&mut self.reveal_brief).then_some(true);
-        let header = egui::CollapsingHeader::new("Draft from one brief").open(open);
+        let header = egui::CollapsingHeader::new("Draft from one brief").default_open(true).open(open);
         header.show(ui, |ui| {
             let current = self.editor_request();
+            let key_known = self.jobs.connections.key_status();
             let f = &mut self.jobs.form;
             if let Some(reply) = &f.proposal {
                 ui.strong("Review replacement draft");
@@ -217,7 +226,7 @@ impl Studio {
                 return;
             }
             if let Some(request) =
-                f.controls(ui, self.context.as_ref(), &current, self.jobs.insight.brief_notes(&current))
+                f.controls(ui, self.context.as_ref(), &current, self.jobs.insight.brief_notes(&current), key_known)
             {
                 f.reviewed = None;
                 f.pending = Some(current);

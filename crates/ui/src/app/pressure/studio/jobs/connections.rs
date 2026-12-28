@@ -13,6 +13,12 @@ pub(super) struct Connections {
     key: Option<bool>,
 }
 
+impl Connections {
+    pub(super) fn key_status(&self) -> Option<bool> {
+        self.key
+    }
+}
+
 fn row(code: &str, message: impl Into<String>) -> Value {
     json!({"code":code,"message":message.into()})
 }
