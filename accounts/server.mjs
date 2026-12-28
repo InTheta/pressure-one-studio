@@ -8,6 +8,7 @@ import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { mobile, googleCallback } from "./mobile.mjs";
 import { clientMetadata, sunoSessions } from "./suno.mjs";
+import { desktopStorage } from "./desktop.mjs";
 import { accounts } from "./auth.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
@@ -82,7 +83,8 @@ async function start() {
   if (!["8789", "8790", "8791"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
-  accountServer(handle, db.collection("mobileProjects"), origin, suno).listen(Number(port), "127.0.0.1");
+  const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
+  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
@@ -106,7 +108,7 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno) {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop) {
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -140,8 +142,16 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
       return mobile(req, res, handle, projects, origin, ip, createAvailable, suno).catch(() => res.writeHead(503).end("{}"));
     }
+    if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
+      try {
+        return await desktop(req, res, handle, ip);
+      } catch {
+        if (res.headersSent || res.destroyed) return res.destroy();
+        return res.writeHead(503).end('{"error":"offline"}');
+      }
+    }
     if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
-        req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+        "origin" in req.headers || "cookie" in req.headers || req.headers["content-type"]?.split(";")[0] !== "application/json") {
       return res.writeHead(400).end("{}");
     }
     try {
