@@ -81,11 +81,8 @@ fn save(root: &Path, bytes: &[u8], expected: &str, ext: &str) -> ResultOf<PathBu
     Ok(path)
 }
 
-pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
-    let url = format!("{base}/mixes");
-    let auth = format!("Bearer {token}");
-    let client = http();
-    let failed = |e: ureq::Error| match e {
+fn failed(e: ureq::Error) -> &'static str {
+    match e {
         ureq::Error::StatusCode(401) => "expired",
         ureq::Error::StatusCode(404) => "mix_missing",
         ureq::Error::StatusCode(413) => "mix_limit",
@@ -93,7 +90,65 @@ pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
         ureq::Error::StatusCode(422) => "digest",
         ureq::Error::StatusCode(400) => INVALID,
         _ => "mix_offline",
+    }
+}
+
+/// One source of a saved revision, checked against the length and digest the server sent.
+fn source(client: &ureq::Agent, url: &str, auth: &str) -> ResultOf<(Vec<u8>, &'static str)> {
+    let mut res = client.get(url).header("Authorization", auth).call().map_err(failed)?;
+    let header = |name: &str| res.headers().get(name).and_then(|h| h.to_str().ok());
+    let ext = match header("content-type") {
+        Some("audio/mpeg") => "mp3",
+        Some("audio/wav") => "wav",
+        Some("audio/flac") => "flac",
+        _ => return Err(INVALID),
     };
+    let expected = header("x-project-sha256").ok_or("digest")?.to_string();
+    let size = header("content-length").and_then(|h| h.parse::<usize>().ok()).ok_or("digest")?;
+    if res.status().as_u16() != 200 || size > BUDGET {
+        return Err("digest");
+    }
+    let bytes = res.body_mut().with_config().limit(BUDGET as u64).read_to_vec().map_err(failed)?;
+    if bytes.len() != size || !valid_audio(ext, &bytes) || digest(&bytes) != expected {
+        return Err("digest");
+    }
+    Ok((bytes, ext))
+}
+
+/// Every source of one saved revision in a new folder of its own, with the arrangement the editor
+/// rebuilds from them. An import that fails part way leaves nothing behind.
+fn arrange(client: &ureq::Agent, url: &str, auth: &str, root: &Path) -> ResultOf<V> {
+    let mut res = client.get(url).header("Authorization", auth).call().map_err(|e| match e {
+        ureq::Error::StatusCode(422) => "mix_unsupported",
+        e => failed(e),
+    })?;
+    let mut mix: V = res.body_mut().with_config().limit(256 * 1024).read_json().map_err(failed)?;
+    // Without this list nothing could tell the user what is left out.
+    if res.status().as_u16() != 200 || !mix["unsupported"].is_array() {
+        return Err("mix_offline");
+    }
+    let tracks = mix["tracks"].as_array_mut().filter(|t| (1..=8).contains(&t.len())).ok_or("mix_unsupported")?;
+    fs::create_dir_all(root).map_err(|_| "storage")?;
+    let folder = tempfile::Builder::new().prefix("Web mix-").tempdir_in(root).map_err(|_| "storage")?;
+    fs::create_dir(folder.path().join("Audio")).map_err(|_| "storage")?;
+    let mut total = 0;
+    for (index, track) in tracks.iter_mut().enumerate() {
+        let (bytes, ext) = source(client, &format!("{url}/{index}"), auth)?;
+        total += bytes.len();
+        if total > BUDGET {
+            return Err("mix_limit");
+        }
+        // Names from the web never become paths.
+        let file = format!("Audio/Track {}.{ext}", index + 1);
+        fs::write(folder.path().join(&file), bytes).map_err(|_| "storage")?;
+        track.as_object_mut().ok_or("mix_unsupported")?.insert("file".into(), json!(file));
+    }
+    Ok(json!({"state":"mix_arranged","folder":folder.keep(),"mix":mix}))
+}
+pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
+    let url = format!("{base}/mixes");
+    let auth = format!("Bearer {token}");
+    let client = http();
     match v["action"].as_str() {
         Some("mix_list") => {
             let mut res = client.get(url).header("Authorization", auth).call().map_err(failed)?;
@@ -136,34 +191,13 @@ pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
         Some("mix_download") => {
             let index = |key: &str| v[key].as_u64().filter(|n| *n < 8).ok_or(INVALID);
             let slot = index("slot")?;
-            let track = index("track")?;
             let revision = Uuid::parse_str(v["revision"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-            let mut res = client
-                .get(format!("{url}/{slot}/{revision}/{track}"))
-                .header("Authorization", auth)
-                .call()
-                .map_err(failed)?;
-            let ext = match res.headers().get("content-type").and_then(|h| h.to_str().ok()) {
-                Some("audio/mpeg") => "mp3",
-                Some("audio/wav") => "wav",
-                Some("audio/flac") => "flac",
-                _ => return Err(INVALID),
-            };
-            let expected =
-                res.headers().get("x-project-sha256").and_then(|h| h.to_str().ok()).ok_or("digest")?.to_string();
-            let size = res
-                .headers()
-                .get("content-length")
-                .and_then(|h| h.to_str().ok()?.parse::<usize>().ok())
-                .ok_or("digest")?;
-            if res.status().as_u16() != 200 || size > BUDGET {
-                return Err("digest");
+            let url = format!("{url}/{slot}/{revision}");
+            if v["arrange"] == true {
+                return arrange(&client, &url, &auth, root);
             }
-            let bytes = res.body_mut().with_config().limit(BUDGET as u64).read_to_vec().map_err(failed)?;
-            if bytes.len() != size {
-                return Err("digest");
-            }
-            Ok(json!({"state":"mix_downloaded","path":save(root,&bytes,&expected,ext)?}))
+            let (bytes, ext) = source(&client, &format!("{url}/{}", index("track")?), &auth)?;
+            Ok(json!({"state":"mix_downloaded","path":save(root,&bytes,&digest(&bytes),ext)?}))
         }
         _ => Err(INVALID),
     }

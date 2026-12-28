@@ -49,6 +49,12 @@ fn desktop_to_web_to_desktop_loopback() {
     let bytes = fs::read(path).unwrap();
     assert!(!bytes.windows(13).any(|w| w == b"private-title"));
     assert_eq!(digest(&bytes), hash);
+    let arranged = call(json!({"action":"mix_download","arrange":true,"revision":mix["revision"],"slot":mix["slot"]}));
+    let track = &arranged["mix"]["tracks"][0];
+    assert_eq!(arranged["mix"]["unsupported"], json!([]));
+    assert_eq!(track["clips"], json!([{"start":0,"offset":0,"length":track["seconds"]}]));
+    let copy = Path::new(arranged["folder"].as_str().unwrap()).join(track["file"].as_str().unwrap());
+    assert_eq!(digest(&fs::read(copy).unwrap()), hash);
     server.stdin.as_mut().unwrap().write_all(b"web load\n").unwrap();
     assert_eq!(reader.next().unwrap().unwrap(), hash);
     println!(
@@ -147,4 +153,70 @@ fn compressed_mix_caps_and_download_integrity() {
     let large = dir.path().join("oversize.mp3");
     fs::File::create(&large).unwrap().set_len(BUDGET as u64 + 1).unwrap();
     assert_eq!(audio(&large), Err("mix_limit"));
+}
+
+type Reply = (u16, &'static str, String, Vec<u8>);
+
+/// Serves `replies` (status, content type, digest, body) in order and returns the request paths.
+fn serve(replies: Vec<Reply>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    use std::io::{BufRead, BufReader};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut paths = Vec::new();
+        for (status, kind, hash, body) in replies {
+            let (mut stream, _) = listener.accept().unwrap();
+            let lines: Vec<String> =
+                BufReader::new(&stream).lines().map(Result::unwrap).take_while(|l| !l.is_empty()).collect();
+            paths.push(lines[0].split(' ').nth(1).unwrap().to_owned());
+            write!(stream, "HTTP/1.1 {status} Fixture\r\nConnection: close\r\nContent-Type: {kind}\r\n").unwrap();
+            write!(stream, "Content-Length: {}\r\nX-Project-Sha256: {hash}\r\n\r\n", body.len()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+        paths
+    });
+    (base, server)
+}
+
+#[test]
+fn an_arrangement_brings_every_verified_source_or_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let revision = Uuid::nil().to_string();
+    let request = json!({"action":"mix_download","arrange":true,"slot":3,"revision":revision});
+    let mix = json!({"name":"../Song","unsupported":["returns"],
+        "tracks":[{"name":"..\\Drums"},{"name":"Bass","file":"C:/x"}]});
+    let manifest = || (200, "application/json", String::new(), mix.to_string().into_bytes());
+    let audio = |n| (200, "audio/mpeg", digest(&silence(n)), silence(n));
+
+    let (base, server) = serve(vec![manifest(), audio(25), audio(30)]);
+    let first = run(&request, "fixture", &base, dir.path()).unwrap();
+    let url = format!("/mixes/3/{revision}");
+    assert_eq!(server.join().unwrap(), [url.clone(), format!("{url}/0"), format!("{url}/1")]);
+    assert_eq!(first["state"], "mix_arranged");
+    assert_eq!(first["mix"]["unsupported"], json!(["returns"]));
+    let folder = Path::new(first["folder"].as_str().unwrap());
+    assert_eq!(folder.parent().unwrap(), dir.path());
+    for (index, frames) in [(0, 25), (1, 30)] {
+        let file = first["mix"]["tracks"][index]["file"].as_str().unwrap();
+        assert_eq!(file, format!("Audio/Track {}.mp3", index + 1));
+        assert_eq!(fs::read(folder.join(file)).unwrap(), silence(frames));
+    }
+
+    // The same revision again goes beside the first copy, never over it.
+    let (base, server) = serve(vec![manifest(), audio(25), audio(30)]);
+    assert_ne!(run(&request, "fixture", &base, dir.path()).unwrap()["folder"], first["folder"]);
+    server.join().unwrap();
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+
+    let damaged = (200, "audio/mpeg", digest(b"other"), silence(30));
+    let changed = (404, "application/json", String::new(), Vec::new());
+    for (last, error) in [(damaged, "digest"), (changed, "mix_missing")] {
+        let (base, server) = serve(vec![manifest(), audio(25), last]);
+        assert_eq!(run(&request, "fixture", &base, dir.path()), Err(error));
+        server.join().unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+    let (base, server) = serve(vec![(422, "application/json", String::new(), Vec::new())]);
+    assert_eq!(run(&request, "fixture", &base, dir.path()), Err("mix_unsupported"));
+    server.join().unwrap();
 }

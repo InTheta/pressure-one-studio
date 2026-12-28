@@ -9,6 +9,7 @@ pub(super) struct Mixes {
     ready: Option<(String, u64, u64)>,
     rows: Option<Vec<Value>>,
     downloaded: Option<PathBuf>,
+    arranged: Option<arrange::Arranged>,
     open: bool,
 }
 
@@ -35,10 +36,21 @@ impl Mixes {
                 self.downloaded = reply["path"].as_str().map(PathBuf::from).filter(|p| p.is_absolute());
                 "Original audio saved. Drag the file into your project to use it."
             }
+            Some("mix_arranged") => {
+                self.arranged = arrange::write(reply);
+                if self.arranged.is_some() {
+                    "Project created in a new local folder. Review it below, then open it."
+                } else {
+                    "Could not rebuild this mix. Its original audio is in Music/Pressure/Cloud mixes."
+                }
+            }
             _ => match reply["error"].as_str() {
                 Some("mix_changed") => "Audio changed. Review the MP3 again.",
                 Some("mix_quota") => "All eight web mix slots are full. Manage them in the web studio.",
                 Some("mix_missing") => "Mix unavailable or changed. Refresh your mixes.",
+                Some("mix_unsupported") => {
+                    "This mix has content that can’t be brought into Arrange yet. Download its original tracks instead."
+                }
                 Some("mix_limit") => {
                     "Choose a shorter export or a lower MP3 bitrate. Limits are 10 MiB and 360 seconds."
                 }
@@ -52,15 +64,17 @@ impl Mixes {
 }
 
 impl Account {
-    pub(super) fn web_mixes(&mut self, ui: &mut egui::Ui) {
+    /// Returns a project to open once the user has seen what it leaves out and asks for it.
+    pub(super) fn web_mixes(&mut self, ui: &mut egui::Ui) -> Option<PathBuf> {
         let mixes = &mut self.cloud.mixes;
         if button(ui, if mixes.open { "Hide web mixes" } else { "Web mixes…" }).clicked() {
             mixes.open = !mixes.open;
             mixes.ready = None;
         }
         if !mixes.open {
-            return;
+            return None;
         }
+        let mut open = None;
         ui.label("Use File → Export to make an MP3. We suggest 192 kbps. Up to 10 MiB and 360 seconds including encoder padding.");
         let mut request = None;
         if let Some((hash, seconds, bytes)) = &mixes.ready {
@@ -105,11 +119,19 @@ impl Account {
                 ui.label(if rows.is_empty() {
                     "No web mixes yet."
                 } else {
-                    "Download original tracks without web edits or effects."
+                    "Bring a mix into Arrange as a new project with its clips, levels, mutes and solos, but no effects. Download original gives one track without web edits."
                 });
                 for row in rows {
                     let (Some(name), Some(tracks)) = (row["name"].as_str(), row["tracks"].as_array()) else { continue };
                     ui.label(name);
+                    let label = format!("Bring {name} into Arrange");
+                    if crate::kit::controls::button_named(ui, "Bring mix into Arrange", &label).clicked() {
+                        mixes.arranged = None;
+                        request = Some((
+                            json!({"action":"mix_download","arrange":true,"slot":row["slot"],"revision":row["revision"]}),
+                            "Downloading the mix into a new project…",
+                        ));
+                    }
                     for (index, track) in tracks.iter().enumerate() {
                         let Some(title) = track["name"].as_str() else { continue };
                         let label = format!("Download {title} from {name}, track {}", index + 1);
@@ -121,6 +143,15 @@ impl Account {
                             ));
                         }
                     }
+                }
+            }
+            if let Some(arranged) = &mixes.arranged {
+                ui.label(arranged.path.display().to_string());
+                for note in &arranged.notes {
+                    ui.label(*note);
+                }
+                if button(ui, "Open mix in new tab").clicked() {
+                    open = mixes.arranged.take().map(|a| a.path);
                 }
             }
             if let Some(path) = &mixes.downloaded {
@@ -136,6 +167,7 @@ impl Account {
             self.send(request, message);
         }
         ui.separator();
+        open
     }
 }
 
@@ -154,7 +186,7 @@ mod tests {
         let mut h = Harness::builder().allow_missing_glyphs().with_size((360., 640.)).build_ui_state(
             |ui, account: &mut Account| {
                 let _frame = crate::kit::native_css::frame_with_motion(ui, false);
-                account.web_mixes(ui);
+                let _ = account.web_mixes(ui);
             },
             account,
         );
@@ -177,5 +209,38 @@ mod tests {
         h.state_mut().apply(preview);
         h.state_mut().apply(json!({"error":"changed_account"}));
         assert!(h.state().cloud.mixes.ready.is_none() && h.state().cloud.mixes.rows.is_none());
+    }
+
+    #[test]
+    fn a_web_mix_is_brought_in_on_request_and_opened_only_after_its_notes() {
+        let path = std::env::temp_dir().join("Web mix - Song.suhina");
+        for width in [360., 960.] {
+            let mut app = App::new();
+            app.account.open = true;
+            app.account.apply(json!({"state":"signed_in","email":"test@example.invalid"}));
+            app.account.cloud.mixes.open = true;
+            app.account.apply(json!({"state":"mix_list","mixes":[
+                {"name":"Song","slot":0,"revision":"fixture","tracks":[{"name":"Drums"}]}]}));
+            // A reply that names no usable folder opens nothing.
+            app.account.apply(json!({"state":"mix_arranged","folder":"relative","mix":{}}));
+            assert!(app.account.cloud.mixes.arranged.is_none());
+            app.account.cloud.mixes.arranged =
+                Some(arrange::Arranged { path: path.clone(), notes: vec!["Not included: master effects."] });
+            let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 900.)).build_ui_state(
+                |ui, app: &mut App| {
+                    let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+                    app.draw_account(ui.ctx());
+                },
+                app,
+            );
+            crate::kit::theme::install(&h.ctx);
+            h.run();
+            h.get_by_label("Bring Song into Arrange");
+            h.get_by_label("Not included: master effects.");
+            assert!(h.state().open_request.is_none() && h.state().account.pending.is_none());
+            h.get_by_label("Open mix in new tab").click();
+            h.run();
+            assert!(matches!(&h.state().open_request, Some((file, OpenAs::NewTab)) if file == &path));
+        }
     }
 }

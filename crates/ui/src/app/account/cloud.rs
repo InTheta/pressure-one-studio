@@ -3,6 +3,7 @@
 
 //! Cloud copies are separate from Save. Only the worker handles credentials and files.
 use super::*;
+mod arrange;
 mod mixes;
 
 #[derive(Default)]
@@ -112,7 +113,9 @@ impl Account {
             }
             ui.separator();
         }
-        self.web_mixes(ui);
+        if let Some(path) = self.web_mixes(ui) {
+            return Some(path);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.strong("Cloud copies");
             if button(ui, "Refresh").clicked() {
