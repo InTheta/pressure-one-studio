@@ -40,4 +40,3 @@
   .return label{grid-template-columns:54px minmax(0,1fr) 32px;gap:4px;font-size:11px;min-height:calc(var(--toggle) + 3px)}
   #desk .return input[type=number]{height:var(--toggle);margin:0}
 }
-
