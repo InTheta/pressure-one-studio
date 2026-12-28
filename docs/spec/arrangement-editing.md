@@ -72,12 +72,12 @@ seconds. On Windows, dragging onto Break Lab also starts the transfer without a 
 
 ## Elapsed time
 
-When the arrangement has more than 180 points of height and a tempo map, a clock ruler
+When there is space for the fixed rows and the arrangement has a tempo map, a clock ruler
 below the tracks shares the bar ruler's horizontal scroll and zoom. Its ticks follow the tempo
 map, including ramps. The readout follows playback or the start position, and follows the
 pointer over the ticks. Hours appear after an hour, and the detailed readout includes
 milliseconds. The project length appears alongside the position when there is room.
-Hover for both values. The clock ruler never seeks or changes the selection.
+Hover for both values. The clock ruler never seeks or changes the selection. It hides when the editor is pulled up to a single lane.
 
 ## One drag at a time
 
@@ -396,10 +396,10 @@ A drag with Shift, in a lane or on the ruler, goes on from the time selection th
 not on whole clips. It is made by:
 
 - a drag from an empty spot of a lane (the rectangle's tracks and beats);
-- double-click the ruler or right-click and choose **Show all clips** to fit the song horizontally.
+- double-click the ruler while stopped to fit the song and restore the start marker. Right-click and choose **Show all clips** to fit without seeking during playback.
   **Zoom to selection** frames the time selection or the selected clips. **Previous zoom**
   steps back through the last 32 horizontal zooms, grouping wheel movements into gestures.
-  During playback a single click waits for the double-click interval before seeking.
+  The first click sends the seek immediately. Both clicks must be on the ruler (including signature handles) or both on the loop brace for a double-click.
 - a sideways drag on the ruler selects that time over every track. A vertical drag instead zooms
   around the beat at the press, down to zoom in and up to zoom out. The first direction holds
   until release, so zooming leaves the selection and play start alone;
