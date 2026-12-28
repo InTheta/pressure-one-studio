@@ -187,7 +187,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Audio,
         "Output",
         "Audio device",
-        "The sound card Suhina plays through and records from, and how it is set up",
+        "Choose the sound card for recording and adjust playback to reduce crackles",
         &[
             "audio_host",
             "audio_device",
