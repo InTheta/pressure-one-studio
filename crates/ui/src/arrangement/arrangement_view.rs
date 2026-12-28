@@ -647,6 +647,7 @@ fn show_lanes(
     // What a surface's Transport zoom needs: the view's real width and the width that shows the
     // project whole, neither of which the scroll and the last zoom can stand in for.
     state.viewport_width = time.width();
+    state.lanes_room = Some(Rect::from_x_y_ranges(time.x_range(), lanes_area.y_range()));
     let whole = (timeline.end + TAIL_BARS * bar_beats).max(1.0);
     state.fit_beat_width = (time.width() / whole as f32).max(0.001);
     state.return_tracks =

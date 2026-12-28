@@ -12,6 +12,7 @@ mod beats;
 mod bridge;
 mod calibration;
 pub(super) mod composer;
+mod float;
 pub(crate) mod focus;
 mod guide;
 mod latency;
@@ -130,6 +131,7 @@ pub(in crate::app) struct Workspace {
     /// The F10 panel shows the prompt instead of the mix review.
     pub(super) beside: bool,
     grab_keys: bool,
+    float: float::Float,
     /// The control in the panel beside the project that has the keys.
     pub(super) beside_keys: Option<egui::Id>,
     /// The workspace switch is drawn as icons (Settings › Appearance › View switch).
@@ -434,6 +436,9 @@ impl crate::app::App {
         self.engineer.navigation(ui, project, timing);
         self.setup_guide(ui);
         self.show_beat_grid(ui);
+        if self.engineer.workspace.take_float_click() {
+            self.toggle_float_prompt(ui.ctx());
+        }
         if std::mem::take(&mut self.engineer.workspace.open_create) {
             self.open_studio_create(ui.ctx(), None);
         }
@@ -616,6 +621,7 @@ impl Engineer {
                             }
                         }
                         if self.workspace.view == View::Arrangement {
+                            self.workspace.float_launcher(ui);
                             let grid = choice_word(ui, "Beat grid", "Beat grid", self.workspace.beats.open)
                                 .on_hover_text("Review attacks before splitting stems");
                             show_focus(ui, &grid);
@@ -659,21 +665,27 @@ impl Engineer {
             return;
         }
         self.thread_bar(ui);
+        let name = self.prompt_card(ui, s, id, false);
+        self.status_row(ui, true);
+        self.workspace.scope_note(ui, name);
+        self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+    }
+    /// The request and what sends it, wherever it is drawn. The provider it goes to.
+    fn prompt_card(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, compact: bool) -> &'static str {
         self.poll_status(ui);
         let provider = self.provider;
         let mut agent = composer::Agent {
             provider: &mut self.provider,
             locked: self.waiting.is_some(),
             status: self.status.as_ref(),
+            compact,
         };
         self.workspace.control(ui, s, id, &mut agent);
         let name = agent.name();
         if self.provider != provider {
             self.consent = false;
         }
-        self.status_row(ui, true);
-        self.workspace.scope_note(ui, name);
-        self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+        name
     }
     pub(super) fn full_page(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>) -> bool {
         if self.workspace.owner != id {

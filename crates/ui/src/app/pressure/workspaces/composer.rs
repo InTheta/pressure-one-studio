@@ -25,6 +25,8 @@ pub(super) struct Agent<'a> {
     pub provider: &'a mut usize,
     pub locked: bool,
     pub status: Option<&'a Value>,
+    /// Over the timeline: one row for an empty request, and no suggestions.
+    pub compact: bool,
 }
 
 impl Agent<'_> {
@@ -443,7 +445,10 @@ impl Workspace {
     }
 
     pub(super) fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, agent: &mut Agent) {
-        self.suggestions(ui, s);
+        if !agent.compact {
+            self.suggestions(ui, s);
+        }
+        let rows = if agent.compact { 1 } else { 2 };
         let request_id = ui.scope_id().with("live-request");
         let focused = ui.memory(|m| m.has_focus(request_id));
         // Taken before the text area draws, so the shortcut never types a line break.
@@ -464,7 +469,7 @@ impl Workspace {
                 egui::TextEdit::multiline(&mut self.goal)
                     .id(request_id)
                     .desired_width(ui.available_width())
-                    .desired_rows(2)
+                    .desired_rows(rows)
                     .char_limit(REQUEST_LIMIT)
                     .hint_text("Lower Bass by 1 dB and leave other tracks unchanged"),
             );

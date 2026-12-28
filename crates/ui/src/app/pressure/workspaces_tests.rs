@@ -96,12 +96,12 @@ fn worker() -> Value {
 }
 
 fn options(ui: &mut Ui, w: &mut Workspace, provider: &mut usize, status: &Value) {
-    w.task_options(ui, &mut composer::Agent { provider, locked: false, status: Some(status) });
+    w.task_options(ui, &mut composer::Agent { provider, locked: false, status: Some(status), compact: false });
 }
 
 fn compose(ui: &mut Ui, w: &mut Workspace, s: &mut Session, provider: &mut usize) {
     let status = worker();
-    w.control(ui, s, Some(1), &mut composer::Agent { provider, locked: false, status: Some(&status) });
+    w.control(ui, s, Some(1), &mut composer::Agent { provider, locked: false, status: Some(&status), compact: false });
 }
 
 #[test]

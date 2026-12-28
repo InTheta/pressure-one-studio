@@ -156,6 +156,9 @@ pub struct ArrangementViewState {
     /// The timeline's width in points as it was drawn, for a surface zoom that has no pointer.
     /// Zero until the first frame.
     pub(super) viewport_width: f32,
+    /// The track lanes' part of the timeline, set as the view is drawn: no header, ruler, return
+    /// or Main row is in it.
+    pub lanes_room: Option<Rect>,
     /// The beat width that shows the project whole, as the wheel's zoom allows: a long project
     /// may be drawn below one point a beat.
     pub(super) fit_beat_width: f32,
@@ -413,6 +416,7 @@ impl Default for ArrangementViewState {
             scroll: Vec2::ZERO,
             zoom_reach: 0.0,
             viewport_width: 0.0,
+            lanes_room: None,
             fit_beat_width: 0.0,
             return_tracks: HashSet::new(),
             beat_width: DEFAULT_BEAT_WIDTH,

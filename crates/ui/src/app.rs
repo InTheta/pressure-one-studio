@@ -4162,6 +4162,7 @@ impl App {
     /// Draws the window into `ui` and runs what the user asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
         let frame_start = self.engineer.studio_enabled.then(std::time::Instant::now);
+        self.float_prompt_keys(ui.ctx());
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F10)) {
             self.engineer.show_arrangement();
             pressure::toggle(ui.ctx());
@@ -5349,6 +5350,7 @@ impl App {
             // A device's expanded panel, over the views (and the large sample map); not while a
             // dialog is open, which it would cover.
             let escape_blocked = self.escape_modal_open(ui.ctx());
+            let expanded = self.expanded_panel.is_some();
             if let Some((track, device)) = self.expanded_panel.take()
                 && !self.settings_open
                 && !self.dialog_holds_actions()
@@ -5391,7 +5393,12 @@ impl App {
                 })
                 .unwrap_or_default();
             drop_overlay(ui, view_area);
+            // Never over a dialog or a device's own panel, nor over where something carried can land.
+            let carrying =
+                system.is_some() || self.browser.drag.is_some() || self.carry.is_some() || self.device_carry.is_some();
+            self.float_prompt(ui.ctx(), carrying || expanded || escape_blocked);
         }
+
         self.browser_drag(ui, over_editor);
         self.tag_drag(ui);
         self.device_drag(ui);
