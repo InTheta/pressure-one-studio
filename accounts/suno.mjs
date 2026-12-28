@@ -5,8 +5,11 @@ import { createHash, randomBytes } from "node:crypto";
 
 const issuer = "https://studio-api-prod.suno.com/api/v2/external/oauth";
 const resource = "https://api.suno.com/mcp";
-const scope = "library:read";
-const apiScope = "api:v0 library:read";
+const apiScope = "api:v0 library:read profile:read";
+const allowedGrants = new Set([
+  "api:v0 library:read profile:read",
+  "api:v0 library:read profile:read visuals",
+]);
 const hash = value => createHash("sha256").update(value).digest("base64url");
 const nonce = () => randomBytes(32).toString("base64url");
 
@@ -119,9 +122,9 @@ export function sunoSessions(origin, request = fetch) {
       records.delete(id);
       return { connected: false, revoked: !current?.token || await revoke(current.token) };
     }
-    if (action === "sunoStart" && !current?.token && records.size < 4096) {
+    if (action === "sunoStart" && apiAccess === true && !current?.token && records.size < 4096) {
       const verifier = nonce();
-      const pending = { owner, verifier, scope: apiAccess === true ? apiScope : scope, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
+      const pending = { owner, verifier, scope: apiScope, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
       records.set(id, pending);
       const params = new URLSearchParams({ client_id: client.client_id, response_type: "code",
         redirect_uri: client.redirect_uris[0], resource, scope: pending.scope, state: pending.state,
@@ -137,9 +140,11 @@ export function sunoSessions(origin, request = fetch) {
           redirect_uri: client.redirect_uris[0], code, code_verifier: verifier, resource });
         const data = await boundedJson(await request(issuer + "/token/", { method: "POST", body,
           redirect: "error", signal: AbortSignal.timeout(5000) }), 32768);
+        const granted = data.scope === undefined ? undefined :
+          typeof data.scope === "string" ? [...new Set(data.scope.trim().split(/ +/).filter(Boolean))].sort().join(" ") : null;
         if (typeof data.access_token !== "string" || !/^\S{1,16384}$/.test(data.access_token) ||
-            data.token_type?.toLowerCase() !== "bearer" || (data.scope !== undefined &&
-              (typeof data.scope !== "string" || data.scope.trim().split(/ +/).sort().join(" ") !== current.scope)) ||
+            data.token_type?.toLowerCase() !== "bearer" ||
+            (granted !== undefined && !allowedGrants.has(granted)) ||
             !Number.isFinite(data.expires_in) || data.expires_in <= 0 || records.get(id) !== current ||
             current.until <= Date.now()) throw Error();
         records.set(id, { owner, token: data.access_token,
