@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { test } from "node:test";
+import { assertSameMix } from "./audio-assert.mjs";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { createServer } from "node:http";
@@ -26,12 +27,12 @@ const delay = { type: "delay", gain: .5, mute: false, params: { time: .25, feedb
 
 test("old mixes keep their exact shape and new ones keep returns, sends and tempo", () => {
   const old = { name: "Old", tracks: [track] };
-  assert.deepEqual(validate(old), old);
+  assertSameMix(validate(old), old);
   const mix = { name: "New", tempo: 92.5, returns: [reverb, delay],
     tracks: [{ ...track, sends: [.25, 1] }, track] };
-  assert.deepEqual(validate(mix), mix);
-  assert.deepEqual(validate(validate(mix, true)), mix);
-  assert.deepEqual(validate({ ...mix, returns: [{ ...reverb, params: { predelay: .02, decay: 1.8 } }, delay] }), mix);
+  assertSameMix(validate(mix), mix);
+  assertSameMix(validate(validate(mix, true)), mix);
+  assertSameMix(validate({ ...mix, returns: [{ ...reverb, params: { predelay: .02, decay: 1.8 } }, delay] }), mix);
 });
 
 test("returns, sends and tempo outside their limits are refused", () => {
@@ -126,7 +127,7 @@ test("save, list, reopen and cloud render keep returns, and an older client's sa
   assert.ok(revision);
   assert.deepEqual((await post({ action: "list" })).data, [{ name: "Mix", slot: 0, revision, tempo: 92.5 }]);
   const { slot, revision: _, _id, owner, ...loaded } = (await post({ action: "load", slot: 0 })).data;
-  assert.deepEqual(loaded, mix);
+  assertSameMix(loaded, mix);
   assert.equal((await post({ action: "render", slot: 0, revision })).status, 200);
   assert.deepEqual(rendered[0][0].sends, [.25, 1]);
   assert.deepEqual(rendered[3], [reverb, delay]);
@@ -155,9 +156,9 @@ test("the worker's request is unchanged without returns and holds only checked f
   t.after(async () => { server.close(); await rm(dir, { recursive: true, force: true }); });
   const run = nativeRenderer(socketIn(dir));
   await run([track]);
-  assert.deepEqual(bodies[0], { format: "wav", tracks: [{ audio, gain: 1, mute: false, solo: false }] });
+  assertSameMix(bodies[0], { format: "wav", tracks: [{ audio, gain: 1, mute: false, solo: false }] });
   await run([{ ...track, sends: [.5] }], undefined, "wav", [delay]);
-  assert.deepEqual(bodies[1], { format: "wav", returns: [delay],
+  assertSameMix(bodies[1], { format: "wav", returns: [delay],
     tracks: [{ audio, gain: 1, mute: false, solo: false, sends: [.5] }] });
   await assert.rejects(run([{ ...track, sends: [.5] }]), /sends/);
   await assert.rejects(run([track], undefined, "wav", [{ ...delay, path: "x" }]), /return/);
