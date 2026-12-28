@@ -61,7 +61,7 @@ If the browser interrupts audio, the mixer pauses at the current position. Tap P
 
 Mute takes priority. Export WAV renders stereo 48 kHz 16-bit PCM in the browser at no extra charge. Keep summed levels below clipping. Export requires an active session before rendering and again before download. The downloaded WAV is outside app control.
 
-Save before leaving. Page exit, sign-out, session expiry or a detected disconnect clears the in-memory mix and stops playback. A hidden tab pauses and hides the workspace until revalidation. The browser offline event locks immediately. A five-second session check detects remote revocation or network failures, subject to browser scheduling and an eight-second request timeout. This cannot guarantee instantaneous detection of a silent network failure. No offline editing or recovery, persistent project storage in the browser, or service-worker cache. A failed logout may leave the HTTP-only session cookie valid. Reconnect and sign out again.
+Save before leaving. Closing or reloading this tab can lose unsaved edits. Sign-out, confirmed session expiry or a change of account clears the in-memory mix. A hidden tab or network interruption pauses playback and hides the workspace. Keep the tab open so your mix can return once the server confirms the same account. A five-second session check detects remote revocation or network failures, subject to browser scheduling and an eight-second request timeout. This cannot guarantee instantaneous detection of a silent network failure. The browser does not support offline edits or keep a persistent copy of the project. A failed logout may leave the HTTP-only session cookie valid. Reconnect and sign out again.
 
 ## Create
 
