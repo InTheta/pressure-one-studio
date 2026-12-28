@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
@@ -17,11 +17,11 @@
 
 ### Watch the original session
 
-[![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
+[![Sunshine Motel in Pressure Studio. Codex finds Suno stems, splits clips, draws a vocal fade and compares the mix and master. Download the full MP4 with sound.](assets/pressure-one/session.gif)](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)
 
 > Find *Sunshine Motel* in Suno. Load the 12 stems. Cut the drums for two bars, repeat half a beat of the vocal four times and fade the repeats. Bring the kick back on bar nine. Master it and let me compare at the same loudness.
 
-**[Sunshine Motel · 1080p MP4 · 15 MB](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)** — At **0:30** watch the cuts land. At **0:49** hear the break. At **1:15** compare the mix and master.
+**[Sunshine Motel · 1080p MP4 · 15 MB](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4)** — At **0:30** watch the cuts land. At **0:49** hear the break. At **1:15** compare the mix and master.
 
 The video records the first Windows beta, then named **Pressure Studio**. The opening prompt summarises the session. The command feed and volume graph are overlays built from the actual MCP calls.
 
@@ -36,11 +36,11 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 ## Try it in two minutes
 
-1. [Download the portable beta](https://github.com/InTheta/suhina-daw/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
+1. [Download the portable beta](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip), extract the whole ZIP and run **Pressure.exe**. Keep the companion programs beside it.
 2. In the beta 2 ZIP, choose **2 min demo**. In the current source build, use **Help → Open Night Signal demo**. This opens six offline stems in a new tab. No account or upload is needed.
 3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
 
-This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/suhina-daw/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/suhina-daw/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
+This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
 ## Pressure One and Ableton Live 12 Standard
 
@@ -144,7 +144,7 @@ You can also load compatible Ozone or FabFilter plug-ins beside the built-in eff
 
 ### What you can try in the source build
 
-The [development build](https://github.com/InTheta/suhina-daw/tree/pressure) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
+The [development build](https://github.com/InTheta/pressure-one-studio/tree/pressure) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
 - **Focus in Pressure One.** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Review what can change before you approve. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
 - **[Pressure One Mobile](https://mobile.pressureone.app/) (live beta).** Use an email code to get started. Google sign-in is limited to test accounts. [Mobile guide](accounts/MOBILE.md). Sign-in and a live connection are required for mobile playback, mixing, saving and WAV export. Use the project browser and agent panel alongside Arrange on wide screens. On phones, rotate to landscape to edit clips. Build a 16-step sampler pattern and render it to a new track. Try a level balance, undo it or save a separate cloud copy. Import up to eight files, including downloaded Suno MP3s and licensed Splice WAVs. The mixer supports 16-bit and 24-bit PCM WAV and MPEG-1 Layer III at 44.1 or 48 kHz, with 10 MiB and six minutes of combined audio per mix. In the cloud editor, split, trim, move and audition clips in Arrange. Preview and undo local or OpenRouter edits in Create. The optional Suno connection brings song details into drafts. Audio editing still requires an authorized file. Native desktop sessions, plug-ins and automation stay on desktop.
@@ -265,7 +265,7 @@ The master was **6.33 dB louder**. Pressure turned it down for playback and comp
 
 ## Build the fork
 
-For the source-build features above, use the **feature/pressure-roadmap** branch until [PR #32](https://github.com/InTheta/suhina-daw/pull/32) merges into **pressure**. Install the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
+Build from the [pressure branch](https://github.com/InTheta/pressure-one-studio/tree/pressure) for the latest merged features. Install the [platform dependencies](#building) listed below. The Windows companion setup is in the [runtime guide](pressure-runtime/README.md).
 
 ```sh
 cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner

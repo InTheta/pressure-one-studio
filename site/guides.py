@@ -39,9 +39,9 @@ def render(item, related, base):
     if slug == "cloud":
         action = '<a href="https://mobile.pressureone.app/">Open the cloud editor</a>'
     elif slug == "agentic-music-production":
-        action = '<a href="https://github.com/InTheta/suhina-daw#connect-an-agent">Connect an agent</a>'
+        action = '<a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Connect an agent</a>'
     elif slug == "stem-splitter":
-        action = '<a href="https://github.com/InTheta/suhina-daw/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
+        action = '<a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,7 +65,7 @@ def render(item, related, base):
 <div class="recipe">{sections}</div></article>
 <aside><h2>Keep exploring</h2><div class="guide-links">{''.join(map(link, related))}</div></aside>
 </main><footer class="wrap"><a href="/">Pressure One</a><a href="/#compare">Compare features</a>
-<a href="https://github.com/InTheta/suhina-daw/tree/pressure">Source code</a></footer></body></html>
+<a href="https://github.com/InTheta/pressure-one-studio/tree/pressure">Source code</a></footer></body></html>
 """
 
 
