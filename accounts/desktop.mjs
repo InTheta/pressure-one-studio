@@ -35,6 +35,30 @@ async function* verified(source, project) {
   yield last;
 }
 
+// What a desktop arrangement needs from a saved revision, without its audio. Anything the desktop
+// does not rebuild is named, including fields a later web editor adds that this service cannot read.
+const known = (value, keys) => Object.keys(value).every(key => keys.includes(key));
+function arrangement(row) {
+  const { name, tracks } = validate(row);
+  const { chain = [], sidechain, ...devices } = row.master ?? {};
+  const complete = known(row, ["_id", "owner", "slot", "revision", "mcpLineage", "name", "tempo", "tracks", "master", "returns"]) &&
+    row.tracks.every(track => known(track, ["name", "gain", "mute", "solo", "audio", "clips", "sends"]) &&
+      (track.clips ?? []).every(clip => known(clip, ["start", "offset", "length"])));
+  return {
+    name, ...(row.tempo >= 20 && row.tempo <= 400 ? { tempo: row.tempo } : {}),
+    unsupported: [
+      ...(chain.length || Object.keys(devices).length ? ["master"] : []),
+      ...(sidechain ? ["sidechain"] : []),
+      ...(row.returns?.length ? ["returns"] : []),
+      ...(complete ? [] : ["other"]),
+    ],
+    tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
+      const { frames, rate } = inspectAudio(Buffer.from(audio, "base64"));
+      const seconds = frames / rate;
+      return { name, gain, mute, solo, seconds, clips: clips ?? [{ start: 0, offset: 0, length: seconds }] };
+    }),
+  };
+}
 // Use the web editor's collection, validator and unique slot keys. Never overwrite
 // a mix, including when a web save wins a race for the same slot.
 async function mixes(req, res, projects, owner, authorized) {
@@ -82,11 +106,16 @@ async function mixes(req, res, projects, owner, authorized) {
       { projection: { _id: 0, name: 1, slot: 1, revision: 1, "tracks.name": 1 } }).sort({ slot: 1 }).toArray();
     return res.end(JSON.stringify({ mixes: rows }));
   }
-  const match = req.url.match(/^\/v1\/desktop\/mixes\/([0-7])\/([a-f0-9-]{36})\/([0-7])$/);
+  const match = req.url.match(/^\/v1\/desktop\/mixes\/([0-7])\/([a-f0-9-]{36})(?:\/([0-7]))?$/);
   if (!match) return fail(res, 404, "missing");
   const [, slot, revision, index] = match;
   const row = await projects.findOne({ _id: id(slot), owner, revision });
-  if (!row || !row.tracks[index]) return fail(res, 404, "missing");
+  if (!row || (index && !row.tracks[index])) return fail(res, 404, "missing");
+  if (!index) {
+    let mix;
+    try { mix = arrangement(row); } catch { return fail(res, 422, "unsupported"); }
+    return res.end(JSON.stringify(mix));
+  }
   const bytes = Buffer.from(validate(row).tracks[index].audio, "base64");
   res.writeHead(200, { "content-type": inspectAudio(bytes).mp3 ? "audio/mpeg" : bytes[0] === 102 ? "audio/flac" : "audio/wav",
     "content-length": bytes.length, "x-project-sha256": hash(bytes), "content-disposition": "attachment" });
