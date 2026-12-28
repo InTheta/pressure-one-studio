@@ -234,7 +234,7 @@ export function mount(root, options) {
       if (["clip","pattern"].includes(kind) && !arrangement.selection()?.clip) throw Error("Select a clip in Arrange first.");
       const original = stamp(kind);
       if (remote) {
-        const model = el("writer").value.trim(), key = el("key").value.trim();
+        const model = el("writer").value.trim(), key = options.routerKey() || el("key").value.trim();
         el("key").value = "";
         el("key").dispatchEvent(new Event("input"));
         if (!model || !key) root.querySelector(".writer").open = true;

@@ -60,7 +60,8 @@ export function writingModels(rows) {
   return result.sort((a,b) => a.output-b.output || a.input-b.input || a.id.localeCompare(b.id));
 }
 
-export function mount(root, { run, check, say, arrangement }) {
+export function mount(root, options) {
+  const {run,check,say,arrangement,owner} = options;
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
     <div class="composer"><div class="prompt-pane">
@@ -79,6 +80,9 @@ export function mount(root, { run, check, say, arrangement }) {
     <button data-id="part" hidden>Draft part for selected clip</button>
     <p data-id="agent-state" role="status"></p>
     <details class="writer"><summary>Writing model · OpenRouter</summary>
+    <button data-id="router">Connect OpenRouter</button>
+    <a data-id="router-link" hidden target="_blank" rel="noopener noreferrer">Continue to OpenRouter ↗</a>
+    <p data-id="router-note">Choose a spending limit on OpenRouter. Access stays in this tab until disconnect or sign-out. Revoke the key on OpenRouter to invalidate it.</p>
     <button data-id="prices">Compare writing costs</button>
     <label hidden data-id="rates">USD per million input / output tokens · lowest output cost first
       <select data-id="catalog"></select>
@@ -86,7 +90,7 @@ export function mount(root, { run, check, say, arrangement }) {
     <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
     <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
     </details>
-    <p>Fill sends your brief and attached text to OpenRouter. Charges may apply. Your key clears after use.</p>
+    <p>Fill sends your brief and attached text to OpenRouter. Charges may apply. Manually entered keys clear after one request.</p>
     <button data-id="fill" class="primary">✦ Fill draft</button>
     <output role="status" data-id="status"></output></div>
     <div class="review-pane"><div class="row"><h3>Draft</h3><button data-id="undo" hidden>Undo fill</button></div>
@@ -230,17 +234,70 @@ export function mount(root, { run, check, say, arrangement }) {
     el("writer").oninput = () => { catalog.value = ""; };
     el("rates").hidden = false;
   });
+  let routerKey = "", pending, routerVersion = 0;
+  const router = new BroadcastChannel("pressure-router");
+  const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  const nonce = () => encode(crypto.getRandomValues(new Uint8Array(32)));
+  options.routerKey = () => routerKey;
   const agentState = () => {
     const ready = el("writer").value.trim() && el("key").value.trim();
     el("agent-state").textContent = "Local edits ready · OpenRouter " +
-      (ready ? "key entered for one request" : "needs a model and key");
+      (routerKey ? (el("writer").value.trim() ? "connected" : "connected · choose a model") :
+       ready ? "key entered for one request" : "needs a model and key");
+    el("key").disabled = !!routerKey;
+    el("router").textContent = routerKey ? "Disconnect OpenRouter" : pending ? "Cancel connection" : "Connect OpenRouter";
+  };
+  function forget() {
+    routerVersion++;
+    pending = undefined;
+    routerKey = "";
+    el("router-link").hidden = true;
+    el("router-link").removeAttribute("href");
+  }
+  el("router").onclick = async () => {
+    if (pending || routerKey) { forget(); agentState(); return; }
+    const version = ++routerVersion;
+    const state = nonce(), verifier = nonce();
+    const challenge = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier));
+    if (version !== routerVersion) return;
+    pending = {state,verifier,until:Date.now()+600000};
+    el("router-link").href = "https://openrouter.ai/auth?" + new URLSearchParams({
+      callback_url:location.origin+"/api/auth/callback/openrouter", state, code_challenge:encode(new Uint8Array(challenge)),
+      code_challenge_method:"S256",key_label:"Pressure One Studio",
+    });
+    el("router-link").hidden = false;
+    agentState();
+  };
+  router.onmessage = async ({data}) => {
+    if (!pending || !owner || data?.owner !== owner || data.state !== pending.state ||
+        typeof data.code !== "string" || !data.code || data.code.length > 2048) return;
+    const {verifier,until} = pending;
+    forget();
+    const version = routerVersion;
+    try {
+      if (Date.now() >= until) throw Error();
+      const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
+        method:"POST", credentials:"omit", redirect:"error", cache:"no-store", referrerPolicy:"no-referrer",
+        signal:AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({code:data.code,code_verifier:verifier,code_challenge_method:"S256"}),
+      });
+      if (!res.ok) throw Error();
+      const {key} = await res.json();
+      if (version !== routerVersion) return;
+      if (typeof key !== "string" || !/^\S{1,4096}$/.test(key)) throw Error();
+      el("key").value = "";
+      routerKey = key;
+    } catch {
+      if (version === routerVersion) el("status").textContent = "Could not connect OpenRouter. Try again.";
+    }
+    if (version === routerVersion) agentState();
   };
   for (const id of ["writer","key","catalog"]) el(id).addEventListener("input", agentState);
   el("catalog").addEventListener("change", () => queueMicrotask(agentState));
   agentState();
   el("fill").onclick = () => run(async epoch => {
     el("status").textContent = "";
-    const model = el("writer").value.trim(), key = el("key").value.trim();
+    const model = el("writer").value.trim(), key = routerKey || el("key").value.trim();
     const brief = el("brief").value.trim(), context = [el("context").value, el("mix").value].filter(Boolean).join("\n");
     if (!model || !key) root.querySelector(".writer").open = true;
     if (!brief || !model || !key) throw Error("Enter a brief, writing model and API key.");
@@ -279,5 +336,5 @@ export function mount(root, { run, check, say, arrangement }) {
     link.click(); setTimeout(() => URL.revokeObjectURL(link.href),1000);
     say("Draft prepared. Open the file in Pressure One to continue.");
   });
-  return () => { controller.abort(); cache.clear(); previous.clear(); root.replaceChildren(); };
+  return () => { controller.abort(); router.close(); routerVersion++; pending = undefined; routerKey = ""; cache.clear(); previous.clear(); root.replaceChildren(); };
 }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { spliceSessions } from "./splice.mjs";
 import { nativeRenderer } from "./render.mjs";
 import { mobile, googleCallback } from "./mobile.mjs";
 import { clientMetadata, sunoSessions } from "./suno.mjs";
@@ -81,7 +82,7 @@ async function start() {
   });
   // Dedicated loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
-  if (!["8789", "8790", "8791"].includes(port)) throw Error("Invalid account port");
+  if (!["8789", "8790", "8791", "8792"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
   const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
@@ -91,10 +92,11 @@ async function start() {
       _id: owner, expiresAt: { $gt: new Date() },
     }, { projection: { _id: 1 } }),
   } : undefined;
-  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render).listen(Number(port), "127.0.0.1");
+  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render, spliceSessions(origin)).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
+  ["/connect-callback.mjs", ["connect-callback.mjs","text/javascript"]],
   ["/assistant.mjs", ["assistant.mjs", "text/javascript"]],
   ["/arrange.css", ["arrange.css", "text/css"]],
   ["/suno.mjs", ["suno.mjs", "text/javascript"]],
@@ -115,7 +117,7 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render) {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render, splice) {
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -134,6 +136,12 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
         '<title>Pressure One &middot; Suno</title><p role="status">Checking Suno connection...</p>' +
         '<script type="module" src="/suno-callback.mjs"></script></html>');
     }
+    if (projects && req.method === "GET" && /^\/api\/auth\/callback\/(splice|openrouter)\?/.test(route)) {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      return res.writeHead(200, {"content-type":"text/html; charset=utf-8"}).end(
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Pressure One</title><p role="status">Checking connection…</p><script type="module" src="/connect-callback.mjs"></script></html>');
+    }
     const asset = assets.get(route);
     if (projects && asset && (req.method === "GET" || req.method === "HEAD")) {
       try {
@@ -147,7 +155,7 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice).catch(() => res.writeHead(503).end("{}"));
     }
     if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
       try {

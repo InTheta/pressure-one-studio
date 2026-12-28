@@ -47,7 +47,7 @@ export async function googleCallback(req, res, handle) {
   return res.writeHead(303, { location: "/?login=failed" }).end();
 }
 
-export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render) {
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -89,6 +89,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!save && ["request", "verify", "logout", "password", "forgot", "reset"].includes(action)) {
     if (action === "logout") {
       set("");
+      if (splice) await splice(token, null, 0, { action });
       if (suno) await suno(token, null, 0, { action });
     }
     const result = await handle({ action, email, code, token, password: body.password }, ip, true);
@@ -100,6 +101,15 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!owner || !(expires > Date.now())) return reply(401);
   if (!save && action === "status") return reply(200, render && await render.allowed(owner) ? { ...identity, nativeRender: true } : identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
+  if (!save && ["spliceStart", "spliceFinish", "spliceStatus", "spliceDisconnect"].includes(action)) {
+    if (!splice) return action === "spliceStatus" ? reply(200, { available: false }) : reply(404);
+    const result = await splice(token, owner, expires, body);
+    if (!await authorized()) {
+      await splice(token, null, 0, { action: "logout" });
+      return reply(401);
+    }
+    return reply(result.error ? 400 : 200, result);
+  }
   if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect"].includes(action)) {
     if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
     const result = await suno(token, owner, expires, body);

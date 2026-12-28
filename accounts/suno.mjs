@@ -20,7 +20,7 @@ export function clientMetadata(origin) {
     token_endpoint_auth_method: "none", scope: apiScope };
 }
 
-async function boundedJson(response, limit, eventId) {
+export async function boundedJson(response, limit, eventId) {
   if (!response.ok) throw Error();
   const stream = response.headers.get("content-type")?.startsWith("text/event-stream");
   const reader = response.body.getReader();

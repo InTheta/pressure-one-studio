@@ -33,6 +33,13 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   let connected = false;
   await p.context().route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.href === "https://openrouter.ai/api/v1/auth/keys") {
+      const params=route.request().postDataJSON();
+      assert.equal(params.code,"synthetic");
+      assert.equal(params.code_challenge_method,"S256");
+      assert.equal(params.code_verifier.length,43);
+      return route.fulfill({headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*"},json:{key:"router-test"}});
+    }
     if (url.href === "https://openrouter.ai/api/v1/chat/completions") {
       requests.push(route.request().postDataJSON());
       return route.fulfill({headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*, Authorization"},
@@ -99,6 +106,18 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("brief").fill("Add a title and style");
   await p.locator(".writer summary").click();
   await get("writer").fill("fixture/model");
+  await get("router").click();
+  await get("router-link").waitFor();
+  const auth=new URL(await get("router-link").getAttribute("href"));
+  assert.equal(auth.searchParams.get("code_challenge_method"),"S256");
+  await p.evaluate(state=>{
+    const channel=new BroadcastChannel("pressure-router");
+    channel.postMessage({state,owner:"fixture",code:"synthetic"});
+    channel.close();
+  },auth.searchParams.get("state"));
+  await p.getByText("Disconnect OpenRouter").waitFor();
+  assert.equal(await get("key").inputValue(),"");
+  await get("router").click();
   await get("key").fill("fixture-key");
   assert.match(await get("agent-state").textContent(), /key entered/);
   await click("ask");
@@ -127,6 +146,9 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   await p.click("#library");
   await p.getByText("Connect Suno",{exact:true}).click();
+  await p.getByText(/Confirm the Suno access notice/).waitFor();
+  await p.locator("#suno input[type=checkbox]").check();
+  await p.getByText("Connect Suno",{exact:true}).click();
   await p.getByText("Continue to Suno",{exact:false}).waitFor();
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   const callback = await p.context().newPage();
@@ -135,7 +157,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(new URL(callback.url()).search, "");
   await p.getByRole("button",{name:"Suno · Connected"}).waitFor();
   await callback.close();
-  await p.getByText("Show latest songs").click();
+  // The callback must populate the library without another click.
   await p.waitForSelector("#suno li");
   const checked = p.waitForResponse(r => r.request().postData()?.includes("sunoStatus"));
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));

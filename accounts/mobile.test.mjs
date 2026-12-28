@@ -145,7 +145,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const errors = [];
-  page.on("pageerror", e => errors.push(e.message));
+  page.on("pageerror", e => errors.push(e.stack));
   page.on("console", e => { if (e.type() === "error" && !e.text().includes("401")) console.log(e.text()); });
   // Tap the real-time output just before the device, independently of WAV export.
   await page.addInitScript(() => {

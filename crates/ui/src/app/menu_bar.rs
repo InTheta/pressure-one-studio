@@ -131,7 +131,7 @@ impl App {
                 .collect();
             options.push(Entry::Submenu { label: "MCP connections".into(), enabled: true, entries });
         }
-        if option_env!("PRESSURE_ACCOUNTS") == Some("1") {
+        if option_env!("PRESSURE_ACCOUNTS") != Some("0") {
             options.push(Item::new("menu.account", "Pressure One account…").into());
             file.insert(
                 7,

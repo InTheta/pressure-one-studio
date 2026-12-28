@@ -49,7 +49,7 @@
   #desk #workspace:not(.docked)>#create{
     & summary{padding:7px 0;font-size:12px;color:var(--accent)}
     & .composer,& .prompt-pane{display:block;padding:0;border:0;background:none}
-    & :is(.sampler,.writer,.review-pane,.examples,#song-notes,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=attach],[data-id=ask]),
+    & :is(.sampler,.writer,.review-pane,.examples,#song-notes,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
     & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
     & label:has([data-id=brief]){display:block;margin:0;font-size:0}
     & [data-id=brief]{min-height:var(--control);height:var(--control);max-height:120px;field-sizing:content;resize:none;margin:0;padding:4px 8px;line-height:1.55}

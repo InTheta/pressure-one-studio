@@ -56,6 +56,7 @@ function pause(reset = false) {
 function lock(message = "") {
   generation++;
   clearTimeout(timer);
+  spliceReset();
   pause(true);
   if (audio && audio.state !== "closed") audio.close();
   audio = owner = slot = revision = undefined;
@@ -86,10 +87,10 @@ function lock(message = "") {
   suno.reset();
   $("library").hidden = true;
   $("compose").hidden = $("create").hidden = true;
-  $("create").replaceChildren();
   const cleanup = releaseCreate;
   releaseCreate = undefined;
   try { cleanup?.(); } catch { /* Do not block session teardown. */ }
+  $("create").replaceChildren();
   say(message);
 }
 function check(epoch) {
@@ -102,17 +103,17 @@ async function api(action, fields = {}) {
   try {
     response = await fetch("/v1/mobile" + (action === "save" ? "/save" : ""), {
       method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
-      signal: AbortSignal.timeout(action === "save" || action === "load" ? 55000 : 8000),
+      signal: AbortSignal.timeout(action === "save" || action === "load" ? 55000 : /^(spliceFinish|sunoLibrary)$/.test(action) ? 18000 : 8000),
       headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner || "" },
       body: JSON.stringify({ action, ...fields }),
     });
     data = await response.json();
   } catch {
-    if (epoch === generation && !action.startsWith("suno")) lock("Connection lost. Reconnect to continue.");
+    if (epoch === generation && !action.startsWith("suno") && !action.startsWith("splice")) lock("Connection lost. Reconnect to continue.");
     throw Error();
   }
   if (epoch !== generation) throw Error();
-  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno"))) {
+  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno") && !action.startsWith("splice"))) {
     lock(owner ? "Session unavailable. Sign in again." : "");
     throw Error();
   }
@@ -122,6 +123,47 @@ async function api(action, fields = {}) {
     data.error === "code" ? "Check your code or request another." : "Request failed. Please try again.");
   return data;
 }
+let spliceEpoch = 0, spliceConnected = false;
+function spliceReset() {
+  spliceEpoch++;
+  spliceConnected = false;
+  $("connections").open = false;
+  $("spliceConnect").textContent = "Connect Splice";
+  $("spliceLink").hidden = true;
+  $("spliceLink").removeAttribute("href");
+  $("spliceState").textContent = "";
+}
+async function spliceAction(action) {
+  if (!owner) return;
+  const active = ++spliceEpoch;
+  $("spliceConnect").disabled = true;
+  try {
+    const result = await api(action);
+    if (active !== spliceEpoch) return;
+    $("spliceLink").hidden = true;
+    $("spliceLink").removeAttribute("href");
+    spliceConnected = !!result.connected;
+    $("spliceConnect").textContent = spliceConnected ? "Disconnect Splice" : "Connect Splice";
+    if (result.url) {
+      $("spliceLink").href = result.url;
+      $("spliceLink").hidden = false;
+      $("spliceState").textContent = "Approve access in the new tab within five minutes.";
+    } else {
+      $("spliceState").textContent = spliceConnected
+        ? "Splice connected · " + result.tools.length + " MCP tools verified. Import licensed samples using Add audio."
+        : "Checks Splice MCP access for this session. No sample downloads or credit use.";
+    }
+  } catch {
+    if (active === spliceEpoch) $("spliceState").textContent = "Could not verify Splice. Try connecting again.";
+  } finally {
+    if (active === spliceEpoch) $("spliceConnect").disabled = false;
+  }
+}
+$("spliceConnect").onclick = () => spliceAction(spliceConnected ? "spliceDisconnect" : "spliceStart");
+$("connections").ontoggle = () => { if ($("connections").open) spliceAction("spliceStatus"); };
+const spliceUpdates = new BroadcastChannel("pressure-splice");
+spliceUpdates.onmessage = () => spliceAction("spliceStatus");
+
 async function verify() {
   const epoch = generation;
   const identity = await api("status");
@@ -199,7 +241,7 @@ async function enter(epoch) {
   import("/assistant.mjs").then(({ mount }) => {
     check(epoch);
     $("compose").hidden = false;
-    releaseCreate = mount($("create"), { run, api, say, check, arrangement, readPattern, writePattern,
+    releaseCreate = mount($("create"), { run, api, say, check, owner, arrangement, readPattern, writePattern,
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
     mountPrompt();
@@ -567,7 +609,7 @@ function mountPrompt() {
   $("create").querySelector(".prompt-pane > .row").append(more);
   const agent = $("create").firstElementChild;
   // Start as a pill on short screens so that it does not hide the lanes.
-  agent.open = taller(860);
+  agent.open = taller(860) && (innerWidth > 1024 || tracks.length < 5);
   agent.ontoggle = () => {
     if (agent.open || !docked || !studio.matches) return;
     docked = false;
