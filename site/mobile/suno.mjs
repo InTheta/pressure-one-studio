@@ -54,9 +54,12 @@ export function mountSuno(root, api, onUseSong) {
       queueMicrotask(refresh);
     }
     const prior = root.dataset.state;
-    if (!result && action === "sunoLibrary") {
+    if (action === "sunoDisconnect" || result?.issue === "reconnect") updates.postMessage("refresh");
+    if ((!result || result.issue === "provider" || result.issue === "response") && action === "sunoLibrary") {
       for (const control of root.querySelectorAll("button")) control.disabled = false;
-      root.querySelector("p").textContent = "Couldn’t load songs. Wait six seconds and try again.";
+      root.querySelector("p").textContent = result?.issue === "provider"
+        ? "Suno library unavailable (" + result.status + "). Try again shortly."
+        : "Couldn’t load songs. Wait six seconds and try again.";
       return refresh();
     }
     // Focus can return before consent finishes. Keep the link and loaded library intact.
@@ -112,7 +115,9 @@ export function mountSuno(root, api, onUseSong) {
         }
       } else if (result.songs) status.textContent = "Suno connected · No finished songs found.";
     } else {
-      status.textContent = result.revoked === false
+      status.textContent = result.issue === "reconnect"
+        ? "Suno rejected library access. Reconnect to browse songs."
+        : result.revoked === false
         ? "Disconnected locally. Suno could not confirm revocation. Review access in your Suno account."
         : "Browse your latest songs and open them on Suno. No audio import or credit spending.";
       button("Connect Suno", "sunoStart");

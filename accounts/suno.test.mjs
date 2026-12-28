@@ -116,3 +116,17 @@ test("logout discards a late library response even when revocation fails", async
   resume.resolve();
   assert.deepEqual(await read, { error: "suno" });
 });
+
+test("library distinguishes rejected grants from transient failures without disclosing bodies", async () => {
+  for (const status of [401, 503]) {
+    const run = sunoSessions(origin, async url => url.endsWith("/token/") ? Response.json(token)
+      : new Response("sensitive response", {status}));
+    const call = fields => run("session", "user", expires, fields);
+    const state = new URL((await call({action:"sunoStart"})).url).searchParams.get("state");
+    await call({action:"sunoFinish", state, code:"code"});
+    assert.deepEqual(await call({action:"sunoLibrary"}), status === 401
+      ? {connected:false, issue:"reconnect", stage:"initialize"}
+      : {connected:true, issue:"provider", stage:"initialize", status});
+    assert.equal((await call({action:"sunoStatus"})).connected, status !== 401);
+  }
+});

@@ -54,7 +54,12 @@ async function library(request, token) {
   async function rpc(id, method, params) {
     const response = await request(resource, { method: "POST", headers: { ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), redirect: "error", signal });
-    if (response.status === 401) throw Error("expired");
+    if (!response.ok) {
+      await response.body?.cancel();
+      // Only fixed stage names and status codes may leave the provider boundary.
+      const stage = id === 1 ? "initialize" : id === 2 ? "list" : "ready";
+      throw Object.assign(Error("Suno unavailable"), { stage, status: response.status });
+    }
     if (!id) {
       await response.body?.cancel();
       if (!response.ok) throw Error();
@@ -148,7 +153,13 @@ export function sunoSessions(origin, request = fetch) {
         const songs = await library(request, current.token);
         if (records.get(id) === current && current.until > Date.now()) return { songs };
       } catch (error) {
-        if (error.message === "expired" && records.get(id) === current) records.delete(id);
+        if (records.get(id) !== current) return { error: "suno" };
+        if (error.status === 401) {
+          records.delete(id);
+          return { connected: false, issue: "reconnect", stage: error.stage };
+        }
+        if (error.stage) return { connected: true, issue: "provider", stage: error.stage, status: error.status };
+        return { connected: true, issue: "response" };
       }
     }
     return { error: "suno" };
