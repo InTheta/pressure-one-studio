@@ -106,7 +106,7 @@ pub(crate) fn open(
     // a size it declared — the stream builds again without one, as the output's open does.
     let block = block_frames.clamp(64, MAX_DEVICE_FRAMES);
     let pin = if wakes { None } else { Some(u32::try_from(block).unwrap_or(u32::MAX)) };
-    let promote = crate::callback_needs_realtime(&host_name);
+    let promote = crate::callback_needs_realtime(host_name);
     let build_ring = |buffer_frames: Option<u32>| -> Result<(cpal::Stream, rtrb::Consumer<f32>), String> {
         let mut config = config;
         if let Some(frames) = buffer_frames {
