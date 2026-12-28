@@ -319,6 +319,13 @@ impl Studio {
                 egui::DragValue::new(&mut self.insert_beat).speed(0.25).range(0.0..=10_000_000.0),
             );
             value.labelled_by(label.id).on_hover_text("Beat 0 is the start of the arrangement");
+            if let Some(beat) = self.jobs.brief_start
+                && button_if(ui, "Brief start", self.insert_beat != beat)
+                    .on_hover_text(format!("Use beat {beat} from the last stem brief in this project"))
+                    .clicked()
+            {
+                self.insert_beat = beat;
+            }
             if button_if(ui, "Start", self.insert_beat != 0.).on_hover_text("Reset to beat 0").clicked() {
                 self.insert_beat = 0.;
             }

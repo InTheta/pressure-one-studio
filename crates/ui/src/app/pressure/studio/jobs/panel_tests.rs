@@ -799,3 +799,43 @@ fn visual_options_follow_the_model_and_explain_the_rest() {
     hover(&mut h, "Lip sync", "Enter a Suno song first");
     h.get_by_label("Speed · standard saves 30% · turbo");
 }
+
+#[test]
+fn stem_brief_stages_text_only_and_pins_the_original_region_in_this_project() {
+    let mut h = panel(Value::Null);
+    let mut project = crate::demo::demo_project();
+    project.transport.tempo_bpm = 128.;
+    project.default_scale = suhina_engine::model::Scale::new(6, suhina_engine::model::ScaleMode::Minor);
+    let parts = [("Bass".to_string(), json!({"kind":"time","tracks":[900],"start":8.5,"end":24.5}))];
+    let s = h.state_mut();
+    s.set_destination(Some((1, 1)), "Project");
+    s.context = Some(Context::read(&project, &parts));
+    s.jobs.stem_part = "Dry mono bass".into();
+    s.jobs.account = json!({"tools":["audio-stems-create"],"features":["generate.stems"]});
+    h.run();
+    click(&mut h, "New stem brief");
+    assert!(h.get_by_label("Use in Suno Sounds").accesskit_node().is_disabled());
+    h.state_mut().jobs.account = account();
+    h.run();
+    click(&mut h, "Use in Suno Sounds");
+    let draft = h.state().editor_request();
+    assert_eq!(draft["operation"], "sounds");
+    assert_eq!(draft["suno"]["tempo"], 128);
+    assert_eq!(draft["suno"]["key"], "F#m");
+    assert_eq!(draft["suno"]["loop"], true);
+    assert!(draft["suno"]["description"].as_str().unwrap().contains("Dry mono bass"));
+    assert!(draft.get("audio_id").is_none());
+    assert!(!h.state().jobs.busy());
+    click(&mut h, "Use in Lyria");
+    let next = h.state().editor_request();
+    assert_eq!(next["provider"], "lyria");
+    assert_eq!(next["prompt"], draft["suno"]["description"]);
+    assert!(!h.state().jobs.busy());
+    let s = h.state_mut();
+    s.context = Some(Context::read(&project, &[]));
+    assert_eq!(s.jobs.brief_start, Some(8.5));
+    assert_eq!(s.insert_beat, 0.);
+    s.set_destination(Some((2, 1)), "Other");
+    assert_eq!(s.jobs.brief_start, None);
+    assert!(s.jobs.stem_part.is_empty());
+}

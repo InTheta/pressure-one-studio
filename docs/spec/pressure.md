@@ -480,8 +480,16 @@ sings, or an answer to one question. It never hears the project and makes no lyr
 
 **Sounds** makes two short sounds or loops from text and needs Suno Pro or Premier. **Split
 stems** is a paid split of a finished song. **Find existing stems** opens the browser for a
-split that was made before. One new stem written to fit a project is a Suno Studio feature
-without an interface here.
+split that was made before. **New stem brief** prepares a part for the selected time or clips. The preview uses the tempo
+and meter at the start, the selected key where known and the selection length through tempo changes.
+Review any track names before copying text to Suno Studio. No audio or project is uploaded. A Studio
+subscription alone does not expose single-part generation through the connected tools.
+
+**Use in Suno Sounds** stages a short loop when the account offers sounds-create. **Use in Lyria**
+stages a text prompt for one isolated part. Neither model hears the session. Review the editable
+draft and its cost separately. For a returned file, use **Brief start** in the import controls to
+restore the original position even after changing the selection. Check timing by ear before import.
+Changing projects clears the remembered beat.
 
 ## Mastering measurements and matched playback
 

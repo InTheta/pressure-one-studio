@@ -10,6 +10,10 @@ mod settings;
 mod song;
 mod visuals;
 
+pub(super) fn sounds_available(account: &Value) -> bool {
+    settings::has(account, "tools", "sounds-create")
+}
+
 /// Operations on one song that is already in the account.
 const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
 
@@ -31,6 +35,17 @@ pub(super) struct Editor {
 }
 
 impl Editor {
+    pub(super) fn stage_loop(&mut self, description: &str, context: &Context) {
+        self.switch("sounds");
+        self.settings = json!({"description":description,"loop":true});
+        if let Some(tempo) = context.tempo() {
+            self.settings["tempo"] = json!(tempo);
+        }
+        if let Some(key) = context.key() {
+            self.settings["key"] = json!(key);
+        }
+    }
+
     fn switch(&mut self, operation: &str) {
         if self.operation == operation {
             return;

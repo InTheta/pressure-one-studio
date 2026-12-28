@@ -144,7 +144,15 @@ impl Studio {
             }
             if !preparing {
                 ui.add_enabled_ui(!locked, |ui| {
-                    self.form_panel(ui);
+                    if ui.available_width() >= 920. {
+                        ui.columns(2, |columns| {
+                            self.form_panel(&mut columns[0]);
+                            self.stem_brief(&mut columns[1]);
+                        });
+                    } else {
+                        self.form_panel(ui);
+                        self.stem_brief(ui);
+                    }
                     let before = self.reviewed_request();
                     if self.jobs.suno {
                         self.suno_settings(ui);

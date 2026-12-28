@@ -11,6 +11,7 @@ mod form;
 mod insight;
 mod panel;
 mod play;
+mod stem_brief;
 #[cfg(test)]
 mod suno_qa;
 mod writing;
@@ -23,6 +24,8 @@ type Worker = (String, Receiver<Result<Value, String>>);
 #[derive(Default)]
 pub(super) struct Jobs {
     current: Option<Value>,
+    stem_part: String,
+    pub(super) brief_start: Option<f64>,
     history: Vec<Value>,
     suno: bool,
     editor: editor::Editor,
