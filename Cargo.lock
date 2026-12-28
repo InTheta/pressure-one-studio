@@ -6769,6 +6769,7 @@ dependencies = [
  "suhina-device-api",
  "suhina-device-sdk",
  "suhina-dsp",
+ "suhina-test-support",
 ]
 
 [[package]]
@@ -7067,6 +7068,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-instrument-analysis"
+version = "0.0.1"
+dependencies = [
+ "rustfft",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-ipc"
 version = "0.0.1"
 dependencies = [
@@ -7116,8 +7125,10 @@ dependencies = [
  "hound",
  "memory-stats",
  "serde_json",
+ "sha2 0.11.3",
  "suhina-device-compressor",
  "suhina-device-limiter",
+ "suhina-fs",
  "suhina-model",
  "suhina-mp3",
  "symphonia",
@@ -7273,6 +7284,7 @@ dependencies = [
  "suhina-engine",
  "suhina-flp",
  "suhina-fs",
+ "suhina-instrument-analysis",
  "suhina-library",
  "suhina-media",
  "suhina-model",
@@ -7295,6 +7307,7 @@ dependencies = [
  "hound",
  "rayon",
  "realfft",
+ "suhina-dsp",
  "suhina-fs",
  "suhina-media",
 ]
