@@ -967,3 +967,17 @@ fn the_bowed_string_devices_start_with_smart_spectral_defaults() {
         assert!(values.iter().find(|(param, _)| *param == "engine").is_none());
     }
 }
+
+#[test]
+fn browser_discovery_hides_breaklab_while_preserving_registry_and_airlift_aliases() {
+    assert!(!listed_in_browser("breaklab"));
+    assert!(info("breaklab").is_some());
+    assert!(create("breaklab", 48_000.0).is_some());
+    assert!(panel("breaklab").is_some());
+
+    assert!(listed_in_browser("airlift"));
+    let aliases = search_aliases("airlift");
+    for term in ["reverse", "halo", "throw", "flutter", "reverb", "delay"] {
+        assert!(aliases.contains(term), "airlift aliases missing {term:?}");
+    }
+}

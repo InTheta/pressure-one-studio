@@ -607,7 +607,7 @@ fn fits(found: &Found, category: Category) -> bool {
         Category::Presets => found.kind == "preset",
         Category::Instruments => found.kind == "instrument",
         Category::Effects => matches!(found.kind, "effect" | "audio_effect" | "midi_effect"),
-        Category::Plugins => found.plugin,
+        Category::Plugins => found.plugin || matches!(&found.item, Item::Device(id) if id == "airlift"),
     }
 }
 
@@ -1218,7 +1218,9 @@ pub fn prepare_search(
         {
             ranked.push((rank, drum_kit));
         }
-        for info in suhina_device_registry::DEVICES {
+        for info in
+            suhina_device_registry::DEVICES.iter().filter(|info| suhina_device_registry::listed_in_browser(&info.id))
+        {
             let kind = role_name(info.role);
             let found = Found {
                 item: Item::Device(info.id.to_string()),
@@ -1229,7 +1231,9 @@ pub fn prepare_search(
                 format: None,
                 folder: None,
             };
-            if let Some(rank) = suhina_library::rank(&words, &info.name, &info.id)
+            let aliases = suhina_device_registry::search_aliases(&info.id);
+            let haystack = if aliases.is_empty() { info.id.to_string() } else { format!("{} {aliases}", info.id) };
+            if let Some(rank) = suhina_library::rank(&words, &info.name, &haystack)
                 && fits(&found, category)
                 && tagged(projects.file_library_mut(), &found.item.key())
             {

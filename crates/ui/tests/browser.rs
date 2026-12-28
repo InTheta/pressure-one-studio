@@ -4135,3 +4135,57 @@ fn the_sidebar_reads_its_inks_once_for_all_its_rows() {
     // row added the four labels to every one of them (7).
     assert!(four - one <= 3 * 3, "each folder row adds only its own elements: {one} and {four}");
 }
+
+#[test]
+fn airlift_is_discoverable_under_plugins_and_effects_while_breaklab_is_hidden() {
+    let (settings, folder) = (temp("airlift-plugins-settings"), temp("airlift-plugins"));
+    let mut harness = window_with_plugins(&settings, &folder);
+
+    // BreakLab is hidden from the Instruments tree and from search.
+    harness.get_by_label(&row("Instruments")).click();
+    harness.run();
+    assert!(harness.query_by_label(&row("BreakLab")).is_none(), "BreakLab hidden from Instruments");
+    harness.state_mut().browser.search = "breaklab".into();
+    harness.run();
+    assert!(harness.query_by_label(&row("BreakLab")).is_none(), "BreakLab hidden from search");
+
+    // AirLift FX is discoverable by alias search in Effects.
+    harness.get_by_label("Show Effects").click();
+    harness.state_mut().browser.search = "halo".into();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_some(), "AirLift FX found by alias in Effects");
+
+    // Clear search and check Plug-ins category: absent from Instruments, present in Effects with built-in format.
+    harness.state_mut().browser.search.clear();
+    harness.get_by_label("Show Plug-ins").click();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_none(), "not in Plug-ins > Instruments");
+    harness.get_by_label("Show plug-in effects").click();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_some(), "listed in Plug-ins > Effects");
+    let airlift_row = harness
+        .state()
+        .browser
+        .rows()
+        .iter()
+        .find(|r| r.item.key == "device:airlift")
+        .expect("AirLift FX row in Plug-ins > Effects");
+    assert!(!airlift_row.item.plugin);
+    assert_eq!(airlift_row.columns.as_ref().map(|c| c.format), Some("built-in"));
+
+    // Double-clicking AirLift FX in Plug-ins > Effects adds the built-in device to the selected track.
+    double_click(&mut harness, &row("AirLift FX"));
+    let has_airlift = |app: &App| {
+        app.session().is_some_and(|s| {
+            s.project()
+                .channels
+                .iter()
+                .flat_map(|c| &c.devices)
+                .any(|d| matches!(&d.kind, suhina_engine::model::DeviceKind::Builtin(id) if id == "airlift"))
+        })
+    };
+    assert!(until(&mut harness, has_airlift), "AirLift FX added as built-in device");
+
+    let _ = std::fs::remove_dir_all(&settings);
+    let _ = std::fs::remove_dir_all(&folder);
+}

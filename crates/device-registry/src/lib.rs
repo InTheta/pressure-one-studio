@@ -421,6 +421,23 @@ pub fn info(id: &str) -> Option<&'static DeviceInfo> {
     entry(id).map(|entry| entry.info)
 }
 
+/// Whether the built-in device with this id is listed in the browser for discovery.
+/// BreakLab remains registered for old projects, engine rendering and commands, while
+/// staying hidden from browser discovery for now.
+pub fn listed_in_browser(id: &str) -> bool {
+    id != suhina_device_breaklab::INFO.id
+}
+
+/// Extra search terms for a built-in device so browser and quick-add searches find it
+/// by its modes, role or common aliases in addition to its name and id.
+pub fn search_aliases(id: &str) -> &'static str {
+    if id == suhina_device_airlift::INFO.id {
+        "air lift reverse halo throw flutter pre-reverb reverb delay echo swell riser rise haze bounce scatter stereo wash"
+    } else {
+        ""
+    }
+}
+
 /// One device's layout and dial plan, each worked out on its first read.
 struct CachedDevice {
     layout: OnceLock<Option<Result<Layout, DeviceSdkError>>>,

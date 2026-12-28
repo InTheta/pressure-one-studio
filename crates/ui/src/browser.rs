@@ -1226,7 +1226,10 @@ impl BrowserState {
                 stock_rows_of("drum-kit", &parent, 2, user, rows);
             }
         }
-        for info in suhina_device_registry::DEVICES.iter().filter(|info| info.role == role) {
+        for info in suhina_device_registry::DEVICES
+            .iter()
+            .filter(|info| info.role == role && suhina_device_registry::listed_in_browser(&info.id))
+        {
             let item =
                 BrowserItem { key: format!("device:{}", info.id), name: info.name.to_string(), kind, plugin: false };
             // A device opens on its presets; the row itself stays the device at its defaults.
@@ -1257,10 +1260,10 @@ impl BrowserState {
         if !open {
             return;
         }
-        for info in suhina_device_registry::DEVICES
-            .iter()
-            .filter(|info| stock_of(&info.id).next().is_some() || user.get(&*info.id).is_some_and(|v| !v.is_empty()))
-        {
+        for info in suhina_device_registry::DEVICES.iter().filter(|info| {
+            suhina_device_registry::listed_in_browser(&info.id)
+                && (stock_of(&info.id).next().is_some() || user.get(&*info.id).is_some_and(|v| !v.is_empty()))
+        }) {
             let node = child_node(NODE, &info.id);
             let open = self.open.contains(&node);
             rows.push(Row {
@@ -1357,6 +1360,7 @@ impl BrowserState {
     /// The Plug-ins category's list: one row per plug-in, no headings, sorted by the chosen
     /// column (name in natural order, or format), the name breaking ties.
     fn plugin_rows_listed(&self, projects: &mut Projects, rows: &mut Vec<Row>) {
+        let view = projects.file_library_mut().plugins_view();
         let mut list: Vec<(BrowserItem, PluginColumns)> = self
             .listed_plugins(projects)
             .into_iter()
@@ -1371,6 +1375,20 @@ impl BrowserState {
                 (item, PluginColumns { format: plugin.format() })
             })
             .collect();
+        if view == suhina_library::store::PluginsView::Effects
+            && let Some(info) = suhina_device_registry::info("airlift")
+            && suhina_device_registry::listed_in_browser(&info.id)
+        {
+            list.push((
+                BrowserItem {
+                    key: format!("device:{}", info.id),
+                    name: info.name.to_string(),
+                    kind: ItemKind::Effect,
+                    plugin: false,
+                },
+                PluginColumns { format: "built-in" },
+            ));
+        }
         let (column, descending) = self.plugin_sort;
         list.sort_by(|a, b| {
             let order = match column {

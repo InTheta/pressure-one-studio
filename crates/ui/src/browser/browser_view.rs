@@ -1405,6 +1405,7 @@ fn results_view(
                 }
                 ItemKind::Instrument if row.item.plugin => Some("plug-in".into()),
                 ItemKind::Effect if row.item.plugin => Some("plug-in".into()),
+                ItemKind::Effect if !row.item.plugin && state.category == Category::Plugins => Some("built-in".into()),
                 ItemKind::AudioEffect => Some("AudioEffect".into()),
                 ItemKind::MidiEffect => Some("MIDI effect".into()),
                 _ => None,
