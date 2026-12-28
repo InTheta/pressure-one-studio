@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! One request per process in an empty private directory. No project paths, plug-ins or commands.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
