@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { encode } from "../site/mobile/wav.mjs";
+import { localEdit, mixEdits, songEdit } from "../site/mobile/assistant.mjs";
+
+test("local commands, validated mixes and strict song patches", () => {
+  const tracks = [{name:"Bass",gain:1,mute:false,solo:false}];
+  assert.deepEqual(localEdit("split 4.5s"), {action:"split",seconds:4.5});
+  assert.deepEqual(localEdit("unmute track 2"), {mix:[{track:2,mute:false}]});
+  assert.throws(() => localEdit("delete project"));
+  assert.equal(mixEdits(localEdit("track 1 80%"),tracks)[0].after.gain,0.8);
+  assert.equal(tracks[0].gain,1);
+  for (const item of [{track:2,mute:true},{track:1,level:151},{track:1,gain:-2},
+    {track:1,solo:"true"},{track:1,level:0,submit:true}])
+    assert.throws(() => mixEdits({mix:[item]},tracks));
+  assert.deepEqual(songEdit({weirdness:0},{style:"house"}), {weirdness:"0"});
+  for (const bad of [{lyrics:[]},{style_influence:111},{title:"a\nb"},{submit:true},{}])
+    assert.throws(() => songEdit(bad,{style:"house"}));
+});
+
+test("offline mobile review, apply, stale rejection, undo and private context", {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const p = await browser.newPage({serviceWorkers:"block",viewport:{width:320,height:690}});
+  const errors = [], requests = [];
+  p.on("pageerror", error => errors.push(error.message));
+  let response = {style:"garage",title:"<b>Title</b>",weirdness:34};
+  await p.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.href === "https://openrouter.ai/api/v1/chat/completions") {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*, Authorization"},
+        json:{choices:[{message:{content:JSON.stringify(response)}}]}});
+    }
+    if (url.origin !== "https://example.test") return route.abort();
+    if (route.request().method() === "POST") {
+      const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
+      return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
+    }
+    const file = url.pathname.slice(1) || "index.html";
+    if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status:404});
+    return route.fulfill({path:fileURLToPath(new URL("../site/mobile/"+file,import.meta.url))});
+  });
+  await p.goto("https://example.test/");
+  p.setDefaultTimeout(4000);
+  const audio = Buffer.from(encode({sampleRate:48000,length:48000,getChannelData:()=>new Float32Array(48000)}));
+  await p.setInputFiles("#files",{name:"Private stem.wav",mimeType:"audio/wav",buffer:audio});
+  await p.waitForSelector("#tracks input");
+  await p.fill("#title","Private title");
+  const level = () => p.inputValue("#tracks input");
+  const get = id => p.locator('[data-id="'+id+'"]');
+  const click = id => get(id).click();
+  await p.click("#compose");
+  await get("brief").fill("track 1 85%");
+  await click("local");
+  assert.equal(await level(),"100");
+  await p.locator("#tracks input").evaluate(el => {el.value=90; el.dispatchEvent(new Event("input"));});
+  await click("apply");
+  assert.match(await get("feedback").textContent(),/changed/);
+  await click("local");
+  await click("apply");
+  assert.equal(await level(),"85");
+  await click("revert");
+  assert.equal(await level(),"90");
+  await get("brief").fill("split 0.5s");
+  await click("local");
+  await click("apply");
+  assert.equal(await p.locator("#clipList option").count(),2);
+  await click("revert");
+  assert.equal(await p.locator("#clipList option").count(),1);
+  assert.equal(requests.length,0);
+  await get("target").selectOption("song");
+  await get("brief").fill("Add a title and style");
+  await p.locator(".writer summary").click();
+  await get("writer").fill("fixture/model");
+  await get("key").fill("fixture-key");
+  await click("ask");
+  await get("apply").waitFor();
+  assert.equal(await get("key").inputValue(),"");
+  assert.doesNotMatch(JSON.stringify(requests),/private|fixture-key/i);
+  assert.equal(await get("proposal").locator("b").count(),0);
+  const title = p.locator('[data-field="title"] input');
+  assert.equal(await title.inputValue(),"");
+  await click("apply");
+  assert.equal(await title.inputValue(),"<b>Title</b>");
+  await click("attach");
+  assert.match(await get("context").inputValue(),/garage/);
+  await click("revert");
+  assert.equal(await title.inputValue(),"");
+  await click("snapshot");
+  await get("target").selectOption("mix");
+  response = {mix:[{track:1,mute:true,submit:true}]};
+  await get("key").fill("fixture-key");
+  await click("ask");
+  await get("feedback").getByText(/Unexpected/).waitFor();
+  assert.match(JSON.stringify(requests[1]),/Private title/);
+  assert.ok(!JSON.stringify(requests[1]).includes(audio.toString("base64").slice(0,48)));
+  assert.equal(await p.locator("#tracks .mute").getAttribute("aria-pressed"),"false");
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  p.on("dialog",dialog => dialog.accept());
+  await p.click("#out");
+  assert.equal(await p.locator("#create *").count(),0);
+  assert.deepEqual(errors,[]);
+});
