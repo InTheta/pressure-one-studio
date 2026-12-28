@@ -45,13 +45,15 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
       return route.fulfill({headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*, Authorization"},
         json:{choices:[{message:{content:JSON.stringify(response)}}]}});
     }
+    if (url.origin === "https://studio-api-prod.suno.com" && url.pathname === "/api/v2/external/oauth/authorize/")
+      return route.fulfill({contentType:"text/html", body:"<p>Fixture approval</p>"});
     if (url.origin !== "https://example.test") return route.abort();
     if (route.request().method() === "POST") {
       const {action, code} = route.request().postDataJSON();
       if (action === "sunoFinish") connected = code === "fixture";
       if (action === "sunoDisconnect") connected = false;
       const data = {options:{create:true},sunoStatus:{connected},
-        sunoStart:{url:"https://example.test/consent"},sunoFinish:{connected},sunoDisconnect:{connected},
+        sunoStart:{url:"https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=test"},sunoFinish:{connected},sunoDisconnect:{connected},
         sunoLibrary:{songs:[{title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
       return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
     }
@@ -150,15 +152,20 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.getByText("Connect Suno",{exact:true}).click();
   await p.getByText(/Confirm the Suno access notice/).waitFor();
   await p.getByRole("checkbox",{name:/Allow this session-only Suno/}).check();
+  const opened = context.waitForEvent("page", {timeout:4000});
   await p.getByText("Connect Suno",{exact:true}).click();
   await p.getByText("Continue to Suno",{exact:false}).waitFor();
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const callback = await p.context().newPage();
+  const callback = await opened;
+  await callback.getByText("Fixture approval").waitFor({timeout:4000});
+  assert.equal(await callback.evaluate(()=>window.opener),null);
+  const closed = callback.waitForEvent("close",{timeout:5000});
   await callback.goto("https://example.test/api/auth/callback/suno?state=test&code=fixture");
   await callback.getByText(/Suno connected/).waitFor({timeout:4000});
   assert.equal(new URL(callback.url()).search, "");
   await p.getByRole("button",{name:"Suno · Connected"}).waitFor();
-  await callback.close();
+  await closed;
+  assert.equal(await p.inputValue("#title"),"Private title");
   // The callback must populate the library without another click.
   await p.waitForSelector("#suno li");
   const checked = p.waitForResponse(r => r.request().postData()?.includes("sunoStatus"));
@@ -189,6 +196,32 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.getByText("Disconnect Suno").click();
   await p.getByText("Connect Suno",{exact:true}).waitFor();
   assert.equal(await p.locator("#suno li").count(),0);
+  // On desktop the Suno panel shares the library with the compact search label.
+  // Consent labels must retain their own size, even if popups are blocked.
+  const desktop = await context.newPage();
+  desktop.setDefaultTimeout(5000);
+  await desktop.setViewportSize({width:1440,height:900});
+  await desktop.addInitScript(()=>{window.open=()=>null;});
+  await desktop.goto("https://example.test/#suno");
+  const consent=desktop.getByRole("checkbox",{name:/Allow this session-only Suno/});
+  await consent.waitFor();
+  assert.ok(await consent.evaluate(el=>el.parentElement.offsetHeight>0 &&
+    parseFloat(getComputedStyle(el.parentElement).fontSize)>0));
+  await consent.check();
+  await desktop.getByText("Connect Suno",{exact:true}).click();
+  const fallback=desktop.getByText("Continue to Suno",{exact:false});
+  await fallback.waitFor();
+  await desktop.getByText("Check connection",{exact:true}).click();
+  await desktop.getByText(/Waiting for Suno/).waitFor();
+  assert.equal(await fallback.isVisible(),true);
+  const returned=await context.newPage();
+  await returned.setViewportSize({width:1440,height:900});
+  await returned.goto("https://example.test/api/auth/callback/suno?state=test&code=fixture");
+  await returned.waitForSelector("#suno li",{timeout:5000});
+  assert.equal(returned.url(),"https://example.test/");
+  await desktop.waitForSelector("#suno li");
+  await returned.close();
+  await desktop.close();
   p.on("dialog",dialog => dialog.accept());
   await p.click("#out");
   assert.equal(await p.locator("#create *").count(),0);
