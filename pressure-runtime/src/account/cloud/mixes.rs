@@ -146,6 +146,7 @@ pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             let ext = match res.headers().get("content-type").and_then(|h| h.to_str().ok()) {
                 Some("audio/mpeg") => "mp3",
                 Some("audio/wav") => "wav",
+                Some("audio/flac") => "flac",
                 _ => return Err(INVALID),
             };
             let expected =

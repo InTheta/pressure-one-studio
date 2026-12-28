@@ -68,6 +68,43 @@ fn desktop_to_web_to_desktop_loopback() {
     );
 }
 
+#[test]
+fn web_mix_flac_keeps_its_extension_and_checks_streaminfo_and_digest() {
+    use std::io::{BufRead, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let mut bytes = [0; 64];
+    bytes[..8].copy_from_slice(b"fLaC\x80\0\0\x22");
+    let hash = digest(&bytes);
+    assert!(save(dir.path(), &bytes, "wrong", "flac").is_err());
+    assert!(save(dir.path(), &bytes, &hash, "mp3").is_err());
+    let mut invalid = bytes;
+    invalid[7] = 33;
+    assert!(save(dir.path(), &invalid, &digest(&invalid), "flac").is_err());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        for line in BufReader::new(&stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nContent-Length: 64\r\nX-Project-Sha256: {hash}\r\n\r\n"
+        )
+        .unwrap();
+        stream.write_all(&bytes).unwrap();
+    });
+    let body = json!({"action":"mix_download","slot":0,"track":0,"revision":Uuid::nil().to_string()});
+    let reply = run(&body, "fixture", &base, dir.path()).unwrap();
+    server.join().unwrap();
+    let path = Path::new(reply["path"].as_str().unwrap());
+    assert_eq!(path.extension().unwrap(), "flac");
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
 fn silence(n: usize) -> Vec<u8> {
     let mut frame = [0; 384];
     frame[..4].copy_from_slice(&[255, 251, 148, 0]);

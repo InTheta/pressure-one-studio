@@ -156,10 +156,11 @@ fn pack(project: &Path) -> ResultOf<Vec<u8>> {
 }
 fn valid_audio(ext: &str, data: &[u8]) -> bool {
     data.len() > 44
-        && if ext == "wav" {
-            data.starts_with(b"RIFF") && &data[8..12] == b"WAVE"
-        } else {
-            data.starts_with(b"ID3") || (data[0] == 255 && data[1] & 0xe0 == 0xe0)
+        && match ext {
+            "wav" => data.starts_with(b"RIFF") && &data[8..12] == b"WAVE",
+            "mp3" => data.starts_with(b"ID3") || (data[0] == 255 && data[1] & 0xe0 == 0xe0),
+            "flac" => data.starts_with(b"fLaC") && data[4] & 0x7f == 0 && data[5..8] == [0, 0, 34],
+            _ => false,
         }
 }
 fn block<'a>(bytes: &mut &'a [u8]) -> ResultOf<&'a [u8]> {
