@@ -10,9 +10,21 @@ use std::{
     io::{Read, Write},
     sync::Arc,
 };
-use suhina_engine::{AudioPool, RenderInputs, model::*, render_offline_from};
+use suhina_engine::{AudioPool, RenderInputs, RenderOptions, Renderer, model::*};
 
 const RATE: u32 = 48_000;
+/// Longest tail kept after the last clip, in seconds. accounts/render.mjs and
+/// accounts/render-worker.mjs size their output limits for it.
+const TAIL_SECONDS: usize = 30;
+/// The end of the longest tail fades out, so an endless one does not stop with a click.
+const TAIL_FADE_SECONDS: usize = 2;
+/// Silence that ends a tail early. Longer than the gap between two echoes.
+const TAIL_QUIET_SECONDS: usize = 8;
+/// Sound below this level (−96 dBFS) does not lengthen the export.
+const TAIL_SILENCE: f32 = 1.584_893_2e-5;
+/// Two MPEG-1 Layer III frames. Without a Xing or LAME header a browser can count this much
+/// more of an MP3 than the native decoder returns.
+const MP3_END_FRAMES: f64 = 2304.0;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Deserialize)]
@@ -38,6 +50,45 @@ struct Cut {
     start: f64,
     offset: f64,
     length: f64,
+}
+
+/// The part of a cut the decoded audio holds, or `None` when all of it lies past the end. Only
+/// `slack` seconds past the end are forgiven.
+fn playable(cut: &Cut, decoded: f64, slack: f64) -> Result<Option<f64>> {
+    let end = cut.offset + cut.length;
+    // Written so that a NaN fails too.
+    let valid = cut.start >= 0.0
+        && cut.offset >= 0.0
+        && cut.length >= 1.0 / f64::from(RATE)
+        && end <= decoded + slack + 1e-9
+        && cut.start + cut.length <= 360.0 + 1e-9;
+    if !valid {
+        return Err("clip range".into());
+    }
+    if end <= decoded + 1e-9 {
+        return Ok(Some(cut.length));
+    }
+    let rest = decoded - cut.offset;
+    Ok((rest >= 1.0 / f64::from(RATE)).then_some(rest))
+}
+
+/// A sample that is not a number is not silent: it stays, and fails the export.
+fn is_silent(sample: f32) -> bool {
+    sample.abs() < TAIL_SILENCE
+}
+
+/// Fades the last seconds rendered, which are silent unless the tail ran to its limit, then cuts the silence after the last sound. The
+/// arrangement itself, the first `frames`, is never shortened.
+fn finish_tail(samples: &mut Vec<f32>, frames: usize) {
+    let fade = TAIL_FADE_SECONDS * RATE as usize;
+    let total = samples.len() / 2;
+    let from = total.saturating_sub(fade).max(frames);
+    for (left, frame) in samples.as_chunks_mut::<2>().0.iter_mut().skip(from).rev().enumerate() {
+        let gain = left as f32 / fade as f32;
+        frame.iter_mut().for_each(|s| *s *= gain);
+    }
+    let sound = samples.iter().rposition(|s| !is_silent(*s)).map_or(0, |i| i / 2 + 1);
+    samples.truncate(sound.max(frames) * 2);
 }
 
 fn render(mix: Mix) -> Result<Vec<f32>> {
@@ -79,6 +130,7 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             return Err("duration".into());
         }
         remaining -= length;
+        let slack = if ext == "mp3" { MP3_END_FRAMES / f64::from(data.sample_rate) } else { 0.0 };
         let region = AudioRegion {
             sample_rate: Some(data.sample_rate),
             channels: Some(data.channels),
@@ -112,18 +164,15 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
         let mut clips = Vec::new();
         let mut end = 0.0;
         for cut in cuts {
-            if cut.start < 0.0
-                || cut.start < end - 1e-9
-                || cut.offset < 0.0
-                || cut.length < 1.0 / f64::from(RATE)
-                || cut.offset + cut.length > length + 1e-9
-                || cut.start + cut.length > 360.0 + 1e-9
-            {
+            if cut.start < end - 1e-9 {
                 return Err("clip range".into());
             }
-            let mut clip = Clip::new(ContentId(id), cut.start, cut.length);
-            clip.offset = cut.offset;
-            clips.push(clip);
+            if let Some(playing) = playable(&cut, length, slack)? {
+                let mut clip = Clip::new(ContentId(id), cut.start, playing);
+                clip.offset = cut.offset;
+                clips.push(clip);
+            }
+            // The saved length stays the export's, whatever the decoder returned.
             end = cut.start + cut.length;
         }
         duration = duration.max(end);
@@ -134,17 +183,33 @@ fn render(mix: Mix) -> Result<Vec<f32>> {
             clips,
         });
     }
-    let latency = mix.master.apply(&mut project)?;
+    let master::Applied { latency, tail } = mix.master.apply(&mut project)?;
     project.assign_ids()?;
     let inputs = RenderInputs::from_audio(&pool, suhina_device_registry::factory());
-    let mut samples = render_offline_from(&project, inputs, RATE, 512, None)?;
-    // These devices have no musical release tail. Keep the saved duration and alignment.
+    let mut renderer = Renderer::build(&project, inputs, RATE, RenderOptions::PLAYING)?;
+    renderer.set_offline(true);
+    renderer.set_follow_loop(false);
+    // Without a reverb or an echo, the export keeps the saved duration.
     let frames = (duration * f64::from(RATE)).round() as usize;
-    if latency * 2 > samples.len() {
-        return Err("short render".into());
+    let rest = if tail { TAIL_SECONDS * RATE as usize } else { 0 };
+    let mut samples = vec![0.0; (latency + frames + rest) * 2];
+    let (mut done, mut quiet) = (0, 0);
+    for block in samples.chunks_mut(1024) {
+        renderer.process(block);
+        done += block.len();
+        quiet = match block.iter().rposition(|s| !is_silent(*s)) {
+            Some(last) => block.len() - last - 1,
+            None => quiet + block.len(),
+        };
+        if done >= (latency + frames) * 2 && quiet >= TAIL_QUIET_SECONDS * RATE as usize * 2 {
+            break;
+        }
     }
+    samples.truncate(done);
     samples.drain(..latency * 2);
-    samples.truncate(frames * 2);
+    if tail {
+        finish_tail(&mut samples, frames);
+    }
     Ok(samples)
 }
 
@@ -203,3 +268,6 @@ fn main() -> Result<()> {
     std::io::stdout().write_all(wav.get_ref())?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -72,9 +72,20 @@ pub(super) fn catalog() -> serde_json::Value {
     json!(devices)
 }
 
+/// Effects that go on sounding after their input ends.
+pub(super) const TAILS: [&str; 3] = ["reverb", "delay", "dub-roll"];
+
+pub(super) struct Applied {
+    /// Frames the main chain delays the mix by.
+    pub(super) latency: usize,
+    /// Whether an active insert rings on after the last clip.
+    pub(super) tail: bool,
+}
+
 impl Master {
-    pub(super) fn apply(self, project: &mut Project) -> Result<usize> {
+    pub(super) fn apply(self, project: &mut Project) -> Result<Applied> {
         let mut latency = 0;
+        let mut tail = false;
         // Stem channels are in saved track order, before the optional main bus.
         if let Some(key) = self.sidechain {
             if key.source == key.target || !(-48.0..=-6.0).contains(&key.threshold) {
@@ -108,6 +119,7 @@ impl Master {
             }
             if !insert.bypass {
                 latency += usize::try_from(processor.latency())?;
+                tail |= TAILS.contains(&insert.id.as_str());
                 devices.push(device);
             }
         }
@@ -133,6 +145,6 @@ impl Master {
             let id = ChannelId(u32::try_from(project.channels.len() + 1)?);
             project.channels.push(Channel { role: ChannelRole::Master, devices, ..Channel::new(id, "Main") });
         }
-        Ok(latency)
+        Ok(Applied { latency, tail })
     }
 }

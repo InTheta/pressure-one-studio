@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The larger format: 390 seconds of 48 kHz stereo 24-bit FLAC. Same value as flacLimit in render.mjs.
+const outputLimit = 119000000;
+
 export function worker(binary) {
   let busy = false;
   return createServer({ requestTimeout: 10000 }, async (req, res) => {
@@ -20,7 +23,7 @@ export function worker(binary) {
     try {
       cwd = await mkdtemp(join(tmpdir(), "mix-"));
       const child = spawn(binary, [], { cwd, stdio: ["pipe", "pipe", "ignore"],
-        env: {}, timeout: 40000, killSignal: "SIGKILL" });
+        env: {}, timeout: 43000, killSignal: "SIGKILL" });
       const done = new Promise(resolve => {
         child.once("error", () => resolve(false));
         child.once("close", code => resolve(code === 0));
@@ -35,7 +38,7 @@ export function worker(binary) {
       let bytes = 0;
       child.stdout.on("data", part => {
         bytes += part.length;
-        if (bytes > 110000000) abort();
+        if (bytes > outputLimit) abort();
         else parts.push(part);
       });
       const ok = await done;

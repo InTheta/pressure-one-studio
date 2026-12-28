@@ -2,6 +2,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -10,6 +11,9 @@ import { nativeRenderer, validateMaster } from "./render.mjs";
 import { mobile } from "./mobile.mjs";
 import { encode } from "../site/mobile/wav.mjs";
 import { Readable } from "node:stream";
+
+// Windows has named pipes instead of socket files.
+const socketIn = dir => process.platform === "win32" ? "\\\\.\\pipe\\" + dir.split("\\").at(-1) : join(dir,"render.sock");
 
 function fixture(value) {
   const samples = new Float32Array(48000);
@@ -57,7 +61,7 @@ test("render uses only the saved owner revision and rechecks access before deliv
 test("Linux Rust engine renders gain, mute, solo and trimmed clips at their timeline positions",
   {skip:!process.env.PRESSURE_RENDER_BIN},async t=>{
     const dir=await mkdtemp(join(tmpdir(),"pressure-test-"));
-    const socket=join(dir,"render.sock");
+    const socket=socketIn(dir);
     const server=worker(process.env.PRESSURE_RENDER_BIN);
     server.listen(socket);
     await once(server,"listening");
@@ -97,7 +101,7 @@ function signal(left,right) {
 test("native master controls and external key affect the rendered samples",
   {skip:!process.env.PRESSURE_RENDER_BIN},async t=>{
     const dir=await mkdtemp(join(tmpdir(),"pressure-test-"));
-    const socket=join(dir,"render.sock");
+    const socket=socketIn(dir);
     const server=worker(process.env.PRESSURE_RENDER_BIN);
     server.listen(socket);
     await once(server,"listening");
@@ -154,3 +158,69 @@ test("insert order, bypass and typed parameters survive cloud validation",()=>{
     assert.throws(()=>validateMaster({chain:[bad]},1));
   assert.throws(()=>validateMaster({chain:Array(13).fill(insert)},1));
 });
+
+test("output limits admit the longest arrangement with its tail and nothing longer", async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"pressure-limit-"));
+  const socket=socketIn(dir);
+  let output;
+  const server=createServer((req,res)=>{ req.resume(); req.on("end",()=>res.writeHead(200).end(output)); });
+  server.listen(socket);
+  await once(server,"listening");
+  t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true})});
+  const run=nativeRenderer(socket), tracks=[fixture(.25)], longest=390*48000;
+  const wav=frames=>{
+    const data=Buffer.alloc(44+frames*4);
+    data.write("RIFF"); data.writeUInt32LE(data.length-8,4); data.write("WAVE",8);
+    data.writeUInt16LE(2,22); data.writeUInt32LE(48000,24); data.writeUInt16LE(16,34);
+    return data;
+  };
+  const flac=(frames,{rate=48000,channels=2,bits=24,size=4096}={})=>{
+    const data=Buffer.alloc(size);
+    data.write("fLaC"); data.writeUInt32BE(0x80000022,4);
+    data.writeUInt32BE((rate*4096+(channels-1)*512+(bits-1)*16+Math.floor(frames/2**32))>>>0,18);
+    data.writeUInt32BE(frames%2**32,22);
+    return data;
+  };
+  output=wav(longest);
+  assert.equal((await run(tracks)).length,74880044);
+  output=wav(longest+1);
+  await assert.rejects(run(tracks),/output limit/);
+  output=flac(longest,{size:longest*6+4096});
+  assert.equal((await run(tracks,undefined,"flac")).length,output.length);
+  for (const bad of [flac(longest+1),flac(0),flac(2**32+48000),flac(48000,{rate:44100}),flac(48000,{channels:1}),flac(48000,{bits:16}),
+      flac(48000).subarray(0,47),Buffer.alloc(4096)]) {
+    output=bad;
+    await assert.rejects(run(tracks,undefined,"flac"),/invalid FLAC render/);
+  }
+  output=flac(longest,{size:119000001});
+  await assert.rejects(run(tracks,undefined,"flac"),/output limit/);
+});
+
+test("the longest mix keeps its reverb tail in both formats within the worker's limits",
+  {skip:!process.env.PRESSURE_RENDER_BIN},async t=>{
+    const dir=await mkdtemp(join(tmpdir(),"pressure-tail-"));
+    const socket=socketIn(dir);
+    const server=worker(process.env.PRESSURE_RENDER_BIN);
+    server.listen(socket);
+    await once(server,"listening");
+    t.after(async()=>{server.close();await rm(dir,{recursive:true,force:true})});
+    const run=nativeRenderer(socket);
+    // Noise does not compress, so the FLAC is as large as one can be.
+    let seed=1;
+    const noise=()=>((seed=Math.imul(seed,1103515245)+12345|0)/2**31)*.9;
+    const channels=[0,1].map(()=>Float32Array.from({length:480000},noise));
+    const track={gain:1,mute:false,solo:false,
+      audio:Buffer.from(encode({length:480000,sampleRate:48000,getChannelData:ch=>channels[ch]})).toString("base64"),
+      clips:Array.from({length:36},(_,i)=>({start:i*10,offset:0,length:10}))};
+    const reverb={chain:[{id:"reverb",params:{decay:60},bypass:false}]};
+    for (const format of ["wav","flac"]) {
+      const began=performance.now();
+      const data=await run([track],reverb,format);
+      const frames=format==="wav" ? (data.length-44)/4 : data.readUInt32BE(22);
+      t.diagnostic(format+" "+frames/48000+" s, "+data.length+" bytes, "+Math.round(performance.now()-began)+" ms");
+      assert.ok(frames>385*48000 && frames<=390*48000,String(frames/48000));
+      assert.ok(data.length<119000000);
+    }
+    const dry=await run([track],{chain:[{...reverb.chain[0],bypass:true}]});
+    assert.equal(dry.length,44+360*48000*4);
+  });

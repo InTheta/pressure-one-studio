@@ -1,8 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs in the account service. Only saved revisions go to the private socket.
 import { effects } from "../site/mobile/effects.mjs";
-import { inspectAudio } from "../site/mobile/wav.mjs";
 import { request } from "node:http";
+
+// The longest arrangement (secondsLimit in site/mobile/wav.mjs) and TAIL_SECONDS in
+// apps/pressure-render: 48 kHz stereo.
+const outputFrames = (360 + 30) * 48000;
+const wavLimit = 44 + outputFrames * 4;
+// 24-bit samples that do not compress, with room for frame headers.
+const flacLimit = 119000000;
+// The upload check stops at the arrangement limit, which a tail may pass.
+function validFlac(data) {
+  if (data.length < 48 || data.toString("ascii",0,4) !== "fLaC" || (data.readUInt32BE(4) & 0x7fffffff) !== 34) return false;
+  const frames = (data[21] & 15) * 2 ** 32 + data.readUInt32BE(22);
+  return data.readUInt32BE(18) >>> 12 === 48000 && ((data[20] >> 1) & 7) === 1 &&
+    ((data.readUInt16BE(20) >> 4) & 31) === 23 && frames > 0 && frames <= outputFrames;
+}
 
 const controls = {
   imager: {width:[0,2]},
@@ -64,23 +77,19 @@ export function nativeRenderer(socketPath) {
         ({ audio, gain, mute, solo, clips })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
       return await new Promise((resolve, reject) => {
         const req = request({ socketPath, method: "POST", path: "/render", agent: false,
-          signal: AbortSignal.timeout(45000), headers: { "content-length": Buffer.byteLength(payload) } }, res => {
+          signal: AbortSignal.timeout(47000), headers: { "content-length": Buffer.byteLength(payload) } }, res => {
           const chunks = [];
           let size = 0;
           res.on("error", reject);
           res.on("data", part => {
             size += part.length;
-            if (size > (format === "flac" ? 110000000 : 69120044)) res.destroy(Error("output limit"));
+            if (size > (format === "flac" ? flacLimit : wavLimit)) res.destroy(Error("output limit"));
             else chunks.push(part);
           });
           res.on("end", () => {
             const data = Buffer.concat(chunks);
             if (format === "flac") {
-              try {
-                const info = inspectAudio(data);
-                if (res.statusCode === 200 && info.flac && info.bits === 24 && info.rate === 48000 && info.channels === 2)
-                  return resolve(data);
-              } catch { /* reject invalid output below */ }
+              if (res.statusCode === 200 && validFlac(data)) return resolve(data);
               return reject(Error("invalid FLAC render"));
             }
             if (res.statusCode !== 200 || data.length < 48 || data.toString("ascii", 0, 4) !== "RIFF" ||
