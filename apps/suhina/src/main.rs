@@ -713,6 +713,29 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if let Some((id, title, unlock)) = self.app.take_suno_audio_choice() {
+            if unlock {
+                let decision = rfd::MessageDialog::new()
+                    .set_parent(frame)
+                    .set_title("Spend up to 1 Suno download credit?")
+                    .set_description(format!(
+                        "Unlock and save an MP3 for this song and play it here?\n\n{title}\nSong ID: {id}\n\nPressure One checks this computer and Suno again before spending. The unlock also covers this song’s stems."
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show();
+                if decision == rfd::MessageDialogResult::Yes {
+                    self.app.accept_suno_audio_choice(&id, None);
+                }
+            } else if let Some(path) = rfd::FileDialog::new()
+                .set_title(format!("Copy a local export for {title} ({id}) and play"))
+                .set_parent(frame)
+                .add_filter("WAV or MP3", &["wav", "mp3"])
+                .pick_file()
+            {
+                self.app.accept_suno_audio_choice(&id, Some(&path));
+            }
+            ui.ctx().request_repaint();
+        }
         if let Some(stems) = self.app.take_studio_audio_picker() {
             let title = if stems { "Load a stem set" } else { "Load full tracks" };
             if let Some(paths) = rfd::FileDialog::new()

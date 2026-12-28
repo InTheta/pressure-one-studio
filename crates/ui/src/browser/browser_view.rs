@@ -363,6 +363,7 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
     if state.studio_source() == Some("suno") {
         for (location, label) in [
             ("songs", "My songs"),
+            ("local", "Local audio"),
             ("liked", "Liked"),
             ("workspaces", "Workspaces"),
             ("playlists", "Playlists"),
@@ -1601,7 +1602,8 @@ fn results_view(
         && let Some(row) = rows.get(index)
     {
         if no_local_audio(&row.item) {
-            state.studio.action = Some(("play", row.item.key.clone()));
+            let locked = row.context.as_deref() == Some("Locked");
+            state.studio.action = Some((if locked { "details" } else { "play" }, row.item.key.clone()));
         } else if state.preview_active_for(&row.item.key) {
             stop_preview(state, projects);
         } else {
@@ -1762,7 +1764,12 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
     let mut listen = state.studio.listen_actions(&item.key);
     if locked {
         // Its own page is what plays a locked song.
-        listen.reverse();
+        listen.sort_by_key(|(action, _)| match *action {
+            "suno" => 0,
+            "local_copy" => 1,
+            "unlock" => 2,
+            _ => 3,
+        });
     }
     let details = ("details", "Song details");
     let at = listen.len().min(1);
@@ -1771,6 +1778,7 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
         let (width, name) = match action {
             "play" if label == "Play" => (44.0, "Play song"),
             "details" => (84.0, "Show song details"),
+            "unlock" => (112.0, label),
             _ => (88.0, label),
         };
         let room = row.right() - x;

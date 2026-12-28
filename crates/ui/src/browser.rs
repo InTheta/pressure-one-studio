@@ -449,7 +449,15 @@ impl StudioRows {
         let Some(note) = self.notes.get(key).filter(|note| note.playable) else { return Vec::new() };
         let here = if self.loading.as_deref() == Some(key) { "Stop loading" } else { "Play" };
         let page = note.link.as_ref().map(|_| ("suno", "Play on Suno"));
-        std::iter::once(("play", here)).chain(page).collect()
+        let mut actions = vec![("play", here)];
+        if here == "Play" {
+            actions.push(("local_copy", "Use local file…"));
+            if self.entries.iter().any(|r| r.item.key == key && r.context.as_deref() == Some("Locked")) {
+                actions.push(("unlock", "Unlock · 1 credit…"));
+            }
+        }
+        actions.extend(page);
+        actions
     }
 
     /// What can be done with the song at `key`, for its menu and its details. Each opens a

@@ -40,6 +40,7 @@ fn cached_in(root: &Path, id: &str, format: Option<&str>) -> Option<PathBuf> {
             && p.is_file()
             && p.metadata().is_ok_and(|m| m.len() > 44)
             && matches!(p.extension().and_then(|x| x.to_str()), Some("wav" | "mp3"))
+            && audio::inspect(&mut json!({}), p, p.extension().and_then(|x| x.to_str())).is_ok()
     });
     // An MP3 fetched to listen never hides the WAV beside it.
     files.max_by_key(|p| p.extension().is_some_and(|e| e == "wav"))
@@ -355,6 +356,8 @@ pub fn dispatch(v: &V) -> R<V> {
         "suno_catalog" => manage::catalog(v, fetch),
         "suno_review_change" | "suno_apply_change" => manage::change(&root, v, fetch),
         "suno_library" => browser::list(&root, v, fetch),
+        "suno_unlock_mp3" => play::unlock(&root, v, fetch, transfer),
+        "suno_local_copy" => play::local_copy(&root, v),
         "suno_play" => play::play(&root, v, fetch, transfer),
         "suno_import" => {
             let audio_id = uid(&v["audio_id"])?;

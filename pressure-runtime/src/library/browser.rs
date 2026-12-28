@@ -80,7 +80,7 @@ fn day(row: &V) -> V {
 }
 
 // Only a plain suno.com page. The editor opens it in the person's own browser.
-fn page_link(row: &V) -> V {
+pub(super) fn page_link(row: &V) -> V {
     let link = row["song_url"].as_str().filter(|s| {
         s.len() <= 256
             && s.strip_prefix("https://suno.com/").is_some_and(|path| {
@@ -142,6 +142,9 @@ pub(super) fn take_label(title: &str, id: &str, duration: &V, estimated: bool) -
 }
 
 pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<V> {
+    if v["source"] == "local" {
+        return super::play::on_disk(root, v);
+    }
     let (tool, field, args) = route(v)?;
     let q =
         if args["query"].is_null() { v["query"].as_str().unwrap_or("").trim().to_lowercase() } else { String::new() };

@@ -25,9 +25,13 @@ type Played = (String, Value, bool);
 
 impl Play {
     fn start(&mut self, id: &str) -> Result<(), String> {
+        self.launch(id, json!({"op":"suno_play","audio_id":id}))
+    }
+
+    fn launch(&mut self, id: &str, payload: Value) -> Result<(), String> {
         let (tx, rx) = channel();
         let run = Arc::clone(&self.run);
-        let payload = json!({"op":"suno_play","audio_id":id});
+
         std::thread::Builder::new()
             .name("studio-suno-play".into())
             .spawn(move || {
@@ -75,6 +79,20 @@ impl Studio {
             play.start(id)?;
         }
         play.wanted = Some(id.to_owned());
+        Ok(())
+    }
+
+    /// Explicit file choices and credit decisions are never queued or replayed.
+    pub(in crate::app) fn play_choice(&mut self, id: &str, source: Option<&std::path::Path>) -> Result<(), String> {
+        if self.destination.is_none() || self.take_preview || self.jobs.play.worker.is_some() {
+            return Err("Wait for the current preview and select a live project".into());
+        }
+        let request = match source {
+            Some(path) => json!({"op":"suno_local_copy","audio_id":id,"source":path}),
+            None => json!({"op":"suno_unlock_mp3","audio_id":id,"approved_song":id,"download_credits":1}),
+        };
+        self.jobs.play.launch(id, request)?;
+        self.jobs.play.wanted = Some(id.to_owned());
         Ok(())
     }
 

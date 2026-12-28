@@ -12,6 +12,7 @@ use crate::interaction::drop::{BrowserItem, ItemKind};
 use std::collections::{HashMap, HashSet};
 mod details;
 mod manage;
+mod playback;
 #[cfg(test)]
 mod window_tests;
 
@@ -23,6 +24,7 @@ pub(in crate::app) struct Explorer {
     revision: u64,
     awaiting: Option<Value>,
     remote: Remote,
+    audio_choice: Option<(String, String, bool)>,
     manage: manage::Panel,
     search_at: Option<Instant>,
     files: HashMap<String, (String, String)>,
@@ -233,6 +235,11 @@ impl Explorer {
     fn played(&mut self, (id, reply, wanted): (String, Value, bool)) -> Option<String> {
         let path = reply["path"].as_str().filter(|path| reply["ok"] == true && song_file(path).is_some());
         let Some(path) = path else {
+            if let Some(link) = reply["song_url"].as_str()
+                && let Some(song) = self.remote.songs.iter_mut().find(|song| song["id"] == id.as_str())
+            {
+                song["song_url"] = json!(link);
+            }
             let code = reply["code"].as_str().unwrap_or("play_failed");
             let message = reply["message"].as_str().unwrap_or("Could not get this audio from Suno. Try again.");
             self.remote.refused.insert(id, (code.into(), message.chars().take(180).collect()));
@@ -630,6 +637,10 @@ impl App {
                 view.entries.iter().find(|r| r.item.key == key).map(|r| r.item.name.clone()).unwrap_or_default();
             let result = match action {
                 "play" => self.listen_remote(&key, &song),
+                "local_copy" | "unlock" if !song.is_empty() => {
+                    self.engineer.explorer.audio_choice = Some((song, title, action == "unlock"));
+                    Ok(())
+                }
                 "suno" => match view.notes.get(&key).and_then(|note| note.link.as_ref()) {
                     Some(link) => {
                         ctx.open_url(egui::OpenUrl::new_tab(link));
@@ -640,7 +651,7 @@ impl App {
                 "refresh" | "next" => self
                     .explorer_command("studio.browser.open", &json!({"source":source,"next":action=="next"}))
                     .map(|_| ()),
-                "songs" | "liked" | "workspaces" | "albums" | "playlists" | "folder" => {
+                "songs" | "local" | "liked" | "workspaces" | "albums" | "playlists" | "folder" => {
                     let location = if action == "folder" { view.location.trim_end_matches('s') } else { action };
                     let p = json!({"source":"suno","location":location,"folder_id":view.folders.get(&key),"query":""});
                     self.explorer_command("studio.browser.open", &p).map(|_| ())
@@ -692,7 +703,15 @@ impl App {
             if let Some(place) = location
                 && (!matches!(
                     place,
-                    "songs" | "liked" | "workspaces" | "albums" | "playlists" | "workspace" | "playlist" | "album"
+                    "songs"
+                        | "local"
+                        | "liked"
+                        | "workspaces"
+                        | "albums"
+                        | "playlists"
+                        | "workspace"
+                        | "playlist"
+                        | "album"
                 ) || (matches!(place, "workspace" | "playlist" | "album") && folder.is_empty()))
             {
                 return Err("Choose a valid Suno location and folder".into());

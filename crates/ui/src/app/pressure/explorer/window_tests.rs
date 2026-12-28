@@ -253,6 +253,31 @@ fn a_locked_song_says_so_and_offers_its_own_page() {
 }
 
 #[test]
+fn local_choice_plays_the_exact_take_and_never_authorizes_a_credit() {
+    let (mut f, mut renderer) = heard("local-choice");
+    let path = f.dir.join("export.wav");
+    std::fs::copy(f.dir.join("local.wav"), &path).unwrap();
+    let h = &mut f.h;
+    let expected = path.clone();
+    h.state_mut().engineer.studio.play_with(move |request| {
+        assert_eq!(request, json!({"op":"suno_local_copy","audio_id":FIRST,"source":expected}));
+        Ok(json!({"ok":true,"id":FIRST,"path":expected}))
+    });
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Use local file…").click();
+    h.step();
+    let (song, _, paid) = h.state_mut().take_suno_audio_choice().unwrap();
+    assert_eq!(song, FIRST);
+    assert!(!paid);
+    h.state_mut().accept_suno_audio_choice(&song, Some(&path));
+    until(h, "the local export previews", |app| app.browser.previewing.is_some());
+    assert!(sounds(h.state(), &mut renderer));
+    assert_eq!(status_of(h.state(), FIRST), "Ready");
+    assert_eq!(status_of(h.state(), SECOND), "Remote");
+}
+
+#[test]
 fn choosing_something_else_or_stopping_keeps_a_late_song_silent() {
     let (mut f, _renderer) = heard("late");
     let wav = f.dir.join("late.wav");
