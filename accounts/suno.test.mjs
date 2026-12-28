@@ -210,6 +210,7 @@ function domFixture() {
       }
     }
     replaceChildren(...items) { this.children = []; this.append(...items); }
+    prepend(item) { this.children=this.children.filter(c=>c!==item); this.children.unshift(item); item.parentElement=this; }
     focus() { this.focused = true; }
     querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
     querySelectorAll(sel) {
@@ -454,12 +455,13 @@ const creditScope = "api:v0 credits:spend library:read profile:read";
 
 async function syntheticActions(options = {}) {
   const calls = [];
-  const scope = options.download ? "api:v0 download library:read profile:read" : options.readOnly ? baseScope : creditScope;
+  const scope = options.download ? (options.readOnly ? "api:v0 download library:read profile:read" :
+    "api:v0 credits:spend download library:read profile:read") : options.readOnly ? baseScope : creditScope;
   const schema = (name, ...keys) => ({ name, inputSchema: { type: "object",
     properties: Object.fromEntries(keys.map(key => [key, key === "mode" ? { enum:["two","twelve"] } : {type:"string"}])) } });
   const run = sunoSessions(origin, async (url, init) => {
     if (url.endsWith("/token/")) {
-      assert.equal(init.body.get("client_id"),origin + (options.download ? "/suno-import-client.json" : options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
+      assert.equal(init.body.get("client_id"),origin + (options.download ? (options.readOnly?"/suno-import-client.json":"/suno-studio-client.json") : options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
       return Response.json({ ...token, scope: options.scope ?? scope });
     }
     if (url === "https://cdn1.suno.ai/fixture.mp3") {
@@ -476,7 +478,11 @@ async function syntheticActions(options = {}) {
     if (method === "tools/list") return reply({tools:[
       schema("audio-download","id","format"), schema("account-usage"), schema("audio-costs"), schema("audio-retrieve","id"),
       schema("audio-stems-retrieve","id","group_id"), schema("audio-stems-create","id","mode","idempotency_key"),
-      schema("audio-create","description",options.noKey ? "unused" : "idempotency_key"),
+      schema("audio-create","description",options.noKey ? "unused" : "idempotency_key",
+        "lyrics","style","title","negative_style","controls","instrumental","voice_id"),
+      schema("sounds-create","description","key","loop","tempo","title","idempotency_key"),
+      schema("speech-create","script","style","prompt","duration","backing_music","title","voice_id","idempotency_key"),
+      schema("voices-list","collection","limit"),
     ]});
     calls.push(params);
     const success = structuredContent => reply({ structuredContent });
@@ -487,9 +493,14 @@ async function syntheticActions(options = {}) {
         duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:"M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
         {take:1,stem_type:"drums",audio_id:songId,song_url:"https://other.invalid/private"}]});
-      case "account-usage": return success({features:["generate.simple","generate.stems"],
+      case "voices-list": return success({voices:[{name:"Mine",id:"owned-voice",status:"ready"},
+        {name:"Pending",id:"pending-voice",status:"processing"}]});
+      case "account-usage": return success({features:options.features??["generate.simple","generate.stems"],
         suno_account:{credits_remaining:options.balance ?? 50}});
-      case "audio-costs": return success({two_stem_split:{default_cost:options.cost ?? 10,model_specific_costs:[]}});
+      case "audio-costs": return success({sound:{default_cost:options.soundCost??3,model_specific_costs:options.priceOverrides??[]},
+        two_stem_split:{default_cost:options.cost ?? 10,model_specific_costs:[]}});
+      case "sounds-create": return success({clip_ids:[songId,groupId]});
+      case "speech-create": return success({clip_id:songId});
       case "audio-create":
       case "audio-stems-create":
         if (options.lost) throw Error("private error");
@@ -611,6 +622,10 @@ test("credit actions mobile endpoint rechecks active owner before the one write"
   });
   assert.equal((await post("sunoCapabilities",{},"different")).status,401);
   assert.equal((await (await post("sunoCapabilities")).json()).generate,true);
+  const script="a".repeat(3000);
+  assert.equal((await post("sunoCapabilities",{script})).status,413);
+  const spoken=await (await post("sunoReview",{operation:"speech",suno:{script}})).json();
+  assert.equal(spoken.suno.script,script);
   const quote=await (await post("sunoReview",{description:"Synthetic fixture"})).json();
   assert.equal(quote.cost,null);
   const approve={ticket:quote.ticket,rights:true,approveCredits:true,acceptUnquoted:true};
@@ -637,4 +652,112 @@ test("Arrange imports require a listed ID and download scope, never confirm a ch
     else assert.equal(result.issue,"unavailable");
     assert.deepEqual(calls.filter(c=>c.name==="audio-download").map(c=>c.arguments),[{id:songId,format:"mp3"}]);
   }
+});
+
+test("custom Create sends reviewed fields, checks advanced controls and validates selected voices",async()=>{
+  const options={features:["generate.custom","controls.advanced","voices"],download:true};
+  const {call,writes}=await syntheticActions(options);
+  const caps=await call("sunoCapabilities",{listVoices:true});
+  assert.deepEqual(caps.ownVoices,[{id:"owned-voice",name:"Mine"}]);
+  const suno={title:"Title",lyrics:"Verse",style:"Dub",negative_style:"Strings",voice_id:"owned-voice",
+    controls:{style_influence:0,weirdness:1}};
+  const review=patch=>call("sunoReview",{operation:"custom",suno:{...suno,...patch}});
+  for (const patch of [{voice_id:"pending-voice"},{lyrics:""},{instrumental:true},{url:"bad"},
+      {controls:{weirdness:1.1}},{controls:{arbitrary:0}},{lyrics:"a".repeat(5001)}])
+    assert.equal((await review(patch)).issue,"unavailable");
+  const first=await review();
+  assert.deepEqual(first.suno,suno);
+  assert.equal(first.cost,null);
+  const approve=ticket=>call("sunoCommit",{ticket,rights:true,approveCredits:true,acceptUnquoted:true,lyrics:"ignore"});
+  options.features=["generate.custom"];
+  assert.equal((await approve(first.ticket)).issue,"unavailable");
+  assert.equal(writes().length,0);
+  options.features.push("controls.advanced","voices");
+  const quote=await review();
+  assert.deepEqual((await approve(quote.ticket)).ids,[songId]);
+  assert.equal(writes().length,1);
+  const {idempotency_key,...sent}=writes()[0].arguments;
+  assert.deepEqual(sent,suno);
+  assert.ok(idempotency_key);
+  const audio=await call("sunoImport",{id:songId});
+  assert.equal(Buffer.from(audio.audio,"base64").length,834);
+});
+
+test("sounds are priced as two takes and rechecked before submission",async()=>{
+  const options={};
+  const {call,writes}=await syntheticActions(options);
+  const suno={description:"Train",key:"C#m",tempo:128,loop:true};
+  const review=patch=>call("sunoReview",{operation:"sounds",suno:{...suno,...patch}});
+  for(const patch of [{key:"B#"},{tempo:0},{tempo:301},{loop:1},{description:""}])
+    assert.equal((await review(patch)).issue,"unavailable");
+  const quote=await review();
+  assert.equal(quote.cost,6);
+  const commit=ticket=>call("sunoCommit",{ticket,rights:true,approveCredits:true});
+  options.soundCost=5;
+  assert.deepEqual(await commit(quote.ticket),{issue:"changed"});
+  options.priceOverrides=[{model:"other",cost:1}];
+  assert.equal((await review()).issue,"unavailable");
+  options.priceOverrides=[];
+  assert.equal(writes().length,0);
+  const result=await commit((await review()).ticket);
+  assert.deepEqual(result.ids,[songId,groupId]);
+  assert.equal(writes()[0].name,"sounds-create");
+  assert.equal(writes()[0].arguments.tempo,128);
+});
+
+test("reviewed speech supports a script or prompt, rejects incompatible fields, keeps the receipt",async()=>{
+  const {call,writes}=await syntheticActions();
+  const review=suno=>call("sunoReview",{operation:"speech",suno});
+  for(const invalid of [{script:"foo",prompt:"bar"},{prompt:"hello",style:"quiet"},{duration:12,script:"x"},
+    {prompt:"a".repeat(2888),backing_music:true},{voice_id:"bad",script:"ok"}])
+    assert.equal((await review(invalid)).issue,"unavailable");
+  const quote=await review({script:"hello",style:"dry",duration:15,backing_music:false});
+  const approval={ticket:quote.ticket,rights:true,approveCredits:true,acceptUnquoted:true};
+  const result=await call("sunoCommit",approval);
+  assert.deepEqual(result.ids,[songId]);
+  assert.deepEqual(await call("sunoCommit",approval),result);
+  assert.equal(writes().length,1);
+  assert.equal(writes()[0].name,"speech-create");
+  assert.equal(writes()[0].arguments.backing_music,false);
+});
+
+test("Create draft opens review and finished takes expose only explicit Arrange import",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const {call,writes}=await syntheticActions({download:true});
+  const imports=[];
+  const review=mountSunoActions(dom.root,call,{creditAccess:true,downloadAccess:true,onImport:id=>imports.push(id)});
+  const button=label=>dom.root.querySelectorAll("button").find(b=>b.textContent===label);
+  await review({provider:"suno",operation:"sounds",suno:{description:"Synth",tempo:130,loop:false}});
+  assert.match(dom.root.textContent,/6 song credits for both sounds/);
+  assert.equal(writes().length,0);
+  for (const input of dom.root.querySelectorAll("input")) input.checked=true;
+  await button("Generate once with Suno credits").onclick();
+  assert.equal(writes().length,1);
+  await button("Check sound 1").onclick();
+  assert.ok(button("Check sound 2"));
+  assert.deepEqual(imports,[]);
+  await button("Add to Arrange").onclick();
+  assert.deepEqual(imports,[songId]);
+});
+
+test("Suno voice changes invalidate the visible quote and require fresh approval",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const {call,writes}=await syntheticActions({features:["voices"]});
+  const review=mountSunoActions(dom.root,call,{creditAccess:true});
+  await review({provider:"suno",operation:"speech",suno:{script:"Test",backing_music:false}});
+  const voices=dom.root.querySelector("select");
+  const prior=dom.root.querySelectorAll("input");
+  prior.forEach(el=>el.checked=true);
+  voices.value="owned-voice";
+  await voices.onchange();
+  const send=dom.root.querySelectorAll("button").find(b=>b.textContent==="Generate once with Suno credits");
+  await send.onclick();
+  assert.equal(writes().length,0);
+  const current=dom.root.querySelectorAll("input");
+  assert.notEqual(current[0],prior[0]);
+  current.forEach(el=>el.checked=true);
+  await send.onclick();
+  assert.equal(writes()[0].arguments.voice_id,"owned-voice");
 });

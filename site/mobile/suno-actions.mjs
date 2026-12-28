@@ -53,7 +53,7 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
         return;
       }
       status.textContent = "";
-      show(result);
+      return show(result);
     } catch {
       status.textContent = action === "sunoCommit"
         ? "Could not confirm submission. Check your Suno library and credit history before starting another request."
@@ -90,15 +90,44 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     }));
   }
   function review(draft) {
+    if (busy) return;
+    output.replaceChildren();
     return run("sunoReview", draft, quote => {
       output.replaceChildren();
-      const generate = quote.cost === null;
-      node(output, "h4", generate ? "Generate two songs" : "Split " + quote.title);
-      node(output, "p", generate ? quote.description : (quote.mode === "two" ? "2 parts" : "12 parts") + " · two takes");
-      node(output, "p", (generate ? "Suno does not quote the generation price. One request will spend an unknown number of song credits."
-        : "Suno quotes " + quote.cost + " song credits for this split.") + " Balance: " + quote.credits + ". Review expires in two minutes.");
-      const rights = check(output, "I own or have permission to use this song and any artist or voice material.");
-      const pay = check(output, generate ? "I accept the unknown price for one generation." : "I approve this split at the quoted price.");
+      const generate = !quote.mode, unquoted = quote.cost === null;
+      const action = quote.operation === "sounds" ? "Generate two sounds" :
+        quote.operation === "speech" ? "Generate speech" : generate ? "Generate two songs" : "Split " + quote.title;
+      node(output, "h4", action);
+      if (quote.suno) {
+        const fields = {title:"Title",lyrics:"Lyrics",style:"Style",negative_style:"Exclude styles",instrumental:"Instrumental",
+          script:"Script",prompt:"Speech prompt",backing_music:"Backing music",duration:"Seconds",
+          description:"Sound",key:"Key",tempo:"BPM",loop:"Loop",voice_id:"Voice"};
+        for (const [key,value] of Object.entries(quote.suno)) {
+          if (key === "controls") {
+            for (const [name,n] of Object.entries(value))
+              node(output,"p",(name==="weirdness"?"Weirdness":"Style influence")+" · "+Math.round(n*100)+"%");
+          } else {
+            const line=node(output,"p",fields[key]+" · "+(key==="voice_id"?quote.voice:value));
+            line.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";
+          }
+        }
+        if (caps?.ownVoices?.length && !quote.suno.instrumental && quote.operation!=="sounds") {
+          const choices=node(node(output,"label","Voice"),"select");
+          node(choices,"option","Automatic").value="";
+          for (const v of caps.ownVoices) node(choices,"option",v.name).value=v.id;
+          choices.value=quote.suno.voice_id||"";
+          choices.onchange=()=>{
+            const suno={...quote.suno};
+            if (choices.value) suno.voice_id=choices.value;
+            else delete suno.voice_id;
+            return review({operation:quote.operation,suno});
+          };
+        }
+      } else node(output, "p", generate ? quote.description : (quote.mode === "two" ? "2 parts" : "12 parts") + " · two takes");
+      node(output, "p", (unquoted ? "Suno does not quote the generation price. One request will spend an unknown number of song credits."
+        : "Suno quotes " + quote.cost + " song credits for " + (generate?"both sounds.":"this split.")) + " Balance: " + quote.credits + ". Review expires in two minutes.");
+      const rights = check(output, "I own or have permission to use this material and any selected voice.");
+      const pay = check(output, unquoted ? "I accept the unknown price for one generation." : "I approve the quoted price.");
       const send = button(output, generate ? "Generate once with Suno credits" : "Split once with Suno credits", () => {
         if (!rights.checked || !pay.checked) {
           status.textContent = "Confirm your rights and the charge before sending.";
@@ -108,14 +137,17 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
         if (busy) return;
         send.disabled = true;
         output.replaceChildren();
-        return run("sunoCommit", { ticket: quote.ticket, rights: true, approveCredits: true, acceptUnquoted: generate }, result => {
+        return run("sunoCommit", { ticket: quote.ticket, rights: true, approveCredits: true, acceptUnquoted: unquoted }, result => {
           if (result.group) {
             node(output, "p", "Stem split submitted. Check progress here.");
             groupButton(result.id, result.group, "Check stem group");
           } else {
             node(output, "p", "Submitted to Suno. Check progress or refresh your library.");
             if (result.moderationWarning) node(output, "p", "Suno replaced an artist name with genre tags.");
-            result.ids.forEach((id, i) => infoButton(output, id, "Check song " + (i + 1)));
+            const kind=quote.operation==="sounds"?"sound":quote.operation==="speech"?"speech":"song";
+            const details=node(output,"div");
+            for (const [i,id] of result.ids.entries())
+              infoButton(details,id,"Check "+kind+" "+(i+1),details);
           }
         });
       });
@@ -123,12 +155,18 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     });
   }
   let caps;
-  function infoButton(parent, id, label) {
+  function infoButton(parent, id, label, choices = null) {
     button(parent, label, () => run("sunoInfo", { id }, song => {
-      output.replaceChildren();
+      if (choices) output.replaceChildren(choices);
+      else output.replaceChildren();
       node(output, "h4", song.title);
       node(output, "p", [song.status, song.model, song.style].filter(Boolean).join(" · "));
       link(output, song.url);
+      if (song.status === "complete") arrange(output,id,song.title);
+      if (song.status !== "complete") {
+        infoButton(output,id,"Refresh progress",choices);
+        return;
+      }
       if (caps.stems) song.groups.forEach((group, i) => groupButton(id, group, "Inspect existing stem group " + (i + 1)));
       if (!song.groups.length) {
         const prefix = song.title.trim().toLowerCase() + " - ";
@@ -151,7 +189,7 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
         if (caps.credits >= cost) button(output, label, () => review({ id, mode }));
         else node(output, "p", "Insufficient credits for " + mode + "-part split.");
       }
-      infoButton(output, id, "Refresh song details");
+      infoButton(output, id, "Refresh song details",choices);
     }));
   }
   songs.forEach((song,index)=>{
@@ -190,4 +228,37 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     } else node(controls, "p", "Generation unavailable for this account.");
     if (!caps.modes.length) node(controls, "p", "No verified stem prices or split access.");
   }));
+  return async draft=>{
+    if (busy) throw Error("A Suno request is still in progress.");
+    if (!creditAccess) throw Error("Reconnect Suno with credit access before reviewing generation.");
+    const operation=draft?.mode==="custom"?"custom":draft?.operation;
+    if (draft?.provider!=="suno" || !["custom","speech","sounds"].includes(operation) || !draft.suno)
+      throw Error("Choose a Suno song, sound or speech draft.");
+    root.prepend(section);
+    section.scrollIntoView?.({block:"nearest"});
+    output.replaceChildren();
+    const suno=structuredClone(draft.suno);
+    const ready=await run("sunoCapabilities",{listVoices:operation!=="sounds"&&!suno.instrumental},result=>{
+      caps=result;
+      if (operation==="sounds" && !caps.soundCost)
+        return node(output,"p","Sounds require Suno Pro or Premier, a verified price and enough credits.");
+      if (operation==="speech" && !caps.speech)
+        return node(output,"p","Speech is unavailable for this Suno connection.");
+      if (operation==="custom") {
+        if (!caps.custom) return node(output,"p","Custom songs are unavailable for this Suno connection.");
+        if (!caps.advanced && (suno.controls || suno.negative_style)) {
+          node(output,"p","Advanced controls are unavailable. Review without sliders or excluded styles instead.");
+          button(output,"Review without advanced controls",()=>{
+            delete suno.controls;
+            delete suno.negative_style;
+            return review({operation,suno});
+          });
+          return;
+        }
+      }
+      // Finish discovery before starting a separate, non-spending quote.
+      return true;
+    });
+    if (ready === true) return review({operation,suno});
+  };
 }

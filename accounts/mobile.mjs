@@ -76,13 +76,15 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > (save ? 14 * 1024 * 1024 : 2048)) return reply(413);
+    if (size > (save ? 14 * 1024 * 1024 : 64 * 1024)) return reply(413);
     chunks.push(chunk);
   }
   let body;
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
   if (!body || typeof body !== "object") return reply(400);
   const { action, email, code, slot, revision } = body;
+  // Only a reviewed lyrics/script draft needs the larger JSON envelope.
+  if (!save && action !== "sunoReview" && size > 2048) return reply(413);
   if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable });
   if (!save && action === "google" && handle.googleStart) {
     const result = await handle.googleStart(ip);

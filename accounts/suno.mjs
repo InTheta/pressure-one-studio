@@ -255,12 +255,23 @@ async function capabilities(client, tools, creditAccess) {
   result.credits = balance;
   result.generate = balance > 0 && usage.features.includes("generate.simple") &&
     supports(tools, "audio-create", ["description", "idempotency_key"]);
+  const has = name => usage.features.includes(name);
+  const canCreate = (name, key) => balance > 0 && info && supports(tools,name,[key,"idempotency_key"]);
+  result.custom = has("generate.custom") && canCreate("audio-create","lyrics");
+  result.advanced = has("controls.advanced");
+  result.speech = canCreate("speech-create","script") || canCreate("speech-create","prompt");
+  result.voices = has("voices") && supports(tools,"voices-list",["collection","limit"]);
+  // A price outage disables sounds and splits but leaves explicit unquoted generation available.
+  const costs = supports(tools,"audio-costs",[]) ? await client.call("audio-costs",{}).catch(()=>({})) : {};
+  const sound = costs.sound;
+  if (canCreate("sounds-create","description") && Number.isSafeInteger(sound?.default_cost) &&
+      sound.default_cost > 0 && sound.default_cost * 2 <= balance &&
+      Array.isArray(sound.model_specific_costs) && !sound.model_specific_costs.length)
+    result.soundCost = sound.default_cost * 2;
   if (!info || !stems || !usage.features.includes("generate.stems") ||
       !supports(tools, "audio-stems-create", ["id", "mode", "idempotency_key"]) ||
       !supports(tools, "audio-costs", [])) return result;
   const options = tools.get("audio-stems-create").properties.mode.enum;
-  // A price outage disables splits, not read-only tools or explicit unquoted generation.
-  const costs = await client.call("audio-costs", {}).catch(() => ({}));
   for (const mode of ["two", "twelve"]) {
     const rate = costs[mode + "_stem_split"];
     if (Array.isArray(options) && options.includes(mode) && Number.isSafeInteger(rate?.default_cost) &&
@@ -268,6 +279,81 @@ async function capabilities(client, tools, creditAccess) {
       result.modes.push({ mode, cost: rate.default_cost });
   }
   return result;
+}
+
+// Creation is a whitelist of typed fields. Both review and commit must match the
+// current tool schema. Never pass unreviewed browser keys on to a provider.
+function creation(draft, tools, caps) {
+  const {operation, suno:fields} = draft;
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw Error();
+  const args = {};
+  function text(key,max) {
+    if (!Object.hasOwn(fields,key)) return;
+    const value=fields[key];
+    if (typeof value !== "string" || !value.trim() || [...value].length > max) throw Error();
+    args[key]=value.trim();
+  }
+  function flag(key) {
+    if (!Object.hasOwn(fields,key)) return;
+    if (typeof fields[key] !== "boolean") throw Error();
+    args[key]=fields[key];
+  }
+  function number(key,min,max) {
+    if (!Object.hasOwn(fields,key)) return;
+    if (!Number.isInteger(fields[key]) || fields[key]<min || fields[key]>max) throw Error();
+    args[key]=fields[key];
+  }
+  let name, cost=null;
+  text("title",256);
+  if (operation === "custom" && caps.custom) {
+    name="audio-create";
+    text("lyrics",5000);
+    text("style",1000);
+    text("negative_style",1000);
+    flag("instrumental");
+    if ((!args.lyrics && !(args.instrumental && args.style)) || (args.lyrics && args.instrumental)) throw Error();
+    if (args.negative_style && !caps.advanced) throw Error();
+    if (Object.hasOwn(fields,"controls")) {
+      const values=fields.controls;
+      if (!caps.advanced || !values || typeof values!=="object" || Array.isArray(values)) throw Error();
+      args.controls={};
+      for (const [k,v] of Object.entries(values)) {
+        if (!["weirdness","style_influence"].includes(k) || !Number.isFinite(v) || v<0 || v>1) throw Error();
+        args.controls[k]=v;
+      }
+      if (!Object.keys(args.controls).length) throw Error();
+    }
+  } else if (operation === "sounds" && caps.soundCost) {
+    name="sounds-create";
+    cost=caps.soundCost;
+    text("description",500);
+    text("key",3);
+    number("tempo",1,300);
+    flag("loop");
+    if (!args.description || (args.key && !/^[A-G]#?m?$/.test(args.key))) throw Error();
+    if (args.key && /^[BE]#/.test(args.key)) throw Error();
+  } else if (operation === "speech" && caps.speech) {
+    name="speech-create";
+    flag("backing_music");
+    text("script",5000);
+    text("prompt",args.backing_music?2887:2947);
+    text("style",1000);
+    number("duration",15,360);
+    if (!!args.script===!!args.prompt || (args.style && args.prompt)) throw Error();
+  } else throw Error();
+  if (name!=="sounds-create") text("voice_id",128);
+  if (args.voice_id && (!caps.voices || args.instrumental)) throw Error();
+  if (Object.keys(fields).length!==Object.keys(args).length ||
+      !supports(tools,name,[...Object.keys(args),"idempotency_key"])) throw Error();
+  return { name, args, cost };
+}
+
+async function ownVoices(client) {
+  const page=await client.call("voices-list",{collection:"own",limit:20});
+  const voices=page.voices ?? page.items;
+  if (!Array.isArray(voices)) throw Error();
+  return voices.slice(0,20).filter(v=>typeof v?.id==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(v.id) &&
+    (!v.status || v.status==="ready")).map(v=>({id:v.id,name:clean(v.name ?? v.title) || "Voice "+v.id.slice(0,8)}));
 }
 
 async function details(client, current, id) {
@@ -358,11 +444,20 @@ async function operation(request, current, body, authorized) {
     }
     if (action === "sunoStems" || action === "sunoInfo") throw Error();
     const caps = await capabilities(client, tools, current.creditAccess);
-    if (action === "sunoCapabilities") return caps;
+    if (action === "sunoCapabilities") {
+      if (body.listVoices === true && caps.voices) caps.ownVoices = await ownVoices(client).catch(()=>[]);
+      return caps;
+    }
     if (!write && action !== "sunoReview") throw Error();
-    const draft = write ? review.args : body;
-    let name, args, cost, title;
-    if (draft.mode === undefined && typeof draft.description === "string" && caps.generate) {
+    const draft = write ? review.draft : body;
+    let name, args, cost, title, voice;
+    if (draft.operation !== undefined) {
+      ({name,args,cost} = creation(draft,tools,caps));
+      if (args.voice_id) {
+        voice = (await ownVoices(client)).find(v=>v.id===args.voice_id)?.name;
+        if (!voice) throw Error();
+      }
+    } else if (draft.mode === undefined && typeof draft.description === "string" && caps.generate) {
       const description = draft.description.trim();
       if (!description || description.length > 400 || Buffer.byteLength(description) > 1400) throw Error();
       name = "audio-create";
@@ -381,10 +476,12 @@ async function operation(request, current, body, authorized) {
     }
     if (!write) {
       const ticket = nonce();
-      current.review = { ticket, args, title, cost, key: randomUUID(), until: Date.now() + 120000 };
+      const reviewed = draft.operation ? {operation:draft.operation, suno:args} : args;
+      current.review = { ticket, draft:reviewed, title, voice, cost, key: randomUUID(), until: Date.now() + 120000 };
+      if (draft.operation) return { ticket, ...reviewed, voice, cost, credits:caps.credits };
       return { ticket, ...args, title, cost, credits: caps.credits };
     }
-    if (review.cost !== cost || review.title !== title || !await authorized() || review.until <= Date.now())
+    if (review.cost !== cost || review.title !== title || review.voice !== voice || !await authorized() || review.until <= Date.now())
       return { issue: "changed" };
     // Consume before submission. A lost response can only recover this receipt, never issue another paid call.
     current.last = { ticket: review.ticket, receipt: { issue: "uncertain" } };
@@ -396,8 +493,8 @@ async function operation(request, current, body, authorized) {
       remember(current, { id: args.id, title, groups: [group] });
       current.last.receipt = { id: args.id, group };
     } else {
-      const source = [row.audio_ids, row.clip_ids, row.clips, row.songs, row.items].find(Array.isArray) ?? [row.id];
-      const ids = [...new Set(source.map(item => item?.id ?? item).filter(uuid))].slice(0,2);
+      const source = [row.audio_ids, row.clip_ids, row.clips, row.songs, row.items].find(Array.isArray) ?? [row.id ?? row.audio_id ?? row.clip_id];
+      const ids = [...new Set(source.map(item => item?.id ?? item?.audio_id ?? item?.clip_id ?? item).filter(uuid))].slice(0,2);
       if (!ids.length) throw Error();
       for (const id of ids) remember(current, { id });
       current.last.receipt = { ids, moderationWarning: !!row.moderation_warning };

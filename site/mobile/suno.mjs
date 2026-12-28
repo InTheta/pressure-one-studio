@@ -2,6 +2,7 @@
 import {mountSunoActions} from "./suno-actions.mjs";
 export function mountSuno(root, api, onUseSong, onImport) {
   let epoch = 0, timer, busy = false, queued = false, songsLoaded = false, nextLibraryAt = 0;
+  let review;
   const nav = document.getElementById("library");
   function indicator(state) {
     if (nav) {
@@ -49,6 +50,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
     }).observe(container, { attributes: true, attributeFilter: ["hidden"] });
   }
   function reset() {
+    review = undefined;
     epoch++;
     clearTimeout(timer);
     busy = queued = songsLoaded = false;
@@ -177,6 +179,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
     }
     clearTimeout(timer);
     songsLoaded = false;
+    review = undefined;
     root.replaceChildren();
     indicator("Disconnected");
     if (result?.available === false) { root.hidden = true; return; }
@@ -240,7 +243,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
         });
       }
-      mountSunoActions(root,api,{songs:result.songs||[], rows, onImport,
+      review = mountSunoActions(root,api,{songs:result.songs||[], rows, onImport,
         downloadAccess: result.downloadAccess===true,creditAccess:result.creditAccess===true});
     } else {
       songsLoaded = false;
@@ -276,5 +279,10 @@ export function mountSuno(root, api, onUseSong, onImport) {
     }
   }
   reset();
-  return { reset, refresh, load: () => run("sunoStatus") };
+  async function reviewDraft(draft) {
+    if (!review) throw Error("Connect Suno with credit access, then return to Create to review the draft.");
+    if (busy) throw Error("Please wait for the Suno library to finish loading.");
+    return review(draft);
+  }
+  return { reset, refresh, load: () => run("sunoStatus"), reviewDraft };
 }
