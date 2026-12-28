@@ -77,9 +77,9 @@ async function start() {
       });
     },
   });
-  // Two loopback ports allow a new release to be checked before switching traffic.
+  // Dedicated loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
-  if (!["8789", "8790"].includes(port)) throw Error("Invalid account port");
+  if (!["8789", "8790", "8791"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
   accountServer(handle, db.collection("mobileProjects"), origin, suno).listen(Number(port), "127.0.0.1");

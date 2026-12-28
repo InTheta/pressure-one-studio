@@ -1,8 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { mountSuno } from "./suno.mjs";
 import { timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
+const suno = mountSuno($("suno"), api, song => {
+  check(generation);
+  const field = id => $("create").querySelector('[data-id="' + id + '"]');
+  const context = field("context");
+  if (!context) return say("Create is unavailable. Try again when the editor has loaded.");
+  const notes = [song.title, song.style, song.duration ? Math.round(song.duration) + " seconds" : ""]
+    .filter(Boolean).join(" · ");
+  const next = [context.value.trim(), notes].filter(Boolean).join("\n");
+  if (next.length > context.maxLength) return say("Make room in Create’s Context field first.");
+  view("compose");
+  if (field("mode").value !== "song") {
+    field("mode").value = "song";
+    field("mode").dispatchEvent(new Event("change"));
+  }
+  field("target").value = "song";
+  if (field("context-toggle").getAttribute("aria-expanded") !== "true") field("context-toggle").click();
+  context.value = next;
+  context.dispatchEvent(new Event("input"));
+  context.focus();
+  say("Review the song details in Context before sending them to your writing model.");
+});
 const say = message => {
   $("message").classList.toggle("compact", message === "Unsaved changes");
   $("message").textContent = message;
@@ -10,7 +32,7 @@ const say = message => {
 const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
 let previousLevels, savedControls, releaseCreate, createAvailable;
-let rows = [], tracks = [], slot, revision, audio, playing, offset = 0, start;
+let rows = [], tracks = [], slot, revision, audio, playing, auditionEnd, offset = 0, start;
 const duration = () => Math.max(0, ...tracks.map(trackEnd));
 const position = () => playing ? audio.currentTime - start : offset;
 const bytesUsed = () => tracks.reduce((sum, t) => sum + t.size, 0);
@@ -21,6 +43,7 @@ function pause(reset = false) {
   offset = reset ? 0 : position();
   if (playing) for (const { sources } of playing) for (const source of sources) source.stop();
   playing = null;
+  auditionEnd = undefined;
   $("play").textContent = "Play";
   $("play").classList.remove("running");
 }
@@ -45,6 +68,8 @@ function lock(message = "") {
   $("login").hidden = false;
   $("signin").reset();
   clearSettings();
+  suno.reset();
+  $("library").hidden = true;
   $("compose").hidden = true;
   $("create").replaceChildren();
   const cleanup = releaseCreate;
@@ -68,11 +93,11 @@ async function api(action, fields = {}) {
     });
     data = await response.json();
   } catch {
-    if (epoch === generation) lock("Connection lost. Reconnect to continue.");
+    if (epoch === generation && !action.startsWith("suno")) lock("Connection lost. Reconnect to continue.");
     throw Error();
   }
   if (epoch !== generation) throw Error();
-  if (response.status === 401 || response.status >= 500) {
+  if (response.status === 401 || (response.status >= 500 && !action.startsWith("suno"))) {
     lock(owner ? "Session unavailable. Sign in again." : "");
     throw Error();
   }
@@ -131,11 +156,15 @@ async function enter(epoch) {
   $("out").hidden = false;
   $("signin").reset();
   setMix();
+  suno.load().then(() => {
+    if (epoch === generation && owner) $("library").hidden = $("suno").hidden;
+  });
   if (!createAvailable) return;
-  import("/create.mjs").then(({ mount }) => {
+  import("/assistant.mjs").then(({ mount }) => {
     check(epoch);
     $("compose").hidden = false;
-    releaseCreate = mount($("create"), { run, api, say, check });
+    releaseCreate = mount($("create"), { run, api, say, check, arrangement,
+      readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
   }).catch(() => {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
   });
@@ -336,13 +365,15 @@ async function decode(track, seconds, bytes) {
 function level(track) {
   return track.mute || (!track.solo && tracks.some(t => t.solo)) ? 0 : track.gain;
 }
-function connect(context, from) {
+function connect(context, from, only, clip) {
   const when = context.currentTime;
   const nodes = tracks.map(track => {
     const gain = context.createGain();
     gain.gain.value = level(track);
     gain.connect(context.destination);
-    return { sources: schedule(context, track, gain, when, from), gain };
+    const sources = only && only !== track ? [] :
+      schedule(context, clip ? { ...track, clips: [clip] } : track, gain, when, from);
+    return { sources, gain };
   });
   return { nodes, when };
 }
@@ -359,7 +390,14 @@ function changed() {
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
 const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
-const arrangement = timeline({ position, duration, level, seek, check: () => check(generation),
+const arrangement = timeline({ position, duration, level, seek,
+  audition(track, clip) {
+    check(generation);
+    if (!tracks.includes(track)) return;
+    pause();
+    offset = clip.start;
+    startPlayback(track, clip);
+  }, check: () => check(generation),
   edited() {
     $("seek").max = duration();
     seek(position());
@@ -369,14 +407,14 @@ const arrangement = timeline({ position, duration, level, seek, check: () => che
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
 function view(active) {
   if (active === "arrange" && portraitPhone.matches) active = "edit";
-  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create"})) {
+  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create", library:"connections"})) {
     $(id).setAttribute("aria-pressed", String(active === id));
     $(panel).hidden = active !== id;
   }
   if (active === "arrange") arrangement.paint();
   if (active === "compose" && $("create").firstElementChild) $("create").firstElementChild.open = true;
 }
-for (const id of ["edit", "arrange", "compose"]) $(id).onclick = () => {
+for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () => {
   check(generation);
   view(id);
 };
@@ -552,18 +590,22 @@ $("files").onchange = () => {
 };
 $("play").onclick = () => {
   if (playing) return pause();
+  startPlayback();
+};
+function startPlayback(only, clip) {
   audio ??= new AudioContext();
   const ready = audio.resume();
   run(async epoch => {
     await ready;
     check(epoch);
     if (document.hidden) return;
-    resumePlayback();
+    resumePlayback(only, clip);
   });
-};
-function resumePlayback() {
+}
+function resumePlayback(only, clip) {
   if (offset >= duration()) offset = 0;
-  const { nodes, when } = connect(audio, offset);
+  const { nodes, when } = connect(audio, offset, only, clip);
+  auditionEnd = clip ? clip.start + clip.length : undefined;
   playing = nodes;
   start = when - offset;
   $("play").textContent = "Pause";
@@ -584,7 +626,11 @@ const time = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart
 function refreshClock() {
   if (!owner) return;
   if (expired()) return lock("Session ended.");
-  if (playing && position() >= duration()) pause(true);
+  if (playing && auditionEnd !== undefined && position() >= auditionEnd) {
+    const end = auditionEnd;
+    pause();
+    offset = end;
+  } else if (playing && position() >= duration()) pause(true);
   $("seek").value = position();
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;

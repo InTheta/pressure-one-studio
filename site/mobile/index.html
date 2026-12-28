@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="brand.css">
+<link rel="stylesheet" href="arrange.css">
 <script type="module" src="app.mjs"></script>
 <header><img src="icon-192.png" width="36" height="36" alt=""><span class="wordmark">Pressure One</span><small>Mobile</small></header>
 <main>
@@ -64,6 +65,7 @@
 <button id="edit" aria-controls="editor"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3v5m0 4v9M3 8h4v4H3zM12 3v10m0 4v4m-2-8h4v4h-4zM19 3v3m0 4v11m-2-15h4v4h-4z"/></svg><span>Mixer</span></button>
 <button id="arrange" aria-controls="arrangement"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h13v4H3zM8 11h13v4H8zM3 17h10v3H3z"/></svg><span>Arrange</span></button>
 <button id="compose" aria-controls="create" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6"/></svg><span>Create</span></button>
+<button id="library" aria-controls="connections" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v16M9 4v16m5-15 6 14"/></svg><span>Suno</span></button>
 <button id="save" class="primary" aria-label="Save to cloud"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 18H6a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9h-1M12 21V10m-4 4 4-4 4 4"/></svg><span>Save</span></button>
 <div class="row zoom" role="group" aria-label="Timeline navigation">
 <button id="earlier" aria-label="Pan earlier">&#x2190;</button>
@@ -78,7 +80,7 @@
 <button id="balance">Auto balance</button><button id="undo">Undo balance</button></div>
 <div id="tracks"></div>
 <p id="space"></p>
-<p class="hint">Choose downloaded files you own or have permission to use, including Suno exports and licensed Splice samples. MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz. Six minutes total. Stems start together.</p>
+<p class="hint">Choose downloaded files you own or have permission to use, including Suno exports and licensed Splice samples. MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz. Six minutes total.</p>
 <div class="row manage">
 <label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" value="Untitled mix" autocomplete="off"></label>
 <button id="copy">Save a copy</button></div>
@@ -90,9 +92,11 @@
 <div><div class="laneHead">Tracks</div><div id="laneLabels"></div></div>
 <div id="stage"><div id="ruler"></div><div id="lanes"></div><div id="needle"></div></div>
 </div>
-<p>Tap or drag on a waveform to seek. Use M to mute or S to solo. Change levels in Mixer.</p>
 </section>
 <section id="create" aria-label="Create" hidden></section>
+<section id="connections" aria-label="Suno library" hidden>
+<div id="suno" hidden></div>
+</section>
 <details id="settings">
 <summary>Manage account</summary><small id="account"></small>
 <form id="profile"><label>Display name<input id="name" required maxlength="60" autocomplete="nickname"></label><button>Save name</button></form>

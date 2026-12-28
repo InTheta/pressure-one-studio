@@ -1,12 +1,18 @@
 # Pressure One Mobile
 
-This is a cloud-only stem mixer for mobile browsers. The [mobile beta](https://mobile.pressureone.app/) is live. Email activation and sign-out have been checked in Chromium with a phone viewport. Google sign-in is limited to designated testers. Physical phone and tablet checks are pending. The native desktop workflow remains independent and offline-capable. Mobile mixes do not read or write native Suhina projects, plug-ins, MIDI or automation.
+This is a cloud-only audio editor for mobile browsers. The [mobile beta](https://mobile.pressureone.app/) is live. Email activation and sign-out have been checked in Chromium with a phone viewport. Google sign-in is limited to designated testers. Physical phone and tablet checks are pending. The native desktop workflow remains independent and offline-capable. Mobile mixes do not read or write native Suhina projects, plug-ins, MIDI or automation.
+
+## Connections and edits
+
+In **Suno**, connect in a new tab and return to check the connection. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
+
+In **Create**, try “mute 2” or “track 1 80%” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
 
 ## Using the mixer
 
 Visit the mobile origin over HTTPS. Use Safari's Share menu or Chrome's Install app menu to add it to the home screen. Sign up with an eight-digit email code. Returning users can use a code, a password or Google when configured. Account settings let you update your profile, verify an email change and request a password reset. Choose a saved mix and Open, or add stems to a new mix. Choose Save to cloud to upload the full mix, including the original audio bytes, embedded metadata and filenames. Remove sensitive metadata before import. No audio is sent to a music provider.
 
-Use **Add stems** to select downloaded audio you have permission to use, including Suno exports and licensed Splice samples. There is no provider sign-in, URL importer, library sync or automatic download. Create drafts do not generate audio.
+Use **Add stems** to select downloaded audio you have permission to use, including Suno exports and licensed Splice samples. The optional Suno connection opens songs on Suno. Import an authorized local copy to edit its audio. Create drafts do not generate audio.
 
 Each account has eight fixed project slots. A mix holds up to eight aligned mono or stereo files at 44.1 or 48 kHz. Choose 16/24-bit PCM WAV or MPEG-1 Layer III MP3. MP3 playback requires browser decoding support. The app checks frame boundaries and skips ID3 tags for playback. Encoder padding can affect alignment. Use WAV for precise loops.
 
@@ -14,7 +20,7 @@ The mix limit is 10 MiB before base64 encoding and six minutes summed across tra
 
 Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
-Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets can show Arrange in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Moving and trimming clips are not supported.
+Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets can show Arrange in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Select a clip to audition, split, move, trim or duplicate it. Clips on one lane cannot overlap. Duplicate shifts later clips on that lane. Undo and redo work in the current session. Each track retains at least one clip and supports up to 64. Playback and WAV export follow the same clip positions, including silence between clips.
 
 Mute takes priority. Export WAV renders stereo 48 kHz 16-bit PCM in the browser at no extra charge. Keep summed levels below clipping. Export requires an active session before rendering and again before download. The downloaded WAV is outside app control.
 
@@ -28,17 +34,18 @@ Fill draft sends the brief and context directly to the selected OpenRouter text 
 
 ## Deployment checklist
 
-Follow the account service setup in [README.md](README.md). Ship both the accounts directory and its sibling site/mobile directory together, including the shared WAV module, plus site/manrope.woff2 and site/Manrope-LICENSE.txt. Allow these two assets at the host root. PRESSURE_ACCOUNT_PORT selects loopback port 8789 (default) or 8790 for staging. Use Node 22 or newer. Mongo uses the same database and a mobileProjects collection with unique owner/slot document IDs. Limit database and backup access, enable storage encryption, define retention and deletion policy and review privacy notices before accepting uploads. Project data is private to the account at the API, not end-to-end encrypted.
+Follow the account service setup in [README.md](README.md). Ship both the accounts directory and its sibling site/mobile directory together, including the shared WAV module, plus site/manrope.woff2 and site/Manrope-LICENSE.txt. Allow these two assets at the host root. PRESSURE_ACCOUNT_PORT selects loopback port 8789 (default), 8790 or 8791 for staging. Use Node 22 or newer. Mongo uses the same database and a mobileProjects collection with unique owner/slot document IDs. Limit database and backup access, enable storage encryption, define retention and deletion policy and review privacy notices before accepting uploads. Project data is private to the account at the API, not end-to-end encrypted.
 
 - Route only POST /v1/account from accounts.pressureone.app to the desktop endpoint as before.
 - Route mobile.pressureone.app over HTTPS to the same loopback service. Allow GET of the root, the assets listed in server.mjs and the exact Google callback path, and POST /v1/mobile and /v1/mobile/save. The dedicated host serves the application at root. Exclude site/mobile from static website publication. A static Pages copy alone has no API.
+- Set PRESSURE_SUNO_ENABLED=1 to enable Suno. Forward GET /suno-client.json and /api/auth/callback/suno with the query intact and logging off. Use one service instance for the entire OAuth session. Restarting the service clears its in-memory grants.
 - Google sign-in requires both read-only files `/run/secrets/google-client-id` and `/run/secrets/google-client-secret`. Register the web origin `https://mobile.pressureone.app` and redirect URI `https://mobile.pressureone.app/api/auth/callback/google`. Preserve callback query parameters and redirects without logging them. Allow the root with `?login=google` or `?login=failed`.
 - Overwrite CF-Connecting-IP at trusted ingress. Preserve Origin, Cookie, Set-Cookie, Sec-Fetch-Site and X-Pressure-Owner. Disable edge caching, content rewriting and request or response body and credential logging. Do not enable CORS. Apply edge request and concurrency limits, especially for large saves and downloads. Allow 14 MiB JSON for save and 2 KiB elsewhere. The service has a 60-second request timeout. Benchmark memory under concurrent uploads before release.
 - Validate HTTPS, Secure cookie behaviour, service worker scope, standalone launch, actual mail delivery with consent, sign-out, expiry and downloads on physical iOS and Android. Repeat these checks after deployment changes.
 
 ## Local qualification
 
-Run npm ci --ignore-scripts in accounts. Run node --test test.mjs mobile.test.mjs google.test.mjs create.test.mjs. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
+Run npm ci --ignore-scripts in accounts. Run npm test. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
 
 Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
 

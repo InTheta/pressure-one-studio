@@ -37,7 +37,8 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     }
     if (url.origin !== "https://example.test") return route.abort();
     if (route.request().method() === "POST") {
-      const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
+      const data = {options:{create:true},sunoStatus:{connected:true},
+        sunoLibrary:{songs:[{title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
       return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
     }
     const file = url.pathname.slice(1) || "index.html";
@@ -100,6 +101,12 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.ok(!JSON.stringify(requests[1]).includes(audio.toString("base64").slice(0,48)));
   assert.equal(await p.locator("#tracks .mute").getAttribute("aria-pressed"),"false");
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+  await p.click("#library");
+  await p.getByText("Show latest songs").click();
+  await p.getByText("Use in Create").click();
+  assert.match(await get("context").inputValue(), /Last train · two step · 123 seconds/);
+  assert.equal(await get("target").inputValue(), "song");
+  assert.equal(requests.length, 2, "attaching a song never sends it to a model");
   p.on("dialog",dialog => dialog.accept());
   await p.click("#out");
   assert.equal(await p.locator("#create *").count(),0);
