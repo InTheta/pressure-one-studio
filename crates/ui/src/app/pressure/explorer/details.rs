@@ -23,7 +23,12 @@ pub(super) fn show(ui: &mut Ui, area: Rect, inside: &mut Rect, state: &mut Brows
     ui.scope_builder(egui::UiBuilder::new().max_rect(region.shrink2(egui::vec2(8., 4.))), |ui| {
         ui.shrink_clip_rect(area.intersect(region));
         egui::ScrollArea::vertical().id_salt(("suno-song", id.as_str())).show(ui, |ui| {
-            heading(ui, &item.name);
+            ui.horizontal_wrapped(|ui| {
+                if button(ui, "Close details").clicked() {
+                    view.details = false;
+                }
+                heading(ui, &item.name);
+            });
             let status = status.unwrap_or_default();
             text(ui, &if song.facts.is_empty() { status } else { format!("{status} · {}", song.facts) });
             if !song.why.is_empty() {
@@ -48,9 +53,6 @@ pub(super) fn show(ui: &mut Ui, area: Rect, inside: &mut Rect, state: &mut Brows
                 }
                 if button(ui, "Copy ID").clicked() {
                     ui.ctx().copy_text(id.clone());
-                }
-                if button(ui, "Close details").clicked() {
-                    view.details = false;
                 }
             });
             if song.groups.is_empty() && view.location != "stems" {

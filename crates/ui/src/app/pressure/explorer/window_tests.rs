@@ -374,8 +374,17 @@ fn write_mp3(path: &std::path::Path) {
 
 /// The audio files of the clips in the project's arrangement, by type.
 fn added(app: &App) -> Vec<String> {
-    let project = serde_json::to_string(app.session().unwrap().project()).unwrap();
-    ["mp3", "wav"].into_iter().filter(|e| project.contains(&format!(".{e}\""))).map(str::to_owned).collect()
+    let project = app.session().unwrap().project();
+    let mut formats = Vec::new();
+    for clip in project.arrangement.lanes.iter().flat_map(|lane| &lane.clips) {
+        for lane in &project.content(clip.content).unwrap().lanes {
+            if let suhina_engine::model::LaneData::Audio(region) = &lane.data {
+                formats.push(std::path::Path::new(&region.file).extension().unwrap().to_str().unwrap().to_owned());
+            }
+        }
+    }
+    formats.sort();
+    formats
 }
 
 fn tracks(app: &App) -> usize {

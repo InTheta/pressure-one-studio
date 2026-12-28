@@ -75,6 +75,16 @@ impl Account {
             return None;
         }
         let mut open = None;
+        if let Some(arranged) = &mixes.arranged {
+            ui.label(arranged.path.display().to_string());
+            for note in &arranged.notes {
+                ui.label(*note);
+            }
+            if button(ui, "Open mix in new tab").clicked() {
+                open = mixes.arranged.take().map(|a| a.path);
+            }
+        }
+
         ui.label("Use File → Export to make an MP3. We suggest 192 kbps. Up to 10 MiB and 360 seconds including encoder padding.");
         let mut request = None;
         if let Some((hash, seconds, bytes)) = &mixes.ready {
@@ -143,15 +153,6 @@ impl Account {
                             ));
                         }
                     }
-                }
-            }
-            if let Some(arranged) = &mixes.arranged {
-                ui.label(arranged.path.display().to_string());
-                for note in &arranged.notes {
-                    ui.label(*note);
-                }
-                if button(ui, "Open mix in new tab").clicked() {
-                    open = mixes.arranged.take().map(|a| a.path);
                 }
             }
             if let Some(path) = &mixes.downloaded {
