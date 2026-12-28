@@ -119,7 +119,7 @@ async function api(action, fields = {}) {
       headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner || "" },
       body: JSON.stringify({ action, ...fields }),
     });
-    data = await response.json();
+    data = response.status === 429 ? {} : await response.json();
   } catch {
     if (epoch === generation && !action.startsWith("suno") && !action.startsWith("splice")) lock("Connection lost. Reconnect to continue.");
     throw Error();
@@ -129,8 +129,8 @@ async function api(action, fields = {}) {
     lock(owner ? "Session unavailable. Sign in again." : "");
     throw Error();
   }
+  if (response.status === 429) throw Object.assign(Error("Too many attempts. Try later."), { limited:true });
   if (!response.ok) throw Error(response.status === 409 ? "Mix changed elsewhere. Export your edits before reloading." :
-    response.status === 429 ? "Too many attempts. Try later." :
     action === "password" ? "Check your email and password, or use Forgot password." :
     data.error === "code" ? "Check your code or request another." : "Request failed. Please try again.");
   return data;
@@ -190,9 +190,28 @@ function verify() {
 }
 async function verifySession() {
   const epoch = generation;
-  const identity = await api("status");
+  let identity, delay = 2000;
+  // Retry only read-only identity checks. Never replay a save or a provider call.
+  for (;;) {
+    try { identity = await api("status"); break; }
+    catch (error) {
+      if (!error.limited || !owner || generation !== epoch) throw error;
+      if (expired()) { lock("Session ended. Sign in again."); throw Error(); }
+      pause();
+      $("desk").hidden = true;
+      say("Checking session again shortly. Your changes are still in this tab.");
+      await new Promise(resolve => setTimeout(resolve, Math.min(delay, expiry-Date.now())));
+      if (epoch !== generation) throw Error();
+      if (expired()) { lock("Session ended. Sign in again."); throw Error(); }
+      delay = Math.min(delay*2, 30000);
+    }
+  }
   if (epoch !== generation) throw Error();
   if (owner && owner !== identity.owner) { lock("Account changed."); throw Error(); }
+  if (delay > 2000) {
+    $("desk").hidden = document.hidden;
+    say(dirty ? "Unsaved changes" : "");
+  }
   owner = identity.owner;
   expiry = identity.expires;
   $("nativeRender").hidden = !identity.nativeRender;

@@ -229,6 +229,19 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.getAttribute("#edit", "aria-pressed"), "true");
   await page.setInputFiles("#files", { name: track.name, mimeType: "audio/wav", buffer: wav });
   await page.waitForSelector("article");
+  let throttled = false;
+  const throttle = route => {
+    if (!throttled && route.request().postDataJSON().action === "status") {
+      throttled = true;
+      return route.fulfill({status:429,contentType:"text/plain",body:"Too many requests"});
+    }
+    return route.continue();
+  };
+  await page.route("**/v1/mobile", throttle);
+  await page.waitForSelector("text=Checking session again shortly.", { timeout:12000 });
+  await page.waitForSelector("#desk:visible");
+  await page.unroute("**/v1/mobile", throttle);
+  assert.equal(await page.locator("article").count(), 1);
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 700 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
