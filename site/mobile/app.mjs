@@ -33,6 +33,11 @@ const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
 let previousLevels, savedControls, releaseCreate, createAvailable;
 let rows = [], tracks = [], slot, revision, audio, playing, auditionEnd, offset = 0, start;
+// The studio shell shows every panel at once. Smaller screens show one view.
+const studio = matchMedia("(min-width: 720px) and (min-height: 541px)");
+const inline = matchMedia("(min-width: 1024px) and (min-height: 541px)");
+const taller = pixels => matchMedia("(min-height: " + pixels + "px)").matches;
+const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
 const duration = () => Math.max(0, ...tracks.map(trackEnd));
 const position = () => playing ? audio.currentTime - start : offset;
 const bytesUsed = () => tracks.reduce((sum, t) => sum + t.size, 0);
@@ -55,11 +60,15 @@ function lock(message = "") {
   if (audio && audio.state !== "closed") audio.close();
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
+  // Hide first so that the empty timeline is not redrawn for a locked session.
+  $("desk").hidden = $("out").hidden = true;
   $("find").value = $("matches").textContent = "";
   $("results").replaceChildren();
   scope = "All";
-  $("browser").open = wide.matches;
+  $("browser").open = inline.matches;
   previousLevels = savedControls = undefined;
+  mixer = taller(640);
+  docked = false;
   view("edit");
   arrangement.reset();
   $("now").textContent = $("summary").textContent = "";
@@ -69,7 +78,6 @@ function lock(message = "") {
   $("account").textContent = $("space").textContent = $("clock").textContent = "";
   $("title").value = $("files").value = "";
   $("seek").max = $("seek").value = 0;
-  $("desk").hidden = $("out").hidden = true;
   $("login").hidden = false;
   $("signin").reset();
   clearSettings();
@@ -172,6 +180,7 @@ async function enter(epoch) {
     releaseCreate = mount($("create"), { run, api, say, check, arrangement, readPattern, writePattern,
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
+    mountPrompt();
     layout();
   }).catch(() => {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
@@ -185,7 +194,7 @@ function showIdentity(identity) {
 }
 function clearSettings() {
   accountEmail = "";
-  $("settings").open = false;
+  $("menu").open = $("settings").open = false;
   for (const id of ["profile", "address", "credentials"]) $(id).reset();
   $("resetFields").hidden = true;
   $("newPassword").required = $("resetCode").required = false;
@@ -241,7 +250,7 @@ $("signin").onsubmit = event => {
     channel.postMessage("changed");
     await enter(epoch);
     if (mode === "signup") {
-      $("settings").open = true;
+      $("menu").open = $("settings").open = true;
       say("Account activated. You can set a password in Manage account.");
     }
   }, false);
@@ -408,8 +417,9 @@ function changed() {
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
 }
-const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
 const arrangement = timeline({ position, duration, level, seek,
+  // Leave room after the last clip for moving it later.
+  span: () => (duration() || 60) * (studio.matches && tracks.length ? 1.25 : 1),
   audition(track, clip) {
     check(generation);
     if (!tracks.includes(track)) return;
@@ -425,44 +435,117 @@ const arrangement = timeline({ position, duration, level, seek,
     $("tracks").querySelectorAll("canvas").forEach((canvas, i) => waveform(canvas, tracks[i], i, duration()));
   },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
-const wide = matchMedia("(min-width: 960px)");
-const dock = matchMedia("(min-width: 1024px)");
-const views = ["edit", "arrange", "compose", "library"];
-let scope = "All", center = "edit";
+const agentHint = "Try “mute 2”, “track 1 80%” or “split 4s”";
+let scope = "All", center = "edit", mixer = true, docked = false, arranged;
 function layout() {
-  $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
-  const nav = $("workbench").querySelector("nav");
-  if (wide.matches) $("desk").querySelector(".library").insertBefore($("save"), $("out"));
-  else nav.insertBefore($("save"), nav.querySelector(".zoom"));
-  for (const id of views) {
-    if (wide.matches) $("views").append($(id));
-    else nav.insertBefore($(id), $("save"));
+  const wide = studio.matches;
+  if (wide !== arranged) {
+    const nav = $("desk").querySelector("nav"), bar = $("desk").querySelector(".library");
+    const session = $("desk").querySelector(".session"), transport = $("desk").querySelector(".transport");
+    if (wide) {
+      mixer = taller(640);
+      bar.querySelector(".mark").after($("menu"));
+      session.prepend($("wav"), $("save"));
+      $("laneLabels").after($("add"));
+      $("results").before($("connections"));
+    } else {
+      transport.before($("menu"));
+      transport.append($("wav"));
+      nav.insertBefore($("save"), nav.querySelector(".zoom"));
+      $("editor").querySelector(".tools").prepend($("add"));
+      $("workbench").append($("connections"));
+      if (arranged) center = "arrange";
+    }
+    if (wide && center === "compose") docked = true;
+    arranged = wide;
   }
-  $("browser").open = wide.matches;
-  const host = dock.matches ? $("workspace") : $("workbench");
-  if ($("create").parentNode !== host) host.append($("create"));
+  $("browser").open = inline.matches;
   view(center, false);
   browse();
 }
 function view(active, focus = true) {
-  if (active === "arrange" && portraitPhone.matches) active = "edit";
-  const pinned = dock.matches && !$("compose").hidden;
-  if (active !== "compose" || !pinned) center = active;
-  else if (center === "compose") center = "edit";
-  for (const [id, panel] of Object.entries({edit:"editor", arrange:"arrangement", compose:"create", library:"connections"})) {
-    const show = id === center || (pinned && id === "compose");
-    $(id).setAttribute("aria-pressed", String(show));
-    $(panel).hidden = !show;
+  const wide = studio.matches;
+  if (wide) {
+    if (active === "edit" && focus) mixer = true;
+    if (active === "compose" && focus) {
+      docked = true;
+      if (!inline.matches) $("browser").open = false;
+    }
+    if (active === "library" && focus) {
+      scope = "Suno";
+      $("browser").open = true;
+      browse();
+    }
+  } else center = active === "arrange" && portraitPhone.matches ? "edit" : active;
+  $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
+  const shown = wide ? { edit: mixer, arrange: true, compose: docked } :
+    { edit: center === "edit", arrange: center === "arrange", compose: center === "compose", library: center === "library" };
+  for (const [id, show] of Object.entries(shown)) $(id).setAttribute("aria-pressed", String(show));
+  $("editor").hidden = !shown.edit;
+  $("arrangement").hidden = !shown.arrange;
+  if (!wide) $("connections").hidden = !shown.library;
+  // The studio keeps a compact prompt over the timeline when the dock is closed.
+  $("create").hidden = $("compose").hidden || !(wide || shown.compose);
+  $("workspace").classList.toggle("docked", wide && docked);
+  arrangement.paint();
+  const agent = $("create").firstElementChild, brief = $("create").querySelector("[data-id=brief]");
+  if (agent && shown.compose) agent.open = true;
+  if (brief) {
+    if (wide && !docked) {
+      brief.dataset.prompt ??= brief.placeholder;
+      brief.placeholder = agentHint;
+    } else if (brief.dataset.prompt) {
+      brief.placeholder = brief.dataset.prompt;
+      delete brief.dataset.prompt;
+    }
   }
-  if (center === "arrange") arrangement.paint();
-  if (!$("create").hidden && $("create").firstElementChild) $("create").firstElementChild.open = true;
   if (focus && active === "compose") {
-    $("create").querySelector("[data-id=brief]")?.focus({preventScroll:true});
+    brief?.focus({preventScroll:true});
     $("create").scrollTop = 0;
     $("create").scrollIntoView({block:"nearest"});
   }
 }
-wide.onchange = dock.onchange = layout;
+// The compact prompt offers local edits only. Model requests stay in the dock,
+// next to their target, attached context and cost notes.
+function mountPrompt() {
+  const more = document.createElement("button");
+  more.id = "agentMore";
+  more.type = "button";
+  more.textContent = "Models and drafts";
+  more.onclick = () => view("compose");
+  $("create").querySelector(".prompt-pane > .row").append(more);
+  const agent = $("create").firstElementChild;
+  // Start as a pill on short screens so that it does not hide the lanes.
+  agent.open = taller(860);
+  agent.ontoggle = () => {
+    if (agent.open || !docked || !studio.matches) return;
+    docked = false;
+    view(center, false);
+  };
+  $("create").querySelector("[data-id=brief]").onkeydown = event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || docked || !studio.matches) return;
+    event.preventDefault();
+    $("create").querySelector("[data-id=local]").click();
+  };
+}
+$("sidebar").onclick = () => {
+  $("browser").open = !$("browser").open;
+  $("sidebar").setAttribute("aria-expanded", String($("browser").open));
+};
+$("browser").ontoggle = () => {
+  $("sidebar").setAttribute("aria-expanded", String($("browser").open));
+  browse();
+};
+document.addEventListener("pointerdown", event => {
+  if (!$("menu").contains(event.target)) $("menu").open = false;
+});
+// Saving a form disables it and drops focus, so listen on the document.
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !$("menu").open) return;
+  $("menu").open = false;
+  $("menu").firstElementChild.focus();
+});
+studio.onchange = inline.onchange = layout;
 layout();
 function browse() {
   if (!owner) return;
@@ -474,6 +557,12 @@ function browse() {
     button.setAttribute("aria-pressed", String(scope === button.dataset.scope));
   }
   const results = $("results");
+  if (studio.matches) {
+    $("connections").hidden = scope !== "Suno";
+    $("library").setAttribute("aria-pressed", String(scope === "Suno" && $("browser").open));
+  }
+  // The connected panel already lists the loaded songs.
+  results.hidden = studio.matches && scope === "Suno" && !query;
   results.replaceChildren();
   let count = 0, group;
   function add(kind, label, action) {
@@ -488,7 +577,7 @@ function browse() {
     button.textContent = button.title = label;
     button.onclick = () => {
       check(generation);
-      if (!wide.matches) $("browser").open = false;
+      if (!inline.matches) $("browser").open = false;
       action();
     };
     results.append(button);
@@ -552,19 +641,23 @@ document.addEventListener("keydown", event => {
 });
 for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () => {
   check(generation);
+  if (studio.matches && $(id).getAttribute("aria-pressed") === "true") {
+    // Pressing an open panel closes it.
+    if (id === "edit") mixer = false;
+    if (id === "compose") docked = false;
+    if (id === "library") { scope = "All"; browse(); }
+    return view(center, false);
+  }
   view(id);
 };
-portraitPhone.onchange = () => {
-  $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
-  if (portraitPhone.matches && !$("arrangement").hidden) view("edit");
-};
+portraitPhone.onchange = () => { if (!studio.matches) view(center, false); };
 
 function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
   $("create").dispatchEvent(new Event("mixchange"));
   tracks = next;
   previousLevels = undefined;
-  view("edit");
+  view("edit", false);
   arrangement.reset();
   slot = mix.slot;
   revision = mix.revision || "";
@@ -572,20 +665,19 @@ function setMix(mix = { name: "Untitled mix" }, next = []) {
   savedControls = controls();
   dirty = false;
   draw();
-  if (wide.matches && next.length) view("arrange");
 }
 function draw() {
   $("now").textContent = $("title").value || "Untitled mix";
   $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
-    rows.length ? "Open a cloud mix or start a new one." : "Add your first stems below.";
+    rows.length ? "No stems" : "Empty";
   $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
   $("balance").disabled = tracks.length < 2;
   $("undo").disabled = !previousLevels;
   $("seek").max = duration();
   $("save").disabled = !tracks.length || !$("title").value.trim();
   $("remove").disabled = slot === undefined;
-  $("arrange").disabled = $("rewind").disabled = $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
-  $("add").disabled = tracks.length >= trackLimit || bytesUsed() >= budget;
+  $("rewind").disabled = $("play").disabled = $("wav").disabled = $("seek").disabled = !tracks.length;
+  $("choose").disabled = $("add").disabled = tracks.length >= trackLimit || bytesUsed() >= budget;
   $("space").textContent = tracks.length + " / 8 stems · " + (bytesUsed() / 1048576).toFixed(2) + " / 10 MiB";
   $("tracks").replaceChildren(...tracks.map((track, i) => {
     const card = document.createElement("article");
@@ -712,7 +804,27 @@ $("remove").onclick = () => {
     await list(epoch);
   });
 };
-$("add").onclick = () => { check(generation); $("files").click(); };
+$("choose").onclick = $("add").onclick = () => { check(generation); $("files").click(); };
+// Accept dropped files anywhere in the studio. Always cancel the browser's
+// default, which would open the file and discard unsaved edits.
+const holdsFiles = event => event.dataTransfer?.types.includes("Files");
+const dropping = on => $("desk").classList.toggle("dropping", on);
+window.addEventListener("dragover", event => {
+  if (!holdsFiles(event)) return;
+  event.preventDefault();
+  const ready = !!owner && !busy && !$("desk").hidden && !$("add").disabled;
+  event.dataTransfer.dropEffect = ready ? "copy" : "none";
+  dropping(ready);
+});
+window.addEventListener("dragleave", event => { if (!event.relatedTarget) dropping(false); });
+window.addEventListener("drop", event => {
+  if (!holdsFiles(event)) return;
+  event.preventDefault();
+  dropping(false);
+  const files = [...event.dataTransfer.files];
+  if (!owner || $("desk").hidden || !files.length) return;
+  run(epoch => importAudio(files, epoch));
+});
 $("files").onchange = () => {
   const files = [...$("files").files];
   $("files").value = "";
@@ -912,6 +1024,7 @@ function refreshClock() {
     });
   }
   $("seek").value = position();
+  $("desk").classList.toggle("dirty", !!dirty);
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;
   arrangement.tick(!!playing);

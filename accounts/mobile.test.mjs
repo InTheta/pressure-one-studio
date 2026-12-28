@@ -167,6 +167,9 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.goto(origin);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const email = "phone@example.org";
+  const menu = async open => {
+    if (await page.locator("#menu").evaluate(el => el.open) !== open) await page.click("#menu > summary");
+  };
   const locked = async () => {
     for (const id of ["desk", "editor", "play", "wav", "copy", "undo"]) {
       assert.equal(await page.isVisible("#" + id), false, id);
@@ -188,16 +191,19 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#send");
   await page.waitForSelector("#desk");
   await page.waitForSelector("#settings[open]");
+  await menu(false);
   await page.click("#compose");
   await page.fill('#create [data-id="brief"]', "Private draft");
   await page.click("#create .writer summary");
   await page.fill('#create [data-id="key"]', "fixture");
   await page.click("#edit");
+  await menu(true);
   await page.fill("#name", "Studio artist");
   await page.click("#profile button");
   await page.waitForSelector("text=Display name saved.");
   assert.match(await page.textContent("#account"), /Studio artist/);
-  await page.click("#settings summary");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible("#title"), false);
   assert.equal(await page.isVisible("#editor"), true);
   await page.click("#fresh");
   await page.waitForSelector("#editor");
@@ -211,8 +217,11 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.isVisible("#edit"), true);
   assert.equal(await page.isVisible("#editor"), true);
   assert.equal(await page.isDisabled("#balance"), true);
+  assert.equal(await page.isVisible("#stage"), true);
+  await menu(true);
   assert.equal(await page.isDisabled("#copy"), true);
   await page.fill("#title", "Phone mix");
+  await menu(false);
   await page.click("article button:text-is('Mute')");
   await page.click("article button:text-is('Mute')");
   await page.click("article button:text-is('Solo')");
@@ -221,6 +230,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("text=Saved to your cloud.");
   // Keep the original at one stem. Balance a two-stem copy on a phone.
   await page.setViewportSize({ width: 800, height: 390 });
+  assert.equal(await page.isVisible("#stage"), true);
+  await page.click("#edit");
   await page.setInputFiles("#files", { name: "second.wav", mimeType: "audio/wav", buffer: wav });
   await page.waitForSelector("article:nth-child(2)");
   const levels = () => page.locator("article input").evaluateAll(inputs => inputs.map(i => i.value));
@@ -229,9 +240,11 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#balance");
   await page.waitForSelector("#undo:enabled");
   assert.deepEqual(await levels(), ["100", "100"]);
+  await menu(true);
   await page.click("#copy");
   await page.waitForSelector("#now:text-is('Phone mix (copy)')");
   await page.waitForSelector("#desk:enabled");
+  await menu(false);
   assert.equal(await page.inputValue("#projects"), "1");
   assert.deepEqual(await page.locator("#projects option").allTextContents(), ["Phone mix", "Phone mix (copy)"]);
   await page.click("#undo");
@@ -381,6 +394,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#login");
   await locked();
   await signIn(page, email);
+  await menu(true);
   await page.click("#settings summary");
   const renamed = "renamed@example.org";
   await page.fill("#newEmail", renamed);
@@ -444,7 +458,9 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     assert.equal(await page.locator("#tracks article").count(), 0);
     await page.setInputFiles("#files", fixtures);
     await page.waitForSelector("#tracks article:nth-child(2)");
+    await menu(true);
     await page.fill("#title", "Codec test");
+    await menu(false);
     await page.click("#save");
     await page.waitForSelector("text=Saved to your cloud.");
     await page.click("#fresh");
@@ -511,7 +527,9 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   });
   await page.setInputFiles("#files", stems);
   await page.waitForSelector("#tracks article:nth-child(4)");
+  await menu(true);
   await page.fill("#title", "Night Lines");
+  await menu(false);
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
   await page.reload();
@@ -524,8 +542,18 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, label + ".png") });
   };
-  await shot(1440, 900, "desktop-mixer");
-  await page.waitForSelector("#views #compose");
+  await shot(1440, 900, "desktop-studio");
+  // The studio shows the timeline and mixer together and fills the viewport.
+  const fits = () => page.evaluate(() => {
+    const box = id => document.getElementById(id).getBoundingClientRect();
+    return document.documentElement.scrollHeight <= innerHeight && box("stage").height > 120 &&
+      box("arrangement").bottom <= box("editor").top + 1 &&
+      box("editor").bottom <= document.querySelector("nav").getBoundingClientRect().top + 1;
+  });
+  assert.ok(await fits());
+  await page.click("#sidebar");
+  assert.equal(await page.isVisible("#find"), false);
+  assert.equal(await page.getAttribute("#sidebar", "aria-expanded"), "false");
   await page.keyboard.press("Control+k");
   assert.equal(await page.evaluate(() => document.activeElement.id), "find");
   await page.fill("#find", "night lines");
@@ -538,8 +566,11 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.inputValue("#clipList"), "1,0");
   await page.fill("#find", "");
   await page.click('[data-scope="All"]');
+  // The compact prompt keeps model requests in the dock with their cost notes.
+  assert.equal(await page.isVisible('#create [data-id="ask"]'), false);
+  assert.equal(await page.isVisible('#create [data-id="fill"]'), false);
   await page.fill('#create [data-id="brief"]', "track 1 80%, mute 2");
-  await page.click('#create [data-id="local"]');
+  await page.press('#create [data-id="brief"]', "Enter");
   await page.click('#create [data-id="apply"]');
   await page.waitForSelector("#desk:enabled");
   assert.equal(await page.locator("#tracks input").first().inputValue(), "80");
@@ -547,14 +578,16 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click('#create [data-id="revert"]');
   await page.waitForSelector("#desk:enabled");
   assert.equal(await page.locator("#tracks input").first().inputValue(), "100");
-  await page.locator("#create").evaluate(el => el.scrollTop = 0);
-  await shot(1440, 900, "desktop-arrange");
-  await shot(1280, 800, "laptop-arrange");
-  await shot(1024, 768, "tablet-arrange");
-  assert.equal(await page.isVisible("#workspace > #create"), true);
+  await page.click("#agentMore");
+  assert.equal(await page.isVisible('#create [data-id="ask"]'), true);
+  await shot(1440, 900, "desktop-agent");
+  await page.click("#compose");
+  assert.equal(await page.isVisible('#create [data-id="ask"]'), false);
+  await shot(1280, 800, "laptop-studio");
+  await shot(1024, 768, "tablet-studio");
+  assert.ok(await fits());
   assert.ok(await page.evaluate(() => [...document.querySelectorAll("#laneLabels output")].every(el =>
     el.getBoundingClientRect().right <= document.querySelector("#stage").getBoundingClientRect().left)));
-  await page.click("#edit");
   await shot(390, 844, "phone-stems");
   assert.equal(await page.isVisible("#tracks input"), false);
   assert.equal(await page.textContent("#mixView"), "Stems");
@@ -589,16 +622,18 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#outward");
   await shot(820, 1180, "ipad-arrange");
   assert.equal(await page.isVisible("#stage"), true);
-  assert.ok(await page.evaluate(() => Math.abs(
-    document.querySelector("#save").getBoundingClientRect().top -
-    document.querySelector("#inward").getBoundingClientRect().top) < 2));
+  assert.equal(await page.isVisible("#tracks input"), true);
+  assert.ok(await fits());
   await shot(1180, 820, "ipad-wide");
+  assert.ok(await fits());
   await page.click("#edit");
-  await shot(820, 1180, "ipad-mixer");
-  await page.click("#arrange");
+  assert.equal(await page.isVisible("#editor"), false);
+  assert.equal(await page.isVisible("#stage"), true);
+  await shot(820, 1180, "ipad-timeline");
+  await page.click("#edit");
   await page.click("#play");
   await page.waitForSelector("text=Pause");
-  await page.waitForFunction(() => parseFloat(document.querySelector("#needle").style.left) > 41);
+  await page.waitForFunction(() => parseFloat(document.querySelector("#needle").style.left) > 33);
   await page.setViewportSize({width: 390, height: 844});
   await page.waitForSelector("#editor");
   assert.equal(await page.isVisible("#arrangement"), false);
@@ -613,7 +648,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#steps button:nth-child(9)");
   assert.equal(await page.textContent("#patternStatus"), "");
   await page.setViewportSize({width:1440,height:900});
-  await page.waitForSelector("#views #compose");
+  await page.waitForSelector("#sidebar");
   await page.fill("#find", "");
   await page.click('[data-scope="All"]');
   await page.locator("#create").evaluate(el => el.scrollTop = 0);

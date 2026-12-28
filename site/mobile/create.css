@@ -27,7 +27,7 @@
 #create input[type=checkbox]{display:inline-block;width:22px;height:22px;vertical-align:middle;margin:0 10px}
 #create input[type=range]{display:block;min-height:40px;padding:0;margin:0;width:100%;accent-color:var(--accent)}
 #create output{color:var(--warm);margin-left:10px;font-variant-numeric:tabular-nums}
-#create output[role=status]:not(:empty){display:block;margin:12px 0 0;font-size:14px;color:var(--accent)}
+#create output[role=status]:not(:empty){font-family:inherit;display:block;margin:12px 0 0;font-size:14px;color:var(--accent)}
 @container (min-width:690px){#create .composer{grid-template-columns:minmax(0,4fr) minmax(0,5fr)}}
 
 #create .sampler{border-bottom:1px solid var(--line);margin-bottom:12px}
@@ -36,3 +36,31 @@
 #create #steps button{padding:0;font-variant-numeric:tabular-nums}
 #create #steps button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
 #create .sampler .row{margin-bottom:12px}
+
+/* Compact prompt over the studio timeline. The dock shows the full composer. */
+#agentMore{display:none}
+@media(min-width:720px) and (min-height:541px){
+  #workspace:not(.docked)>#create{
+    container-type:normal;grid-area:1/2;place-self:end center;z-index:3;width:min(600px,100% - var(--heads) - 24px);
+    margin:0 0 14px var(--heads);padding:0 12px;background:#181c1e;border:1px solid #3d4644;border-radius:14px;box-shadow:0 10px 34px #000a;
+    max-height:calc(100% - 28px);overflow:auto
+  }
+  #workspace:not(.docked)>#create:has(>details:not([open])){width:auto;border-radius:22px}
+  #desk #workspace:not(.docked)>#create{
+    & summary{padding:8px 0;font-size:12px;color:var(--accent)}
+    & .composer,& .prompt-pane{display:block;padding:0;border:0;background:none}
+    & :is(.sampler,.writer,.review-pane,.examples,#song-notes,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=attach],[data-id=ask]),
+    & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
+    & label:has([data-id=brief]){display:block;margin:0;font-size:0}
+    & [data-id=brief]{min-height:38px;height:38px;max-height:120px;field-sizing:content;resize:none;margin:0;padding:8px 10px}
+    & .prompt-pane>.row{float:left;margin:8px 0 10px}
+    & output:empty{display:none}
+    & #agentMore{display:block;background:none}
+    & .prompt-pane section{border:0;margin:0;padding:0}
+    & [data-id=local]{float:right;width:auto;margin:8px 0 10px}
+    & [data-id=feedback]:not(:empty),& [data-id=proposal]{clear:both;margin:0;padding:0 2px 8px}
+    & [data-id=proposal]>p{margin:0;color:var(--text)}
+    & section .row{clear:both;justify-content:flex-end}
+    & section .row button{margin-bottom:10px}
+  }
+}

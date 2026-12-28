@@ -90,12 +90,45 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
     };
   });
   await page.goto("https://fixture.invalid");
+  // An empty mix still has a working ruler, zoom and import target.
+  await page.waitForSelector("#choose:enabled");
+  const ruler = () => page.locator("#ruler span").allTextContents();
+  const marks = await ruler();
+  assert.equal(marks[0], "0:00");
+  assert.ok(marks.length > 4);
+  await page.click("#inward");
+  await page.click("#later");
+  assert.notEqual((await ruler())[0], "0:00");
+  await page.click("#outward");
+  assert.deepEqual(await ruler(), marks);
+  assert.equal(await page.isDisabled("#play"), true);
+  const picker = page.waitForEvent("filechooser");
+  await page.click("#choose");
+  await picker;
   const samples = new Float32Array(48000).fill(.125).fill(.25, 24000);
-  await page.setInputFiles("#files", { name: stem.name, mimeType: "audio/wav",
-    buffer: Buffer.from(encode({ sampleRate: 48000, length: samples.length, getChannelData: () => samples })) });
-  await page.click("#arrange");
+  const drop = (name, bytes) => page.evaluate(([name, bytes]) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], name));
+    const target = document.getElementById("stage");
+    const over = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer });
+    target.dispatchEvent(over);
+    const lit = document.getElementById("desk").classList.contains("dropping");
+    const event = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer });
+    target.dispatchEvent(event);
+    return over.defaultPrevented && event.defaultPrevented && lit;
+  }, [name, [...bytes]]);
+  assert.ok(await drop("notes.txt", Buffer.from("not audio")));
+  await page.waitForSelector("#message:has-text('complete MP3')");
+  assert.equal(await page.locator("#tracks article").count(), 0);
+  await page.waitForSelector("#desk:enabled");
+  assert.ok(await drop(stem.name, encode({ sampleRate: 48000, length: samples.length, getChannelData: () => samples })));
+  await page.waitForSelector("#tracks article");
+  await page.waitForSelector("#desk:enabled");
+  assert.equal(await page.isVisible("#empty"), false);
+  assert.equal(await page.isVisible("#editor"), true);
   const box = await page.locator("#stage").boundingBox();
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + 50);
+  // The studio leaves a quarter of the mix length free after the last clip.
+  await page.touchscreen.tap(box.x + box.width * .4, box.y + 50);
   await page.click("#split");
   assert.equal(await page.locator("#clipList option").count(), 2);
   await page.fill("#clipStart", "1");
@@ -110,7 +143,7 @@ test("touch arrangement survives reopening and exports edited PCM", { skip: !pro
   assert.equal(saved.tracks[0].clips.length, 2);
   await page.click("#open");
   await page.waitForSelector("#editor");
-  await page.click("#arrange");
+  await page.waitForSelector("#desk:enabled");
   assert.equal(await page.locator("#clipList option").count(), 2);
   await page.click("#moveMode");
   const rect = await page.locator("#stage").boundingBox();

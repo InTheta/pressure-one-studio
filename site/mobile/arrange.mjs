@@ -118,7 +118,15 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
   });
 }
 
-export function timeline({ position, duration, seek, check, toggle, level, edited, audition }) {
+const rulerSteps = [.1, .25, .5, 1, 2, 5, 10, 15, 30, 60];
+function stamp(seconds, fine) {
+  const whole = Math.floor(seconds + 1e-6);
+  return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0") +
+    (fine ? Math.abs(seconds - whole).toFixed(2).slice(1) : "");
+}
+
+// The span is the time across the stage at 1x. It can exceed the mix duration.
+export function timeline({ position, duration, span = duration, seek, check, toggle, level, edited, audition }) {
   let tracks = [], zoom = 1, left = 0, drag;
   const stage = $("stage"), labels = $("laneLabels");
   const clamp = x => Math.max(0, Math.min(x, zoom - 1));
@@ -247,7 +255,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   stage.tabIndex = 0;
   stage.setAttribute("role", "group");
   stage.setAttribute("aria-label", "Timeline");
-  stage.setAttribute("aria-describedby", "clipKeys");
+  stage.setAttribute("aria-describedby", "clipHelp clipKeys");
   const keys = document.createElement("p");
   keys.id = "clipKeys";
   keys.textContent = "With the timeline focused, use Space to play or pause, arrows to seek, A to audition, S to split, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
@@ -275,23 +283,34 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
     if (!event.repeat || key.startsWith("arrow")) action();
   };
   function paint() {
-    if (!tracks.length || $("arrangement").hidden) return;
-    const total = duration();
+    const width = stage.clientWidth;
+    if (!width) return $("ruler").replaceChildren();
+    const total = span(), visible = total / zoom, from = left * visible;
     $("scale").textContent = zoom + "×";
     $("outward").disabled = zoom === 1;
     $("inward").disabled = zoom === 8;
     $("earlier").disabled = left <= 0;
     $("later").disabled = left >= zoom - 1;
-    const count = stage.clientWidth < 480 ? 4 : 8;
-    $("ruler").replaceChildren(...Array.from({length:count}, (_, i) => {
+    const pixels = width / visible;
+    const step = rulerSteps.find(s => s * pixels >= 64) ?? 120;
+    const marks = [];
+    for (let i = Math.ceil(from / step - 1e-6); i * step < from + visible; i++) {
       const label = document.createElement("span");
-      const seconds = (left + i / count) * total / zoom;
-      label.textContent = seconds.toFixed(total / zoom < 8 ? 2 : 1) + "s";
-      return label;
-    }));
-    stage.style.setProperty("--step", 100 / count + "%");
+      label.textContent = stamp(i * step, step < 1);
+      label.style.left = (i * step - from) * pixels + "px";
+      marks.push(label);
+    }
+    $("ruler").replaceChildren(...marks);
+    stage.style.setProperty("--step", step * pixels + "px");
+    stage.style.setProperty("--shift", -(from % (2 * step)) * pixels + "px");
+    if (!tracks.length) {
+      $("needle").style.left = "0%";
+      $("needle").hidden = left > 0;
+      return;
+    }
     stage.querySelectorAll("canvas").forEach((canvas, i) => {
-      canvas.width = Math.min(3000, Math.max(300, stage.clientWidth * 2));
+      canvas.width = Math.min(4096, Math.max(300, width * 2));
+      canvas.height = Math.max(100, canvas.clientHeight * 2);
       waveform(canvas, tracks[i], i, total, zoom, left, i === lane ? index : -1, i === lane && preview);
     });
     tick(false);
@@ -304,7 +323,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
       const disabled = outside || (action === "split" && clipsFor(tracks[lane]).length >= 64);
       if ($(action).disabled !== disabled) $(action).disabled = disabled;
     }
-    const point = now / duration() * zoom;
+    const point = now / span() * zoom;
     if (follow && !drag && (point < left || point >= left + 1) && left !== clamp(point)) {
       left = clamp(point);
       paint();
@@ -343,6 +362,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
     $("needle").hidden = true;
     $("needle").style.removeProperty("left");
     $("scale").textContent = "";
+    $("arrangement").classList.toggle("empty", !tracks.length);
     tracks.forEach((track, i) => {
       const row = document.createElement("div");
       row.innerHTML = '<strong></strong><div class="row"><button class="mute">M</button><button class="solo">S</button><output></output></div>';
@@ -355,7 +375,6 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
       }
       labels.append(row);
       const canvas = document.createElement("canvas");
-      canvas.height = 146;
       $("lanes").append(canvas);
     });
     describe();
@@ -363,7 +382,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
     paint();
   }
   function resize(factor) {
-    const anchor = position() / duration();
+    const anchor = position() / span();
     zoom = Math.max(1, Math.min(8, zoom * factor));
     left = clamp(anchor * zoom - .5);
     paint();
@@ -375,7 +394,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   function at(event) {
     const box = stage.getBoundingClientRect();
     const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    return (left + fraction) * duration() / zoom;
+    return (left + fraction) * span() / zoom;
   }
   stage.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || $("desk").disabled || !tracks.length) return;
