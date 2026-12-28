@@ -3666,6 +3666,15 @@ const MAX_BUTTONS: usize = 5;
 /// The width of a switch.
 const SWITCH_WIDTH: f32 = 34.0;
 
+/// Keep the thumb concentric with a pill track and square on square themes.
+fn switch_thumb(track: Rect, radius: f32, lit: f32) -> (Rect, f32) {
+    let inset = 2.0;
+    let inner = track.shrink(inset);
+    let x = inner.left() + lit * (inner.width() - inner.height());
+    let thumb = Rect::from_min_size(Pos2::new(x, inner.top()), Vec2::splat(inner.height()));
+    (thumb, (radius - inset).clamp(0.0, inner.height() / 2.0))
+}
+
 /// A switch on the right of `row` for a yes/no setting: one control, labelled with the setting's
 /// name. Returns the new value when it is clicked.
 fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> Option<bool> {
@@ -3684,16 +3693,15 @@ fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> 
     let (fill, _) = lit.colors();
     lit.el.paint_over(painter, track, crate::kit::element::Native { radius: 0.0, fill }, lit.toggle.image(lit.lit));
     let widgets::Lit { el, lit, .. } = lit;
-    let focus = response.has_focus().then(|| (el.radius_or(0.), if on { el.color() } else { el.accent() }));
+    let radius = el.radius_or(0.);
+    let focus = response.has_focus().then(|| if on { el.color() } else { el.accent() });
     drop(el);
-    let knob_width = SEGMENT - 4.0;
-    let x = track.left() + 2.0 + lit * (track.width() - 4.0 - knob_width);
-    let knob = Rect::from_min_size(Pos2::new(x, track.top() + 2.0), Vec2::new(knob_width, SEGMENT - 4.0));
+    let (knob, knob_radius) = switch_thumb(track, radius, lit);
     // The knob's lit color contrasts with the lit track: an opaque ground, else the inverse text.
     let ground = crate::kit::style_class::opaque_surface_or(crate::kit::element::app_fill("window"));
     let ground = if ground.a() == u8::MAX { ground } else { crate::kit::element::app_fill("knob") };
-    painter.rect_filled(knob, 0.0, motion::mix(ink().caption, ground, lit));
-    if let Some((radius, color)) = focus {
+    painter.rect_filled(knob, knob_radius, motion::mix(ink().caption, ground, lit));
+    if let Some(color) = focus {
         painter.rect_stroke(track, radius, theme::hairline(color), egui::StrokeKind::Inside);
     }
     response.clicked().then_some(!on)
@@ -3823,6 +3831,20 @@ mod compact_control_tests {
         Harness,
         kittest::{NodeT, Queryable},
     };
+
+    #[test]
+    fn switch_thumb_matches_the_track_throughout_the_animation() {
+        let track = Rect::from_min_size(Pos2::new(20., 40.), Vec2::new(SWITCH_WIDTH, SEGMENT));
+        for lit in [0., 0.5, 1.] {
+            let (thumb, radius) = switch_thumb(track, 9., lit);
+            assert_eq!(thumb.size(), Vec2::splat(SEGMENT - 4.));
+            assert_eq!(radius, thumb.height() / 2.);
+            assert_eq!(thumb.center().y, track.center().y);
+            assert_eq!(thumb.center().x, track.left() + SEGMENT / 2. + lit * (SWITCH_WIDTH - SEGMENT));
+            assert_eq!(switch_thumb(track, 0., lit), (thumb, 0.));
+            assert_eq!(switch_thumb(track, 5., lit), (thumb, 3.));
+        }
+    }
 
     #[test]
     fn cue_volume_fits_the_minimum_page_and_keeps_the_wide_buttons() {
