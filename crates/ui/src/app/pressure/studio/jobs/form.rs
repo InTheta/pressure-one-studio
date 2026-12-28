@@ -196,7 +196,8 @@ impl Studio {
 
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {
         let open = std::mem::take(&mut self.reveal_brief).then_some(true);
-        let header = egui::CollapsingHeader::new("Draft from one brief").default_open(true).open(open);
+        // Keep the editor in view until the user opens the brief or an action requests it.
+        let header = egui::CollapsingHeader::new("Draft from one brief").open(open);
         header.show(ui, |ui| {
             let current = self.editor_request();
             let key_known = self.jobs.connections.key_status();
@@ -280,6 +281,22 @@ mod tests {
         assert_eq!(req["target"], "video");
         assert_eq!(req["brief"], notes);
         assert!(req.get("model").is_none());
+    }
+
+    #[test]
+    fn brief_starts_compact_and_the_guide_can_open_it() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(296., 960.))
+            .build_ui_state(|ui, studio: &mut Studio| studio.form_panel(ui), Studio::default());
+        h.run();
+        h.get_by_label("Draft from one brief");
+        assert!(h.query_by_label("Review text request").is_none());
+        h.state_mut().reveal_brief = true;
+        h.run();
+        h.get_by_label("Review text request");
+        assert!(!h.state().reveal_brief);
     }
 
     #[test]
