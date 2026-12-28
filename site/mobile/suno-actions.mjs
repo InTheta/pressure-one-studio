@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mounted on a freshly rendered connection panel. Never persist prompts or approval tickets.
-export function mountSunoActions(root, api, { start, songs = [], creditAccess = false, rows = [], downloadAccess = false, onImport }) {
+export function mountSunoActions(root, api, { songs = [], creditAccess = false, rows = [], downloadAccess = false, onImport }) {
   function node(parent, kind, text = "") {
     const el = document.createElement(kind);
     el.textContent = text;
@@ -23,19 +23,10 @@ export function mountSunoActions(root, api, { start, songs = [], creditAccess = 
     return control;
   }
   const section = node(root, "section");
-  node(section, "h4", start ? "Optional credit access" : "Song details and tools");
+  node(section, "h4", "Song details and tools");
   const status = node(section, "p");
   status.setAttribute("role", "status");
-  if (start) {
-    const consent = check(section, "Allow credits:spend in addition to library and profile access for this session. Each generation or split needs separate approval. Import permission follows the checkbox above.");
-    button(section, "Connect with credit access", () => {
-      if (consent.checked) return start();
-      status.textContent = "Confirm optional credit access first.";
-      consent.focus();
-    });
-    return;
-  }
-  if (!creditAccess) status.textContent = "Read-only. Disconnect and choose credit access to review generation or new splits.";
+  if (!creditAccess) status.textContent = "No credit access. To review generation or new splits, disconnect and reconnect with that option selected.";
   const controls = node(section, "div");
   const output = node(section, "div");
   let busy = false;

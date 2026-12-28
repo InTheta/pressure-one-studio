@@ -205,12 +205,9 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(await p.locator("#tracks .mute").getAttribute("aria-pressed"),"false");
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   await p.click("#library");
-  await p.getByText("Connect Suno",{exact:true}).click();
-  await p.getByText(/Confirm the Suno access notice/).waitFor();
-  await p.getByRole("checkbox",{name:/Allow this session-only Suno/}).check();
   const opened = context.waitForEvent("page", {timeout:4000});
   await p.getByText("Connect Suno",{exact:true}).click();
-  await p.getByText("Continue to Suno",{exact:false}).waitFor();
+  await p.getByText("Reopen Suno sign-in",{exact:false}).waitFor();
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   const callback = await opened;
   await callback.getByText("Fixture approval").waitFor({timeout:4000});
@@ -253,13 +250,13 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.getByText("Connect Suno",{exact:true}).waitFor();
   assert.equal(await p.locator("#suno li").count(),0);
   // On desktop the Suno panel shares the library with the compact search label.
-  // Consent labels must retain their own size, even if popups are blocked.
+  // Access option labels must retain their own size, even if popups are blocked.
   const desktop = await context.newPage();
   desktop.setDefaultTimeout(5000);
   await desktop.setViewportSize({width:1440,height:900});
   await desktop.addInitScript(()=>{window.open=()=>null;});
   await desktop.goto("https://example.test/#suno");
-  const consent=desktop.getByRole("checkbox",{name:/Allow this session-only Suno/});
+  const consent=desktop.getByRole("checkbox",{name:/add songs to Arrange/});
   await consent.waitFor();
   assert.ok(await consent.evaluate(el=>el.parentElement.offsetHeight>0 &&
     parseFloat(getComputedStyle(el.parentElement).fontSize)>0));

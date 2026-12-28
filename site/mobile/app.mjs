@@ -323,7 +323,10 @@ async function enter(epoch) {
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
     mountPrompt();
+    // Returning from Suno may already have opened the library on a tablet.
+    const library = $("browser").open;
     layout();
+    $("browser").open = library;
   }).catch(() => {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
   });

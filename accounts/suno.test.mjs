@@ -269,7 +269,7 @@ function domFixture() {
   };
 }
 
-test("client requires informed opt-in, auto-loads latest songs on connect and open, and handles reconnect/errors", async t => {
+test("client offers one connect action with optional grants off, auto-loads latest songs on connect and open, and handles reconnect/errors", async t => {
   const dom = domFixture();
   t.after(() => dom.restore());
   const calls = [];
@@ -286,15 +286,13 @@ test("client requires informed opt-in, auto-loads latest songs on connect and op
   const text = () => dom.root.textContent;
   assert.match(text(), /api:v0, library:read, and profile:read/);
   assert.match(text(), /visuals/);
-  const checkbox = dom.root.querySelector("input");
-  assert.equal(checkbox.checked, false);
-  const connectBtn = dom.root.querySelectorAll("button").find(b => b.textContent === "Connect Suno");
+  assert.deepEqual(dom.root.querySelectorAll("input").map(i => i.checked), [false]);
+  assert.deepEqual(dom.root.querySelectorAll("button").map(b => b.textContent), ["Connect Suno"]);
+  const connectBtn = dom.root.querySelector("button");
+  const starting = connectBtn.onclick();
   connectBtn.onclick();
-  assert.equal(calls.some(([a]) => a === "sunoStart"), false);
-  assert.match(dom.root.querySelector("p").textContent, /Confirm the Suno access notice/);
-  checkbox.checked = true;
-  await connectBtn.onclick();
-  assert.deepEqual(calls.at(-1), ["sunoStart", { apiAccess: true }]);
+  await starting;
+  assert.deepEqual(calls.filter(([a]) => a === "sunoStart"), [["sunoStart", { apiAccess: true }]]);
   assert.equal(dom.root.dataset.state, "Waiting");
 
   // Simulate callback tab completing OAuth and broadcasting refresh.
@@ -371,7 +369,6 @@ test("Suno reserves its popup in the click, keeps the fallback and recovers afte
   });
   t.after(()=>{suno.reset();dom.restore();if(saved)globalThis.open=saved;else delete globalThis.open;});
   await suno.load();
-  dom.root.querySelector("input").checked=true;
   const button = text=>dom.root.querySelectorAll("button").find(b=>b.textContent===text);
   const waiting=button("Connect Suno").onclick();
   assert.equal(popup.opener,null);
@@ -586,14 +583,22 @@ test("credit actions UI requires distinct opt-in and both review checks", async 
   const dom=domFixture();
   t.after(()=>dom.restore());
   const button = label => dom.root.querySelectorAll("button").find(b => b.textContent === label);
-  let opted=false;
-  mountSunoActions(dom.root,null,{start:()=>{opted=true;}});
-  button("Connect with credit access").onclick();
-  assert.equal(opted,false);
-  dom.root.querySelector("input").checked=true;
-  button("Connect with credit access").onclick();
-  assert.equal(opted,true);
-  dom.root.replaceChildren();
+  const starts=[];
+  const suno=mountSuno(dom.root,async (action,fields)=>{
+    if (action==="sunoStart") { starts.push(fields); throw Error("offline"); }
+    return {available:true,connected:false};
+  },()=>{},()=>{});
+  await suno.load();
+  // Each failed start returns to the form with every optional grant off again.
+  for (const [download,credit] of [[false,false],[true,false],[false,true],[true,true]]) {
+    const boxes=dom.root.querySelectorAll("input");
+    assert.deepEqual(boxes.map(box=>box.checked),[false,false]);
+    [boxes[0].checked,boxes[1].checked]=[download,credit];
+    await button("Connect Suno").onclick();
+    assert.deepEqual(starts.at(-1),{apiAccess:true,...(credit?{creditAccess:true}:{}),...(download?{downloadAccess:true}:{})});
+  }
+  assert.equal(starts.length,4);
+  suno.reset();
   const {call,writes}=await syntheticActions();
   mountSunoActions(dom.root,call,{creditAccess:true});
   await button("Check available Suno tools").onclick();
@@ -760,4 +765,125 @@ test("Suno voice changes invalidate the visible quote and require fresh approval
   current.forEach(el=>el.checked=true);
   await send.onclick();
   assert.equal(writes()[0].arguments.voice_id,"owned-voice");
+});
+
+test("one Suno sign-in from consent to connected, with denial, failure, cancel and retry", {skip:!process.env.PLAYWRIGHT_MODULE}, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+  const { fileURLToPath } = await import("node:url");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const viewport of [{width:390,height:844},{width:820,height:1180},{width:1440,height:900}]) {
+    const context = await browser.newContext({serviceWorkers:"block",viewport});
+    const calls = [], errors = [];
+    let connected = false, pending = false, grant = {}, state = 0, startFails = false, finishFails = false;
+    await context.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin === "https://studio-api-prod.suno.com" && url.pathname === "/api/v2/external/oauth/authorize/")
+        return route.fulfill({contentType:"text/html",body:"<p>Fixture approval</p>"});
+      if (url.origin !== "https://example.test") return route.abort();
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON(), {action} = body;
+        calls.push(body);
+        if (action === "sunoStart") {
+          if (startFails) return route.fulfill({status:400,json:{}});
+          pending = true;
+          grant = {...(body.creditAccess ? {creditAccess:true} : {}), ...(body.downloadAccess ? {downloadAccess:true} : {})};
+          return route.fulfill({json:{url:"https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=s" + ++state,...grant}});
+        }
+        if (action === "sunoFinish") {
+          if (finishFails || !pending || body.state !== "s" + state) return route.fulfill({status:400,json:{}});
+          connected = true;
+        }
+        if (action === "sunoDisconnect") connected = pending = false;
+        const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[],
+          sunoStatus:{available:true,connected,...(connected ? grant : {})},sunoFinish:{connected,...grant},
+          sunoDisconnect:{connected:false,revoked:true},sunoLibrary:{songs:[{id:"song",title:"Last train"}],...grant}};
+        return route.fulfill({json:data[action] ?? {}});
+      }
+      if (url.pathname === "/api/auth/callback/suno") return route.fulfill({contentType:"text/html",
+        body:'<p></p><script type="module" src="/suno-callback.mjs"></script>'});
+      const file = url.pathname.slice(1) || "index.html";
+      if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status:404});
+      return route.fulfill({path:fileURLToPath(new URL("../site/mobile/" + file,import.meta.url))});
+    });
+    const p = await context.newPage();
+    p.setDefaultTimeout(5000);
+    p.on("pageerror", error => errors.push(error.message));
+    await p.goto("https://example.test/#suno");
+    const panel = p.locator("#suno"), cta = panel.getByRole("button",{name:/^Connect/});
+    const starts = () => calls.filter(c => c.action === "sunoStart");
+    const callback = query => "https://example.test/api/auth/callback/suno?" + query;
+    async function begin() {
+      const opening = context.waitForEvent("page");
+      await cta.click();
+      const tab = await opening;
+      await tab.getByText("Fixture approval").waitFor();
+      // Pending: the same request can be reopened, checked or canceled, never started twice.
+      await panel.getByText(/Finish sign-in in the Suno tab/).waitFor();
+      assert.equal(await cta.count(),0);
+      assert.equal(await panel.getByRole("checkbox").count(),0);
+      assert.match(await panel.getByRole("link").getAttribute("href"),new RegExp("state=s" + state + "$"));
+      return tab;
+    }
+    async function ready(message) {
+      await panel.getByText(message).waitFor();
+      assert.equal(await cta.count(),1);
+      assert.equal(await panel.getByRole("button").count(),1);
+      assert.equal(await panel.getByRole("checkbox").count(),2);
+      assert.equal(await panel.getByRole("checkbox",{checked:true}).count(),0);
+    }
+    await ready(/Connecting never spends credits/);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    startFails = true;
+    await cta.click();
+    await ready(/Couldn’t open Suno sign-in/);
+    startFails = false;
+
+    await panel.getByRole("checkbox",{name:/credits:spend/}).check();
+    let tab = await begin();
+    assert.deepEqual(starts().at(-1),{action:"sunoStart",apiAccess:true,creditAccess:true});
+    await panel.getByText(/every charge needs approval/).waitFor();
+    // A refusal for some other request leaves this one alone.
+    const stray = await context.newPage();
+    await stray.goto(callback("error=access_denied&state=other"));
+    await stray.getByText(/not approved/).waitFor();
+    await stray.close();
+    await panel.getByRole("button",{name:"Check connection"}).click();
+    await panel.getByText(/Waiting for Suno/).waitFor();
+    await tab.goto(callback("error=access_denied&state=s" + state));
+    await ready(/Suno access was not approved/);
+    await tab.close();
+
+    finishFails = true;
+    tab = await begin();
+    await tab.goto(callback("code=fixture&state=s" + state));
+    await ready(/sign-in did not finish/);
+    await tab.close();
+    finishFails = false;
+
+    tab = await begin();
+    await panel.getByRole("button",{name:"Cancel"}).click();
+    await ready(/sign-in canceled/);
+    await tab.goto(callback("code=fixture&state=s" + state));
+    await tab.getByText(/Suno did not connect/).waitFor();
+    await tab.close();
+    await ready(/sign-in canceled/);
+
+    tab = await begin();
+    assert.deepEqual(starts().at(-1),{action:"sunoStart",apiAccess:true});
+    const returned = tab.waitForEvent("close");
+    await tab.goto(callback("code=fixture&state=s" + state)).catch(() => {});
+    await returned;
+    await panel.locator("li").waitFor();
+    assert.equal(await cta.count(),0);
+    assert.equal(await panel.getByRole("button",{name:"Disconnect Suno"}).count(),1);
+    assert.equal(await p.locator("#library").getAttribute("title"),"Suno · Connected");
+    await panel.getByRole("button",{name:"Disconnect Suno"}).click();
+    await ready(/Connecting never spends credits/);
+    assert.equal(starts().length,5);
+    assert.equal(calls.some(c => ["sunoReview","sunoCommit","sunoImport"].includes(c.action)),false);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
 });

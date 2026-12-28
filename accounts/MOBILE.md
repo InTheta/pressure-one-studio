@@ -28,9 +28,9 @@ Choose **Add pattern track** to render one bar of 4/4 into a new stereo WAV at t
 
 ## Connections and edits
 
-In **Suno**, approve your chosen access in the sign-in tab. The studio returns to your library and loads up to ten songs. Access lasts up to an hour or until disconnect, sign-out or a service restart. The default connection requests api:v0, library:read and profile:read. Suno can add visuals. **Use in Create** copies details into the draft.
+In **Suno**, choose **Connect Suno** and approve access in the sign-in tab. Access is read-only unless you tick an option first: **add songs to Arrange** or **generate and split stems**. While sign-in is open, use **Reopen Suno sign-in**, **Check connection** or **Cancel**. The studio returns to your library and loads up to ten songs. If you decline, cancel or run out of time, connect again. Both options start off each time. Access lasts up to an hour or until disconnect, sign-out or a service restart. The default connection requests api:v0, library:read and profile:read. Suno can add visuals. **Use in Create** copies details into the draft.
 
-Select the additional download checkbox when connecting to use **Add to Arrange**. Only your unlocked MP3s can be imported. The app checks without confirming a charge, strips tags and checks for matching audio in the open mix. **Get stems** shows existing groups. Choose a group and add individual completed parts. For a new split, connect with credit access and review the price before confirming. Save the mix to keep the new tracks.
+Tick the **add songs to Arrange** option when connecting to use **Add to Arrange**. Only your unlocked MP3s can be imported. The app checks without confirming a charge, strips tags and checks for matching audio in the open mix. **Get stems** shows existing groups. Choose a group and add individual completed parts. For a new split, connect with the **generate and split stems** option and review the price before confirming. Save the mix to keep the new tracks.
 
 ## Cloud mastering
 
@@ -75,7 +75,7 @@ Only your click changes the provider. An existing pairing is offered, not select
 
 Without pairing, open **Copy and paste without pairing** in the same section to carry a brief to Claude Code, Codex or T3 Code and paste the JSON reply back.
 
-For songs, sounds and speech, choose **Review in Suno** with credit access enabled. Check the fields and, where available, pick an owned voice. No charge is submitted until you confirm. Some Suno calls have no price quote. Check the returned takes, then choose **Add to Arrange** on an unlocked result with download permission. Use **Get stems** on a finished song to inspect or request a split.
+For songs, sounds and speech, choose **Review in Suno** after connecting with the **generate and split stems** option. Check the fields and, where available, pick an owned voice. No charge is submitted until you confirm. Some Suno calls have no price quote. Check the returned takes, then choose **Add to Arrange** on an unlocked result with download permission. Use **Get stems** on a finished song to inspect or request a split.
 
 Fill draft sends the brief and context directly to the selected OpenRouter text model using your key. Text inference can incur charges. A pasted key is cleared on use. No audio or project file is included. You can also fill the fields manually. Review the result and save a JSON draft for desktop. It does not submit a generation job. The downloaded file may contain private lyrics and remains on the device after logout.
 

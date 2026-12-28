@@ -16,9 +16,17 @@ const linkHome = () => {
   home.textContent = "Open Pressure One here";
   status.after(home);
 };
+function failed(reason) {
+  try {
+    const channel = new BroadcastChannel("pressure-suno");
+    channel.postMessage({ failed: reason, state: params.get("state") });
+    channel.close();
+  } catch { /* The studio keeps its Cancel and Check connection controls. */ }
+}
 try {
   if (params.get("error") === "access_denied") {
     status.textContent = "Suno access was not approved. Return to Pressure One if you want to try again.";
+    failed("denied");
     linkHome();
   } else {
     if (params.has("error") || !params.get("code") || !params.get("state")) throw Error();
@@ -50,5 +58,6 @@ try {
   }
 } catch {
   status.textContent = "Suno did not connect. Return to Pressure One and try again in the same browser.";
+  failed("error");
   linkHome();
 }
