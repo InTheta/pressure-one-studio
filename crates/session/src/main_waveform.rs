@@ -274,14 +274,18 @@ impl MainWaveformJob {
     pub fn main_key(&self, cancel: &AtomicBool) -> Result<Option<suhina_media::KeyEstimate>, CommandError> {
         let mut samples = Vec::new();
         let width = u64::from(self.sample_rate) * 4 / 5;
-        let waveform = self.render_with_tap(cancel, |_| {}, |offset, total, frames| {
-            let stride = total.div_ceil(16).max(width);
-            for (i, frame) in frames.iter().enumerate() {
-                if (offset + i as u64) % stride < width {
-                    samples.extend_from_slice(frame);
+        let waveform = self.render_with_tap(
+            cancel,
+            |_| {},
+            |offset, total, frames| {
+                let stride = total.div_ceil(16).max(width);
+                for (i, frame) in frames.iter().enumerate() {
+                    if (offset + i as u64) % stride < width {
+                        samples.extend_from_slice(frame);
+                    }
                 }
-            }
-        })?;
+            },
+        )?;
         let Some(waveform) = waveform else { return Ok(None) };
         if !waveform.notices.is_empty() {
             return Err("Main render omitted plug-ins".to_owned().into());
