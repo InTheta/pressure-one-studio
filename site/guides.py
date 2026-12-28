@@ -87,4 +87,3 @@ def build_guides(output, host=HOST):
     verification = output / "google0011c95d61a301cb.html"
     if host == HOST:
         verification.write_bytes((SOURCE / verification.name).read_bytes())
-

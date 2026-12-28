@@ -7,7 +7,12 @@ import tempfile
 import unittest
 from xml.etree import ElementTree
 
-from guides import GUIDES, HOST, SOURCE, build_guides
+if __package__:
+    from .guides import GUIDES, HOST, SOURCE, build_guides
+    from .prepare import set_domain
+else:
+    from guides import GUIDES, HOST, SOURCE, build_guides
+    from prepare import set_domain
 
 
 class PublicGuides(unittest.TestCase):
@@ -35,3 +40,14 @@ class PublicGuides(unittest.TestCase):
             self.assertFalse((out / "mobile").exists())
             self.assertEqual(len({item["title"] for item in GUIDES}), len(GUIDES))
 
+    def test_custom_host_is_consistent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "index.html").write_bytes((SOURCE / "index.html").read_bytes())
+            build_guides(out, "example.org")
+            set_domain(out, "example.org")
+            self.assertFalse(list(out.glob("google*.html")))
+            for path in [*out.rglob("index.html"), out / "sitemap.xml", out / "robots.txt"]:
+                page = path.read_text(encoding="utf8")
+                self.assertIn("https://example.org/", page)
+                self.assertNotIn("https://" + HOST + "/", page)
