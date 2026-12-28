@@ -311,7 +311,7 @@ test("provider choice survives a lost pairing without a paid request, at phone, 
       if (route.request().method() === "POST") {
         const {action} = route.request().postDataJSON();
         if (action === "agentSubmit") submitted.push(action);
-        const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},
+        const data = {options:{create:true,mcp:true},agentStart:{ok:true,code:"a".repeat(32)},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},
           list:[],sunoStatus:{connected:false},agentState:paired ? {ok:true,models:{Codex:[]}} : {ok:false}};
         return route.fulfill({json:data[action] ?? {}});
       }
@@ -351,6 +351,17 @@ test("provider choice survives a lost pairing without a paid request, at phone, 
     await p.waitForSelector("#compose:not([hidden])");
     await p.click("#compose");
     await get("pair").waitFor();
+    await get("remote-mcp").locator("summary").click();
+    assert.equal(await get("mcp-url").textContent(),"https://example.test/mcp");
+    await get("pair").click();
+    await get("copy-pair").waitFor();
+    assert.ok(await get("pair-code").isHidden());
+    assert.match(await get("pair-note").textContent(),/Waiting for desktop/);
+    await get("show-pair").click();
+    assert.ok(await get("pair-code").isVisible());
+    await get("leave").click();
+    await get("pair").waitFor();
+    assert.equal(await get("pair-code").textContent(),"");
     assert.equal(await p.locator('[data-provider="Codex"]').getAttribute("aria-pressed"),"true");
     assert.equal(await get("router").isVisible(),false);
     await get("brief").fill("A dub chord");
