@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from "node:test";
+import { assertSameTrack } from "./audio-assert.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
@@ -1011,7 +1012,7 @@ test("Arrange imports the chosen format whole and never substitutes the other",a
   const {call,calls}=await syntheticActions(options);
   await call("sunoLibrary");
   fileHost(options,wav);
-  assert.deepEqual(await call("sunoImport",{id:songId,format:"wav"}),{audio:wav.toString("base64"),format:"wav"});
+  assertSameTrack(await call("sunoImport",{id:songId,format:"wav"}),{audio:wav.toString("base64"),format:"wav"});
   for (const format of ["flac","",7,["wav"]])
     assert.deepEqual(await call("sunoImport",{id:songId,format}),{issue:"unavailable"});
   // The provider answering with the other format, or bytes of another kind, is a failure.

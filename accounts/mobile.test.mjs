@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from "node:test";
+import { assertSameMix } from "./audio-assert.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -20,7 +21,7 @@ test("PCM round trip, malformed input and quota", () => {
   assert.equal(inspect(wav).frames, 480000);
   assert.equal(inspect(wav).view.getInt16(44, true), 4096);
   const project = tracks => validate({ name: "Test", tracks });
-  assert.deepEqual(project([track]), { name: "Test", tracks: [track] });
+  assertSameMix(project([track]), { name: "Test", tracks: [track] });
   assert.throws(() => project([{ ...track, gain: -1 }]));
   assert.throws(() => project([{ ...track, audio: "bad" }]));
   assert.throws(() => inspect(wav.subarray(0, 50)));
@@ -97,10 +98,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const stored = await db.collection("mixes").findOne({ revision });
   assert.equal(stored.tracks[0].audio._bsontype, "Binary");
   assert.equal(stored.tracks[0].audio.length(), wav.length);
-  assert.deepEqual(validate(stored).tracks, [track]);
-  assert.deepEqual((await (await a({action:"load", slot:0})).json()).tracks, [track]);
+  assertSameMix({ tracks: validate(stored).tracks }, { tracks: [track] });
+  assertSameMix({ tracks: (await (await a({action:"load", slot:0})).json()).tracks }, { tracks: [track] });
   await db.collection("mixes").updateOne({ revision }, { $set: { "tracks.0.audio": track.audio } });
-  assert.deepEqual((await (await a({action:"load", slot:0})).json()).tracks, [track]);
+  assertSameMix({ tracks: (await (await a({action:"load", slot:0})).json()).tracks }, { tracks: [track] });
   assert.equal((await a(save)).status, 409);
   assert.equal((await b({ action: "load", slot: 0 })).status, 404);
   assert.equal((await b({ ...save, revision })).status, 409);
