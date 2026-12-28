@@ -82,6 +82,13 @@ struct Connection {
     end: Arc<Notify>,
 }
 
+impl Connection {
+    fn disconnect(&self) {
+        self.consent.send_replace(Consent::Denied);
+        self.end.notify_one();
+    }
+}
+
 /// What the runtime's tasks and the window share.
 struct Shared {
     connections: Mutex<HashMap<u64, Connection>>,
@@ -172,11 +179,15 @@ impl AppHost {
         }
         let (send, receive) = tokio::sync::oneshot::channel();
         let mut send = Some(send);
-        let job: Job = Box::new(move |host| {
-            // borrow_and_update recorded the approval that admitted this job. A new
-            // approval after a project change must not revive work from the old one.
-            let cancelled = send.as_ref().is_none_or(|s| s.is_closed()) || consent.borrow().has_changed();
-            if let Some(result) = f(host, cancelled) {
+        let job: Job = Box::new(move |projects| {
+            // Disconnect can precede the response channel closing by several frames.
+            // A new approval after replacing the last project cannot authorize an old job.
+            let revoked = {
+                let current = consent.borrow();
+                current.has_changed() || *current != Consent::Allowed
+            };
+            let cancelled = revoked || send.as_ref().is_none_or(|s| s.is_closed());
+            if let Some(result) = f(projects, cancelled) {
                 if let Some(send) = send.take() {
                     let _ = send.send(result);
                 }
@@ -195,29 +206,6 @@ impl AppHost {
 mod studio_tests {
     use super::*;
 
-    #[tokio::test]
-    async fn disabling_access_cancels_an_unfinished_handshake_even_after_reenable() {
-        let (events, received) = mpsc::channel();
-        let shared = Arc::new(Shared { connections: Mutex::new(HashMap::new()), events, wake: Arc::new(|| {}) });
-        let (enabled, access) = watch::channel(true);
-        let (_client, stream) = tokio::io::duplex(4096);
-        let handshake = serve_agent(1, Box::new(stream), mpsc::channel().0, shared.clone(), access);
-        tokio::pin!(handshake);
-        tokio::select! {
-            biased;
-            () = &mut handshake => panic!("handshake should wait for the client"),
-            () = std::future::ready(()) => {}
-        }
-        enabled.send(false).unwrap();
-        enabled.send(true).unwrap();
-        tokio::select! {
-            biased;
-            () = &mut handshake => {}
-            () = std::future::ready(()) => panic!("old handshake survived access revocation"),
-        }
-        assert!(received.try_recv().is_err());
-        assert!(shared.connections().is_empty());
-    }
     #[test]
     fn reapproval_only_authorizes_fresh_jobs_on_the_same_connection() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -776,8 +764,7 @@ impl AppEndpoints {
             let _ = self.enabled.send(on);
             if !on {
                 for connection in self.shared.connections().values() {
-                    let _ = connection.consent.send(Consent::Denied);
-                    connection.end.notify_one();
+                    connection.disconnect();
                 }
             }
         }
@@ -838,7 +825,7 @@ impl AppEndpoints {
         let connections = self.shared.connections();
         if let Some(c) = connections.get(&connection) {
             if allow {
-                // A stale answer must never revive a disconnect awaiting async cleanup.
+                // A delayed answer must not reopen a connection awaiting cleanup.
                 c.consent.send_if_modified(|state| {
                     if *state != Consent::Waiting {
                         return false;
@@ -847,8 +834,7 @@ impl AppEndpoints {
                     true
                 });
             } else {
-                let _ = c.consent.send(Consent::Denied);
-                c.end.notify_one();
+                c.disconnect();
             }
         }
     }
@@ -856,8 +842,7 @@ impl AppEndpoints {
     /// Ends a connection.
     pub fn disconnect(&self, connection: u64) {
         if let Some(c) = self.shared.connections().get(&connection) {
-            let _ = c.consent.send(Consent::Denied);
-            c.end.notify_one();
+            c.disconnect();
         }
     }
 
@@ -974,24 +959,27 @@ async fn serve_agents(key: String, mut enabled: watch::Receiver<bool>, jobs: mps
                 continue;
             }
         };
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    if let Ok(stream) = accepted {
-                        let id = next_id.fetch_add(1, Ordering::Relaxed);
-                        tokio::spawn(serve_agent(id, stream, jobs.clone(), Arc::clone(&shared), enabled.clone()));
-                    }
-                }
-                changed = enabled.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                    if !*enabled.borrow() {
-                        break;
-                    }
-                }
+        while let Some(accepted) = accept_while_enabled(&mut enabled, listener.accept()).await {
+            if let Ok(stream) = accepted {
+                let id = next_id.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(serve_agent(id, stream, jobs.clone(), Arc::clone(&shared), enabled.clone()));
             }
         }
+        if enabled.has_changed().is_err() {
+            return;
+        }
+    }
+}
+
+// A pending accept belongs to this listener only. Even coalesced off/on changes retire it.
+async fn accept_while_enabled<T>(
+    enabled: &mut watch::Receiver<bool>,
+    accept: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = enabled.changed() => None,
+        result = accept => Some(result),
     }
 }
 
@@ -1087,7 +1075,6 @@ async fn serve_agent(
             Ok(running) => running,
             Err(_) => return,
         },
-        () = end.notified() => return,
     };
     let claimed = running.peer().peer_info().map(|info| info.client_info.name.trim().to_string()).unwrap_or_default();
     // Never display task credentials or silently fall back to remembered client consent.
@@ -1125,7 +1112,11 @@ async fn serve_agent(
         () = end.notified() => {}
     }
     if let Some(connection) = shared.connections().remove(&id) {
-        let _ = connection.consent.send(Consent::Denied);
+        connection.disconnect();
     }
     shared.tell(AppEvent::Gone { connection: id });
 }
+
+#[cfg(test)]
+#[path = "attach_tests.rs"]
+mod tests;

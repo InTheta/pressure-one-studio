@@ -1243,6 +1243,9 @@ fn f4_hands_a_browser_sample_to_windows_once_and_rejection_leaves_the_lane_uncha
     let (settings, folder) = (temp("native-settings"), temp("native-drag"));
     pack(&folder);
     let mut harness = window(&settings, &folder);
+    let mut keys = harness.state().keymap().clone();
+    keys.set("view.browser", vec![suhina_ui::settings::keymap::Shortcut::parse("F4").unwrap()]);
+    harness.state_mut().set_keymap(keys);
     harness.state_mut().browser.search = "loop".into();
     harness.run();
     let before = harness.state().session().unwrap().project().clone();
@@ -1261,8 +1264,16 @@ fn f4_hands_a_browser_sample_to_windows_once_and_rejection_leaves_the_lane_uncha
         repeat: false,
         modifiers: Modifiers::NONE,
     });
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::F4,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
     harness.step();
     let files = harness.state_mut().take_drag_out().unwrap();
+    assert!(harness.state().settings().browser_open);
     assert_eq!(files, [folder.join("Loop 120bpm.wav")]);
     harness.state_mut().drag_out_ended(Ok(false));
     harness.drop_at(to);
@@ -1271,6 +1282,9 @@ fn f4_hands_a_browser_sample_to_windows_once_and_rejection_leaves_the_lane_uncha
     assert!(harness.state_mut().take_drag_out().is_none());
     assert_eq!(harness.state().session().unwrap().project(), &before);
     assert!(files[0].is_file());
+    harness.key_press(Key::F4);
+    harness.run();
+    assert!(!harness.state().settings().browser_open);
     let _ = std::fs::remove_dir_all(&settings);
     let _ = std::fs::remove_dir_all(&folder);
 }
