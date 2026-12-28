@@ -1,0 +1,90 @@
+# Copyright (C) 2026 The Suhina contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build static, crawlable production guides from reviewed copy. No account routes."""
+from html import escape
+import json
+from pathlib import Path
+import re
+
+SOURCE = Path(__file__).parent
+HOST = "www.pressureone.app"
+GUIDES = json.loads((SOURCE / "guides.json").read_text(encoding="utf8"))
+CAPTIONS = {
+    "night-arrangement": "MIDI tracks and clips on the arrangement grid",
+    "night-agents": "A mix request in the agent workspace",
+    "night-master": "Mastering tools on the Main channel",
+    "night-wave": "Audio waveforms and MIDI notes in the browser",
+    "night-create": "Song draft controls under the clip launcher",
+    "night-artwork": "Local sample packs in Image view",
+}
+
+
+def link(item):
+    return f'<a href="/{item["slug"]}/">{escape(item["title"])} <span aria-hidden="true">↗</span></a>'
+
+
+def render(item, related, base):
+    slug = item["slug"]
+    title = escape(item["title"])
+    desc = escape(item["summary"])
+    url = base + slug + "/"
+    image = item["image"]
+    alt = CAPTIONS[image]
+    schema = {"@context": "https://schema.org", "@type": "Article", "headline": item["title"],
+              "description": item["summary"], "image": base + image + ".png", "url": url,
+              "author": {"@type": "Organization", "name": "Pressure One", "url": base}}
+    sections = "".join(f'<section><h2>{escape(name)}</h2><p>{escape(body)}</p></section>'
+                       for name, body in item["sections"])
+    action = '<a href="/#get">Get the Windows beta</a>'
+    if slug == "cloud":
+        action = '<a href="https://mobile.pressureone.app/">Open the cloud editor</a>'
+    elif slug == "agentic-music-production":
+        action = '<a href="https://github.com/InTheta/suhina-daw#connect-an-agent">Connect an agent</a>'
+    elif slug == "stem-splitter":
+        action = '<a href="https://github.com/InTheta/suhina-daw/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
+    return f"""<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} | Pressure One</title>
+<meta name="description" content="{desc}">
+<link rel="canonical" href="{url}"><link rel="icon" href="/mark.svg">
+<meta property="og:type" content="article"><meta property="og:url" content="{url}">
+<meta property="og:title" content="{title} | Pressure One"><meta property="og:description" content="{desc}">
+<meta property="og:image" content="{base}{image}.png"><meta property="og:image:alt" content="{alt}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{json.dumps(schema)}</script></head>
+<body class="guide"><header><nav class="wrap" aria-label="Main">
+<a class="brand" href="/"><img width="36" height="36" src="/mark.svg" alt="">Pressure One</a>
+<a href="/#guides">All guides</a></nav></header>
+<main class="wrap"><article><div class="intro"><div>
+<span class="cap-kicker">{escape(item['edition'])}</span><h1>{title}</h1>
+<p>{desc}</p><div class="go">{action}<a href="/#{item['anchor']}">See the workflow</a></div>
+</div><figure><a href="/{image}.png"><img src="/{image}.png" alt="{alt}"></a>
+<figcaption>{alt} · Desktop source preview with sample data</figcaption></figure></div>
+<div class="recipe">{sections}</div></article>
+<aside><h2>Keep exploring</h2><div class="guide-links">{''.join(map(link, related))}</div></aside>
+</main><footer class="wrap"><a href="/">Pressure One</a><a href="/#compare">Compare features</a>
+<a href="https://github.com/InTheta/suhina-daw/tree/pressure">Source code</a></footer></body></html>
+"""
+
+
+def build_guides(output, host=HOST):
+    base = "https://" + host + "/"
+    slugs = [g["slug"] for g in GUIDES]
+    if len(set(slugs)) != len(slugs) or any(not re.fullmatch("[a-z0-9-]+", s) for s in slugs):
+        raise ValueError("Invalid guide slug")
+    for idx, guide in enumerate(GUIDES):
+        target = output / guide["slug"]
+        target.mkdir(exist_ok=True)
+        html = render(guide, (GUIDES + GUIDES)[idx+1:idx+4], base)
+        (target / "index.html").write_text(html, encoding="utf8")
+    urls = [base] + [base + slug + "/" for slug in slugs]
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    xml += "".join(f"  <url><loc>{url}</loc></url>\n" for url in urls)
+    (output / "sitemap.xml").write_text(xml + "</urlset>\n", encoding="utf8")
+    (output / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n", encoding="utf8")
+    verification = output / "google0011c95d61a301cb.html"
+    if host == HOST:
+        verification.write_bytes((SOURCE / verification.name).read_bytes())
+
