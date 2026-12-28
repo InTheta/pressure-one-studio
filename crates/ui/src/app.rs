@@ -37,6 +37,7 @@ mod pad_controller;
 mod plugin_configure_dialog;
 mod plugin_host;
 mod pressure;
+mod video;
 pub(crate) use pressure::{FOCUS as FOCUS_COMMAND, FOCUS_ENTRY};
 pub mod project_dialog;
 mod quick_add;
@@ -522,6 +523,7 @@ pub struct App {
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
+    video: video::Panel,
     background: background::Background,
     /// When the level meters last showed something new (`ui.input` time).
     meters_moved_at: f64,
@@ -1001,6 +1003,7 @@ impl App {
         Self {
             projects,
             color_window: Default::default(),
+            video: Default::default(),
             background: background::Background::default(),
             shown_project: None,
             stashes: HashMap::new(),
@@ -4412,6 +4415,7 @@ impl App {
         }
         // The floating color tool owns Escape while a text draft or drag is active.
         self.show_color_window(ui.ctx(), &mut actions);
+        self.video.draw(ui.ctx());
         self.preview_color_targets(ui.ctx());
         self.follow_plugin_windows(suhina_plugins::take_shortcuts_toggled());
         // A shortcut pressed in a plug-in's editor window runs as if pressed here.

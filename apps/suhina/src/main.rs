@@ -702,6 +702,22 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if let Some(save) = self.app.take_video_picker() {
+            let dialog = rfd::FileDialog::new().set_parent(frame);
+            let path = if save {
+                dialog
+                    .set_title("Save trimmed copy")
+                    .add_filter("MP4", &["mp4"])
+                    .set_file_name("trimmed.mp4")
+                    .save_file()
+            } else {
+                dialog.set_title("Open video").add_filter("Video", &["mp4", "mov", "mkv", "webm"]).pick_file()
+            };
+            if let Some(path) = path {
+                self.app.video_file(path, save);
+            }
+            ui.ctx().request_repaint();
+        }
         if self.app.take_create_json_picker() {
             if let Some(path) = rfd::FileDialog::new()
                 .set_title("Load Create draft JSON")

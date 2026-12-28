@@ -60,6 +60,7 @@ impl App {
                 .keys(keys("track.addFaust"))
                 .into(),
             item("file.saveTemplate", "Save as template…").enabled(has_project).into(),
+            Item::new("menu.video", "Video preview and trim…").into(),
             Item::new("menu.export", "Export…").enabled(has_project).into(),
             Entry::Separator,
             Item::new("menu.quit", "Quit").into(),
@@ -172,6 +173,7 @@ impl App {
                 }
             }
             "menu.account" | "menu.cloud" => self.account.show(),
+            "menu.video" => self.video.open = true,
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             "edit.undo" => actions.push(Action::new("edit.undo", json!({}))),
