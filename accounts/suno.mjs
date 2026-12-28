@@ -76,6 +76,9 @@ async function library(request, token) {
   if (!Array.isArray(page.items)) throw Error();
   return page.items.slice(0, 10).map(row => ({
     title: typeof row.title === "string" && row.title.trim() ? row.title.slice(0, 160) : "Untitled",
+    style: typeof row.metadata?.style === "string" ? row.metadata.style.trim().slice(0, 512) || null : null,
+    duration: [row.duration_seconds, row.duration_s, row.duration, row.metadata?.duration_s, row.metadata?.duration]
+      .find(seconds => Number.isFinite(seconds) && seconds > 0 && seconds <= 86400) ?? null,
     url: typeof row.song_url === "string" && /^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(row.song_url)
       ? row.song_url : null,
   }));

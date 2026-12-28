@@ -35,8 +35,9 @@ test("authenticated mobile PKCE, read-only MCP, sanitization, revocation", async
     assert.equal(rpc.method, "tools/call");
     assert.deepEqual(rpc.params, { name: "library-list", arguments: { limit: 10 } });
     const result = { structuredContent: { items: [
-      { title: "Example", song_url: "https://suno.com/song/song-1", audio_url: "private" },
-      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret" },
+      { title: "Example", song_url: "https://suno.com/song/song-1", audio_url: "private",
+        metadata: { style: "  Dub  ", duration: 61.5, lyrics: "private" } },
+      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, metadata: { style: [] } },
     ] } };
     return new Response("event: message\ndata: " + JSON.stringify({ id: 2, result }) + "\n\n",
       { headers: { "content-type": "text/event-stream" } });
@@ -74,9 +75,10 @@ test("authenticated mobile PKCE, read-only MCP, sanitization, revocation", async
   assert.deepEqual(await (await post("sunoFinish", fields)).json(), { connected: true });
   assert.equal((await post("sunoFinish", fields)).status, 400);
   assert.equal(exchanges, 1);
+  assert.equal((await post("sunoGenerate", { accept_cost: true, credits: 1 })).status, 400);
   assert.equal((await post("sunoLibrary", {}, "two")).status, 400);
   assert.deepEqual(await (await post("sunoLibrary")).json(), { songs: [
-    { title: "Example", url: "https://suno.com/song/song-1" }, { title: "Other", url: null },
+    { title: "Example", style: "Dub", duration: 61.5, url: "https://suno.com/song/song-1" }, { title: "Other", style: null, duration: null, url: null },
   ] });
   assert.deepEqual(await (await post("sunoDisconnect")).json(), { connected: false, revoked: true });
   assert.equal(revokes, 1);
