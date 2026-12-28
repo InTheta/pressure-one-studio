@@ -183,7 +183,7 @@ test("explicit informed opt-in admits base grant with or without visuals and rej
 });
 
 function domFixture() {
-  const channels = new Map();
+  const channels = new Map(), clicks = [];
   class Element {
     constructor(tag) {
       this.tagName = tag.toUpperCase();
@@ -212,6 +212,7 @@ function domFixture() {
     replaceChildren(...items) { this.children = []; this.append(...items); }
     prepend(item) { this.children=this.children.filter(c=>c!==item); this.children.unshift(item); item.parentElement=this; }
     focus() { this.focused = true; }
+    click() { clicks.push(this); }
     querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
     querySelectorAll(sel) {
       const out = [];
@@ -264,7 +265,7 @@ function domFixture() {
   globalThis.BroadcastChannel = FakeBroadcastChannel;
   globalThis.MutationObserver = FakeMutationObserver;
   return {
-    root, container, nav, observers, FakeBroadcastChannel,
+    root, container, nav, observers, clicks, FakeBroadcastChannel,
     restore() { Object.assign(globalThis, previous); },
   };
 }
@@ -457,6 +458,7 @@ async function syntheticActions(options = {}) {
   const schema = (name, ...keys) => ({ name, inputSchema: { type: "object",
     properties: Object.fromEntries(keys.map(key => [key, key === "mode" ? { enum:["two","twelve"] } : {type:"string"}])) } });
   const run = sunoSessions(origin, async (url, init) => {
+    if (options.file && url.startsWith("https://cdn1.suno.ai/")) return options.file(url,init);
     if (url.endsWith("/token/")) {
       assert.equal(init.body.get("client_id"),origin + (options.download ? (options.readOnly?"/suno-import-client.json":"/suno-studio-client.json") : options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
       return Response.json({ ...token, scope: options.scope ?? scope });
@@ -487,14 +489,14 @@ async function syntheticActions(options = {}) {
       case "audio-download":
         if (options.downloadStatus) return new Response("private", {status:options.downloadStatus});
         if (options.downloadError) return reply({isError:true,content:[{type:"text",text:options.downloadError}]});
-        return success(options.downloadResult ?? {status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"});
+        return success(options.downloadResult ?? {status:"ok",format:params.arguments.format,url:"https://cdn1.suno.ai/fixture."+params.arguments.format});
       case "library-list":
         if (options.library) return options.library(params.arguments,success);
         return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
         duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
-        {take:1,stem_type:"drums",audio_id:songId,song_url:"https://other.invalid/private"}]});
+        {take:1,stem_type:"drums",audio_id:songId,status:"complete",song_url:"https://other.invalid/private"}]});
       case "voices-list": return success({voices:[{name:"Mine",id:"owned-voice",status:"ready"},
         {name:"Pending",id:"pending-voice",status:"processing"}]});
       case "account-usage": return success({features:options.features??["generate.simple","generate.stems"],
@@ -736,7 +738,7 @@ test("Create draft opens review and finished takes expose only explicit Arrange 
   t.after(()=>dom.restore());
   const {call,writes}=await syntheticActions({download:true});
   const imports=[];
-  const review=mountSunoActions(dom.root,call,{creditAccess:true,downloadAccess:true,onImport:id=>imports.push(id)});
+  const review=mountSunoActions(dom.root,call,{creditAccess:true,downloadAccess:true,onImport:(id,title,format)=>{ imports.push([id,title,format]); }});
   const button=label=>dom.root.querySelectorAll("button").find(b=>b.textContent===label);
   await review({provider:"suno",operation:"sounds",suno:{description:"Synth",tempo:130,loop:false}});
   assert.match(dom.root.textContent,/6 song credits for both sounds/);
@@ -748,7 +750,7 @@ test("Create draft opens review and finished takes expose only explicit Arrange 
   assert.ok(button("Check sound 2"));
   assert.deepEqual(imports,[]);
   await button("Add to Arrange").onclick();
-  assert.deepEqual(imports,[songId]);
+  assert.deepEqual(imports,[[songId,"Fixture","mp3"]]);
 });
 
 test("Suno voice changes invalidate the visible quote and require fresh approval",async t=>{
@@ -979,6 +981,263 @@ test("only requires_credit is locked; other refusals keep their own reason and n
   assert.equal(second.issue,"busy");
 });
 
+// A silent stereo 16-bit WAV of exactly `size` bytes.
+function wavFixture(size) {
+  const bytes = Buffer.alloc(size);
+  bytes.write("RIFF",0); bytes.writeUInt32LE(size-8,4); bytes.write("WAVEfmt ",8);
+  bytes.writeUInt32LE(16,16); bytes.writeUInt16LE(1,20); bytes.writeUInt16LE(2,22);
+  bytes.writeUInt32LE(48000,24); bytes.writeUInt32LE(192000,28); bytes.writeUInt16LE(4,32); bytes.writeUInt16LE(16,34);
+  bytes.write("data",36); bytes.writeUInt32LE(size-44,40);
+  return bytes;
+}
+const pieceSize = 4 * 1024 * 1024;
+// Answers ranges like the provider's file host, and whole files when no range is asked for.
+function fileHost(options, bytes) {
+  const ranges = [];
+  options.file = async (url,init) => {
+    assert.equal(init.redirect,"error");
+    assert.equal(init.headers?.authorization,undefined);
+    const range = init.headers?.range;
+    if (!range) return new Response(bytes,{headers:{"content-length":String(bytes.length)}});
+    ranges.push(range);
+    const [first,last] = range.slice(6).split("-").map(Number), part = bytes.subarray(first,last+1);
+    return new Response(part,{status:206,headers:{etag:'"one"',"content-range":`bytes ${first}-${first+part.length-1}/${bytes.length}`}});
+  };
+  return ranges;
+}
+
+test("Arrange imports the chosen format whole and never substitutes the other",async()=>{
+  const options={readOnly:true,download:true}, wav=wavFixture(4044);
+  const {call,calls}=await syntheticActions(options);
+  await call("sunoLibrary");
+  fileHost(options,wav);
+  assert.deepEqual(await call("sunoImport",{id:songId,format:"wav"}),{audio:wav.toString("base64"),format:"wav"});
+  for (const format of ["flac","",7,["wav"]])
+    assert.deepEqual(await call("sunoImport",{id:songId,format}),{issue:"unavailable"});
+  // The provider answering with the other format, or bytes of another kind, is a failure.
+  options.downloadResult={status:"ok",format:"mp3",url:"https://cdn1.suno.ai/fixture.mp3"};
+  for (const file of [undefined,true]) assert.deepEqual(await call("sunoImport",{id:songId,format:"wav",file}),{issue:"unavailable"});
+  delete options.downloadResult;
+  assert.deepEqual(await call("sunoImport",{id:songId,format:"mp3"}),{issue:"unavailable"});
+  const float=Buffer.from(wav);
+  float.writeUInt16LE(3,20);
+  fileHost(options,float);
+  assert.deepEqual(await call("sunoImport",{id:songId,format:"wav"}),{issue:"unsupported"});
+  fileHost(options,wavFixture(10*1024*1024+4));
+  assert.deepEqual(await call("sunoImport",{id:songId,format:"wav"}),{issue:"size"});
+  for (const [downloadResult,issue] of [[{status:"requires_credit"},"locked"],[{reason:"plan_required"},"plan"]]) {
+    options.downloadResult=downloadResult;
+    for (const file of [undefined,true])
+      assert.deepEqual(await call("sunoImport",{id:songId,format:"wav",file,confirm:true}),{issue});
+  }
+  assert.ok(calls.filter(c=>c.name==="audio-download").every(c=>Object.keys(c.arguments).sort().join()==="format,id"));
+});
+
+test("a full WAV downloads in bounded pieces that recheck access and hide the signed URL",async()=>{
+  const options={readOnly:true,download:true}, wav=wavFixture(11*1024*1024);
+  wav.fill(7,pieceSize*2);
+  const {call,calls}=await syntheticActions(options);
+  const ranges=fileHost(options,wav);
+  assert.deepEqual(await call("sunoImport",{id:songId,format:"wav",file:true}),{issue:"unlisted"});
+  await call("sunoLibrary");
+  const start=await call("sunoImport",{id:songId,format:"wav",file:true});
+  assert.deepEqual(Object.keys(start),["file"]);
+  const piece=(offset,file=start.file,active)=>call("sunoImport",{file,offset},active);
+  // A piece is only read after the first one set the size, at a piece boundary.
+  for (const offset of [pieceSize,-1,1,1.5,"0",undefined]) assert.deepEqual(await piece(offset),{issue:"unavailable"});
+  assert.deepEqual(await piece(0,"other"),{issue:"expired"});
+  assert.deepEqual(await piece(0,start.file,false),{issue:"permission"});
+  assert.equal(ranges.length,0);
+  const parts=[];
+  for (let offset=0;offset<wav.length;offset+=pieceSize) {
+    const result=await piece(offset);
+    assert.deepEqual(Object.keys(result),["data","size"]);
+    assert.equal(result.size,wav.length);
+    parts.push(Buffer.from(result.data,"base64"));
+  }
+  assert.ok(Buffer.concat(parts).equals(wav));
+  assert.equal(ranges.length,3);
+  assert.deepEqual(await piece(pieceSize*3),{issue:"unavailable"});
+  const [one,two]=await Promise.all([piece(0),piece(0)]);
+  assert.ok(one.data);
+  assert.deepEqual(two,{issue:"busy"});
+  assert.equal(calls.filter(c=>c.name==="audio-download").length,1);
+  // A new download replaces the old ticket, and a disconnect ends it.
+  const next=await call("sunoImport",{id:songId,format:"wav",file:true});
+  assert.deepEqual(await piece(0),{issue:"expired"});
+  await call("sunoDisconnect");
+  assert.deepEqual(await piece(0,next.file),{error:"suno"});
+});
+
+test("file pieces refuse expired links, changed, oversized, wrong or cut off files",async()=>{
+  const headers=(size,etag='"one"')=>({etag,"content-range":`bytes 0-${Math.min(size,pieceSize)-1}/${size}`});
+  const wav=wavFixture(4044);
+  for (const [format,response,issue] of [
+    ["wav",()=>new Response("private",{status:403}),"expired"],
+    ["wav",()=>new Response("private",{status:503}),"unavailable"],
+    ["wav",()=>new Response(wav,{status:206,headers:headers(161*1024*1024)}),"large"],
+    ["wav",()=>new Response(wav.subarray(0,4000),{status:206,headers:headers(4044)}),"unavailable"],
+    ["wav",()=>new Response(Buffer.concat([wav,wav]),{status:206,headers:headers(4044)}),"unavailable"],
+    ["wav",()=>new Response(wav,{status:206}),"unavailable"],
+    ["wav",()=>new Response("<html>".padEnd(4044),{status:206,headers:headers(4044)}),"unavailable"],
+    ["mp3",()=>new Response(wav,{status:206,headers:headers(4044)}),"unavailable"],
+    ["wav",()=>new Response(wav,{headers:{"content-length":String(pieceSize+4)}}),"unavailable"],
+    ["wav",()=>new Response(wav,{headers:{"content-length":"4044"}}),undefined],
+  ]) {
+    const options={readOnly:true,download:true};
+    const {call}=await syntheticActions(options);
+    await call("sunoLibrary");
+    options.file=async()=>response();
+    const {file}=await call("sunoImport",{id:songId,format,file:true});
+    const result=await call("sunoImport",{file,offset:0});
+    assert.equal(result.issue,issue);
+    assert.equal(!!result.data,!issue);
+  }
+  const options={readOnly:true,download:true}, large=wavFixture(pieceSize+44);
+  const {call}=await syntheticActions(options);
+  await call("sunoLibrary");
+  fileHost(options,large);
+  const {file}=await call("sunoImport",{id:songId,format:"wav",file:true});
+  assert.ok((await call("sunoImport",{file,offset:0})).data);
+  fileHost(options,wavFixture(pieceSize+48));
+  assert.deepEqual(await call("sunoImport",{file,offset:pieceSize}),{issue:"expired"});
+});
+
+test("songs and stems offer a format for Arrange and a direct download",async t=>{
+  const dom=domFixture(), blobs=[], saved=URL.createObjectURL;
+  URL.createObjectURL=blob=>"blob:fixture-"+blobs.push(blob);
+  t.after(()=>{ URL.createObjectURL=saved; dom.restore(); });
+  const options={readOnly:true,download:true}, wav=wavFixture(11*1024*1024), imports=[];
+  fileHost(options,wav);
+  const {call,calls}=await syntheticActions(options);
+  const used=[], suno=mountSuno(dom.root,(action,fields)=>call(action,fields),song=>used.push(song.title),
+    (id,title,format)=>{ imports.push([id,title,format]); return format==="wav" ? "size" : undefined; });
+  t.after(()=>suno.reset());
+  await suno.load();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  const row=()=>dom.root.querySelector("li");
+  const button=(parent,label)=>parent.querySelectorAll("button").find(b=>b.textContent===label);
+  button(row(),"Use in Create").onclick();
+  assert.deepEqual(used,["Fixture"]);
+  const format=row().querySelector("select");
+  assert.equal(format.value,"mp3");
+  await button(row(),"Add to Arrange").onclick();
+  format.value="wav";
+  format.onchange();
+  assert.match(row().textContent,/larger than the 10 MiB mix limit/);
+  await button(row(),"Add to Arrange").onclick();
+  assert.match(row().textContent,/Choose Download file/);
+  assert.deepEqual(imports,[[songId,"Fixture","mp3"],[songId,"Fixture","wav"]]);
+  assert.equal(calls.some(c=>c.name==="audio-download"),false);
+  await button(row(),"Download file").onclick();
+  assert.equal(dom.clicks.length,1);
+  assert.equal(dom.clicks[0].download,"Fixture.wav");
+  assert.equal(blobs[0].type,"audio/wav");
+  assert.ok(Buffer.from(await blobs[0].arrayBuffer()).equals(wav));
+  assert.match(row().textContent,/WAV ready · 11\.0 MiB/);
+  // Cancel stops before the next piece and saves nothing.
+  const save=button(row(),"Download file"), running=save.onclick();
+  assert.equal(save.textContent,"Cancel download");
+  await button(row(),"Add to Arrange").onclick();
+  assert.equal(imports.length,2);
+  save.onclick();
+  await running;
+  assert.match(row().textContent,/Download canceled/);
+  assert.equal(save.textContent,"Download file");
+  assert.equal(blobs.length,1);
+  for (const [downloadResult,message] of [[{status:"requires_credit"},/did not unlock it or spend a credit/],[{reason:"plan_required"},/does not offer this format/]]) {
+    options.downloadResult=downloadResult;
+    await save.onclick();
+    assert.match(row().textContent,message);
+  }
+  delete options.downloadResult;
+  assert.equal(blobs.length,1);
+  // The stem keeps the format picked last.
+  await button(row(),"Get stems").onclick();
+  await button(row(),"Check stems").onclick();
+  await button(row(),"Inspect existing stem group 1").onclick();
+  const stem=row().querySelectorAll("p").find(p=>/drums · Take 1/.test(p.textContent));
+  assert.equal(stem.querySelector("select").value,"wav");
+  await button(stem,"Add to Arrange").onclick();
+  assert.deepEqual(imports.at(-1),[songId,"drums 1","wav"]);
+  await button(stem,"Download file").onclick();
+  assert.equal(dom.clicks.at(-1).download,"Fixture - drums 1.wav");
+  assert.ok(calls.filter(c=>c.name==="audio-download").every(c=>c.arguments.format==="wav" && !("confirm" in c.arguments)));
+  assert.equal(calls.some(c=>c.name.endsWith("create")),false);
+});
+
+test("a rate limit pauses a download, repeats only that piece and gives up in the end",async t=>{
+  const dom=domFixture(), saved=URL.createObjectURL, blobs=[];
+  URL.createObjectURL=blob=>"blob:fixture-"+blobs.push(blob);
+  t.after(()=>{ URL.createObjectURL=saved; dom.restore(); });
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const offsets=[], limited=()=>Object.assign(Error(),{limited:true});
+  let refuse=offset=>offset===3 && offsets.length===2, startLimited=false;
+  mountSunoActions(dom.root,async (action,{file,offset})=>{
+    if (file===true) { if (startLimited) throw limited(); return {file:"ticket"}; }
+    offsets.push(offset);
+    if (refuse(offset)) throw limited();
+    return {data:Buffer.from(offset ? "def" : "abc").toString("base64"),size:6};
+  },{downloadAccess:true,songs:[{id:songId,title:"A/B: mix"}],rows:[dom.root],onImport:()=>{}});
+  const save=dom.root.querySelectorAll("button").find(b=>b.textContent==="Download file");
+  async function finish(running) {
+    let done=false;
+    running.then(()=>{ done=true; });
+    for (let i=0;i<50 && !done;i++) {
+      await new Promise(resolve=>setImmediate(resolve));
+      if (!done) t.mock.timers.tick(5000);
+    }
+    assert.ok(done);
+  }
+  await finish(save.onclick());
+  assert.deepEqual(offsets,[0,3,3]);
+  assert.equal(await blobs[0].text(),"abcdef");
+  assert.equal(dom.clicks[0].download,"A_B_ mix.mp3");
+  refuse=()=>true;
+  offsets.length=0;
+  await finish(save.onclick());
+  assert.equal(offsets.length,13);
+  assert.match(dom.root.textContent,/there were too many/);
+  startLimited=true;
+  await finish(save.onclick());
+  assert.equal(offsets.length,13);
+  assert.match(dom.root.textContent,/there were too many/);
+  assert.equal(blobs.length,1);
+});
+
+test("a direct download needs the download grant and works through the mobile endpoint",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const asked=[];
+  mountSunoActions(dom.root,async action=>{ asked.push(action); },{songs:[{id:songId,title:"Fixture"}],rows:[dom.root],onImport:()=>asked.push("import")});
+  for (const label of ["Add to Arrange","Download file"]) {
+    await dom.root.querySelectorAll("button").find(b=>b.textContent===label).onclick();
+    assert.match(dom.root.textContent,/no download access/);
+  }
+  assert.deepEqual(asked,[]);
+  const options={readOnly:true,download:true}, wav=wavFixture(pieceSize+44);
+  fileHost(options,wav);
+  const {run,call}=await syntheticActions(options);
+  await call("sunoLibrary");
+  let valid=true;
+  const server=accountServer(async ({token})=>valid && token==="session" ? {owner:"owner",expires} : {},{},origin,run);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const post=(fields,owner="owner")=>fetch("http://127.0.0.1:"+server.address().port+"/v1/mobile",{
+    method:"POST", headers:{origin,"content-type":"application/json","cf-connecting-ip":"192.0.2.1",
+      "x-pressure-owner":owner,cookie:"__Host-pressure-mobile=session"},body:JSON.stringify({action:"sunoImport",...fields}),
+  });
+  const {file}=await (await post({id:songId,format:"wav",file:true})).json();
+  assert.equal((await post({file,offset:0},"other")).status,401);
+  const first=await post({file,offset:0}), text=await first.text();
+  assert.equal(first.headers.get("cache-control"),"no-store");
+  assert.doesNotMatch(text,/https?:/);
+  assert.equal(Buffer.from(JSON.parse(text).data,"base64").length,pieceSize);
+  valid=false;
+  assert.equal((await post({file,offset:pieceSize})).status,401);
+});
+
 test("Load more appends once, keeps the list on failure and shows a lost grant",async t=>{
   const dom=domFixture();
   t.after(()=>dom.restore());
@@ -1105,7 +1364,13 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
     // Focus moves to the first song of the last page, not back to the top of the document.
     assert.match(await p.evaluate(()=>document.activeElement.textContent),/Song 800/);
     const last = rows.nth(813);
-    for (const [answer,message] of [["locked",/asks for a download credit.*did not unlock it/],["plan",/no MP3 of this song on your current plan/],
+    if (process.env.SUNO_SHOTS) {
+      await last.getByRole("combobox").selectOption("wav");
+      await last.scrollIntoViewIfNeeded();
+      await p.screenshot({path:process.env.SUNO_SHOTS + "/format-" + viewport.width + ".png"});
+      await last.getByRole("combobox").selectOption("mp3");
+    }
+    for (const [answer,message] of [["locked",/asks for a download credit.*did not unlock it/],["plan",/does not offer this format on your current plan/],
         ["denied",/does not let this account download/],["permission",/no download access/]]) {
       issue = answer;
       await last.getByRole("button",{name:"Add to Arrange"}).click();
@@ -1113,7 +1378,7 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
       assert.match(await p.locator("#message").textContent(),message);
       assert.equal(await last.locator(".import-note").count(),1);
     }
-    assert.ok(calls.filter(c=>c.action==="sunoImport").every(c=>c.id===libraryId(813) && Object.keys(c).length===2));
+    assert.ok(calls.filter(c=>c.action==="sunoImport").every(c=>c.id===libraryId(813) && c.format!=="wav" && !c.file));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(calls.some(c => ["sunoReview","sunoCommit"].includes(c.action)),false);
     if (process.env.SUNO_SHOTS) await p.screenshot({path:process.env.SUNO_SHOTS + "/" + viewport.width + ".png"});

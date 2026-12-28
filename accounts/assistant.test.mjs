@@ -31,6 +31,11 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   p.on("pageerror", error => errors.push(error.message));
   let response = {style:"garage",title:"<b>Title</b>",weirdness:34};
   let connected = false;
+  const imported = [];
+  const wavImport = ({id, format}) => {
+    imported.push([id,format]);
+    return format === "wav" ? {audio:audio.toString("base64"),format} : {issue:"unavailable"};
+  };
   await p.context().route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.href === "https://openrouter.ai/api/v1/models") {
@@ -70,7 +75,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
       if (action === "sunoDisconnect") connected = false;
       const data = {options:{create:true},sunoStatus:{connected},
         sunoStart:{url:"https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=test"},sunoFinish:{connected},sunoDisconnect:{connected},
-        sunoImport:action==="sunoImport"?{audio:audio.toString("base64")}:{},sunoInfo:{title:"Last train",groups:["group"],status:"complete"},
+        sunoImport:action==="sunoImport"?wavImport(route.request().postDataJSON()):{},sunoInfo:{title:"Last train",groups:["group"],status:"complete"},
         sunoCapabilities:{info:true,stems:true,modes:[]},sunoStems:{status:"complete",stems:[{id:"stem",part:"vocals",take:1,status:"complete"}]},
         sunoLibrary:route.request().postDataJSON().page === "middle"
           ? {downloadAccess:true,next:"older",songs:[{id:"middle-song",title:"Night bus"}]}
@@ -282,14 +287,17 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await returned.waitForSelector("#suno li",{timeout:5000});
   assert.equal(returned.url(),"https://example.test/");
   await desktop.waitForSelector("#suno li");
-  await returned.click("#suno li .suno-use + button");
+  await returned.getByRole("combobox",{name:"Audio format — Last train"}).selectOption("wav");
+  await returned.getByRole("button",{name:"Add to Arrange — Last train"}).click();
   await returned.waitForSelector("#tracks article");
   await returned.getByText("Get stems",{exact:true}).click();
   await returned.getByText("Inspect existing stem group 1").click();
   await returned.getByText(/vocals · Take 1/).waitFor();
-  await returned.locator("#suno section").getByText("Add to Arrange",{exact:true}).click();
+  await returned.getByRole("combobox",{name:"Audio format — vocals 1"}).selectOption("wav");
+  await returned.getByRole("button",{name:"Add to Arrange — vocals 1"}).click();
   await returned.getByText("Already in this mix.").waitFor();
   assert.equal(await returned.locator("#tracks article").count(),1);
+  assert.deepEqual(imported,[["song","wav"],["stem","wav"]]);
   await returned.close();
   await desktop.close();
   p.on("dialog",dialog => dialog.accept());

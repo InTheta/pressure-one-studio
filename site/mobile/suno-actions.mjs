@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Why Suno gave no file. Only a requires_credit answer is described as locked.
 export const importIssues = {
-  locked: "Suno asks for a download credit to unlock this song. Pressure One did not unlock it or spend a credit. Unlock it on Suno, then choose Add to Arrange again.",
-  plan: "Suno offers no MP3 of this song on your current plan. Import a file you already have from Files.",
+  locked: "Suno asks for a download credit to unlock this song. Pressure One did not unlock it or spend a credit. Unlock it on Suno, then try again.",
+  plan: "Suno does not offer this format on your current plan. Choose the other format, or import a file you already have from Files.",
   denied: "Suno does not let this account download this song. Import a file you have permission to use from Files.",
   permission: "This Suno connection has no download access. Disconnect Suno, then connect again with the add songs to Arrange option selected.",
   quota: "Suno’s download limit is reached. Try again later.",
-  processing: "Suno is still preparing the MP3. Try again shortly.",
-  unlisted: "This song is no longer in the loaded list. Choose Show latest songs, find it again, then add it.",
-  size: "This MP3 is larger than the 10 MiB mix limit.",
+  processing: "Suno is still preparing this file. Try again shortly.",
+  unlisted: "This song is no longer in the loaded list. Choose Show latest songs, find it again, then retry.",
+  size: "This file is larger than the 10 MiB mix limit. Choose Download file to save it to this device instead.",
+  unsupported: "Arrange cannot read this WAV encoding. Choose Download file to save it, or add the MP3.",
+  large: "This file is larger than the 160 MiB download limit. Download it on Suno instead.",
+  expired: "This download ended before the file was complete. Choose Download file to start again.",
   busy: "Another Suno request is running or there were too many. Wait a moment, then try again.",
-  unavailable: "Suno did not provide an MP3 and gave no reason. Try again, or import a file from Files.",
+  unavailable: "Suno did not provide this file and gave no reason. Try again, or import a file from Files.",
 };
 // Mounted on a freshly rendered connection panel. Never persist prompts or approval tickets.
 export function mountSunoActions(root, api, { songs = [], creditAccess = false, rows = [], downloadAccess = false, onImport }) {
@@ -36,7 +39,8 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     return control;
   }
   songs = [...songs];
-  let importing = false;
+  // The control whose import or download is running, and the format picked last.
+  let importing, lastFormat = "mp3", release;
   const section = node(root, "section");
   node(section, "h4", "Song details and tools");
   const status = node(section, "p");
@@ -73,7 +77,37 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     a.target = "_blank";
     a.rel = "noopener noreferrer";
   }
-  function arrange(parent,id,title) {
+  // Reads one file in pieces through the account service. The mix stays usable meanwhile.
+  async function readFile(id, format, stopped, progress) {
+    const ask = fields => api("sunoImport",fields).catch(error=>{
+      if (error?.limited) return {issue:"busy"};
+      throw error;
+    });
+    const start = await ask({id,format,file:true});
+    if (!start.file) return {issue:start.issue};
+    const parts = [];
+    for (let offset = 0, size = 1, waits = 0; offset < size;) {
+      if (stopped()) return {stopped:true};
+      const piece = await ask({file:start.file,offset});
+      // Rate limits clear by themselves. Read the same piece again after a pause.
+      if (piece.issue === "busy" && waits++ < 12) {
+        await new Promise(resolve=>setTimeout(resolve,5000));
+        continue;
+      }
+      if (!piece.data) return {issue:piece.issue};
+      const text = atob(piece.data), bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      if (!bytes.length || (offset && piece.size !== size)) return {issue:"unavailable"};
+      size = piece.size;
+      offset += bytes.length;
+      if (offset > size) return {issue:"unavailable"};
+      parts.push(bytes);
+      progress(Math.floor(offset / size * 100));
+    }
+    if (stopped()) return {stopped:true};
+    return {blob:new Blob(parts,{type:format === "wav" ? "audio/wav" : "audio/mpeg"})};
+  }
+  function arrange(parent,id,title,fileName = title) {
     if (!onImport || !id) return;
     let note;
     function tell(text, live) {
@@ -82,21 +116,85 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
         note = node(parent,"p");
         note.className = "import-note";
         note.style.cssText = "flex-basis:100%";
-        // The studio already announces an import result.
-        if (live) note.setAttribute("role","status");
       }
+      // The studio already announces an import result.
+      note.setAttribute("role",live ? "status" : "note");
       note.textContent = text;
     }
-    button(parent,"Add to Arrange",async()=>{
+    const format = node(parent,"select");
+    format.setAttribute("aria-label","Audio format — " + title);
+    format.style.cssText = "width:auto;margin:0;flex:none";
+    for (const [value,text] of [["mp3","MP3"],["wav","WAV"]]) node(format,"option",text).value = value;
+    format.value = lastFormat;
+    format.onchange = () => {
+      lastFormat = format.value;
+      if (!importing) tell(lastFormat === "wav"
+        ? "A full WAV is often larger than the 10 MiB mix limit. Download file saves it to this device." : "",true);
+    };
+    const add = button(parent,"Add to Arrange",async()=>{
       if (!downloadAccess) return tell(importIssues.permission + " Or import your downloaded audio from Files.", true);
-      if (importing) return;
-      importing = true;
+      if (importing) {
+        if (importing !== add && importing !== save) tell(importIssues.busy,true);
+        return;
+      }
+      importing = add;
       tell("");
       try {
-        const issue = await onImport(id,title);
+        const issue = await onImport(id,title,format.value);
         if (issue) tell(importIssues[issue] ?? importIssues.unavailable);
-      } finally { importing = false; }
+      } finally { importing = undefined; }
     });
+    let stop = false;
+    const label = text => {
+      save.textContent = text;
+      save.setAttribute("aria-label",text + " — " + title);
+    };
+    const save = button(parent,"Download file",async()=>{
+      if (!downloadAccess) return tell(importIssues.permission,true);
+      if (importing === save) {
+        stop = true;
+        label("Canceling…");
+        return;
+      }
+      if (importing) {
+        if (importing !== add) tell(importIssues.busy,true);
+        return;
+      }
+      importing = save;
+      stop = false;
+      const type = format.value, name = (fileName || "Suno").replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,80) + "." + type;
+      release?.();
+      label("Cancel download");
+      tell("Downloading the " + type.toUpperCase() + " to this device…",true);
+      try {
+        const result = await readFile(id,type,()=>stop || section.isConnected === false,
+          percent=>{ if (!stop) label("Cancel download · " + percent + "%"); });
+        if (result.stopped) return tell("Download canceled. Nothing saved.",true);
+        if (!result.blob) return tell(importIssues[result.issue] ?? importIssues.unavailable,true);
+        tell(type.toUpperCase() + " ready · " + (result.blob.size / 1048576).toFixed(1) + " MiB. If it was not saved, choose ",true);
+        const file = node(note,"a","Save " + name);
+        const url = file.href = URL.createObjectURL(result.blob);
+        file.download = name;
+        // Free the audio after five minutes, or when another download starts.
+        const free = () => {
+          clearTimeout(expiry);
+          URL.revokeObjectURL(url);
+          release = undefined;
+          if (file.parentElement === note) tell("");
+        };
+        const expiry = setTimeout(free,300000);
+        expiry.unref?.();
+        release = free;
+        file.click();
+      } catch {
+        tell("The download stopped. Check the connection, then try again.",true);
+      } finally {
+        importing = undefined;
+        label("Download file");
+      }
+    });
+    add.setAttribute("aria-label","Add to Arrange — " + title);
+    label("Download file");
   }
   function groupButton(id, group, label) {
     button(output, label, () => run("sunoStems", { id, group }, result => {
@@ -105,7 +203,10 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       for (const stem of result.stems) {
         const p = node(output, "p", [stem.part, stem.take && "Take " + stem.take, stem.status].filter(Boolean).join(" · ") + " ");
         link(p, stem.url);
-        if (stem.status === "complete") arrange(p,stem.id,[stem.part,stem.take].filter(Boolean).join(" "));
+        if (stem.status === "complete") {
+          const name = [stem.part,stem.take].filter(Boolean).join(" ");
+          arrange(p,stem.id,name,[songs.find(s=>s.id===id)?.title,name].filter(Boolean).join(" - "));
+        }
       }
       groupButton(id, group, "Refresh stem group");
     }));

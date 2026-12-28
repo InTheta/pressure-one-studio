@@ -447,20 +447,25 @@ function refusalIssue(data) {
   if (["quota_exhausted","daily_limit_exceeded","rate_limited"].includes(reason)) return "quota";
   if (["unauthorized","unauthenticated","invalid_token"].includes(reason)) return "permission";
 }
-// The browser supplies only an ID already returned for this grant. Neither the
-// provider token nor the temporary download URL leaves the account service.
-async function importOwnAudio(request, client, id, authorized) {
+// The browser supplies only an ID already returned for this grant and a format. Neither
+// the provider token nor the temporary download URL leaves the account service.
+async function locate(client, id, format, authorized) {
   // Never sends confirm. Without it Suno answers requires_credit instead of unlocking.
-  const {data:result, refused} = await client.download({id, format:"mp3"});
+  const {data:result, refused} = await client.download({id, format});
   if (result.status === "requires_credit") return {issue:"locked"};
   if (result.status === "processing") return {issue:"processing"};
   const issue = refusalIssue(result);
   if (issue) return {issue};
-  if (refused || result.status !== "ok" || result.format !== "mp3" || !await authorized()) throw Error();
+  // Another format than the one asked for is a failure, never a substitute.
+  if (refused || result.status !== "ok" || result.format !== format || !await authorized()) throw Error();
   const url = new URL(result.url);
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
     !["suno-data-uploads.s3.amazonaws.com","cdn1.suno.ai","cdn1.suno.com"].includes(url.hostname)) throw Error();
-  const response = await request(url.href,{redirect:"error",signal:AbortSignal.timeout(12000)});
+  return {url:url.href};
+}
+const isWav = bytes => bytes.toString("latin1",0,4) === "RIFF" && bytes.toString("latin1",8,12) === "WAVE";
+async function importOwnAudio(request, url, format) {
+  const response = await request(url,{redirect:"error",signal:AbortSignal.timeout(12000)});
   const size = Number(response.headers.get("content-length"));
   if (response.status !== 200 || !Number.isSafeInteger(size) || size < 45 || size > budget) {
     await response.body?.cancel();
@@ -475,15 +480,73 @@ async function importOwnAudio(request, client, id, authorized) {
   }
   if (total !== size) throw Error();
   const bytes = Buffer.concat(chunks);
+  if (format === "wav") {
+    if (!isWav(bytes)) throw Error();
+    // A complete WAV that Arrange cannot read can still be saved as a file.
+    try { inspectAudio(bytes); } catch { return {issue:"unsupported"}; }
+    return {audio:bytes.toString("base64"), format};
+  }
   const info = inspectAudio(bytes);
   if (!info.mp3) throw Error();
-  return {audio:bytes.subarray(info.start,info.end).toString("base64")};
+  return {audio:bytes.subarray(info.start,info.end).toString("base64"), format};
+}
+
+// A full WAV does not fit one JSON reply. The browser asks for one bounded piece at a
+// time, so every piece passes the session checks again and little is held in memory.
+const pieceSize = 4 * 1024 * 1024, fileLimit = 160 * 1024 * 1024;
+async function readPiece(request, current, { file: ticket, offset }, authorized) {
+  const file = current.file;
+  if (!file || file.ticket !== ticket || file.until <= Date.now()) return { issue: "expired" };
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset % pieceSize || offset >= (file.size ?? 1)) return { issue: "unavailable" };
+  if (file.busy || !admit(current, "pieces", 90)) return { issue: "busy" };
+  file.busy = true;
+  let response;
+  try {
+    if (!current.downloadAccess || !await authorized()) return { issue: "permission" };
+    response = await request(file.url, { redirect: "error", signal: AbortSignal.timeout(25000),
+      headers: { range: "bytes=" + offset + "-" + (offset + pieceSize - 1), "accept-encoding": "identity" } });
+    if ([403, 404, 410].includes(response.status)) return { issue: "expired" };
+    let from = 0, to, size;
+    if (response.status === 206)
+      [from, to, size] = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range")).slice(1).map(Number);
+    else if (response.status === 200) {
+      // Without range support only a file that fits one piece can be read.
+      size = Number(response.headers.get("content-length"));
+      to = size - 1;
+    }
+    if (!Number.isSafeInteger(size) || size < 45) throw Error();
+    if (size > fileLimit) return { issue: "large" };
+    const length = Math.min(pieceSize, size - offset);
+    if (from !== offset || to !== offset + length - 1) throw Error();
+    const etag = response.headers.get("etag");
+    // Never join pieces of two different files.
+    if (file.size !== undefined && (file.size !== size || file.etag !== etag)) return { issue: "expired" };
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of response.body) {
+      total += chunk.length;
+      if (total > length) throw Error();
+      chunks.push(chunk);
+    }
+    if (total !== length) throw Error();
+    const bytes = Buffer.concat(chunks);
+    if (!offset && !(file.format === "wav" ? isWav(bytes)
+      : bytes.toString("latin1",0,3) === "ID3" || (bytes[0] === 255 && (bytes[1] & 0xe0) === 0xe0))) throw Error();
+    Object.assign(file, { size, etag });
+    return { data: bytes.toString("base64"), size };
+  } catch {
+    return { issue: "unavailable" };
+  } finally {
+    file.busy = false;
+    await response?.body?.cancel().catch(() => {});
+  }
 }
 
 async function operation(request, current, body, authorized) {
   const { action, id, group } = body;
   const write = action === "sunoCommit", importing = action === "sunoImport";
   if (write && current.last && current.last.ticket === body.ticket) return current.last.receipt;
+  if (importing && typeof body.file === "string") return readPiece(request, current, body, authorized);
   if (importing && current.busy) return { issue: "busy" };
   if (current.busy) throw Error();
   if (action === "sunoStems" && !current.songs.get(id)?.groups.includes(group)) throw Error();
@@ -502,11 +565,19 @@ async function operation(request, current, body, authorized) {
     if (write || action === "sunoReview") delete current.review;
     if (importing && (!current.downloadAccess || !await authorized())) return {issue:"permission"};
     if (importing && (!uuid(id) || !current.songs.has(id))) return {issue:"unlisted"};
+    // Clients from before the format choice send none and expect an MP3.
+    const format = body.format ?? "mp3";
+    if (importing && !["mp3","wav"].includes(format)) return {issue:"unavailable"};
     const client = await connect(request, current.token, importing ? 52000 : write ? 30000 : 14000);
     const tools = await client.discover();
     if (importing) {
       if (!supports(tools,"audio-download",["id","format"])) return {issue:"download"};
-      return await importOwnAudio(request,client,id,authorized);
+      const found = await locate(client,id,format,authorized);
+      if (found.issue) return found;
+      if (body.file !== true) return await importOwnAudio(request,found.url,format);
+      // One file at a time. A new request replaces the last one.
+      current.file = { ticket: nonce(), url: found.url, format, until: Date.now() + 600000 };
+      return { file: current.file.ticket };
     }
     if (action === "sunoInfo" && supports(tools, "audio-retrieve", ["id"])) return await details(client, current, id);
     if (action === "sunoStems" && supports(tools, "audio-stems-retrieve", ["id", "group_id"])) {
