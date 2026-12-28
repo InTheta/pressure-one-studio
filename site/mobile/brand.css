@@ -78,3 +78,10 @@ body:has(#login:not([hidden])) #message:not(:empty){
 #suno ol{padding-left:24px;margin-bottom:0}
 #suno li{border-top:1px solid var(--line);padding:4px}
 #suno li::marker{font-size:12px;color:var(--muted)}
+
+.provider-symbols{position:absolute;pointer-events:none}
+#providerConnections summary svg{vertical-align:middle;margin-right:4px}
+button.connect-provider:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;max-width:100%;border-radius:8px;padding-inline:10px}
+button.connect-provider svg{flex:none}
+button.connect-provider svg:last-child{opacity:.68}
+button.connect-provider.linked svg:last-child{color:#55dfaf;opacity:1}

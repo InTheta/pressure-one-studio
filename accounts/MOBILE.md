@@ -28,9 +28,11 @@ Choose **Add pattern track** to render one bar of 4/4 into a new stereo WAV at t
 
 ## Connections and edits
 
-In **Suno**, approve access in a new tab, then return to the studio. **Suno ✓** appears after the server confirms access. Choose **Show latest songs** to browse. If the browser opens a different profile, reconnect in the same browser as your studio. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
+In **Suno**, approve access in a new tab, then return to the studio. **Suno ✓** appears after the server confirms access. The latest ten songs load automatically. Suno requires api:v0, library:read and profile:read and can add visuals. Pressure One only requests the song list. If the browser opens a different profile, reconnect in the same browser as your studio. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
 
-In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The status distinguishes local editing from a key entered for one request. It does not verify credentials in advance. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
+Open **Connections** in the mix menu for Splice. Connecting checks the tools available to this account. It does not retrieve samples or spend credits.
+
+In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The status distinguishes local editing from a key entered for one request. It does not verify credentials in advance. A pasted key clears after use. **Connect OpenRouter** creates a key in your account and keeps it in memory for this session. Disconnect forgets it here. Revoke it in OpenRouter to disable it at the provider. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
 
 ## Using the mixer
 
@@ -56,7 +58,7 @@ Save before leaving. Page exit, sign-out, session expiry or a detected disconnec
 
 After sign-in, choose Create. The brief and draft sit side by side when space permits. Each destination retains its own brief until you clear it or sign out. Undo fill restores the draft before the latest suggestion. Choose Suno song, Suno sound, Lyria or video. Read mix details adds the current mix title, track names, levels and mute or solo states to the context box. Review it before sharing. Add key, tempo, style or lyrics yourself. The phone does not analyse the recording.
 
-Fill draft sends the brief and context directly to the selected OpenRouter text model using your key. Text inference can incur charges. The key is cleared on use. No audio or project file is included. You can also fill the fields manually. Review the result and save a JSON draft for desktop. It does not submit a generation job. The downloaded file may contain private lyrics and remains on the device after logout.
+Fill draft sends the brief and context directly to the selected OpenRouter text model using your key. Text inference can incur charges. A pasted key is cleared on use. No audio or project file is included. You can also fill the fields manually. Review the result and save a JSON draft for desktop. It does not submit a generation job. The downloaded file may contain private lyrics and remains on the device after logout.
 
 ## Deployment checklist
 

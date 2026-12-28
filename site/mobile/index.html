@@ -6,12 +6,42 @@
 <meta name="theme-color" content="#111315">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Pressure One • Cloud Studio</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="arrange.css">
 <script type="module" src="app.mjs"></script>
+<!-- Google, Suno and OpenRouter marks from @lobehub/icons-static-svg 1.107.0.
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg width="0" height="0" aria-hidden="true" class="provider-symbols"><defs>
+<symbol id="mark-suno" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M16.5 0C20.642 0 24 5.373 24 12h-9c0 6.627-3.358 12-7.5 12C3.358 24 0 18.627 0 12h9c0-6.627 3.358-12 7.5-12z"/></symbol>
+<symbol id="mark-openrouter" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M18.654 3.87a5.087 5.087 0 110 10.174L23.7 19.09c.64.641.187 1.737-.72 1.737H8.48a8.479 8.479 0 010-16.958h10.175zM8.479 7.26a5.087 5.087 0 100 10.176 5.087 5.087 0 000-10.175z"/></symbol>
+<symbol id="mark-splice" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M3 11a6 6 0 0 1 6-6h5v4H9a2 2 0 0 0-2 2v1H3zm18 2a6 6 0 0 1-6 6h-5v-4h5a2 2 0 0 0 2-2v-1h4zM8 12l6-6 3 3-6 6zm-1 3 3-3 3 3-3 3z"/></symbol>
+<symbol id="mark-link" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></symbol>
+</defs></svg>
 <header><img src="icon-192.png" width="36" height="36" alt=""><span class="wordmark">Pressure One</span><small>Cloud Studio</small></header>
 <main>
 <p id="message" role="status"></p>
@@ -28,7 +58,7 @@
 <div class="entry">
 <h2>Open your studio</h2>
 <p>Sign in to access your cloud mixes.</p>
-<button type="button" hidden id="google"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.6" d="M19 5.7A9.4 9.4 0 1 0 21.25 12H12"/></svg>Continue with Google</button>
+<button type="button" hidden id="google"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z" fill="#4285F4"/><path d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z" fill="#34A853"/><path d="M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z" fill="#FBBC05"/><path d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z" fill="#EB4335"/></svg>Continue with Google</button>
 <form id="signin">
 <label>Sign in or create an account
 <select id="method">
@@ -66,9 +96,9 @@
 <p>Save before leaving. Unsaved edits clear on sign-out or connection loss.</p>
 <details class="formats"><summary>Supported audio</summary><p class="hint">Choose downloaded files you own or have permission to use, including Suno exports and licensed Splice samples. MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz. Six minutes total.</p></details>
 <details id="providerConnections">
-<summary>Connections</summary>
+<summary><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg> Connections</summary>
 <p class="hint">Open Suno from the library. Connect OpenRouter in Create → Writing model.</p>
-<button id="spliceConnect" type="button">Connect Splice</button>
+<button class="connect-provider" id="spliceConnect" type="button"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-splice"/></svg><span>Connect Splice</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button>
 <a hidden id="spliceLink" target="_blank" rel="noopener noreferrer">Continue to Splice ↗</a>
 <p id="spliceState" role="status">Verify Splice MCP tools for this session. No samples downloaded or credits spent.</p>
 </details>
@@ -106,7 +136,7 @@
 <button id="edit" aria-controls="editor"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3v5m0 4v9M3 8h4v4H3zM12 3v10m0 4v4m-2-8h4v4h-4zM19 3v3m0 4v11m-2-15h4v4h-4z"/></svg><span id="mixView">Mixer</span></button>
 <button id="arrange" aria-controls="arrangement"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h13v4H3zM8 11h13v4H8zM3 17h10v3H3z"/></svg><span>Arrange</span></button>
 <button id="compose" aria-controls="create" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m10 4 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6"/></svg><span>Create</span></button>
-<button id="library" aria-controls="connections" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v16M9 4v16m5-15 6 14"/></svg><span>Suno</span></button>
+<button id="library" aria-controls="connections" hidden><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-suno"/></svg><span>Suno</span></button>
 <button id="save" class="primary" aria-label="Save to cloud"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 18H6a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9h-1M12 21V10m-4 4 4-4 4 4"/></svg><span>Save</span></button>
 <div class="row zoom" role="group" aria-label="Timeline navigation">
 <button id="earlier" aria-label="Pan earlier">&#x2190;</button>

@@ -80,7 +80,7 @@ export function mount(root, options) {
     <button data-id="part" hidden>Draft part for selected clip</button>
     <p data-id="agent-state" role="status"></p>
     <details class="writer"><summary>Writing model · OpenRouter</summary>
-    <button data-id="router">Connect OpenRouter</button>
+    <button class="connect-provider" data-id="router"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-openrouter"/></svg><span>Connect OpenRouter</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button>
     <a data-id="router-link" hidden target="_blank" rel="noopener noreferrer">Continue to OpenRouter ↗</a>
     <p data-id="router-note">Choose a spending limit on OpenRouter. Access stays in this tab until disconnect or sign-out. Revoke the key on OpenRouter to invalidate it.</p>
     <button data-id="prices">Compare writing costs</button>
@@ -245,7 +245,8 @@ export function mount(root, options) {
       (routerKey ? (el("writer").value.trim() ? "connected" : "connected · choose a model") :
        ready ? "key entered for one request" : "needs a model and key");
     el("key").disabled = !!routerKey;
-    el("router").textContent = routerKey ? "Disconnect OpenRouter" : pending ? "Cancel connection" : "Connect OpenRouter";
+    el("router").classList.toggle("linked", !!routerKey);
+    el("router").querySelector("span").textContent = routerKey ? "Disconnect OpenRouter" : pending ? "Cancel connection" : "Connect OpenRouter";
   };
   function forget() {
     routerVersion++;

@@ -64,6 +64,11 @@ export function mountSuno(root, api, onUseSong) {
     const button = (label, next, onClick) => {
       const control = node("button", label);
       control.type = "button";
+      if (label === "Connect Suno" || label === "Disconnect Suno") {
+        control.className = "connect-provider" + (label === "Disconnect Suno" ? " linked" : "");
+        control.insertAdjacentHTML?.("afterbegin", '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-suno"/></svg>');
+        control.insertAdjacentHTML?.("beforeend", '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg>');
+      }
       control.onclick = onClick || (() => run(next));
       return control;
     };

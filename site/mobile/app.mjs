@@ -127,8 +127,9 @@ let spliceEpoch = 0, spliceConnected = false;
 function spliceReset() {
   spliceEpoch++;
   spliceConnected = false;
+  $("spliceConnect").classList.remove("linked");
   $("providerConnections").open = false;
-  $("spliceConnect").textContent = "Connect Splice";
+  $("spliceConnect").querySelector("span").textContent = "Connect Splice";
   $("spliceLink").hidden = true;
   $("spliceLink").removeAttribute("href");
   $("spliceState").textContent = "";
@@ -143,7 +144,8 @@ async function spliceAction(action) {
     $("spliceLink").hidden = true;
     $("spliceLink").removeAttribute("href");
     spliceConnected = !!result.connected;
-    $("spliceConnect").textContent = spliceConnected ? "Disconnect Splice" : "Connect Splice";
+    $("spliceConnect").classList.toggle("linked", spliceConnected);
+    $("spliceConnect").querySelector("span").textContent = spliceConnected ? "Disconnect Splice" : "Connect Splice";
     if (result.url) {
       $("spliceLink").href = result.url;
       $("spliceLink").hidden = false;
