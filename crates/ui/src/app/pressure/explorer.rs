@@ -6,9 +6,9 @@
 use super::{Context, Duration, Instant, Value, json, song_file, studio::Studio};
 use crate::App;
 use crate::browser::{
-    BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongNote, StudioRows, browser_view,
+    BrowserState, MISSING_FILE, Place, REMOTE_SONG, ResultsMode, Row, SongAccess, SongNote, StudioRows, browser_view,
 };
-use crate::interaction::drop::{BrowserItem, ItemKind};
+use crate::interaction::drop::{BrowserItem, DropTarget, ItemKind};
 use std::collections::{HashMap, HashSet};
 mod details;
 mod manage;
@@ -31,7 +31,12 @@ pub(in crate::app) struct Explorer {
     selection: Vec<String>,
     loaded: bool,
     local_pending: bool,
+    /// The song to add to the arrangement, not play, once its audio is here.
+    adding: Option<String>,
 }
+
+/// The most songs the list holds.
+const MOST: usize = 2048;
 
 #[derive(Default)]
 struct Remote {
@@ -40,6 +45,10 @@ struct Remote {
     query: String,
     songs: Vec<Value>,
     cursor: Value,
+    /// The cursors asked for so far: one that comes back would go round for ever.
+    visited: HashSet<String>,
+    /// Filters of a search asked for over MCP, kept for its next pages.
+    filters: serde_json::Map<String, Value>,
     message: String,
     audio: String,
     group: String,
@@ -63,6 +72,9 @@ impl Remote {
         if !self.folder.is_empty() {
             p["folder_id"] = json!(self.folder);
         }
+        for (key, value) in &self.filters {
+            p[key] = value.clone();
+        }
         if next {
             p["cursor"] = self.cursor.clone();
         }
@@ -80,6 +92,9 @@ impl Remote {
         if !append {
             self.songs.clear();
             self.cursor = Value::Null;
+            self.visited.clear();
+            // A fresh list asks Suno afresh: a song may have been unlocked since.
+            self.refused.clear();
         }
         self.failed = reply["ok"] != true;
         if self.failed {
@@ -92,29 +107,49 @@ impl Remote {
                 .collect();
             return;
         }
-        let mut ids: HashSet<_> = self.songs.iter().map(|v| v["id"].clone()).collect();
+        let mut ids: HashMap<String, usize> =
+            self.songs.iter().enumerate().filter_map(|(i, v)| Some((v["id"].as_str()?.to_owned(), i))).collect();
         for song in reply["songs"].as_array().into_iter().flatten() {
-            if self.songs.len() >= 2048 {
-                break;
-            }
-            if song["id"].as_str().is_some_and(|s| !s.is_empty()) && ids.insert(song["id"].clone()) {
+            let Some(id) = song["id"].as_str().filter(|s| !s.is_empty()) else { continue };
+            // Pages overlap when the library changes between them. The song keeps its place, and
+            // takes the local file the later page found.
+            if let Some(known) = ids.get(id).and_then(|i| self.songs.get_mut(*i)) {
+                if known["path"].is_null() && song["path"].is_string() {
+                    known["path"] = song["path"].clone();
+                }
+            } else if self.songs.len() < MOST {
+                ids.insert(id.to_owned(), self.songs.len());
                 self.songs.push(song.clone());
             }
         }
-        self.cursor = reply["next_cursor"].clone();
-        if self.cursor == request["cursor"] || self.songs.len() >= 2048 {
-            self.cursor = Value::Null;
-        }
-        self.message = if self.songs.len() >= 2048 {
-            "Showing 2048 results. Narrow your search.".into()
+        self.visited.extend(request["cursor"].as_str().map(str::to_owned));
+        let next = reply["next_cursor"].as_str().filter(|c| !c.is_empty() && !self.visited.contains(*c));
+        self.cursor = if self.songs.len() < MOST { json!(next) } else { Value::Null };
+        self.message = if self.group.is_empty() {
+            self.count()
         } else {
-            reply["message"]
-                .as_str()
-                .unwrap_or("Double-click or press Enter for song details")
-                .chars()
-                .take(180)
-                .collect()
+            reply["message"].as_str().unwrap_or_default().chars().take(180).collect()
         };
+    }
+
+    /// How much of the list is here. A page's own count would read as the whole library's.
+    fn count(&self) -> String {
+        let n = self.songs.len();
+        let unit = match self.location() {
+            "workspaces" => "workspace",
+            "playlists" => "playlist",
+            "albums" => "album",
+            _ => "song",
+        };
+        let s = if n == 1 { "" } else { "s" };
+        match (n, self.cursor.is_null()) {
+            (0, false) => "No matches so far. Load more to keep looking.".into(),
+            (0, true) if self.query.trim().is_empty() => format!("No {unit}s here"),
+            (0, true) => format!("No {unit}s match this search"),
+            (MOST.., _) => format!("Showing the first {MOST} {unit}s. Search to find others."),
+            (_, false) => format!("{n} {unit}{s} loaded · more available"),
+            (_, true) => format!("{n} {unit}{s} · all loaded"),
+        }
     }
 
     fn render(&self, view: &mut StudioRows) {
@@ -143,20 +178,31 @@ impl Remote {
             let ready = song["path"].as_str().and_then(song_file);
             let refused = self.refused.get(id);
             let loading = self.loading.as_deref() == Some(id);
-            let status = match song["status"].as_str() {
-                _ if folder => "Open",
-                _ if ready.is_some() => "Ready",
-                _ if loading => "Loading",
-                _ if refused.is_some_and(|(code, _)| code == "audio_locked") => "Locked",
-                _ if song["can_use"] == false => "Unavailable",
-                Some("failed" | "error" | "unavailable") => "Unavailable",
-                Some("processing" | "queued" | "pending" | "generating") => "Preparing",
-                _ => "Remote",
+            use SongAccess::{Ask, NeedsCredit, Preparing, Ready, Unavailable};
+            // Only Suno's own answer about this song says it needs a credit. Every other refusal
+            // has its own name, and can be asked again for nothing.
+            let (status, access) = match (song["status"].as_str(), refused.map(|(code, _)| code.as_str())) {
+                _ if folder => ("Open", Ask),
+                _ if ready.is_some() => ("Ready", Ready),
+                _ if loading => ("Loading", Ask),
+                (_, Some("audio_locked")) => ("Needs credit", NeedsCredit),
+                (_, Some("unavailable")) => ("Unavailable", Unavailable),
+                _ if song["can_use"] == false => ("Unavailable", Unavailable),
+                (Some("failed" | "error" | "unavailable"), _) => ("Unavailable", Unavailable),
+                (Some("processing" | "queued" | "pending" | "generating"), _) => ("Preparing", Preparing),
+                (_, Some("preparing")) => ("Preparing", Ask),
+                (_, Some("access_denied" | "tool_missing")) => ("No access", Ask),
+                (_, Some("format_unavailable")) => ("No MP3", Ask),
+                (_, Some("quota_exhausted")) => ("Limit reached", Ask),
+                (_, Some("sign_in_required")) => ("Sign in", Ask),
+                (_, Some("provider_missing" | "worker_missing")) => ("Not connected", Ask),
+                (_, Some("check_download")) => ("Check download", Ask),
+                _ => ("Remote", Ask),
             };
             let why = match (status, refused) {
                 ("Ready", _) => "",
                 ("Loading", _) => "Getting audio from Suno…",
-                ("Locked" | "Remote", Some((_, why))) => why.as_str(),
+                (_, Some((_, why))) => why.as_str(),
                 ("Preparing", _) => "Suno is still preparing this audio",
                 ("Unavailable", _) => "Unavailable on Suno · no local audio",
                 _ => "On Suno · no local audio",
@@ -177,7 +223,7 @@ impl Remote {
                     mark: if twin { id.chars().take(8).collect() } else { String::new() },
                     facts: facts(song),
                     why: why.into(),
-                    playable: matches!(status, "Remote" | "Locked" | "Loading"),
+                    access,
                     link: song["song_url"].as_str().map(str::to_owned),
                     groups: song["group_ids"]
                         .as_array()
@@ -261,11 +307,15 @@ impl Explorer {
         view.folders.clear();
         view.stems.clear();
         view.more = false;
+        view.loading_more = false;
         self.files.clear();
         if self.shown == Some("suno") {
             self.remote.loading = studio.play_wanted().map(str::to_owned);
             self.remote.render(view);
-            if self.awaiting.is_some() || self.search_at.is_some() {
+            view.loading_more = self.awaiting.as_ref().is_some_and(|p| p["cursor"].is_string());
+            if view.loading_more && self.search_at.is_none() {
+                view.message = format!("{} loaded · loading more…", self.remote.songs.len());
+            } else if self.awaiting.is_some() || self.search_at.is_some() {
                 view.message = "Searching Suno…".into();
             }
         } else {
@@ -320,7 +370,30 @@ impl Explorer {
         {
             state.select(Vec::new());
         }
+        if self.shown == Some("suno") {
+            self.keep_selection(state);
+        }
         state.invalidate_studio_rows();
+    }
+
+    /// Keeps the same songs selected as their rows become files, and lets go of those a finished
+    /// list no longer has, so nothing out of sight is added or played. Starts no preview.
+    fn keep_selection(&self, state: &mut BrowserState) {
+        let settled = self.awaiting.is_none() && self.search_at.is_none();
+        let view = &state.studio;
+        state.selected.retain_mut(|item| {
+            if view.entries.iter().any(|r| r.item.key == item.key) {
+                return true;
+            }
+            let id = item.key.strip_prefix(REMOTE_SONG);
+            let row =
+                view.entries.iter().find(|r| id.is_some() && view.songs.get(&r.item.key).map(String::as_str) == id);
+            match row {
+                Some(row) => item.clone_from(&row.item),
+                None => return !settled,
+            }
+            true
+        });
     }
 
     fn submit(&mut self, studio: &mut Studio, ctx: &Context, next: bool) -> Result<(), String> {
@@ -481,11 +554,25 @@ impl App {
                 || !matches!(state.selected.as_slice(), [one] if one.key == format!("{REMOTE_SONG}{id}")))
         {
             studio.cancel_play();
+            e.adding = None;
             dirty = true;
         }
         let mut play = None;
         if let Some(done) = studio.poll_play(ctx) {
-            play = e.played(done);
+            let (id, wanted) = (done.0.clone(), done.2);
+            play = e.played(done).map(|path| (path, e.adding.as_ref() == Some(&id)));
+            if wanted {
+                e.adding = None;
+            }
+            dirty = true;
+        }
+        // Audio prepared in Create is the listed song's too: no credit is asked for it again.
+        if let Some((id, path)) = studio.prepared_song()
+            && let Some(song) = e.remote.songs.iter_mut().find(|song| song["id"] == id && song["path"].is_null())
+            && song_file(path).is_some()
+        {
+            song["path"] = json!(path);
+            e.remote.refused.remove(id);
             dirty = true;
         }
         if let Some(reply) = studio.take_library_update() {
@@ -498,8 +585,25 @@ impl App {
                 {
                     e.remote.receive(&reply);
                 }
+            } else if wanted.is_none()
+                && shown == Some("suno")
+                && e.search_at.is_none()
+                && request["cursor"].is_string()
+                && e.remote.request(true) == *request
+            {
+                // The next page of the list on screen, asked for over MCP.
+                e.remote.receive(&reply);
             } else if wanted.is_none() && shown == Some("suno") && e.search_at.is_none() {
                 e.remote = Remote {
+                    filters: request
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(key, _)| {
+                            matches!(key.as_str(), "limit" | "liked" | "downloaded" | "visibility" | "origin")
+                        })
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect(),
                     query: request["query"].as_str().unwrap_or_default().into(),
                     location: request["source"].as_str().unwrap_or("songs").into(),
                     folder: request["folder_id"].as_str().unwrap_or_default().into(),
@@ -574,8 +678,10 @@ impl App {
             e.rebuild(state, studio);
             ctx.request_repaint();
         }
-        if let Some(path) = play {
-            self.play_fetched(&path);
+        match play {
+            Some((path, true)) => self.add_fetched(&path),
+            Some((path, false)) => self.play_fetched(&path),
+            None => {}
         }
     }
 
@@ -592,8 +698,31 @@ impl App {
         }
     }
 
+    /// Adds a listed local file on a new track, where playback starts. One undo takes it back.
+    fn add_fetched(&mut self, path: &str) {
+        let row = self.browser.studio.entries.iter().find(|r| r.item.path().as_deref() == Some(path.as_ref()));
+        let Some(item) = row.map(|r| r.item.clone()) else { return };
+        let beat = self.session().and_then(|s| s.player()).map_or(0., |p| p.monitor().start_beat());
+        self.drop_items(&[item], DropTarget::NewTracks { beat: Some(beat), scene: None }, false);
+    }
+
+    /// Adds the song at `key`. One with no local file is asked for first, never with a credit.
+    fn add_song(&mut self, key: &str, song: &str) -> Result<(), String> {
+        let row = self.browser.studio.entries.iter().find(|r| r.item.key == key);
+        if let Some(path) = row.and_then(|r| r.item.path()) {
+            self.add_fetched(&path.to_string_lossy());
+            return Ok(());
+        }
+        if self.engineer.studio.play_wanted() != Some(song) {
+            self.listen_remote(key, song)?;
+        }
+        self.engineer.explorer.adding = Some(song.to_owned());
+        Ok(())
+    }
+
     /// Plays the remote song at `key`, or stops waiting for it.
     fn listen_remote(&mut self, key: &str, song: &str) -> Result<(), String> {
+        self.engineer.explorer.adding = None;
         let studio = &mut self.engineer.studio;
         if studio.play_wanted() == Some(song) {
             studio.cancel_play();
@@ -637,6 +766,7 @@ impl App {
                 view.entries.iter().find(|r| r.item.key == key).map(|r| r.item.name.clone()).unwrap_or_default();
             let result = match action {
                 "play" => self.listen_remote(&key, &song),
+                "add" => self.add_song(&key, &song),
                 "local_copy" | "unlock" if !song.is_empty() => {
                     self.engineer.explorer.audio_choice = Some((song, title, action == "unlock"));
                     Ok(())
@@ -867,6 +997,89 @@ mod tests {
         assert_eq!(view.groups["studio:suno:a"], "group");
         assert!(!view.more);
         assert!(view.entries.iter().all(|r| r.item.path().is_none()));
+    }
+
+    #[test]
+    fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
+        let mut remote = Remote::default();
+        let page = |start: usize| {
+            let end = (start + 50).min(814);
+            let songs: Vec<_> = (start..end).map(|n| json!({"id":format!("song-{n}"),"title":"Same"})).collect();
+            (songs, if end < 814 { json!(end.to_string()) } else { json!("") })
+        };
+        let mut request = remote.request(false);
+        let mut pages = 0;
+        loop {
+            let start = request["cursor"].as_str().map_or(0, |c| c.parse().unwrap());
+            let (songs, next) = page(start);
+            remote.receive(&json!({"ok":true,"request":request,"songs":songs,"next_cursor":next}));
+            pages += 1;
+            if pages == 1 {
+                assert_eq!(remote.message, "50 songs loaded · more available");
+            }
+            if remote.cursor.is_null() {
+                break;
+            }
+            request = remote.request(true);
+        }
+        assert_eq!((pages, remote.songs.len()), (17, 814));
+        assert_eq!(remote.message, "814 songs · all loaded");
+
+        // A provider that goes back to an earlier page does not keep the list open for ever.
+        let mut remote = Remote::default();
+        for (n, next) in ["a", "b", "a"].into_iter().enumerate() {
+            let request = remote.request(n > 0);
+            remote.receive(&json!({"ok":true,"request":request,"songs":[{"id":n.to_string()}],"next_cursor":next}));
+        }
+        assert!(remote.cursor.is_null());
+        assert_eq!(remote.songs.len(), 3);
+    }
+
+    #[test]
+    fn a_failed_page_keeps_the_list_and_its_place_and_an_empty_one_keeps_looking() {
+        let mut remote = Remote { location: "liked".into(), query: "rare".into(), ..Default::default() };
+        remote.receive(&json!({"ok":true,"request":remote.request(false),"songs":[],"next_cursor":"a"}));
+        assert_eq!(remote.message, "No matches so far. Load more to keep looking.");
+        let page = remote.request(true);
+        remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"one"}],"next_cursor":"b"}));
+        let page = remote.request(true);
+        remote.receive(&json!({"ok":false,"request":page,"message":"Sign in to Suno and try again."}));
+        assert_eq!((remote.songs.len(), &remote.cursor), (1, &json!("b")));
+        assert_eq!(remote.request(true), page, "the same page can be asked for again");
+        // A song listed twice takes the file the later page found.
+        let local = std::env::temp_dir().join("one.wav");
+        remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"one","path":local}]}));
+        assert_eq!(remote.songs.len(), 1);
+        assert_eq!(remote.songs[0]["path"], json!(local));
+        assert_eq!(remote.message, "1 song · all loaded");
+    }
+
+    #[test]
+    fn only_sunos_own_answer_says_a_song_needs_a_credit() {
+        for (code, status, access) in [
+            ("audio_locked", "Needs credit", SongAccess::NeedsCredit),
+            ("unavailable", "Unavailable", SongAccess::Unavailable),
+            ("access_denied", "No access", SongAccess::Ask),
+            ("tool_missing", "No access", SongAccess::Ask),
+            ("quota_exhausted", "Limit reached", SongAccess::Ask),
+            ("sign_in_required", "Sign in", SongAccess::Ask),
+            ("provider_missing", "Not connected", SongAccess::Ask),
+            ("check_download", "Check download", SongAccess::Ask),
+            ("suno_failed", "Remote", SongAccess::Ask),
+        ] {
+            let mut remote = Remote::default();
+            remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"One"}]}));
+            remote.refused.insert("a".into(), (code.into(), "Why".into()));
+            let mut view = StudioRows::default();
+            remote.render(&mut view);
+            assert_eq!(view.entries[0].context.as_deref(), Some(status));
+            let note = &view.notes["studio:suno:a"];
+            assert_eq!((note.access, note.why.as_str()), (access, "Why"));
+            let actions: Vec<_> = view.listen_actions("studio:suno:a").iter().map(|a| a.0).collect();
+            assert_eq!(actions.contains(&"unlock"), code == "audio_locked", "{code}");
+            assert_eq!(actions.contains(&"add"), access == SongAccess::Ask, "{code}");
+            assert!(actions.contains(&"local_copy"), "{code}: a file the person has always works");
+        }
     }
 
     #[test]

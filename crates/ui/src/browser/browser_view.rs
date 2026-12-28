@@ -15,7 +15,9 @@ use suhina_engine::model::TrackId;
 use suhina_library::{FolderContent, FolderState, Group, Item, SectionKind};
 use suhina_session::{Category, Projects};
 
-use crate::browser::{BrowserState, Place, Row, duration_text, no_local_audio, result_card, results_layout};
+use crate::browser::{
+    BrowserState, Place, Row, SongAccess, SongNote, duration_text, no_local_audio, result_card, results_layout,
+};
 use crate::interaction::drop::{BrowserItem, ItemKind};
 use crate::interaction::status::Status;
 use crate::kit::element::{
@@ -102,6 +104,8 @@ fn chevron_zone(left: f32, depth: usize) -> f32 {
 }
 pub const PREVIEW: f32 = 54.0;
 pub const FOOTER: f32 = 20.0;
+/// The strip under a list with a further page.
+const LOAD_MORE: f32 = 28.0;
 const FILTER_PAD: f32 = 7.0;
 const FILTER_GAP: f32 = 2.0;
 const DOT: f32 = 6.0;
@@ -374,9 +378,6 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
     }
     if state.studio_source().is_some() {
         chips.push(("Refresh".into(), Chip::Studio("refresh")));
-        if state.studio.more {
-            chips.push(("More".into(), Chip::Studio("next")));
-        }
     }
     if samples && map {
         chips.extend([("Files".to_string(), Chip::List), (SAMPLE_MAP.to_string(), Chip::Map)]);
@@ -687,6 +688,10 @@ fn open_provider_row(state: &mut BrowserState, key: &str) {
 fn move_line(state: &mut BrowserState, down: bool) {
     let rows = state.frame_rows();
     let current = state.selected.last().and_then(|s| rows.iter().position(|r| r.item.key == s.key));
+    // The window keeps the keyboard from its buttons, so the list's own keys reach the next page.
+    if down && current.map_or(rows.is_empty(), |i| i + 1 == rows.len()) {
+        return next_page(state);
+    }
     let step = match (current, &state.layout) {
         (Some(current), Some(layout)) if layout.of(&rows, state.view) => {
             layout.line(current, down) as isize - current as isize
@@ -1210,6 +1215,9 @@ fn results_view(
         columns_header(ui, strip, state);
         area = area.intersect(Rect::from_min_max(Pos2::new(area.left(), strip.bottom() + 2.0), area.max));
     }
+    if state.studio_source().is_some() && state.studio.more {
+        area.max.y = load_more(ui, area, state);
+    }
     let painter = ui.painter_at(area);
     let rows = state.frame_rows();
     let layout = state.take_layout(area.width());
@@ -1333,7 +1341,7 @@ fn results_view(
         }
         let item_tags = projects.file_library_mut().item_tags(&row.item.key);
         let dots = item_tags.len() as f32 * DOT_HIT;
-        let remote = state.studio.notes.get(&row.item.key).is_some_and(|note| note.playable);
+        let remote = state.studio.notes.get(&row.item.key).is_some_and(SongNote::playable);
         let previewable = remote || matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi);
         let playing =
             state.preview_active_for(&row.item.key) || state.studio.loading.as_deref() == Some(row.item.key.as_str());
@@ -1603,7 +1611,7 @@ fn results_view(
         && let Some(row) = rows.get(index)
     {
         if no_local_audio(&row.item) {
-            let locked = row.context.as_deref() == Some("Locked");
+            let locked = needs_credit(state, &row.item.key);
             state.studio.action = Some((if locked { "details" } else { "play" }, row.item.key.clone()));
         } else if state.preview_active_for(&row.item.key) {
             stop_preview(state, projects);
@@ -1652,6 +1660,28 @@ fn results_view(
         state.scroll = layout.scroll(offset);
     }
     state.layout = Some(layout);
+}
+
+/// Asks for the next page, unless it is on its way.
+fn next_page(state: &mut BrowserState) {
+    if state.studio_source().is_some() && state.studio.more && !state.studio.loading_more {
+        state.studio.action = Some(("next", String::new()));
+    }
+}
+
+/// The button for the next page, always in view under the list while there is one. Returns where
+/// the list ends above it.
+fn load_more(ui: &Ui, area: Rect, state: &mut BrowserState) -> f32 {
+    let strip = Rect::from_min_max(Pos2::new(area.left(), (area.bottom() - LOAD_MORE).max(area.top())), area.max);
+    let button = strip.shrink2(Vec2::new(PAD, 3.0));
+    let text = if state.studio.loading_more { "Loading more…" } else { "Load more" };
+    let id = Id::unique("browser-load-more");
+    let response = widgets::button_with_id(ui, &ui.painter_at(strip), button, id, text, text, false)
+        .on_hover_text("Down on the last row loads more too");
+    if response.clicked() {
+        next_page(state);
+    }
+    strip.top()
 }
 
 /// Draws a file's card in the Detail, Wave and Image views, all but its name and its button.
@@ -1747,6 +1777,11 @@ fn silent_card(painter: &egui::Painter, card: &result_card::Parts, row: &Row, st
     widgets::text_in(painter, card.facts, Align2::LEFT_CENTER, &words, theme::mono_font(theme::TEXT_TINY), tier.hint);
 }
 
+/// Whether Suno said this song's download needs a credit.
+fn needs_credit(state: &BrowserState, key: &str) -> bool {
+    state.studio.notes.get(key).is_some_and(|note| note.access == SongAccess::NeedsCredit)
+}
+
 /// The strip under the list for a selected song with no local file: what it is, why it cannot be
 /// heard here, and the buttons to hear it and for its details, those there is room for.
 fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserState, tier: Inks) {
@@ -1761,7 +1796,7 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
     widgets::text_in(&painter, line(18.0, 14.0), Align2::LEFT_CENTER, why, theme::ui_font(theme::TEXT_TINY), tier.hint);
     let row = line(33.0, 18.0);
     let mut x = row.left();
-    let locked = state.studio.entries.iter().any(|r| r.item.key == item.key && r.context.as_deref() == Some("Locked"));
+    let locked = needs_credit(state, &item.key);
     let mut listen = state.studio.listen_actions(&item.key);
     if locked {
         // Its own page is what plays a locked song.
@@ -1779,7 +1814,7 @@ fn silent_strip(ui: &Ui, area: Rect, item: &BrowserItem, state: &mut BrowserStat
         let (width, name) = match action {
             "play" if label == "Play" => (44.0, "Play song"),
             "details" => (84.0, "Show song details"),
-            "unlock" => (112.0, label),
+            "unlock" | "add" => (112.0, label),
             _ => (88.0, label),
         };
         let room = row.right() - x;

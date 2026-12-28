@@ -243,6 +243,7 @@ fields. Set `source` to `songs`, `liked`, `workspaces`, `playlists`, `albums`,
 `voices` or `models`. Use a singular `workspace`, `playlist` or `album` with
 `folder_id` to read its songs. Pass `next_cursor` as `cursor` with the same
 query and filters even after a short or empty page. A null cursor ends the list.
+A page has up to 50 entries unless `limit` asks for fewer.
 Songs and workspace contents accept `liked`, `downloaded`, `origin` and
 `visibility`. Suno searches titles and styles there. Inside Liked, a playlist
 or an album, query filtering runs on each returned page. Folder results use

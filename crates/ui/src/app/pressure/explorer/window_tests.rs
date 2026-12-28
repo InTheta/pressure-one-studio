@@ -221,7 +221,7 @@ fn a_song_already_on_disk_still_plays_from_the_suno_list() {
 }
 
 #[test]
-fn a_locked_song_says_so_and_offers_its_own_page() {
+fn a_song_that_needs_a_credit_says_so_and_offers_its_own_page() {
     let (mut f, _renderer) = heard("locked");
     let h = &mut f.h;
     let link = format!("https://suno.com/song/{FIRST}");
@@ -229,16 +229,16 @@ fn a_locked_song_says_so_and_offers_its_own_page() {
     app.engineer.explorer.remote.songs[0]["song_url"] = json!(link);
     app.engineer
         .studio
-        .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Locked on Suno. No credit used."})));
+        .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Needs 1 credit. No credit used."})));
     h.get_by_label("Browser Night Bus · aaaaaaaa").click();
     h.run();
     h.get_by_label("Play song").click();
     h.step();
-    until(h, "the refusal shows", |app| status_of(app, FIRST) == "Locked");
+    until(h, "the refusal shows", |app| status_of(app, FIRST) == "Needs credit");
     h.run();
     let app = h.state();
     let key = format!("{REMOTE_SONG}{FIRST}");
-    assert_eq!(app.browser.studio.notes[&key].why, "Locked on Suno. No credit used.");
+    assert_eq!(app.browser.studio.notes[&key].why, "Needs 1 credit. No credit used.");
     assert!(app.browser.previewing.is_none() && !app.browser.preview_pending());
     assert_eq!(status_of(app, SECOND), "Remote", "one refusal says nothing of the other songs");
     h.get_by_label("Play on Suno").click();
@@ -275,6 +275,107 @@ fn local_choice_plays_the_exact_take_and_never_authorizes_a_credit() {
     assert!(sounds(h.state(), &mut renderer));
     assert_eq!(status_of(h.state(), FIRST), "Ready");
     assert_eq!(status_of(h.state(), SECOND), "Remote");
+}
+
+#[test]
+fn load_more_keeps_the_place_and_adds_a_later_song_without_a_credit() {
+    let (mut f, _renderer) = heard("more");
+    let wav = f.dir.join("later.wav");
+    std::fs::copy(f.dir.join("local.wav"), &wav).unwrap();
+    let h = &mut f.h;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let later = "eeeeeeee-0000-4000-8000-000000000005";
+    h.state_mut().engineer.studio.play_with(move |request| {
+        log.lock().unwrap().push(request.clone());
+        Ok(match request["op"].as_str().unwrap() {
+            "suno_library" if request["cursor"] == "two" => json!({"ok":true,"songs":[
+                {"id":FIRST,"title":"Night Bus","status":"complete"},
+                {"id":later,"title":"Page Two","status":"complete"}],"next_cursor":"three"}),
+            "suno_library" => json!({"ok":true,"songs":[],"next_cursor":null}),
+            "suno_play" => json!({"ok":true,"path":wav}),
+            op => panic!("{op} was never asked for"),
+        })
+    });
+    let app = h.state_mut();
+    app.engineer.explorer.remote.cursor = json!("two");
+    app.engineer.explorer.remote.message = app.engineer.explorer.remote.count();
+    app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
+    h.run();
+    assert_eq!(h.state().browser.studio.message, "4 songs loaded · more available");
+    h.get_by_label("Browser Night Bus · bbbbbbbb").click();
+    h.run();
+    h.get_by_label("Load more").click_accesskit();
+    h.step();
+    h.step();
+    until(h, "the second page arrives", |app| app.engineer.explorer.remote.songs.len() == 5);
+    h.run();
+    assert_eq!(chosen(h).as_deref(), Some(SECOND), "the selection stays");
+    assert_eq!(h.state().browser.studio.message, "5 songs loaded · more available");
+
+    // From the keyboard too: Down past the last song.
+    for _ in 0..3 {
+        h.key_press(egui::Key::ArrowDown);
+        h.run();
+    }
+    assert_eq!(chosen(h).as_deref(), Some(later));
+    assert_eq!(asked.lock().unwrap().len(), 1, "reaching the last song asks for nothing yet");
+    h.key_press(egui::Key::ArrowDown);
+    h.step();
+    h.step();
+    until(h, "the last page arrives", |app| app.browser.studio.message == "5 songs · all loaded");
+    h.run();
+    assert!(h.query_by_label("Load more").is_none() && !h.state().browser.studio.details);
+
+    h.state_mut().browser.scroll = 10_000.;
+    h.run();
+    h.get_by_label("Browser Page Two").click();
+    h.run();
+    h.get_by_label("Add to arrangement").click();
+    h.step();
+    h.step();
+    until(h, "the later song is in the project", |app| app.session().unwrap().has_unsaved_changes());
+    let app = h.state();
+    assert_eq!(status_of(app, later), "Ready");
+    assert_eq!(app.session().unwrap().project().tracks.len(), blank_project().tracks.len() + 1);
+    assert!(app.browser.previewing.is_none(), "adding does not start a preview");
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[2], json!({"op":"suno_play","audio_id":later}), "the free request, once");
+}
+
+#[test]
+fn a_refused_add_changes_nothing_and_is_not_kept_for_later() {
+    let (mut f, _renderer) = heard("refused-add");
+    let h = &mut f.h;
+    h.state_mut()
+        .engineer
+        .studio
+        .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Needs 1 credit. No credit used."})));
+    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.run();
+    h.get_by_label("Add to arrangement").click();
+    h.step();
+    until(h, "the refusal shows", |app| status_of(app, FIRST) == "Needs credit");
+    h.run();
+    let app = h.state_mut();
+    assert!(app.engineer.explorer.adding.is_none());
+    assert!(!app.session().unwrap().has_unsaved_changes());
+    assert!(app.take_suno_audio_choice().is_none(), "a credit is only ever offered, never asked for by Add");
+    assert!(h.query_by_label("Add to arrangement").is_none());
+}
+
+#[test]
+fn an_empty_page_still_offers_the_next_one() {
+    let mut f = fixture("empty", BrowserView::List, 224);
+    let app = f.h.state_mut();
+    let e = &mut app.engineer.explorer;
+    e.remote.receive(&json!({"ok":true,"songs":[],"next_cursor":"next"}));
+    e.rebuild(&mut app.browser, &app.engineer.studio);
+    f.h.run();
+    let button = f.h.get_by_label("Load more").rect();
+    assert!(button.width() > 80. && button.height() >= 20., "{button:?}");
+    assert_eq!(f.h.state().browser.studio.message, "No matches so far. Load more to keep looking.");
 }
 
 #[test]
@@ -329,6 +430,10 @@ fn pictures_of_every_view() {
         (BrowserView::Image, 420),
     ] {
         let mut f = fixture("shots", view, width);
+        let app = f.h.state_mut();
+        app.engineer.explorer.remote.cursor = json!("next");
+        app.engineer.explorer.remote.message = app.engineer.explorer.remote.count();
+        app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
         f.h.get_by_label("Browser Night Bus · aaaaaaaa").click();
         f.h.run();
         f.h.render().unwrap().save(out.join(format!("{}-{width}.png", view.title()))).unwrap();

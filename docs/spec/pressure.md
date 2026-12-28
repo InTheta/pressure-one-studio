@@ -392,6 +392,11 @@ Browse songs, liked items, workspaces, playlists and albums. Only ready local
 files can be dragged. Use the song menu to prepare an unlocked
 WAV or MP3, inspect known stem splits, or set up a new Create request.
 
+The list loads 50 songs at a time. While Suno has more, **Load more** stays under the list and
+the footer says how many are loaded, then that all are. Down on the last row loads more too. Songs, selection and scroll stay when a
+page arrives. Search looks through the whole library in My songs and workspaces. In Liked,
+playlists and albums it filters each page, so a page can be empty with more to load.
+
 A song is a card in the Detail, Wave and Image views, with or without local audio.
 Only workspaces, playlists and albums have the folder icon. A song with no local file
 shows a note for its picture and says why there is no waveform: it is on Suno only, still
@@ -403,8 +408,11 @@ when the library reports them.
 the worker (`suno_play`) for its audio. A local copy plays at once. Otherwise the worker
 fetches an MP3 the account has already unlocked, decodes all of it, keeps it in the local
 Suno cache and the browser's preview voice plays it. The row then is that local file. It
-never confirms a download credit. A song that needs one shows **Locked** and why, and
-**Play on Suno** opens its own page. Selecting a song fetches nothing, with Auto on or off.
+never confirms a download credit. **Add to arrangement** asks the same way, then puts the
+song on a new track. Only a song Suno itself says needs a credit shows **Needs credit**. It
+offers **Use local file…** first, then **Unlock**, which has its own confirmation. Other
+refusals say what they are: **No access**, **Sign in**, **Not connected**, **Limit reached** or
+**Unavailable**. **Play on Suno** opens the song's own page. Selecting a song fetches nothing, with Auto on or off.
 Selecting another song, or **Stop loading**, keeps audio that arrives late silent. One
 request runs at a time, and only the last song asked for follows it.
 

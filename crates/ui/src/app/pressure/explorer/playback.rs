@@ -28,6 +28,7 @@ impl App {
             return;
         }
         e.remote.refused.remove(id);
+        e.adding = None;
         self.browser.select(vec![item]);
         self.browser.selection_changed = false;
         self.browser.studio.details = false;

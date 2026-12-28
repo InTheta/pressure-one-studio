@@ -24,6 +24,11 @@ impl Default for Play {
 type Played = (String, Value, bool);
 
 impl Play {
+    /// What the library's pages go through too, so a test answers both.
+    pub(super) fn runner(&self) -> Run {
+        Arc::clone(&self.run)
+    }
+
     fn start(&mut self, id: &str) -> Result<(), String> {
         self.launch(id, json!({"op":"suno_play","audio_id":id}))
     }
@@ -94,6 +99,18 @@ impl Studio {
         self.jobs.play.launch(id, request)?;
         self.jobs.play.wanted = Some(id.to_owned());
         Ok(())
+    }
+
+    /// The local file a finished download in Create left for a listed song, as (ID, path). A cover
+    /// or a split names its source song too, and is not that song's audio.
+    pub(in crate::app) fn prepared_song(&self) -> Option<(&str, &str)> {
+        let job = self.jobs.current.as_ref()?;
+        (job["provider"] == "suno"
+            && job["state"] == "complete"
+            && job["operation"].is_null()
+            && job["suno"].is_null()
+            && job["prompt"].is_null())
+        .then_some((job["audio_id"].as_str()?, job["path"].as_str()?))
     }
 
     /// The song whose audio is on its way.

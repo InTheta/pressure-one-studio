@@ -380,6 +380,22 @@ struct SearchJob {
 
 type SourcePosition = (String, f32, Vec<BrowserItem>);
 
+/// What can be done now to hear a listed Suno song.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SongAccess {
+    /// Its audio is on this computer.
+    Ready,
+    /// Its audio can be asked for, without a credit.
+    #[default]
+    Ask,
+    /// Suno itself answered that this song's download needs a credit.
+    NeedsCredit,
+    /// Suno is still making it.
+    Preparing,
+    /// Suno has no audio of it to give. A local export still works.
+    Unavailable,
+}
+
 /// What a Suno song's row says beside its name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct SongNote {
@@ -391,10 +407,16 @@ pub(crate) struct SongNote {
     pub why: String,
     /// The stem splits known on this computer.
     pub groups: Vec<String>,
-    /// It has no local file, but its audio can be asked for.
-    pub playable: bool,
+    pub access: SongAccess,
     /// Its page on suno.com, as the library gave it.
     pub link: Option<String>,
+}
+
+impl SongNote {
+    /// It has no local file, but its audio can be asked for.
+    pub(crate) fn playable(&self) -> bool {
+        matches!(self.access, SongAccess::Ask | SongAccess::NeedsCredit)
+    }
 }
 
 /// The key of a listed song with no local file.
@@ -420,7 +442,9 @@ pub(crate) struct StudioRows {
     pub folders: HashMap<String, String>,
     pub action: Option<(&'static str, String)>,
     pub message: String,
+    /// Suno has a further page, and whether it is on its way.
     pub more: bool,
+    pub loading_more: bool,
     pub location: String,
     pub groups: HashMap<String, String>,
     pub notes: HashMap<String, SongNote>,
@@ -443,20 +467,21 @@ impl StudioRows {
         }
     }
 
-    /// The ways to hear a song with no local file: here, when Suno gives its audio without a
-    /// credit, or on its own page.
+    /// The ways to hear or add a song. One with no local file is asked for without a credit; only
+    /// a song Suno said needs one offers the unlock, after the local file.
     pub(crate) fn listen_actions(&self, key: &str) -> Vec<(&'static str, &'static str)> {
-        let Some(note) = self.notes.get(key).filter(|note| note.playable) else { return Vec::new() };
-        let here = if self.loading.as_deref() == Some(key) { "Stop loading" } else { "Play" };
-        let page = note.link.as_ref().map(|_| ("suno", "Play on Suno"));
-        let mut actions = vec![("play", here)];
-        if here == "Play" {
-            actions.push(("local_copy", "Use local file…"));
-            if self.entries.iter().any(|r| r.item.key == key && r.context.as_deref() == Some("Locked")) {
-                actions.push(("unlock", "Unlock · 1 credit…"));
-            }
-        }
-        actions.extend(page);
+        const ADD: (&str, &str) = ("add", "Add to arrangement");
+        const LOCAL: (&str, &str) = ("local_copy", "Use local file…");
+        let Some(note) = self.notes.get(key) else { return Vec::new() };
+        let mut actions = match note.access {
+            SongAccess::Ready => return vec![ADD],
+            _ if self.loading.as_deref() == Some(key) => vec![("play", "Stop loading")],
+            SongAccess::Ask => vec![("play", "Play"), ADD, LOCAL],
+            SongAccess::NeedsCredit => vec![("play", "Check again"), LOCAL, ("unlock", "Unlock · 1 credit…")],
+            SongAccess::Unavailable => vec![LOCAL],
+            SongAccess::Preparing => Vec::new(),
+        };
+        actions.extend(note.link.as_ref().map(|_| ("suno", "Play on Suno")));
         actions
     }
 
@@ -987,6 +1012,7 @@ impl BrowserState {
         self.studio.focus = None;
         self.studio.message.clear();
         self.studio.more = false;
+        self.studio.loading_more = false;
         self.anchor = None;
         self.stop_preview = true;
         self.rows_key = None;

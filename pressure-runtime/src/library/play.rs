@@ -7,6 +7,21 @@ fn refused(code: &str, message: &str) -> V {
     json!({"ok":false,"code":code,"message":message})
 }
 
+/// Why Suno could not be read, told apart so each has its own next step.
+pub(super) fn explain(error: &str, other: &str) -> V {
+    let (code, message) = match error {
+        "login" => ("sign_in_required", "Sign in to Suno and try again."),
+        "access_denied" => ("access_denied", "This Suno account has no access to this."),
+        "quota_exhausted" => ("quota_exhausted", "Suno limit reached. Try again later."),
+        "Suno unavailable" => ("provider_missing", "Connect Suno in Codex and try again."),
+        "Unavailable" => ("tool_missing", "This Suno connection does not offer this. Check its permissions in Codex."),
+        _ => ("suno_failed", other),
+    };
+    let mut reply = refused(code, message);
+    reply["needs_login"] = json!(code == "sign_in_required");
+    reply
+}
+
 /// Offline listing. Keep duplicate titles distinct and never scan unrelated folders.
 pub(super) fn on_disk(root: &Path, v: &V) -> R<V> {
     let query = v["query"].as_str().unwrap_or("").trim().to_lowercase();
@@ -147,7 +162,7 @@ pub(super) fn play(
     if let Some(path) = cached_in(root, &id, None) {
         return Ok(ready(path));
     }
-    let mut finished = true;
+    let mut state = String::from("complete");
     let mut page = V::Null;
     let result = prepare(
         root,
@@ -157,7 +172,7 @@ pub(super) fn play(
             let data = read(tool, args)?;
             if tool == "audio-retrieve" {
                 page = browser::page_link(&data);
-                finished = data["status"] == "complete";
+                state = data["status"].as_str().unwrap_or_default().to_owned();
             }
             Ok(data)
         },
@@ -171,20 +186,18 @@ pub(super) fn play(
                 .map(ready)
                 .unwrap_or_else(|| refused("audio_invalid", "Suno sent audio that could not be read. Try again.")),
         },
-        Ok(ResultData::Blocked("audio_locked", _)) => {
-            refused("audio_locked", "Download needs a credit. Play on Suno or use a local export. No credit used.")
-        }
+        Ok(ResultData::Blocked("audio_locked", _)) => refused(
+            "audio_locked",
+            "Suno asks 1 download credit for this song. Use a local export or play it on Suno. No credit used.",
+        ),
         Ok(ResultData::Blocked(code, message)) => refused(code, message),
         Ok(ResultData::Failed(message)) => refused("preparing", message),
         Ok(_) => return Err("Unexpected result".into()),
-        Err(_) if !finished => refused("preparing", "Suno is still preparing this audio. Try again shortly."),
-        Err(err) => match err.to_string().as_str() {
-            "login" => refused("sign_in_required", "Sign in to Suno and try again."),
-            "access_denied" => refused("access_denied", "This account cannot play the song here."),
-            "quota_exhausted" => refused("quota_exhausted", "Suno download limit reached."),
-            "Suno unavailable" => refused("provider_missing", "Connect Suno in Codex and try again."),
-            _ => refused("play_failed", "Could not get this audio from Suno. Try again."),
-        },
+        Err(_) if matches!(state.as_str(), "error" | "failed" | "deleted" | "unavailable") => {
+            refused("unavailable", "Suno has no audio for this song. Use a local export if you have one.")
+        }
+        Err(_) if state != "complete" => refused("preparing", "Suno is still preparing this audio. Try again shortly."),
+        Err(err) => explain(&err.to_string(), "Could not get this audio from Suno. Try again."),
     };
     if !page.is_null() && reply["ok"] == false {
         reply["song_url"] = page;
@@ -302,7 +315,8 @@ mod tests {
             ("complete", json!({"status":"processing"}), "preparing"),
             ("complete", json!({"reason":"no_permission"}), "access_denied"),
             ("complete", json!({"reason":"rate_limited"}), "quota_exhausted"),
-            ("complete", json!({"status":"ok","format":"mp3","url":"https://example.invalid/a.mp3"}), "play_failed"),
+            ("complete", json!({"status":"ok","format":"mp3","url":"https://example.invalid/a.mp3"}), "suno_failed"),
+            ("error", V::Null, "unavailable"),
             ("streaming", V::Null, "preparing"),
         ] {
             let reply = play(
@@ -318,7 +332,9 @@ mod tests {
             assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!(code)), "{reply}");
             assert!(reply["path"].is_null() && !reply["message"].as_str().unwrap().is_empty());
         }
-        for (error, code) in [("login", "sign_in_required"), ("Suno unavailable", "provider_missing")] {
+        for (error, code) in
+            [("login", "sign_in_required"), ("Suno unavailable", "provider_missing"), ("Unavailable", "tool_missing")]
+        {
             let reply = play(root.path(), &v, |_, _| Err(error.into()), |_| panic!("fetched")).unwrap();
             assert_eq!(reply["code"], code);
         }
