@@ -279,6 +279,46 @@ test("ruler zoom, bar markers and the Main lane work with mouse, touch and keybo
     await page.close();
   });
 
+  for (const [width, height] of [[1024, 700], [568, 320]]) {
+    await t.test("follow edits without seeking at " + width, async () => {
+      const page = await open({ viewport: { width, height } });
+      const source = Buffer.from(tone(.125, 2));
+      await add(page, Array.from({ length: 8 }, (_, i) => ({ name: i + ".wav", mimeType: "audio/wav", buffer: source })));
+      if (width < 720) await page.click("#arrange");
+      await page.focus("#stage");
+      for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowDown");
+      assert.equal(await page.inputValue("#clipList"), "7,0");
+      const visible = () => page.evaluate(() => {
+        const lane = document.querySelector("#laneLabels .selected").getBoundingClientRect();
+        const strip = document.querySelector("#tracks .selected").getBoundingClientRect();
+        const mixer = document.querySelector("#tracks").getBoundingClientRect();
+        return [lane.top >= document.querySelector("#masterLane").getBoundingClientRect().bottom - 1 &&
+          lane.bottom <= document.querySelector(".timeline").getBoundingClientRect().bottom + 1,
+          !mixer.width || (strip.left >= mixer.left - 1 && strip.right <= mixer.right + 1)];
+      });
+      assert.deepEqual(await visible(), [true, true], "track and mixer strip in view");
+      await page.keyboard.press("+");
+      await page.keyboard.press("+");
+      const x = (await page.locator("#stage").boundingBox()).x;
+      await page.click("#duplicate");
+      assert.equal(await page.inputValue("#clipList"), "7,1");
+      assert.ok(await timeAt(page, x) > 1, "the duplicate is visible at four times zoom");
+      assert.equal(await page.inputValue("#seek"), "0");
+      await page.click("#undoClip");
+      close(await timeAt(page, x), 0, .02);
+      await page.click("#redoClip");
+      assert.ok(await timeAt(page, x) > 1, "redo shows the duplicate again");
+      await page.fill("#clipStart", "11");
+      await page.press("#clipStart", "Enter");
+      assert.ok(await timeAt(page, x) > 8, "the moved clip is visible");
+      assert.equal(await page.inputValue("#seek"), "0");
+      await page.selectOption("#clipList", "0,0");
+      assert.deepEqual(await visible(), [true, true]);
+      close(await timeAt(page, x), 0, .02);
+      await page.close();
+    });
+  }
+
   for (const [name, width, height, view] of [["tablet", 820, 1180], ["tablet-wide", 1180, 820], ["phone", 844, 390, "#arrange"], ["phone-small", 568, 320, "#arrange"]]) {
     await t.test(name, async () => {
       const page = await open({ viewport: { width, height }, isMobile: true, hasTouch: true });

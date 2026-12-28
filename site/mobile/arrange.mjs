@@ -276,26 +276,47 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     [...labels.children].forEach((row, i) => row.classList.toggle("selected", i === lane));
     [...$("tracks").children].forEach((strip, i) => strip.classList.toggle("selected", i === lane));
   }
-  function select(next) {
+  // Scroll only the two panes. Scrolling the document on a phone can hide the edit controls.
+  function revealLane(source) {
+    const timeline = stage.closest(".timeline"), mixer = $("tracks");
+    if (source !== "lane" && timeline.scrollHeight > timeline.clientHeight) {
+      const row = labels.children[lane].getBoundingClientRect();
+      const top = master.getBoundingClientRect().bottom, bottom = timeline.getBoundingClientRect().bottom;
+      timeline.scrollTop += Math.min(0, row.top - top) + Math.max(0, row.bottom - bottom);
+    }
+    if (source !== "mixer" && mixer.scrollWidth > mixer.clientWidth && mixer.children[lane]) {
+      const strip = mixer.children[lane].getBoundingClientRect(), box = mixer.getBoundingClientRect();
+      mixer.scrollLeft += Math.min(0, strip.left - box.left) + Math.max(0, strip.right - box.right);
+    }
+  }
+  function select(next, source = "mixer") {
     if (next === lane || !tracks[next]) return;
     lane = next;
     index = 0;
     describe();
+    revealLane(source);
     paint();
   }
   $("clipList").onchange = () => {
     check();
     [lane, index] = $("clipList").value.split(",").map(Number);
-    seek(selection().clip.start);
+    go(selection().clip.start);
     describe();
+    revealLane();
     paint();
   };
   const snapshot = () => ({ lane, index, clips: tracks.map(t => t.clips) });
-  function commit() {
+  function commit(showStart = false) {
     preview = drag = undefined;
     describe();
     edited();
-    paint();
+    revealLane();
+    // Edits can change the span. If the selected clip disappeared from view,
+    // leave a little context before its start without moving the playhead.
+    const clip = selection().clip, visible = span() / Math.min(zoom, zoomLimit(span()));
+    if (clip.start >= (left + 1) * visible || end(clip) <= left * visible || (showStart && clip.start < left * visible)) {
+      look({ left: clip.start / visible - .1 });
+    } else paint();
   }
   function edit(action, value = position()) {
     if ($("desk").disabled || !tracks.length) return false;
@@ -319,7 +340,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
     lane = state.lane;
     index = state.index;
     tracks.forEach((t, i) => { t.clips = state.clips[i]; });
-    commit();
+    commit(true);
     return true;
   }
   const undo = () => history(previous, future);
@@ -362,8 +383,8 @@ export function timeline({ position, duration, span = duration, seek, check, tog
         "+": () => resize(2),
         "=": () => resize(2),
         "-": () => resize(.5),
-        arrowup: () => select(lane - 1),
-        arrowdown: () => select(lane + 1),
+        arrowup: () => select(lane - 1, "keys"),
+        arrowdown: () => select(lane + 1, "keys"),
         delete: () => $("delete").click(),
         backspace: () => $("delete").click(),
         escape: () => moving && mode(false),
@@ -533,7 +554,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       row.querySelector("strong").textContent = trackName(track);
       row.querySelector("strong").title = track.name;
       row.querySelector("b").textContent = i + 1;
-      row.onpointerdown = () => select(i);
+      row.onpointerdown = () => select(i, "lane");
       const volume = row.querySelector("input");
       volume.setAttribute("aria-label", "Track level for " + track.name);
       volume.oninput = () => setLevel(i, volume.value);
@@ -597,6 +618,7 @@ export function timeline({ position, duration, span = duration, seek, check, tog
       lane = i;
       index = j >= 0 ? j : Math.min(index, clipsFor(tracks[i]).length - 1);
       describe();
+      revealLane("lane");
       paint();
     }
     stage.setPointerCapture(event.pointerId);
