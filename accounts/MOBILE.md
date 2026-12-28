@@ -4,9 +4,16 @@ This is a cloud-only audio editor for mobile browsers. The [mobile beta](https:/
 
 ## Workspace
 
-Press **Ctrl K** or **Command K** to search. On phones open **Library**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. Phone portrait shows a stem list with waveforms, import, transport and Create. Rotate to landscape for the mixer and arrangement. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
+From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. The timeline stays in the center with the mixer docked below it. The ruler and grid use seconds and work before any audio is added. Drop WAV or MP3 files on the page, choose **Choose files** on an empty timeline, or use **Add stems** under the track names. The timeline leaves a quarter of the mix length free after the last clip.
 
-At 960 CSS pixels and wider, the browser stays on the left and saved mixes open in Arrange. At 1024 and wider, Create stays beside the timeline or mixer. On smaller tablets use the view buttons and expand Library to search. Channel colours follow each stem between Mixer and Arrange. Meters show recent post-gain sample peaks during playback. They do not affect WAV export.
+- The top bar holds the library toggle, mix menu, cloud projects, transport, WAV export and Save. Open the mix menu from the mix name to rename, copy or delete a mix, and to manage your account.
+- The status bar toggles **Mixer**, **Create** and **Suno**, shows messages, and pans and zooms the timeline.
+- The compact **Pressure Agent** prompt floats over the timeline. Press Enter to preview a local edit such as “mute 2”, then apply it. It makes no network model request. Choose **Models and drafts** or **Create** to dock the full panel for model requests, drafts and the step sampler. Collapse the panel to return to the prompt. It starts as a pill on screens under 860 pixels high. The mixer starts closed under 640.
+- From 1024 pixels the library and agent sit beside the timeline. Below that they slide over it.
+
+Press **Ctrl K** or **Command K** to search. On phones open **Library**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. Phone portrait shows a stem list with waveforms, import, transport and Create. Rotate to landscape and switch between **Mixer** and **Arrange**. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
+
+Channel colors follow each stem between the timeline and mixer. Meters show recent post-gain sample peaks during playback. They do not affect WAV export.
 
 ## Step sampler
 
@@ -34,7 +41,7 @@ The mix limit is 10 MiB before base64 encoding and six minutes summed across tra
 
 Saving replaces a single document atomically. An outdated revision cannot overwrite or delete a newer mix. Export edits before refreshing a conflicting mix. Delete mix removes the selected open document from active storage. Backup retention depends on the operator.
 
-Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets can show Arrange in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Select a clip to audition, split, move, trim or duplicate it. Clips on one lane cannot overlap. Duplicate shifts later clips on that lane. Undo and redo work in the current session. Each track retains at least one clip and supports up to 64. Playback and WAV export follow the same clip positions, including silence between clips.
+Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets show both in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Select a clip to audition, split, move, trim or duplicate it. Clips on one lane cannot overlap. Duplicate shifts later clips on that lane. Undo and redo work in the current session. Each track retains at least one clip and supports up to 64. Playback and WAV export follow the same clip positions, including silence between clips.
 
 If the browser interrupts audio, the mixer pauses at the current position. Tap Play to resume after checking the output device. If audio fails to start within five seconds, the controls become available again.
 
@@ -52,7 +59,7 @@ Fill draft sends the brief and context directly to the selected OpenRouter text 
 
 Follow the account service setup in [README.md](README.md). Ship both the accounts directory and its sibling site/mobile directory together, including the shared WAV module, plus site/manrope.woff2 and site/Manrope-LICENSE.txt. Allow these two assets at the host root. PRESSURE_ACCOUNT_PORT selects loopback port 8789 (default), 8790 or 8791 for staging. Use Node 22 or newer. Mongo uses the same database and a mobileProjects collection with unique owner/slot document IDs. Limit database and backup access, enable storage encryption, define retention and deletion policy and review privacy notices before accepting uploads. Project data is private to the account at the API, not end-to-end encrypted.
 
-- Route only POST /v1/account from accounts.pressureone.app to the desktop endpoint as before.
+- Keep desktop bearer routes isolated from the mobile cookie API. See the desktop deployment notes in README.md.
 - Route mobile.pressureone.app over HTTPS to the same loopback service. Allow GET of the root, the assets listed in server.mjs and the exact Google callback path, and POST /v1/mobile and /v1/mobile/save. The dedicated host serves the application at root. Exclude site/mobile from static website publication. A static Pages copy alone has no API.
 - Set PRESSURE_SUNO_ENABLED=1 to enable Suno. Forward GET /suno-client.json and /api/auth/callback/suno with the query intact and logging off. Use one service instance for the entire OAuth session. Restarting the service clears its in-memory grants.
 - Google sign-in requires both read-only files `/run/secrets/google-client-id` and `/run/secrets/google-client-secret`. Register the web origin `https://mobile.pressureone.app` and redirect URI `https://mobile.pressureone.app/api/auth/callback/google`. Preserve callback query parameters and redirects without logging them. Allow the root with `?login=google` or `?login=failed`.
@@ -67,4 +74,4 @@ Set MOBILE_BROWSER to chrome or msedge to run the mixer integration case with an
 
 Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
 
-The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow at three widths, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.
+The integration harness starts its own temporary loopback Mongo database, captures codes in memory, synthesizes PCM and runs Chromium in mobile emulation. It checks origin rejection, private CRUD, slot collisions, stale writes, session revocation, logout, network loss, layout overflow, simultaneous timeline and mixer, file drops, mixer state persistence and downloaded sample values. It uses no real inbox or private audio.

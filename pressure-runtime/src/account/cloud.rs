@@ -1,0 +1,316 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native cloud copies use a distinct format from the mobile mix editor.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+const BASE: &str = "https://mobile.pressureone.app/v1/desktop";
+const LIMIT: usize = 95 * 1024 * 1024;
+const MAGIC: &[u8] = b"P1COPY1\n";
+type ResultOf<T> = Result<T, &'static str>;
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn limited_file(path: &Path, max: usize) -> ResultOf<Vec<u8>> {
+    let mut data = Vec::new();
+    let file = fs::File::open(path).map_err(|_| "missing")?;
+    let meta = file.metadata().map_err(|_| "missing")?;
+    if !meta.is_file() {
+        return Err("missing");
+    }
+    if meta.len() > max as u64 {
+        return Err("too_large");
+    }
+    file.take(max as u64 + 1).read_to_end(&mut data).map_err(|_| "missing")?;
+    if data.len() as u64 != meta.len() {
+        return Err("invalid_project");
+    }
+    Ok(data)
+}
+
+// Walk the saved document, never the contents of an arbitrary project directory.
+// Opaque device state passes through. Only the native sample reference is rewritten.
+fn references(doc: &mut V, resolve: &mut impl FnMut(&str) -> ResultOf<String>) -> ResultOf<()> {
+    match doc {
+        V::Object(obj) => {
+            if obj.get("type").and_then(V::as_str) == Some("faust") {
+                return Err("unsupported_media");
+            }
+            if let Some(source) = obj.get("file").and_then(V::as_str) {
+                let path = if source.is_empty() { String::new() } else { resolve(source)? };
+                obj.insert("file".into(), json!(path));
+                obj.remove("absolute_file");
+                obj.remove("absoluteFile");
+            }
+            let key = match obj.get("key").and_then(V::as_str) {
+                Some("reversedFrom") => Some(("data", true)),
+                Some("sample_reference") => Some(("data", false)),
+                _ if obj.get("state").and_then(V::as_str).is_some_and(|s| s.starts_with("c3VoaW5hLXNhbXBs")) => {
+                    Some(("state", false))
+                }
+                _ => None,
+            };
+            if let Some((field, reverse)) = key {
+                let raw =
+                    STANDARD.decode(obj[field].as_str().ok_or("invalid_project")?).map_err(|_| "invalid_project")?;
+                let updated = if reverse {
+                    let mut value: V = serde_json::from_slice(&raw).map_err(|_| "invalid_project")?;
+                    let source = value["file"].as_str().ok_or("invalid_project")?;
+                    value["file"] = json!(resolve(source)?);
+                    value.as_object_mut().ok_or("invalid_project")?.remove("absoluteFile");
+                    serde_json::to_vec(&value).map_err(|_| "invalid_project")?
+                } else {
+                    let text = std::str::from_utf8(&raw).map_err(|_| "unsupported_media")?;
+                    let name = text
+                        .strip_prefix("suhina-sample-v1\n")
+                        .ok_or("unsupported_media")?
+                        .split('\0')
+                        .next()
+                        .ok_or("invalid_project")?;
+                    format!("suhina-sample-v1\n{}", resolve(name)?).into_bytes()
+                };
+                obj.insert(field.into(), json!(STANDARD.encode(updated)));
+            }
+            for value in obj.values_mut() {
+                references(value, resolve)?
+            }
+        }
+        V::Array(list) => {
+            for item in list {
+                references(item, resolve)?
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+fn document(raw: &[u8]) -> ResultOf<V> {
+    let doc: V = serde_json::from_slice(raw).map_err(|_| "invalid_project")?;
+    if doc["format"] != "suhina" || !doc["version"].is_u64() || !doc["project"]["contents"].is_array() {
+        return Err("invalid_project");
+    }
+    Ok(doc)
+}
+
+fn audio_ext(file: &Path) -> ResultOf<&'static str> {
+    match file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "mp3" => Ok("mp3"),
+        "wav" => Ok("wav"),
+        _ => Err("unsupported_media"),
+    }
+}
+
+fn pack(project: &Path) -> ResultOf<Vec<u8>> {
+    if !project.is_absolute()
+        || project.is_symlink()
+        || !project.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina"))
+    {
+        return Err("invalid_project");
+    }
+    let base = project.parent().ok_or("missing")?.canonicalize().map_err(|_| "missing")?;
+    let mut doc = document(&limited_file(project, LIMIT)?)?;
+    let mut seen = HashMap::<PathBuf, String>::new();
+    let mut audio = Vec::new();
+    references(&mut doc, &mut |name| {
+        let file = Path::new(name);
+        if file.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+            || name.contains(':')
+        {
+            return Err("external_media");
+        }
+        let file = base.join(file).canonicalize().map_err(|_| "missing")?;
+        if !file.starts_with(&base) {
+            return Err("external_media");
+        }
+        if let Some(saved) = seen.get(&file) {
+            return Ok(saved.clone());
+        }
+        let ext = audio_ext(&file)?;
+        let data = limited_file(&file, LIMIT - audio.len())?;
+        if !valid_audio(ext, &data) {
+            return Err("unsupported_media");
+        }
+        if audio.len() + data.len() + 5 > LIMIT || seen.len() >= 2048 {
+            return Err("too_large");
+        }
+        let rel = format!("Audio/{}.{}", seen.len(), ext);
+        audio.push(if ext == "wav" { 1 } else { 2 });
+        audio.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        audio.extend_from_slice(&data);
+        seen.insert(file, rel.clone());
+        Ok(rel)
+    })?;
+    let raw = serde_json::to_vec(&doc).map_err(|_| "invalid_project")?;
+    if MAGIC.len() + 4 + raw.len() + audio.len() > LIMIT {
+        return Err("too_large");
+    }
+    let mut archive = MAGIC.to_vec();
+    archive.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+    archive.extend_from_slice(&raw);
+    archive.extend(audio);
+    Ok(archive)
+}
+fn valid_audio(ext: &str, data: &[u8]) -> bool {
+    data.len() > 44
+        && if ext == "wav" {
+            data.starts_with(b"RIFF") && &data[8..12] == b"WAVE"
+        } else {
+            data.starts_with(b"ID3") || (data[0] == 255 && data[1] & 0xe0 == 0xe0)
+        }
+}
+fn block<'a>(bytes: &mut &'a [u8]) -> ResultOf<&'a [u8]> {
+    let (size, rest) = bytes.split_at_checked(4).ok_or("invalid_project")?;
+    let size = u32::from_le_bytes(size.try_into().map_err(|_| "invalid_project")?) as usize;
+    let (payload, next) = rest.split_at_checked(size).ok_or("invalid_project")?;
+    *bytes = next;
+    Ok(payload)
+}
+
+fn unpack(root: &Path, archive: &[u8]) -> ResultOf<PathBuf> {
+    if archive.len() > LIMIT {
+        return Err("too_large");
+    }
+    let mut rest = archive.strip_prefix(MAGIC).ok_or("invalid_project")?;
+    let mut doc = document(block(&mut rest)?)?;
+    let mut files = HashMap::new();
+    while let Some((&kind, next)) = rest.split_first() {
+        if files.len() >= 2048 {
+            return Err("invalid_project");
+        }
+        let ext = match kind {
+            1 => "wav",
+            2 => "mp3",
+            _ => return Err("invalid_project"),
+        };
+        rest = next;
+        let data = block(&mut rest)?;
+        if !valid_audio(ext, data) {
+            return Err("invalid_project");
+        }
+        files.insert(format!("Audio/{}.{}", files.len(), ext), data);
+    }
+    references(&mut doc, &mut |name| files.contains_key(name).then(|| name.to_owned()).ok_or("invalid_project"))?;
+    fs::create_dir_all(root).map_err(|_| "storage")?;
+    let folder = tempfile::Builder::new().prefix("Cloud-").tempdir_in(root).map_err(|_| "storage")?;
+    fs::create_dir(folder.path().join("Audio")).map_err(|_| "storage")?;
+    for (file, data) in files {
+        fs::write(folder.path().join(file), data).map_err(|_| "storage")?;
+    }
+    let path = folder.path().join("Restored.suhina");
+    fs::write(&path, serde_json::to_vec(&doc).map_err(|_| "invalid_project")?).map_err(|_| "storage")?;
+    let _ = folder.keep();
+    Ok(path)
+}
+
+fn run(v: &V, token: &str) -> ResultOf<V> {
+    let auth = format!("Bearer {token}");
+    let client = http();
+    let failed = |e: ureq::Error| match e {
+        ureq::Error::StatusCode(401) => "expired",
+        ureq::Error::StatusCode(404) => "missing",
+        ureq::Error::StatusCode(413) => "too_large",
+        ureq::Error::StatusCode(409) => "quota",
+        ureq::Error::StatusCode(422) => "digest",
+        _ => "offline",
+    };
+    match v["action"].as_str() {
+        Some("cloud_list") => {
+            let mut res =
+                client.get(format!("{BASE}/projects")).header("Authorization", auth).call().map_err(failed)?;
+            let projects: V = res.body_mut().with_config().limit(256 * 1024).read_json().map_err(failed)?;
+            if !projects["projects"].is_array() {
+                return Err("offline");
+            }
+            Ok(json!({"state":"cloud_list","projects":projects["projects"]}))
+        }
+        Some("cloud_save") => {
+            let path = Path::new(v["path"].as_str().ok_or("missing")?);
+            let name = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid_project")?;
+            let data = pack(path)?;
+            let hash = digest(&data);
+            let mut res = client
+                .post(format!("{BASE}/save"))
+                .header("Authorization", auth)
+                .header("Content-Type", "application/octet-stream")
+                .header("X-Project-Name", STANDARD.encode(name))
+                .header("X-Project-Sha256", &hash)
+                .send(data.as_slice())
+                .map_err(failed)?;
+            let result: V = res.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
+            if res.status().as_u16() != 201 || result["project"]["sha256"] != hash {
+                return Err("digest");
+            }
+            Ok(json!({"state":"cloud_saved","id":result["project"]["id"]}))
+        }
+        Some("cloud_restore") => {
+            let id = v["id"]
+                .as_str()
+                .filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or("missing")?;
+            let mut res =
+                client.get(format!("{BASE}/projects/{id}")).header("Authorization", auth).call().map_err(failed)?;
+            let expected =
+                res.headers().get("x-project-sha256").and_then(|h| h.to_str().ok()).ok_or("digest")?.to_string();
+            let bytes = res.body_mut().with_config().limit(LIMIT as u64).read_to_vec().map_err(failed)?;
+            if digest(&bytes) != expected {
+                return Err("digest");
+            }
+            let path = unpack(&home().map_err(|_| "storage")?.join("Cloud copies"), &bytes)?;
+            Ok(json!({"state":"cloud_restored","path":path}))
+        }
+        _ => Err("invalid_project"),
+    }
+}
+pub(super) fn dispatch(v: &V, token: &str) -> V {
+    run(v, token).unwrap_or_else(|error| json!({"error":error}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn copies_reopen_with_relative_media_and_do_not_replace_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Song.suhina");
+        let mut audio = vec![0; 96];
+        audio[..4].copy_from_slice(b"RIFF");
+        audio[8..12].copy_from_slice(b"WAVE");
+        fs::write(dir.path().join("track.wav"), audio.clone()).unwrap();
+        let sample = STANDARD.encode(b"suhina-sample-v1\ntrack.wav\0private");
+        let project = json!({"format":"suhina","version":17,"project":{"contents":[{"lanes":[{"audio":{"file":"track.wav","absolute_file":"private"}}]}],"channels":[{"devices":[{"state":sample}]}]}});
+        fs::write(&source, project.to_string()).unwrap();
+        let bytes = pack(&source).unwrap();
+        let a = unpack(dir.path(), &bytes).unwrap();
+        let b = unpack(dir.path(), &bytes).unwrap();
+        assert_ne!(a, b);
+        let doc = document(&fs::read(&a).unwrap()).unwrap();
+        let lane = &doc["project"]["contents"][0]["lanes"][0]["audio"];
+        assert_eq!(lane["file"], "Audio/0.wav");
+        assert!(lane.get("absolute_file").is_none());
+        assert_eq!(
+            doc["project"]["channels"][0]["devices"][0]["state"],
+            STANDARD.encode(b"suhina-sample-v1\nAudio/0.wav")
+        );
+        assert_eq!(fs::read(a.parent().unwrap().join("Audio/0.wav")).unwrap(), audio);
+        assert_eq!(fs::read_to_string(source).unwrap(), project.to_string());
+        assert!(unpack(dir.path(), &bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn external_files_and_untrusted_archive_paths_are_never_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Song.suhina");
+        let doc =
+            json!({"format":"suhina","version":17,"project":{"contents":[{"file":"../elsewhere.wav"}]}}).to_string();
+        fs::write(&source, &doc).unwrap();
+        assert_eq!(pack(&source), Err("external_media"));
+        let mut malicious = MAGIC.to_vec();
+        malicious.extend_from_slice(&(doc.len() as u32).to_le_bytes());
+        malicious.extend_from_slice(doc.as_bytes());
+        assert_eq!(unpack(dir.path(), &malicious), Err("invalid_project"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}

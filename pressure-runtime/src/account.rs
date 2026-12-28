@@ -3,11 +3,12 @@
 
 //! Optional desktop identity. Only the worker handles the session token.
 use super::*;
+mod cloud;
 
 fn service(mut body: V) -> R<V> {
     let token = body.as_object_mut().ok_or("Invalid body")?.remove("token");
     let mut request = http()
-        .post("https://accounts.pressureone.app/v1/account")
+        .post("https://mobile.pressureone.app/v1/account")
         .config()
         .timeout_global(Some(Duration::from_secs(12)))
         .build();
@@ -32,6 +33,19 @@ fn run(input: &V) -> R<V> {
     let entry = keyring::Entry::new("Pressure One", "desktop-account")?;
     let action = input["action"].as_str().ok_or("Invalid action")?;
     match action {
+        "cloud_list" | "cloud_save" | "cloud_restore" => {
+            let token = match entry.get_password() {
+                Ok(token) => token,
+                Err(keyring::Error::NoEntry) => return Ok(json!({"error":"expired"})),
+                Err(_) => return Ok(json!({"error":"storage"})),
+            };
+            let status = service(json!({"action":"status","token":token}))?;
+            let Some(email) = status["email"].as_str() else { return Ok(public_reply(&status)) };
+            if !input["email"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(email)) {
+                return Ok(json!({"error":"changed_account"}));
+            }
+            Ok(cloud::dispatch(input, &token))
+        }
         "status" | "logout" => {
             let token = match entry.get_password() {
                 Ok(token) => token,
