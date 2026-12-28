@@ -32,11 +32,19 @@ pub(super) struct Account {
     sent: bool,
     session: bool,
     cloud: cloud::Cloud,
+    last_mp3: Option<PathBuf>,
     message: &'static str,
     pending: Option<Receiver<Value>>,
 }
 
 impl Account {
+    pub(super) fn note_export(&mut self, path: &str) {
+        let path = Path::new(path);
+        if path.is_absolute() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("mp3")) {
+            self.last_mp3 = Some(path.to_owned());
+        }
+    }
+
     pub(super) fn show(&mut self) {
         if self.open {
             return;
@@ -74,6 +82,7 @@ impl Account {
         }
         self.message = match reply["state"].as_str() {
             Some("signed_in") => {
+                self.cloud = Default::default();
                 self.session = true;
                 self.sent = false;
                 self.email = reply["email"].as_str().unwrap_or_default().to_owned();
@@ -192,7 +201,7 @@ impl Account {
             // Closing a dialog cannot cancel a running worker. Keep its receiver so
             // another operation cannot start before the first has finished.
             if self.pending.is_none() {
-                *self = Self::default();
+                *self = Self { last_mp3: self.last_mp3.take(), ..Self::default() };
             }
         }
         open_project

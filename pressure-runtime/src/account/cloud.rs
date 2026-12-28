@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Native cloud copies use a distinct format from the mobile mix editor.
 use super::*;
+pub(super) mod mixes;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -217,6 +218,9 @@ fn run(v: &V, token: &str) -> ResultOf<V> {
         _ => "offline",
     };
     match v["action"].as_str() {
+        Some("mix_list" | "mix_save" | "mix_download") => {
+            mixes::run(v, token, BASE, &home().map_err(|_| "storage")?.join("Cloud mixes"))
+        }
         Some("cloud_list") => {
             let mut res =
                 client.get(format!("{BASE}/projects")).header("Authorization", auth).call().map_err(failed)?;

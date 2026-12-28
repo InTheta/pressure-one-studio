@@ -30,10 +30,13 @@ fn public_reply(reply: &V) -> V {
 }
 
 fn run(input: &V) -> R<V> {
+    if input["action"] == "mix_preview" {
+        return Ok(cloud::mixes::preview(input));
+    }
     let entry = keyring::Entry::new("Pressure One", "desktop-account")?;
     let action = input["action"].as_str().ok_or("Invalid action")?;
     match action {
-        "cloud_list" | "cloud_save" | "cloud_restore" => {
+        "cloud_list" | "cloud_save" | "cloud_restore" | "mix_list" | "mix_save" | "mix_download" => {
             let token = match entry.get_password() {
                 Ok(token) => token,
                 Err(keyring::Error::NoEntry) => return Ok(json!({"error":"expired"})),

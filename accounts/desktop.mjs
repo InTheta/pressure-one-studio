@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { validate } from "./mobile.mjs";
+import { budget, inspectAudio } from "../site/mobile/wav.mjs";
 import { pipeline } from "node:stream/promises";
 import { GridFSBucket, ObjectId } from "mongodb";
 
@@ -31,6 +33,64 @@ async function* verified(source, project) {
   }
   if (bytes !== project.bytes || hash.digest("hex") !== project.sha256) throw Error("Invalid archive");
   yield last;
+}
+
+// Use the web editor's collection, validator and unique slot keys. Never overwrite
+// a mix, including when a web save wins a race for the same slot.
+async function mixes(req, res, projects, owner, authorized) {
+  const base = "/v1/desktop/mixes";
+  const id = slot => owner + "/" + slot;
+  const hash = audio => createHash("sha256").update(audio).digest("hex");
+  if (req.method === "POST" && req.url === base) {
+    const info = metadata(req.headers);
+    const size = Number(req.headers["content-length"]);
+    if (!info || !Number.isSafeInteger(size) || size <= 0 || req.headers["content-encoding"] ||
+        req.headers["content-type"] !== "audio/mpeg") return fail(res, 400, "invalid");
+    if (size > budget) return fail(res, 413, "too_large");
+    const chunks = [];
+    let count = 0;
+    for await (const part of req) {
+      if ((count += part.length) > size) return fail(res, 413, "too_large");
+      chunks.push(part);
+    }
+    const bytes = Buffer.concat(chunks);
+    if (count !== size || hash(bytes) !== info.sha256) return fail(res, 422, "digest");
+    let mix;
+    try {
+      // Only bare MP3 frames, never ID3 artwork, comments or user metadata.
+      const parsed = inspectAudio(bytes);
+      if (!parsed.mp3 || parsed.start || parsed.end !== size) throw Error();
+      mix = validate({ name: info.name, tracks: [{ name: "Stereo mix", gain: 1,
+        mute: false, solo: false, audio: bytes.toString("base64") }] }, true);
+    } catch { return fail(res, 400, "invalid"); }
+    const occupied = new Set((await projects.find({ owner }, { projection: { slot: 1 } }).toArray())
+      .map(row => row.slot));
+    if (!await authorized()) return fail(res, 401, "expired");
+    const revision = randomUUID();
+    for (let slot = 0; slot < 8; slot++) {
+      if (occupied.has(slot)) continue;
+      try {
+        await projects.insertOne({ _id: id(slot), owner, slot, revision, ...mix });
+        return res.writeHead(201).end(JSON.stringify({ slot, revision, sha256: info.sha256 }));
+      } catch (e) { if (e.code !== 11000) throw e; }
+    }
+    return fail(res, 409, "quota");
+  }
+  if (req.method !== "GET") return fail(res, 400, "invalid");
+  if (req.url === base) {
+    const rows = await projects.find({ owner, _id: { $in: Array.from({length: 8}, (_, i) => id(i)) } },
+      { projection: { _id: 0, name: 1, slot: 1, revision: 1, "tracks.name": 1 } }).sort({ slot: 1 }).toArray();
+    return res.end(JSON.stringify({ mixes: rows }));
+  }
+  const match = req.url.match(/^\/v1\/desktop\/mixes\/([0-7])\/([a-f0-9-]{36})\/([0-7])$/);
+  if (!match) return fail(res, 404, "missing");
+  const [, slot, revision, index] = match;
+  const row = await projects.findOne({ _id: id(slot), owner, revision });
+  if (!row || !row.tracks[index]) return fail(res, 404, "missing");
+  const bytes = Buffer.from(validate(row).tracks[index].audio, "base64");
+  res.writeHead(200, { "content-type": inspectAudio(bytes).mp3 ? "audio/mpeg" : "audio/wav",
+    "content-length": bytes.length, "x-project-sha256": hash(bytes), "content-disposition": "attachment" });
+  res.end(bytes);
 }
 
 export async function desktopStorage(db) {
@@ -103,10 +163,18 @@ export async function desktopStorage(db) {
       return fail(res, 400, "invalid");
     const token = req.headers.authorization?.match(/^Bearer (\S{1,1024})$/)?.[1];
     if (!token) return fail(res, 401, "expired");
-    const { owner, error } = await handle({ action: "status", token }, ip, true);
+    const status = () => handle({ action: "status", token }, ip, true);
+    const { owner, error, expires } = await status();
     if (error === "offline") return fail(res, 503, "offline");
     if (error === "limit") return fail(res, 429, "limit");
     if (typeof owner !== "string" || !owner) return fail(res, 401, "expired");
+    if (req.url.startsWith("/v1/desktop/mixes")) {
+      if (!(expires > Date.now())) return fail(res, 401, "expired");
+      return mixes(req, res, db.collection("mobileProjects"), owner, async () => {
+        const current = await status();
+        return current.owner === owner && current.expires > Date.now();
+      });
+    }
     if (req.method === "POST" && req.url === "/v1/desktop/save") return save(req, res, owner);
     if (req.method !== "GET") return fail(res, 400, "invalid");
     const { projects = [] } = await catalog.findOne({ _id: owner }) || {};

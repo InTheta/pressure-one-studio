@@ -3,9 +3,11 @@
 
 //! Cloud copies are separate from Save. Only the worker handles credentials and files.
 use super::*;
+mod mixes;
 
 #[derive(Default)]
 pub(super) struct Cloud {
+    mixes: mixes::Mixes,
     projects: Option<Vec<Value>>,
     review: Option<(ProjectId, PathBuf)>,
     downloaded: Option<PathBuf>,
@@ -24,6 +26,9 @@ pub(super) fn saved_project(id: ProjectId, session: &Session) -> Option<(Project
 
 impl Cloud {
     pub(super) fn apply(&mut self, reply: &Value, message: &mut &'static str) -> bool {
+        if self.mixes.apply(reply, message) {
+            return true;
+        }
         *message = match reply["state"].as_str() {
             Some("cloud_list") => {
                 self.projects = reply["projects"].as_array().cloned();
@@ -107,6 +112,7 @@ impl Account {
             }
             ui.separator();
         }
+        self.web_mixes(ui);
         ui.horizontal_wrapped(|ui| {
             ui.strong("Cloud copies");
             if button(ui, "Refresh").clicked() {

@@ -275,6 +275,7 @@ impl App {
                     Ok(summary) => {
                         self.export_dialog = None;
                         let where_to = summary["path"].as_str().unwrap_or("the file").to_string();
+                        self.account.note_export(&where_to);
                         let warnings = summary["warnings"]
                             .as_array()
                             .into_iter()

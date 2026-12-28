@@ -27,3 +27,17 @@ Use the same signed Bearer token as desktop account status. Browser origins and 
 The service caps archives at 256 MiB and reserves up to 100 copies per account including uploads in progress. Edge limits and the 60-second server request timeout may reduce effective upload size. A full account receives 409. This version has no user delete route. Startup reclaims abandoned reservations older than an hour. Configure a retention and deletion process before public rollout.
 
 Set MONGOD to a local mongod executable and run `node --test desktop.test.mjs test.mjs` here. The integration test starts a temporary loopback database with synthetic data and a capture mailer.
+
+### Web mixes on desktop
+
+In File → Export, choose MP3 at 44.1 or 48 kHz. A 192 kbps export fits comfortably under 10 MiB for most songs. The six-minute limit includes MP3 frame padding. In Options → Pressure One account → Web mixes, choose the last MP3 export or paste the absolute path, enter a title and review the file, account and destination. Only **Upload as new web mix** sends audio. The worker strips ID3 tags locally and checks the reviewed audio digest again before sending. This creates a single track in the web studio. The web studio can edit and delete it. No project file, plug-in state or local path is included. Storage is private to the account without end-to-end encryption.
+
+Select **Refresh web mixes** and **Download original** to save individual source tracks to new local files. Web gain, mute, solo and clip edits are excluded. A changed revision requires a refresh.
+
+These routes use the same desktop feature flag, bearer authentication, edge protections and no-store responses as native copies. Allow these routes separately for web mix transfers.
+
+- POST /v1/desktop/mixes accepts audio/mpeg with Content-Length and the same name and digest headers as native copies. Titles have an additional 80 UTF-16 unit limit. The service validates MP3 frames and inserts into a free web slot. HTTP 201 returns slot, revision and sha256. HTTP 409 means all eight slots are occupied. Refresh before retrying an uncertain upload.
+- GET /v1/desktop/mixes lists the account's mix names, track names, slots and revisions without audio.
+- GET /v1/desktop/mixes/{slot}/{revision}/{track} returns source WAV or MP3 bytes, Content-Length and X-Project-Sha256. Slot and track indices start at zero. Missing, changed and other owners' tracks return HTTP 404.
+
+Run `node --test desktop-mixes.test.mjs` in accounts for isolated HTTP tests with synthetic identities and an in-memory collection using BSON serialization. With Node, the accounts dependencies and FFmpeg installed, run `cargo test --offline --locked desktop_to_web_to_desktop -- --ignored --nocapture` in pressure-runtime for a synthetic loopback transfer and decode.
