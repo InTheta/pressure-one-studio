@@ -7,6 +7,7 @@ import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { mobile, googleCallback } from "./mobile.mjs";
+import { clientMetadata, sunoSessions } from "./suno.mjs";
 import { accounts } from "./auth.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
@@ -79,10 +80,16 @@ async function start() {
   // Two loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
   if (!["8789", "8790"].includes(port)) throw Error("Invalid account port");
-  accountServer(handle, db.collection("mobileProjects")).listen(Number(port), "127.0.0.1");
+  const origin = "https://mobile.pressureone.app";
+  const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
+  accountServer(handle, db.collection("mobileProjects"), origin, suno).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
+  ["/assistant.mjs", ["assistant.mjs", "text/javascript"]],
+  ["/arrange.css", ["arrange.css", "text/css"]],
+  ["/suno.mjs", ["suno.mjs", "text/javascript"]],
+  ["/suno-callback.mjs", ["suno-callback.mjs", "text/javascript"]],
   ["/brand.css", ["brand.css", "text/css"]],
   ["/manrope.woff2", ["../manrope.woff2", "font/woff2"]],
   ["/Manrope-LICENSE.txt", ["../Manrope-LICENSE.txt", "text/plain; charset=utf-8"]],
@@ -99,7 +106,7 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app") {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno) {
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -109,6 +116,15 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
     res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
       (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    if (suno && req.method === "GET" && route === "/suno-client.json")
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(clientMetadata(origin)));
+    if (suno && req.method === "GET" && route.startsWith("/api/auth/callback/suno?")) {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(
+        '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Pressure One &middot; Suno</title><p role="status">Checking Suno connection...</p>' +
+        '<script type="module" src="/suno-callback.mjs"></script></html>');
+    }
     const asset = assets.get(route);
     if (projects && asset && (req.method === "GET" || req.method === "HEAD")) {
       try {
@@ -122,7 +138,7 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip, createAvailable).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno).catch(() => res.writeHead(503).end("{}"));
     }
     if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
         req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {

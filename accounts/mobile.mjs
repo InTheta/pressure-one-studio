@@ -47,7 +47,7 @@ export async function googleCallback(req, res, handle) {
   return res.writeHead(303, { location: "/?login=failed" }).end();
 }
 
-export async function mobile(req, res, handle, projects, origin, ip, createAvailable) {
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -87,7 +87,10 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     return reply(200, { url });
   }
   if (!save && ["request", "verify", "logout", "password", "forgot", "reset"].includes(action)) {
-    if (action === "logout") set("");
+    if (action === "logout") {
+      set("");
+      if (suno) await suno(token, null, 0, { action });
+    }
     const result = await handle({ action, email, code, token, password: body.password }, ip, true);
     if (result.token) set(result.token);
     return result.error ? reply(result.error === "limit" ? 429 : 400, { error: result.error }) : reply(200);
@@ -97,6 +100,12 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!owner || !(expires > Date.now())) return reply(401);
   if (!save && action === "status") return reply(200, identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
+  if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect"].includes(action)) {
+    if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
+    const result = await suno(token, owner, expires, body);
+    if (!await authorized()) return reply(401);
+    return reply(result.error ? 400 : 200, result);
+  }
   if (!save && ["profile", "confirmAddress", "newAddress", "replaceAddress"].includes(action)) {
     const result = await handle({ action, token, code, name: body.name,
       email: action === "confirmAddress" ? identity.email : email }, ip, true);
