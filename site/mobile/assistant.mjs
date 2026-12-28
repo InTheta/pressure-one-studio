@@ -106,7 +106,7 @@ export function mount(root, options) {
   const el = id => root.querySelector('[data-id="'+id+'"]');
   const panel = document.createElement("section");
   panel.innerHTML = '<h3>Edit with an agent</h3>' +
-    '<p>Use the brief above. Preview several changes together, like “track 1 80%, mute 2”. For the selected clip try “split 4s” or “pattern 120 1 7 10” to set tempo and steps.</p>' +
+    '<details class="examples"><summary>Local edit examples</summary><p>Try “track 1 80%, mute 2”. For a selected clip, try “split 4s” or “pattern 120 1 7 10”.</p></details>' +
     '<button type="button" data-id="local">Preview locally</button>' +
     '<label>Edit with OpenRouter<select data-id="target"><option value="mix">Mix levels, mute and solo</option><option value="clip">Selected clip</option><option value="pattern">Sampler steps</option><option value="song">Suno song draft</option></select></label>' +
     '<button type="button" data-id="attach">Attach draft text</button>' +

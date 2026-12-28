@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mountSuno } from "./suno.mjs";
-import { timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
+import { trackColor, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
@@ -42,6 +42,7 @@ const expired = () => !owner || Date.now() >= expiry || !navigator.onLine;
 function pause(reset = false) {
   offset = reset ? 0 : position();
   if (playing) for (const { sources } of playing) for (const source of sources) source.stop();
+  if (playing) for (const meter of $("tracks").querySelectorAll(".signal")) meter.style.height = "0%";
   playing = null;
   auditionEnd = undefined;
   $("play").textContent = "Play";
@@ -386,7 +387,12 @@ function connect(context, from, only, clip) {
     gain.connect(context.destination);
     const sources = only && only !== track ? [] :
       schedule(context, clip ? { ...track, clips: [clip] } : track, gain, when, from);
-    return { sources, gain };
+    // A parallel analysis tap keeps metering out of the render and export paths.
+    if (context !== audio) return { sources, gain };
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    gain.connect(analyser);
+    return { sources, gain, analyser, samples: new Float32Array(analyser.fftSize) };
   });
   return { nodes, when };
 }
@@ -419,12 +425,15 @@ const arrangement = timeline({ position, duration, level, seek,
     $("tracks").querySelectorAll("canvas").forEach((canvas, i) => waveform(canvas, tracks[i], i, duration()));
   },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
-const wide = matchMedia("(min-width: 1024px)");
-const dock = matchMedia("(min-width: 1280px)");
+const wide = matchMedia("(min-width: 960px)");
+const dock = matchMedia("(min-width: 1024px)");
 const views = ["edit", "arrange", "compose", "library"];
 let scope = "All", center = "edit";
 function layout() {
-  const nav = $("save").parentNode;
+  $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
+  const nav = $("workbench").querySelector("nav");
+  if (wide.matches) $("desk").querySelector(".library").insertBefore($("save"), $("out"));
+  else nav.insertBefore($("save"), nav.querySelector(".zoom"));
   for (const id of views) {
     if (wide.matches) $("views").append($(id));
     else nav.insertBefore($(id), $("save"));
@@ -501,7 +510,8 @@ function browse() {
   });
   tracks.forEach((track, i) => add("Tracks", (i+1) + " · " + track.name, () => {
     view("edit");
-    $("tracks").children[i].querySelector("input").focus();
+    const strip = $("tracks").children[i];
+    (portraitPhone.matches ? strip : strip.querySelector("input")).focus();
   }));
   for (const option of $("clipList").options) add("Clips", option.textContent, () => {
     view("arrange");
@@ -545,6 +555,7 @@ for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () =
   view(id);
 };
 portraitPhone.onchange = () => {
+  $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
   if (portraitPhone.matches && !$("arrangement").hidden) view("edit");
 };
 
@@ -579,7 +590,14 @@ function draw() {
   $("tracks").replaceChildren(...tracks.map((track, i) => {
     const card = document.createElement("article");
     card.innerHTML = '<div class="row"><strong></strong><button>Remove</button></div><canvas width="560" height="60"></canvas><div class="row"><button class="mute">Mute</button><button class="solo">Solo</button><label>Level <output></output><input type="range" min="0" max="150"></label></div>';
+    card.tabIndex = -1;
+    card.style.setProperty("--strip", trackColor(i));
     card.querySelector("strong").textContent = track.name;
+    card.querySelector("strong").title = track.name;
+    const drop = card.querySelector("button");
+    drop.title = "Remove " + track.name;
+    drop.setAttribute("aria-label",drop.title);
+    drop.textContent = "×";
     card.setAttribute("aria-label", track.name);
     card.querySelector("input").setAttribute("aria-label", "Level for " + track.name);
     const [remove, mute, solo] = card.querySelectorAll("button");
@@ -593,6 +611,12 @@ function draw() {
       });
     }
     const slider = card.querySelector("input"), value = card.querySelector("output");
+    const meter = document.createElement("span");
+    meter.className = "meter";
+    meter.setAttribute("aria-hidden","true");
+    meter.innerHTML = '<span class="signal"></span>';
+    slider.after(meter);
+    slider.setAttribute("aria-orientation", "vertical");
     slider.value = Math.round(track.gain * 100);
     value.textContent = slider.value + "%";
     slider.oninput = () => {
@@ -809,7 +833,8 @@ async function addPattern(epoch) {
   const file = new File([encode(bar)], bpm + " BPM · " + name.slice(0,54) + " pattern.wav", {type:"audio/wav"});
   await importAudio([file], epoch);
   view("edit");
-  $("tracks").lastElementChild.querySelector("input").focus();
+  const added = $("tracks").lastElementChild;
+  (portraitPhone.matches ? added : added.querySelector("input")).focus();
   say("Pattern added as a new track. Solo it to listen. Save to keep it.");
 }
 $("play").onclick = () => {
@@ -875,6 +900,17 @@ function refreshClock() {
     pause();
     offset = end;
   } else if (playing && position() >= duration()) pause(true);
+  if (playing && !$("editor").hidden && !portraitPhone.matches) {
+    playing.forEach(({analyser, samples}, i) => {
+      const meter = $("tracks").children[i]?.querySelector(".signal");
+      if (!meter) return;
+      analyser.getFloatTimeDomainData(samples);
+      let peak = 0;
+      for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+      const fraction = Math.min(1, Math.max(0, 1 + Math.log10(peak) / 3));
+      meter.style.height = Math.round(fraction * 100) + "%";
+    });
+  }
   $("seek").value = position();
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;

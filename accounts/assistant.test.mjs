@@ -57,7 +57,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   p.setDefaultTimeout(4000);
   const audio = Buffer.from(encode({sampleRate:48000,length:48000,getChannelData:()=>new Float32Array(48000)}));
   await p.setInputFiles("#files",{name:"Private stem.wav",mimeType:"audio/wav",buffer:audio});
-  await p.waitForSelector("#tracks input");
+  await p.waitForSelector("#tracks input",{state:"attached"});
   await p.fill("#title","Private title");
   const level = () => p.inputValue("#tracks input");
   const get = id => p.locator('[data-id="'+id+'"]');

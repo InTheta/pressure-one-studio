@@ -4,9 +4,9 @@ This is a cloud-only audio editor for mobile browsers. The [mobile beta](https:/
 
 ## Workspace
 
-Press **Ctrl K** or **Command K** to search. On phones open **Browse & search**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. In portrait on phones, rotate to edit clips. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
+Press **Ctrl K** or **Command K** to search. On phones open **Library**. Choose a project to open it, a track to focus its level, or a clip to select it and move the playhead. Phone portrait shows a stem list with waveforms, import, transport and Create. Rotate to landscape for the mixer and arrangement. The Suno filter searches titles already loaded through **Show latest songs**. Searches stay in this tab and clear at sign-out.
 
-At 1024 CSS pixels and wider, the browser stays on the left and saved mixes open in Arrange. At 1280 and wider, Create stays beside the timeline or mixer. On smaller screens the same controls are available from the view buttons.
+At 960 CSS pixels and wider, the browser stays on the left and saved mixes open in Arrange. At 1024 and wider, Create stays beside the timeline or mixer. On smaller tablets use the view buttons and expand Library to search. Channel colours follow each stem between Mixer and Arrange. Meters show recent post-gain sample peaks during playback. They do not affect WAV export.
 
 ## Step sampler
 

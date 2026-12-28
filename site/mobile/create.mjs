@@ -62,10 +62,10 @@ export function writingModels(rows) {
 
 export function mount(root, { run, check, say }) {
   const controller = new AbortController();
-  root.innerHTML = `<details><summary>✦ Create with an agent</summary>
+  root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
     <div class="composer"><div class="prompt-pane">
     <label>Draft for<select data-id="mode"></select></label>
-    <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Write a bassline house vocal about the last train home"></textarea></label>
+    <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Describe an edit, sound or song…"></textarea></label>
     <div class="row">
       <button data-id="snapshot">＋ Mix details</button>
       <button data-id="context-toggle" aria-expanded="false" aria-controls="song-notes">＋ Context</button>
@@ -170,8 +170,9 @@ export function mount(root, { run, check, say }) {
     el("mix").value = [document.getElementById("title")?.value, ...tracks].filter(Boolean).join("\n").slice(0,2000);
   };
   root.addEventListener("mixchange", () => {
+    const attached = el("mix").value || el("context").value;
     detach();
-    el("status").textContent = "Mix changed. Review your brief and refresh the context.";
+    el("status").textContent = attached ? "Mix changed. Review your brief and refresh the context." : "";
   }, { signal:controller.signal });
   el("clear").onclick = () => {
     el("key").value = el("brief").value = "";

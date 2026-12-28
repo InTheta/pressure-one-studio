@@ -3,7 +3,8 @@ import { validateClips, secondsLimit } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
 const peaks = new WeakMap();
-const colors = ["#55dfaf", "#95baff", "#dcb1ff", "#f6c47e", "#87dbe7", "#e798ab"];
+const colors = ["#ff9c48", "#50deb0", "#8db6ff", "#d5a3ff", "#f4c75b", "#68d6e7", "#ff879b", "#b4dc74"];
+export const trackColor = index => colors[index % colors.length];
 
 // Bound redraw work independently of stem length and zoom. Keep both channels.
 function envelope(buffer) {
@@ -78,7 +79,7 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
   const width = canvas.width, height = canvas.height;
   const pixels = width * zoom / total;
   const step = bins.length / (pixels * track.buffer.duration);
-  const color = colors[index % colors.length];
+  const color = trackColor(index);
   const labels = height > 80;
   ctx.clearRect(0, 0, width, height);
   (preview || clipsFor(track)).forEach((clip, i) => {
@@ -103,10 +104,10 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
       ctx.fillRect(x, mid - h, 2, h * 2);
     }
     if (labels) {
-      ctx.globalAlpha = i === selected ? 1 : .32;
+      ctx.globalAlpha = i === selected ? 1 : .83;
       ctx.fillRect(x1, 0, x2 - x1, top);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = i === selected ? "#10181b" : "#ffffff";
+      ctx.fillStyle = "#10181b";
       ctx.font = "bold 22px system-ui";
       ctx.fillText((i + 1) + "   " + track.name, x1 + 12, 26);
       ctx.strokeStyle = i === selected ? "#ffffff" : color;

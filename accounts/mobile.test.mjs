@@ -220,7 +220,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#save");
   await page.waitForSelector("text=Saved to your cloud.");
   // Keep the original at one stem. Balance a two-stem copy on a phone.
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 800, height: 390 });
   await page.setInputFiles("#files", { name: "second.wav", mimeType: "audio/wav", buffer: wav });
   await page.waitForSelector("article:nth-child(2)");
   const levels = () => page.locator("article input").evaluateAll(inputs => inputs.map(i => i.value));
@@ -459,6 +459,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     await page.click("#play");
     await page.waitForSelector("#play:text-is('Pause')");
     await page.waitForFunction(() => window.outputPeak() > .08);
+    await page.waitForFunction(() => parseFloat(document.querySelector("article:last-child .signal").style.height) > 0);
+    assert.equal(await page.locator("article:first-child .signal").evaluate(el => el.style.height), "0%");
     await page.waitForFunction(() => Number(document.querySelector("#seek").value) > 1.2 && window.outputPeak() < .001);
     await page.click("#play");
     await solo.click();
@@ -549,15 +551,22 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await shot(1440, 900, "desktop-arrange");
   await shot(1280, 800, "laptop-arrange");
   await shot(1024, 768, "tablet-arrange");
+  assert.equal(await page.isVisible("#workspace > #create"), true);
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll("#laneLabels output")].every(el =>
+    el.getBoundingClientRect().right <= document.querySelector("#stage").getBoundingClientRect().left)));
   await page.click("#edit");
-  await shot(390, 844, "phone-mixer");
+  await shot(390, 844, "phone-stems");
+  assert.equal(await page.isVisible("#tracks input"), false);
+  assert.equal(await page.textContent("#mixView"), "Stems");
   await page.click("#browser summary");
   await page.fill("#find", "chords");
   await page.click('[data-scope="Tracks"]');
   await page.click("#results button");
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Level for Chords.wav");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Chords.wav");
   assert.equal(await page.isVisible("#arrange"), false);
-  await page.setViewportSize({width: 844, height: 390});
+  await shot(844, 390, "phone-mixer");
+  await page.waitForSelector("#tracks input");
+  assert.equal(await page.textContent("#mixView"), "Mixer");
   await page.click("#arrange");
   await page.waitForSelector("#stage");
   const stage = await page.locator("#stage").boundingBox();
