@@ -73,7 +73,7 @@ pub(super) fn catalog() -> serde_json::Value {
 }
 
 /// Effects that go on sounding after their input ends.
-pub(super) const TAILS: [&str; 3] = ["reverb", "delay", "dub-roll"];
+pub(super) const TAILS: [&str; 4] = ["reverb", "delay", "dub-roll", "airlift"];
 
 pub(super) struct Applied {
     /// Frames the main chain delays the mix by.

@@ -159,6 +159,17 @@ fn reverb_and_echo_tails_ring_out_and_stop_at_silence() {
 }
 
 #[test]
+fn airlift_throw_repeats_after_the_clip_and_bypass_stays_dry() {
+    let audio = wav(&hit()[..SECOND / 2]);
+    let clip = json!([{"start": 0.0, "offset": 0.0, "length": 0.5}]);
+    let dry = export(&audio, clip.clone(), json!({})).unwrap();
+    let params = json!({"effect": 2, "amount": 1.0});
+    let wet = export(&audio, clip.clone(), chain("airlift", params.clone(), false)).unwrap();
+    assert!(wet.len() > dry.len() && peak(&wet[dry.len()..]) > 0.01);
+    assert!(export(&audio, clip, chain("airlift", params, true)).unwrap() == dry);
+}
+
+#[test]
 fn an_endless_tail_fades_out_at_the_limit() {
     let audio = wav(&hit()[..SECOND / 2]);
     let clip = json!([{"start": 0.0, "offset": 0.0, "length": 0.5}]);
