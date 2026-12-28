@@ -117,7 +117,7 @@ export function waveform(canvas, track, index, total, zoom = 1, left = 0, select
   });
 }
 
-export function timeline({ position, duration, seek, check, toggle, level, edited }) {
+export function timeline({ position, duration, seek, check, toggle, level, edited, audition }) {
   let tracks = [], zoom = 1, left = 0, drag;
   const stage = $("stage"), labels = $("laneLabels");
   const clamp = x => Math.max(0, Math.min(x, zoom - 1));
@@ -126,6 +126,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   tools.setAttribute("role", "group");
   tools.setAttribute("aria-label", "Clip editing");
   tools.innerHTML = `
+    <button id="audition" title="Audition just the selected clip" aria-label="Audition selected clip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 17v-5a9 9 0 0 1 18 0v5M3 14h5v7H5a2 2 0 0 1-2-2zM21 14h-5v7h3a2 2 0 0 0 2-2z"/></svg><span>Audition</span></button>
     <button id="moveMode" aria-pressed="false" title="Drag a clip to move it in its lane">Move</button>
     <button id="split" title="Split at playhead">Split</button>
     <button id="trimIn" title="Trim start to playhead">Trim in</button>
@@ -157,7 +158,16 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   }
   $("moveMode").onclick = () => mode(!moving);
   const selection = () => tracks[lane] && { lane, index, clip: clipsFor(tracks[lane])[index] };
+  function syncAudition() {
+    $("audition").disabled = !tracks[lane] || !level(tracks[lane]);
+    $("audition").title = $("audition").disabled ? "Make this track audible in the mixer first" : "Audition just the selected clip";
+  }
+  $("audition").onclick = () => {
+    check();
+    if (tracks[lane] && level(tracks[lane])) audition(tracks[lane], selection().clip);
+  };
   function describe() {
+    syncAudition();
     const selected = selection();
     $("clipList").replaceChildren();
     $("clipStart").value = $("clipLength").textContent = "";
@@ -233,6 +243,36 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   $("clipStart").onkeydown = event => {
     if (event.key === "Enter") { event.preventDefault(); $("place").click(); }
   };
+  stage.tabIndex = 0;
+  stage.setAttribute("role", "group");
+  stage.setAttribute("aria-label", "Timeline");
+  stage.setAttribute("aria-describedby", "clipKeys");
+  const keys = document.createElement("p");
+  keys.id = "clipKeys";
+  keys.textContent = "With the timeline focused, use Space to play or pause, arrows to seek, A to audition, S to split, and Ctrl or Cmd + Z to undo. Add Shift to redo.";
+  $("arrangement").append(keys);
+  stage.onkeydown = event => {
+    if (event.altKey || $("desk").disabled || !tracks.length || drag) return;
+    const key = event.key.toLowerCase();
+    let action;
+    if (event.metaKey || event.ctrlKey) {
+      if (key === "z") action = event.shiftKey ? redo : undo;
+    } else {
+      const step = event.shiftKey ? 1 : .1;
+      action = ({
+        " ": () => $("play").click(),
+        arrowleft: () => seek(position() - step),
+        arrowright: () => seek(position() + step),
+        home: () => seek(0),
+        end: () => seek(duration()),
+        a: () => $("audition").click(),
+        s: () => $("split").click(),
+      })[key];
+    }
+    if (typeof action !== "function") return;
+    event.preventDefault();
+    if (!event.repeat || key.startsWith("arrow")) action();
+  };
   function paint() {
     if (!tracks.length || $("arrangement").hidden) return;
     const total = duration();
@@ -274,6 +314,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   }
   function sync() {
     if (tracks.length !== labels.childElementCount) return;
+    syncAudition();
     [...labels.children].forEach((row, i) => {
       const track = tracks[i];
       row.querySelector("output").textContent = Math.round(track.gain * 100) + "%";
@@ -338,6 +379,7 @@ export function timeline({ position, duration, seek, check, toggle, level, edite
   stage.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || $("desk").disabled || !tracks.length) return;
     check();
+    stage.focus({ preventScroll: true });
     const i = [...$("lanes").children].indexOf(event.target);
     const time = at(event);
     const j = i < 0 ? -1 : clipsFor(tracks[i]).findIndex(c => c.start <= time && time < end(c));

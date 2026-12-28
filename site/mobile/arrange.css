@@ -32,3 +32,9 @@
   #clipList{flex-basis:100%;max-width:none}
   #clipLength{margin:0}
 }
+
+#audition{display:inline-flex;align-items:center;gap:7px;justify-content:center;color:var(--accent)}
+#arrangement #stage:focus-visible{outline-offset:-3px}
+#clipKeys{display:none;font-size:13px;color:var(--accent)}
+#arrangement:has(#stage:focus-visible) #clipKeys{display:block}
+@media(max-width:760px){#audition span{display:none}}

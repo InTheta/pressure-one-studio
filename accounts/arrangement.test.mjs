@@ -2,6 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validate } from "./mobile.mjs";
+import { fileURLToPath } from "node:url";
+import { clipsFor, editedClips, schedule, trackEnd } from "../site/mobile/arrange.mjs";
 import { encode } from "../site/mobile/wav.mjs";
 
 const audio = Buffer.from(encode({ sampleRate: 48000, length: 48000,
@@ -20,7 +22,6 @@ test("optional clip lists are bounded and normalized at cloud save", () => {
     Array.from({length: 65}, (_, start) => ({ ...b, start }))]) assert.throws(() => mix(clips));
 });
 
-import { clipsFor, editedClips, schedule, trackEnd } from "../site/mobile/arrange.mjs";
 
 test("split, trim, duplicate, move and delete preserve source offsets and reject overlaps", () => {
   const track = { buffer: { duration: 10 } };
@@ -49,4 +50,108 @@ test("split, trim, duplicate, move and delete preserve source offsets and reject
   events.length = 0;
   schedule(context, track, {}, 0, 9);
   assert.deepEqual(events, [[0, 6, 1]]);
+});
+
+// No network access, live accounts or music required. Exercise browser decoding,
+// authenticated UI, server-side normalization and the actual WAV download.
+test("touch arrangement survives reopening and exports edited PCM", { skip: !process.env.PLAYWRIGHT_MODULE }, async t => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
+  const { readFile } = await import("node:fs/promises");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ isMobile: true, hasTouch: true, serviceWorkers: "block",
+    viewport: { width: 820, height: 1180 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let saved;
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== "https://fixture.invalid") return route.abort();
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      if (body.action === "save") saved = { ...validate(body), slot: 0, revision: "test" };
+      const data = {
+        options: {}, status: { owner: "test", email: "fixture@example.invalid", expires: Date.now() + 60000 },
+        list: saved ? [{slot: 0, name: saved.name}] : [], save: {revision: "test"}, load: saved
+      };
+      return route.fulfill({ json: data[body.action] ?? {} });
+    }
+    const file = url.pathname.slice(1) || "index.html";
+    if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status: 404});
+    return route.fulfill({path: fileURLToPath(new URL("../site/mobile/" + file, import.meta.url))});
+  });
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    window.fixtureSources = [];
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      window.fixtureSources.push(args);
+      return start.apply(this, args);
+    };
+  });
+  await page.goto("https://fixture.invalid");
+  const samples = new Float32Array(48000).fill(.125).fill(.25, 24000);
+  await page.setInputFiles("#files", { name: stem.name, mimeType: "audio/wav",
+    buffer: Buffer.from(encode({ sampleRate: 48000, length: samples.length, getChannelData: () => samples })) });
+  await page.click("#arrange");
+  const box = await page.locator("#stage").boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + 50);
+  await page.click("#split");
+  assert.equal(await page.locator("#clipList option").count(), 2);
+  await page.fill("#clipStart", "1");
+  await page.click("#place");
+  await page.click("#duplicate");
+  assert.equal(await page.locator("#clipList option").count(), 3);
+  await page.click("#undoClip");
+  await page.click("#redoClip");
+  await page.click("#delete");
+  await page.click("#save");
+  await page.waitForSelector("#open:enabled");
+  assert.equal(saved.tracks[0].clips.length, 2);
+  await page.click("#open");
+  await page.waitForSelector("#editor");
+  await page.click("#arrange");
+  assert.equal(await page.locator("#clipList option").count(), 2);
+  await page.click("#moveMode");
+  const rect = await page.locator("#stage").boundingBox();
+  await page.mouse.move(rect.x + rect.width * .1, rect.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .2, rect.y + 50, { steps: 3 });
+  await page.mouse.up();
+  assert.ok(Number(await page.inputValue("#clipStart")) > .1);
+  await page.click("#undoClip");
+  await page.click("#moveMode");
+  for (const [width, height] of [[820,1180], [568,320], [844,390], [1180,820]]) {
+    await page.setViewportSize({width, height});
+    if (process.env.ARRANGE_SHOTS) await page.screenshot({path: process.env.ARRANGE_SHOTS + "/arrange" + width + ".png"});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
+  }
+  await page.focus("#stage");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(Number(await page.inputValue("#seek")), .1);
+  await page.keyboard.press("s");
+  assert.equal(await page.locator("#clipList option").count(), 3);
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.locator("#clipList option").count(), 2);
+  await page.selectOption("#clipList", "0,1");
+  await page.focus("#stage");
+  await page.keyboard.press("a");
+  await page.waitForFunction(() => window.fixtureSources.length > 0);
+  const starts = await page.evaluate(() => window.fixtureSources);
+  assert.equal(starts.length, 1);
+  assert.ok(Math.abs(starts[0][1] - .5) < .01);
+  assert.ok(Math.abs(starts[0][2] - .5) < .01);
+  await page.waitForSelector("#play:not(.running)");
+  const download = page.waitForEvent("download");
+  await page.click("#wav");
+  const bytes = await readFile(await (await download).path());
+  const sample = seconds => bytes.readInt16LE(44 + 4 * Math.round(seconds * 48000));
+  assert.equal(sample(.25), 4096);
+  assert.equal(sample(.75), 0);
+  assert.equal(sample(1.25), 8192);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForSelector("#editor");
+  assert.equal(await page.isVisible("#arrange"), false);
+  assert.deepEqual(errors, []);
 });
