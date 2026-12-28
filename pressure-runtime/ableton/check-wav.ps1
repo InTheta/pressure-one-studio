@@ -29,6 +29,10 @@ function Get-WavState([System.IO.BinaryReader]$Reader) {
             $bytesPerSecond = $Reader.ReadUInt32()
             $alignment = $Reader.ReadUInt16()
             $bits = $Reader.ReadUInt16()
+            # The optional extension length excludes the RIFF pad byte.
+            if ($size -gt 16 -and ($size -lt 18 -or $Reader.ReadUInt16() -ne ($size - 18))) {
+                return 'malformed'
+            }
             if (!$channels -or !$rate -or !$bits -or !$alignment) { return 'malformed' }
             if ($format -notin 1,3) { return 'unsupported' }
             if (($format -eq 1 -and $bits -notin 8,16,24,32) -or
