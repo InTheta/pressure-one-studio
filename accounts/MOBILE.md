@@ -123,4 +123,8 @@ Select a clip and open Create. Choose Suno sound or Lyria. Describe a part in Br
 
 Export MP3 on desktop. In Options, open Pressure One account, then Web mixes. Choose Use last MP3 export, enter a title, review the file and confirm Upload as new web mix. This creates a new stereo track in a free cloud slot. The web mix does not include the desktop instrument or plug-in chain. To keep stems independently editable, import separate licensed files in Cloud Studio.
 
+To continue editing a saved cloud mix on desktop, open **Options → Pressure One account → Web mixes → Refresh web mixes**. Choose **Bring mix into Arrange**. Review the import notes, then choose **Open mix in new tab**. Your current project stays open.
+
+The new project keeps clip positions, offsets, lengths, levels, mutes, solos and tempo. If the mix has no saved tempo, the grid defaults to 120 BPM and clips keep their timing in seconds. Master effects, sidechain processing, returns and sends do not transfer. To hear those together, use Cloud WAV on an eligible account.
+
 To retrieve a source on desktop, refresh Web mixes and choose Download original. This gives you the original track audio. Use web WAV export to preserve the audible result of edits and mixer changes. Use a separate desktop cloud copy for a native project backup.
