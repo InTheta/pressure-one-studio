@@ -15,7 +15,14 @@ try {
   const { owner } = await post("status");
   const result = await post("sunoFinish", owner, { code: params.get("code"), state: params.get("state") });
   if (!result.connected) throw Error();
-  status.textContent = "Suno connected. Return to Pressure One and check the connection.";
+  status.textContent = "Suno connected. Return to your studio tab to browse songs. You can close this tab.";
+  const channel = new BroadcastChannel("pressure-suno");
+  channel.postMessage("refresh");
+  channel.close();
+  const home = document.createElement("a");
+  home.href = "/";
+  home.textContent = "Open Pressure One here";
+  status.after(home);
 } catch {
   status.textContent = "Suno did not connect. Return to Pressure One and try again in the same browser.";
 }

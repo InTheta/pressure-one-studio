@@ -24,11 +24,13 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const p = await browser.newPage({serviceWorkers:"block",viewport:{width:320,height:690}});
+  const context = await browser.newContext({serviceWorkers:"block",viewport:{width:320,height:690}});
+  const p = await context.newPage();
   const errors = [], requests = [];
   p.on("pageerror", error => errors.push(error.message));
   let response = {style:"garage",title:"<b>Title</b>",weirdness:34};
-  await p.route("**/*", async route => {
+  let connected = false;
+  await p.context().route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.href === "https://openrouter.ai/api/v1/chat/completions") {
       requests.push(route.request().postDataJSON());
@@ -37,10 +39,16 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     }
     if (url.origin !== "https://example.test") return route.abort();
     if (route.request().method() === "POST") {
-      const data = {options:{create:true},sunoStatus:{connected:true},
+      const {action, code} = route.request().postDataJSON();
+      if (action === "sunoFinish") connected = code === "fixture";
+      if (action === "sunoDisconnect") connected = false;
+      const data = {options:{create:true},sunoStatus:{connected},
+        sunoStart:{url:"https://example.test/consent"},sunoFinish:{connected},sunoDisconnect:{connected},
         sunoLibrary:{songs:[{title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
       return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
     }
+    if (url.pathname === "/api/auth/callback/suno") return route.fulfill({contentType:"text/html",
+      body:'<p></p><script type="module" src="/suno-callback.mjs"></script>'});
     const file = url.pathname.slice(1) || "index.html";
     if (!/^[\w.-]+\.(html|css|mjs|png)$/.test(file)) return route.fulfill({status:404});
     return route.fulfill({path:fileURLToPath(new URL("../site/mobile/"+file,import.meta.url))});
@@ -89,9 +97,11 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.locator(".writer summary").click();
   await get("writer").fill("fixture/model");
   await get("key").fill("fixture-key");
+  assert.match(await get("agent-state").textContent(), /key entered/);
   await click("ask");
   await get("apply").waitFor();
   assert.equal(await get("key").inputValue(),"");
+  assert.match(await get("agent-state").textContent(), /needs a model and key/);
   assert.doesNotMatch(JSON.stringify(requests),/private|fixture-key/i);
   assert.equal(await get("proposal").locator("b").count(),0);
   const title = p.locator('[data-field="title"] input');
@@ -113,8 +123,20 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(await p.locator("#tracks .mute").getAttribute("aria-pressed"),"false");
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   await p.click("#library");
+  await p.getByText("Connect Suno",{exact:true}).click();
+  await p.getByText("Continue to Suno",{exact:false}).waitFor();
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const callback = await p.context().newPage();
+  await callback.goto("https://example.test/api/auth/callback/suno?state=test&code=fixture");
+  await callback.getByText(/Suno connected/).waitFor({timeout:4000});
+  assert.equal(new URL(callback.url()).search, "");
+  await p.getByRole("button",{name:"Suno · Connected"}).waitFor();
+  await callback.close();
   await p.getByText("Show latest songs").click();
   await p.waitForSelector("#suno li");
+  const checked = p.waitForResponse(r => r.request().postData()?.includes("sunoStatus"));
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await checked;
   await p.click("#browser summary");
   await p.click('[data-scope="Suno"]');
   await p.fill("#find","TRAIN");
@@ -133,6 +155,10 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.click("#steps button:nth-child(4)");
   await click("revert");
   assert.match(await get("feedback").textContent(),/Undo unavailable/);
+  await p.click("#library");
+  await p.getByText("Disconnect Suno").click();
+  await p.getByText("Connect Suno",{exact:true}).waitFor();
+  assert.equal(await p.locator("#suno li").count(),0);
   p.on("dialog",dialog => dialog.accept());
   await p.click("#out");
   assert.equal(await p.locator("#create *").count(),0);

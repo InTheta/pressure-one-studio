@@ -18,9 +18,9 @@ Choose **Add pattern track** to render one bar of 4/4 into a new stereo WAV at t
 
 ## Connections and edits
 
-In **Suno**, connect in a new tab and return to check the connection. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
+In **Suno**, approve access in a new tab, then return to the studio. **Suno ✓** appears after the server confirms access. Choose **Show latest songs** to browse. If the browser opens a different profile, reconnect in the same browser as your studio. Access is read-only and lasts up to an hour or until sign-out or service restart. Use song details to add a title, style and duration to the editable Create context. Disconnect ends local access and attempts provider revocation.
 
-In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
+In **Create**, try “mute 2” or a batch like “track 1 80%, mute 2” with **Preview locally**. For a clip edit, select a clip in Arrange first. For model-assisted edits, enter an OpenRouter model and key, review the attached text, then ask for a preview. The status distinguishes local editing from a key entered for one request. It does not verify credentials in advance. The key clears after use. Apply or undo a reviewed proposal. Saving a Suno draft does not submit a generation or spend Suno credits.
 
 ## Using the mixer
 

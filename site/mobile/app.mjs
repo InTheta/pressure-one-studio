@@ -321,6 +321,9 @@ $("out").onclick = async () => {
   finally { $("send").disabled = false; }
 };
 channel.onmessage = () => lock("Session changed in another window.");
+window.addEventListener("focus", () => {
+  if (owner && !document.hidden) suno.refresh();
+});
 window.onoffline = () => lock("Offline. Reconnect to sign in.");
 window.onpagehide = () => lock();
 window.onpageshow = event => { if (event.persisted) run(enter, false); };
@@ -331,7 +334,10 @@ document.onvisibilitychange = () => {
     const epoch = generation;
     verify().then(() => {
       check(epoch);
-      if (!document.hidden) $("desk").hidden = false;
+      if (!document.hidden) {
+        $("desk").hidden = false;
+        suno.refresh();
+      }
     }).catch(() => { if (epoch === generation) lock("Sign in again."); });
   }
 };

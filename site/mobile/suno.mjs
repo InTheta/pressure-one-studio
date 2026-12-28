@@ -1,8 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export function mountSuno(root, api, onUseSong) {
-  let epoch = 0;
+  let epoch = 0, timer, busy = false, queued = false;
+  const nav = document.getElementById("library");
+  function indicator(state) {
+    nav.querySelector("span").textContent = state === "Connected" ? "Suno ✓" : "Suno";
+    nav.title = "Suno · " + state;
+    nav.setAttribute("aria-label", nav.title);
+    root.dataset.state = state;
+  }
+  async function refresh() {
+    if (root.hidden) return;
+    if (busy) { queued = true; return; }
+    await run("sunoStatus", true);
+  }
+  const updates = new BroadcastChannel("pressure-suno");
+  updates.onmessage = () => refresh();
   function reset() {
     epoch++;
+    clearTimeout(timer);
+    busy = queued = false;
+    indicator("Disconnected");
     root.hidden = true;
     root.replaceChildren();
   }
@@ -18,9 +35,11 @@ export function mountSuno(root, api, onUseSong) {
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
   }
-  async function run(action) {
+  async function run(action, passive = false) {
+    if (!passive) clearTimeout(timer);
+    busy = true;
     const active = ++epoch;
-    for (const button of root.querySelectorAll("button")) button.disabled = true;
+    if (!passive) for (const button of root.querySelectorAll("button")) button.disabled = true;
     const button = (label, next) => {
       const control = node("button", label);
       control.type = "button";
@@ -29,22 +48,51 @@ export function mountSuno(root, api, onUseSong) {
     let result;
     try { result = await api(action); } catch { /* Show recovery without exposing provider errors. */ }
     if (active !== epoch) return;
-    reset();
-    if (result?.available === false) return;
+    busy = false;
+    if (queued) {
+      queued = false;
+      queueMicrotask(refresh);
+    }
+    const prior = root.dataset.state;
+    if (!result && action === "sunoLibrary") {
+      for (const control of root.querySelectorAll("button")) control.disabled = false;
+      root.querySelector("p").textContent = "Couldn’t load songs. Wait six seconds and try again.";
+      return refresh();
+    }
+    // Focus can return before consent finishes. Keep the link and loaded library intact.
+    if (passive && result?.connected && prior === "Connected") {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 60000);
+      return;
+    }
+    if (passive && result?.available !== false &&
+        result && !result.connected && ["Waiting", "Disconnected"].includes(prior)) return;
+    clearTimeout(timer);
+    root.replaceChildren();
+    indicator("Disconnected");
+    if (result?.available === false) { root.hidden = true; return; }
     root.hidden = false;
     node("h3", "Suno");
     const status = node("p", "");
     status.setAttribute("role", "status");
     if (!result) {
+      indicator("Check connection");
       status.textContent = "Suno request failed. Wait a few seconds, then check the connection.";
       button("Check connection", "sunoStatus");
     } else if (result.url) {
-      status.textContent = "Approve read-only access in a new tab within five minutes. Return here to check the connection.";
+      indicator("Waiting");
+      timer = setTimeout(() => {
+        indicator("Check connection");
+        refresh();
+      }, 300000);
+      status.textContent = "Approve read-only access in a new tab within five minutes. This panel updates automatically.";
       link(result.url, "Continue to Suno ↗");
       button("Check connection", "sunoStatus");
       button("Cancel", "sunoDisconnect");
     } else if (result.connected || result.songs) {
-      status.textContent = "Connected for this session, up to one hour. Read-only access.";
+      indicator("Connected");
+      status.textContent = "Suno connected · Read-only for this session, up to one hour.";
+      timer = setTimeout(refresh, 60000);
       button("Show latest songs", "sunoLibrary");
       button("Disconnect Suno", "sunoDisconnect");
       if (result.songs?.length) {
@@ -62,7 +110,7 @@ export function mountSuno(root, api, onUseSong) {
             use.onclick = () => onUseSong({ title, style, duration });
           }
         }
-      } else if (result.songs) status.textContent = "No finished songs found.";
+      } else if (result.songs) status.textContent = "Suno connected · No finished songs found.";
     } else {
       status.textContent = result.revoked === false
         ? "Disconnected locally. Suno could not confirm revocation. Review access in your Suno account."
@@ -71,5 +119,5 @@ export function mountSuno(root, api, onUseSong) {
     }
   }
   reset();
-  return { reset, load: () => run("sunoStatus") };
+  return { reset, refresh, load: () => run("sunoStatus") };
 }

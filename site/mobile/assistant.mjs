@@ -234,6 +234,7 @@ export function mount(root, options) {
       if (remote) {
         const model = el("writer").value.trim(), key = el("key").value.trim();
         el("key").value = "";
+        el("key").dispatchEvent(new Event("input"));
         if (!model || !key) root.querySelector(".writer").open = true;
         if (!brief || !model || !key) throw Error("Enter a brief, writing model and API key.");
         status("Waiting for an edit…");
