@@ -319,6 +319,7 @@ async function enter(epoch) {
     check(epoch);
     $("compose").hidden = false;
     releaseCreate = mount($("create"), { run, api, say, check, owner, arrangement, readPattern, writePattern,
+      reviewSuno: async draft => { view("library"); await suno.reviewDraft(draft); },
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
     mountPrompt();
@@ -757,7 +758,7 @@ function mountPrompt() {
   const more = document.createElement("button");
   more.id = "agentMore";
   more.type = "button";
-  more.textContent = "Models and drafts";
+  more.textContent = "Draft & edit →";
   more.onclick = () => view("compose");
   $("create").querySelector(".prompt-pane > .row").append(more);
   const agent = $("create").firstElementChild;

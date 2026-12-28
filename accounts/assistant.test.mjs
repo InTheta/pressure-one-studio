@@ -33,6 +33,12 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   let connected = false;
   await p.context().route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.href === "https://openrouter.ai/api/v1/models") {
+      const base = {architecture:{input_modalities:["text"],output_modalities:["text"]},pricing:{prompt:"0",completion:"0"}};
+      return route.fulfill({headers:{"Access-Control-Allow-Origin":"*"},json:{data:[
+        {...base,id:"fixture/model",supported_parameters:["reasoning"]},{...base,id:"fixture/plain"}
+      ]}});
+    }
     if (url.href === "https://openrouter.ai/api/v1/auth/keys") {
       const params=route.request().postDataJSON();
       assert.equal(params.code,"synthetic");
@@ -109,7 +115,12 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("target").selectOption("song");
   await get("brief").fill("Add a title and style");
   await p.locator(".writer summary").click();
-  await get("writer").fill("fixture/model");
+  await click("prices");
+  await get("catalog").selectOption("fixture/plain");
+  assert.ok(await get("effort").isDisabled());
+  await get("catalog").selectOption("fixture/model");
+  await get("effort").selectOption("medium");
+  assert.equal(await get("writer").inputValue(),"fixture/model");
   await get("router").click();
   await get("router-link").waitFor();
   const auth=new URL(await get("router-link").getAttribute("href"));
@@ -128,6 +139,8 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.match(await get("agent-state").textContent(), /key entered/);
   await click("ask");
   await get("apply").waitFor();
+  assert.deepEqual(requests.at(-1).reasoning,{effort:"medium",exclude:true});
+  assert.equal(requests.at(-1).model,"fixture/model");
   assert.equal(await get("key").inputValue(),"");
   assert.match(await get("agent-state").textContent(), /needs a model and key/);
   assert.doesNotMatch(JSON.stringify(requests),/private|fixture-key/i);

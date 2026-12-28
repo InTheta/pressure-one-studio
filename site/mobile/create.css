@@ -23,6 +23,11 @@
 #create button:is([aria-expanded=true],[data-id=undo]){color:var(--accent)}
 #create button[data-id=save]{color:var(--accent);flex:1}
 #create .primary{background:var(--accent);color:#092c21;width:100%;font-size:15px;border-color:transparent}
+#create .model-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,.65fr) auto;align-items:end;gap:6px;margin:9px 0}
+#create .model-bar label{margin:0;min-width:0;font-size:11px}
+#create .model-bar select{font-size:13px;padding:5px;min-height:36px;text-overflow:ellipsis;border-radius:7px}
+#create .model-bar button{min-height:36px;min-width:36px;padding:4px;color:var(--accent);font-size:18px}
+#create .model-bar small{grid-column:1/-1;overflow-wrap:anywhere}
 #create .writer{margin:14px 0 0;border-block:1px solid var(--line)}
 #create .writer summary{font-size:14px}
 #create p{font-size:13px;color:var(--muted);line-height:1.55;margin:14px 0}
@@ -51,7 +56,7 @@
   #desk #workspace:not(.docked)>#create{
     & summary{padding:7px 0;font-size:12px;color:var(--accent)}
     & .composer,& .prompt-pane{display:block;padding:0;border:0;background:none}
-    & :is(.sampler,.writer,.agent-handoff,.review-pane,.examples,#song-notes,.workflow-steps,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
+    & :is(.sampler,.writer,.agent-handoff,.review-pane,.examples,#song-notes,.workflow-steps,h3,label:not(:has([data-id=brief])):not(.model-bar label),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
     & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
     & label:has([data-id=brief]){display:block;margin:0;font-size:0}
     & [data-id=brief]{min-height:var(--control);height:var(--control);max-height:120px;field-sizing:content;resize:none;margin:0;padding:4px 8px;line-height:1.55}

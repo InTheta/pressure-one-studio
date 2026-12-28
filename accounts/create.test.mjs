@@ -31,6 +31,9 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   let request;
   await p.route("**/*", async route => {
     const url = route.request().url();
+    if (url === "https://openrouter.ai/api/v1/models") return route.fulfill({
+      headers:{"Access-Control-Allow-Origin":"*"},json:{data:[{id:"fixture/model",supported_parameters:["reasoning"],
+        architecture:{input_modalities:["text"],output_modalities:["text"]},pricing:{prompt:"0",completion:"0"}}]}});
     if (url === "https://openrouter.ai/api/v1/chat/completions") {
       request = route.request().postDataJSON();
       return route.fulfill({headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"* , Authorization"},
@@ -49,14 +52,18 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   await get("snapshot").click();
   await get("brief").fill("Write a chorus");
   await p.locator(".writer summary").click();
-  await get("writer").fill("fixture/model");
+  await get("prices").click();
+  await get("catalog").selectOption("fixture/model");
+  await get("effort").selectOption("high");
   await get("key").fill("fixture-key");
   await get("fill").click();
   await p.getByText("Draft filled.",{exact:false}).waitFor();
   assert.equal(await get("key").inputValue(),"");
+  assert.deepEqual(request.reasoning,{effort:"high",exclude:true});
+  assert.equal(request.provider.require_parameters,true);
   assert.match(request.messages[1].content,/Test mix/);
   assert.doesNotMatch(JSON.stringify(request),/fixture-key/);
-  for (const mode of ["sound","lyria","video","song"]) {
+  for (const mode of ["sound","speech","lyria","video","song"]) {
     await get("mode").selectOption(mode);
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await get("brief").inputValue(),mode === "song" ? "Write a chorus" : "");
