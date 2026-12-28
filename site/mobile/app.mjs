@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { timeline, waveform } from "./arrange.mjs";
+import { timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
 
 const $ = id => document.getElementById(id);
@@ -11,7 +11,7 @@ const channel = new BroadcastChannel("pressure-session");
 let owner, expiry, generation = 0, timer, dirty, busy;
 let previousLevels, savedControls, releaseCreate, createAvailable;
 let rows = [], tracks = [], slot, revision, audio, playing, offset = 0, start;
-const duration = () => Math.max(0, ...tracks.map(t => t.buffer.duration));
+const duration = () => Math.max(0, ...tracks.map(trackEnd));
 const position = () => playing ? audio.currentTime - start : offset;
 const bytesUsed = () => tracks.reduce((sum, t) => sum + t.size, 0);
 const discard = () => !dirty || confirm("Discard unsaved changes?");
@@ -19,7 +19,7 @@ const expired = () => !owner || Date.now() >= expiry || !navigator.onLine;
 
 function pause(reset = false) {
   offset = reset ? 0 : position();
-  if (playing) for (const { source } of playing) source.stop();
+  if (playing) for (const { sources } of playing) for (const source of sources) source.stop();
   playing = null;
   $("play").textContent = "Play";
   $("play").classList.remove("running");
@@ -339,20 +339,17 @@ function level(track) {
 function connect(context, from) {
   const when = context.currentTime;
   const nodes = tracks.map(track => {
-    const source = context.createBufferSource(), gain = context.createGain();
-    source.buffer = track.buffer;
+    const gain = context.createGain();
     gain.gain.value = level(track);
-    source.connect(gain).connect(context.destination);
-    if (from < track.buffer.duration) source.start(when, from);
-    else source.start(when, 0, 0);
-    return { source, gain };
+    gain.connect(context.destination);
+    return { sources: schedule(context, track, gain, when, from), gain };
   });
   return { nodes, when };
 }
 // Compare only the editable controls. A changed stem list invalidates the
 // baseline without retaining a second copy of the private audio.
 function controls() {
-  return JSON.stringify([$("title").value, tracks.map(t => [t.gain, t.mute, t.solo])]);
+  return JSON.stringify([$("title").value, tracks.map(t => [t.gain, t.mute, t.solo, t.clips])]);
 }
 function changed() {
   dirty = savedControls !== controls();
@@ -363,6 +360,12 @@ function changed() {
 }
 const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 719px)");
 const arrangement = timeline({ position, duration, level, seek, check: () => check(generation),
+  edited() {
+    $("seek").max = duration();
+    seek(position());
+    changed();
+    $("tracks").querySelectorAll("canvas").forEach((canvas, i) => waveform(canvas, tracks[i], i, duration()));
+  },
   toggle: (i, key) => $("tracks").children[i].querySelector("." + key).click() });
 function view(active) {
   if (active === "arrange" && portraitPhone.matches) active = "edit";
@@ -433,7 +436,7 @@ function draw() {
       value.textContent = slider.value + "%";
       changed();
     };
-    waveform(card.querySelector("canvas"), track.buffer, i, duration());
+    waveform(card.querySelector("canvas"), track, i, duration());
     return card;
   }));
   arrangement.reset(tracks);
