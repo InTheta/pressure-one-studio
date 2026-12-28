@@ -387,3 +387,172 @@ test("suno-callback exchanges code and broadcasts refresh, and handles access_de
   await import("../site/mobile/suno-callback.mjs?run=2");
   assert.match(statusP.textContent, /not approved/);
 });
+
+import { mountSunoActions } from "../site/mobile/suno-actions.mjs";
+import { clientMetadata } from "./suno.mjs";
+
+const songId = "11111111-2222-3333-4444-555555555555";
+const groupId = "99999999-2222-3333-4444-555555555555";
+const creditScope = "api:v0 credits:spend library:read profile:read";
+
+async function syntheticActions(options = {}) {
+  const calls = [];
+  const schema = (name, ...keys) => ({ name, inputSchema: { type: "object",
+    properties: Object.fromEntries(keys.map(key => [key, key === "mode" ? { enum:["two","twelve"] } : {type:"string"}])) } });
+  const run = sunoSessions(origin, async (url, init) => {
+    if (url.endsWith("/token/")) {
+      assert.equal(init.body.get("client_id"),origin + (options.readOnly ? "/suno-client.json" : "/suno-actions-client.json"));
+      return Response.json({ ...token, scope: options.readOnly ? baseScope : options.scope ?? creditScope });
+    }
+    const {method, id, params} = JSON.parse(init.body);
+    const reply = result => Response.json({id,result});
+    if (method === "initialize") return reply({protocolVersion:"2025-06-18"});
+    if (method === "notifications/initialized") return new Response();
+    if (method === "tools/list") return reply({tools:[
+      schema("account-usage"), schema("audio-costs"), schema("audio-retrieve","id"),
+      schema("audio-stems-retrieve","id","group_id"), schema("audio-stems-create","id","mode","idempotency_key"),
+      schema("audio-create","description",options.noKey ? "unused" : "idempotency_key"),
+    ]});
+    calls.push(params);
+    const success = structuredContent => reply({ structuredContent });
+    switch (params.name) {
+      case "library-list": return success({items:[{id:songId, title:"Fixture"}]});
+      case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
+        duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:"M",lyrics:"private" }});
+      case "audio-stems-retrieve": return success({status:"complete", stems:[
+        {take:1,stem_type:"drums",audio_id:songId,song_url:"https://other.invalid/private"}]});
+      case "account-usage": return success({features:["generate.simple","generate.stems"],
+        suno_account:{credits_remaining:options.balance ?? 50}});
+      case "audio-costs": return success({two_stem_split:{default_cost:options.cost ?? 10,model_specific_costs:[]}});
+      case "audio-create":
+      case "audio-stems-create":
+        if (options.lost) throw Error("private error");
+        return success(params.name === "audio-create" ? {audio_ids:[songId]} : {group_id:groupId});
+      default: throw Error("unexpected tool");
+    }
+  });
+  const call = (action, fields={}, active=true) =>
+    run("session","owner",expires,{action,...fields},async()=>active);
+  const start = await call("sunoStart",{apiAccess:true,creditAccess:!options.readOnly});
+  const params = new URL(start.url).searchParams;
+  assert.equal(params.get("scope"),options.readOnly ? baseScope : creditScope);
+  const result = await call("sunoFinish",{code:"fixture",state:params.get("state")});
+  return { run, call, result, calls, writes:()=>calls.filter(c=>c.name.endsWith("create")) };
+}
+
+test("credit actions isolate grants and inspect existing groups without a paid call", async () => {
+  assert.equal(clientMetadata(origin,true).scope,creditScope);
+  for (const scope of [baseScope, creditScope+" download", creditScope+" offline_access"]) {
+    assert.equal((await syntheticActions({scope})).result.error,"suno");
+  }
+  const {call,writes} = await syntheticActions({readOnly:true});
+  assert.equal((await call("sunoReview",{description:"fixture"})).error,"suno");
+  assert.equal((await call("sunoCapabilities")).generate,false);
+  assert.equal((await call("sunoInfo",{id:songId})).issue,"unavailable");
+  await call("sunoLibrary");
+  const info = await call("sunoInfo",{id:songId});
+  assert.deepEqual(info.groups,[groupId]);
+  assert.equal(info.model,"M");
+  const stems = await call("sunoStems",{id:songId,group:groupId});
+  assert.equal(stems.stems[0].part,"drums");
+  assert.doesNotMatch(JSON.stringify([info,stems]), /private/);
+  assert.equal((await call("sunoStems",{id:songId,group:songId})).error,"suno");
+  assert.equal(writes().length,0);
+});
+
+test("credit actions bind a single split to session, account, reviewed price and idempotency key", async () => {
+  const options={};
+  const {call,writes} = await syntheticActions(options);
+  await call("sunoLibrary");
+  const review = () => call("sunoReview",{id:songId,mode:"two"});
+  const approve = ticket => ({ticket,approveCredits:true,rights:true});
+  const quote = await review();
+  assert.equal(quote.cost,10);
+  assert.equal((await call("sunoCommit",{ticket:quote.ticket})).error,"suno");
+  options.cost=20;
+  assert.equal((await call("sunoCommit",approve(quote.ticket))).issue,"changed");
+  assert.equal((await call("sunoCommit",approve((await review()).ticket),false)).issue,"changed");
+  assert.equal(writes().length,0);
+  const approved=approve((await review()).ticket);
+  const submit=()=>call("sunoCommit",{...approved,mode:"twelve",id:groupId});
+  const results=await Promise.all([submit(),submit()]);
+  assert.equal(results[0].group,groupId);
+  assert.deepEqual(await submit(),results[0]);
+  assert.equal(writes().length,1);
+  const args=writes()[0].arguments;
+  assert.equal(args.mode,"two");
+  assert.equal(args.id,songId);
+  assert.match(args.idempotency_key,/^[a-f0-9-]{36}$/);
+});
+
+test("credit actions reject stale permissions, unquoted creation without acceptance and ambiguous retries", async () => {
+  const options={noKey:true};
+  const {call,writes}=await syntheticActions(options);
+  assert.equal((await call("sunoCapabilities")).generate,false);
+  options.noKey=false;
+  const draft = {description:"Synthetic fixture",download:true,lyrics:"never send"};
+  const quote=await call("sunoReview",draft);
+  assert.equal(quote.cost,null);
+  const approval={ticket:quote.ticket,rights:true,approveCredits:true};
+  assert.equal((await call("sunoCommit",approval)).error,"suno");
+  options.lost=true;
+  approval.acceptUnquoted=true;
+  assert.deepEqual(await call("sunoCommit",approval),{issue:"uncertain"});
+  assert.deepEqual(await call("sunoCommit",approval),{issue:"uncertain"});
+  assert.equal(writes().length,1);
+  assert.deepEqual(Object.keys(writes()[0].arguments).sort(),["description","idempotency_key"]);
+  options.balance=0;
+  assert.equal((await call("sunoCapabilities")).generate,false);
+});
+
+test("credit actions UI requires distinct opt-in and both review checks", async t => {
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const button = label => dom.root.querySelectorAll("button").find(b => b.textContent === label);
+  let opted=false;
+  mountSunoActions(dom.root,null,{start:()=>{opted=true;}});
+  button("Connect with credit access").onclick();
+  assert.equal(opted,false);
+  dom.root.querySelector("input").checked=true;
+  button("Connect with credit access").onclick();
+  assert.equal(opted,true);
+  dom.root.replaceChildren();
+  const {call,writes}=await syntheticActions();
+  mountSunoActions(dom.root,call,{creditAccess:true});
+  await button("Check available Suno tools").onclick();
+  dom.root.querySelector("textarea").value="Fixture";
+  await button("Review generation").onclick();
+  const send=button("Generate once with Suno credits");
+  await send.onclick();
+  assert.equal(writes().length,0);
+  for (const input of dom.root.querySelectorAll("input")) input.checked=true;
+  await send.onclick();
+  assert.equal(writes().length,1);
+  assert.match(dom.root.textContent,/Submitted to Suno/);
+});
+
+test("credit actions mobile endpoint rechecks active owner before the one write", async t => {
+  const {run,writes}=await syntheticActions();
+  let valid=true;
+  const handle=async ({token})=>valid && token==="session" ? {owner:"owner",expires} : {};
+  const server=accountServer(handle,{},origin,run);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const post=(action, fields={}, owner="owner")=>fetch("http://127.0.0.1:"+server.address().port+"/v1/mobile",{
+    method:"POST", headers:{origin,"content-type":"application/json","cf-connecting-ip":"192.0.2.1",
+      "x-pressure-owner":owner,cookie:"__Host-pressure-mobile=session"},body:JSON.stringify({action,...fields}),
+  });
+  assert.equal((await post("sunoCapabilities",{},"different")).status,401);
+  assert.equal((await (await post("sunoCapabilities")).json()).generate,true);
+  const quote=await (await post("sunoReview",{description:"Synthetic fixture"})).json();
+  assert.equal(quote.cost,null);
+  const approve={ticket:quote.ticket,rights:true,approveCredits:true,acceptUnquoted:true};
+  assert.equal((await post("sunoCommit",approve,"different")).status,401);
+  assert.equal(writes().length,0);
+  const result=await (await post("sunoCommit",approve)).json();
+  assert.deepEqual(result.ids,[songId]);
+  assert.equal(writes().length,1);
+  valid=false;
+  assert.equal((await post("sunoCommit",approve)).status,401);
+});

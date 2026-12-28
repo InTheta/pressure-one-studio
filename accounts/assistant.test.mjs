@@ -116,9 +116,11 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
     channel.close();
   },auth.searchParams.get("state"));
   await p.getByText("Disconnect OpenRouter").waitFor();
+  assert.match(await get("writer-summary").textContent(), /Connected/);
   assert.equal(await get("key").inputValue(),"");
   await get("router").click();
   await get("key").fill("fixture-key");
+  assert.match(await get("writer-summary").textContent(), /1-request key/);
   assert.match(await get("agent-state").textContent(), /key entered/);
   await click("ask");
   await get("apply").waitFor();
@@ -147,7 +149,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.click("#library");
   await p.getByText("Connect Suno",{exact:true}).click();
   await p.getByText(/Confirm the Suno access notice/).waitFor();
-  await p.locator("#suno input[type=checkbox]").check();
+  await p.getByRole("checkbox",{name:/Allow this session-only Suno/}).check();
   await p.getByText("Connect Suno",{exact:true}).click();
   await p.getByText("Continue to Suno",{exact:false}).waitFor();
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -168,7 +170,10 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await p.getByRole("button",{name:"Last train", exact:true}).click();
   await p.getByText("Use in Create").click();
   assert.match(await get("context").inputValue(), /Last train · two step · 123 seconds/);
+  assert.equal(await title.inputValue(), "Last train");
+  assert.equal(await p.locator('[data-field="style"] textarea').inputValue(), "two step");
   assert.equal(await get("target").inputValue(), "song");
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(requests.length, 2, "attaching a song never sends it to a model");
   await get("target").selectOption("pattern");
   response = {bpm:138, steps:[2,8,15]};

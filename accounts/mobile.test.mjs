@@ -680,6 +680,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#desk:enabled");
   await page.click("#outward");
   await shot(820, 1180, "ipad-arrange");
+  await page.waitForSelector("#tracks input");
   assert.equal(await page.isVisible("#stage"), true);
   assert.equal(await page.isVisible("#tracks input"), true);
   assert.ok(await fits());

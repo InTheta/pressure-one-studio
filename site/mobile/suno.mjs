@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {mountSunoActions} from "./suno-actions.mjs";
 export function mountSuno(root, api, onUseSong) {
   let epoch = 0, timer, busy = false, queued = false, songsLoaded = false, nextLibraryAt = 0;
   const nav = document.getElementById("library");
@@ -61,8 +62,8 @@ export function mountSuno(root, api, onUseSong) {
     busy = true;
     const active = ++epoch;
     if (!passive) for (const button of root.querySelectorAll("button")) button.disabled = true;
-    const button = (label, next, onClick) => {
-      const control = node("button", label);
+    const button = (label, next, onClick, parent = root) => {
+      const control = node("button", label, parent);
       control.type = "button";
       if (label === "Connect Suno" || label === "Disconnect Suno") {
         control.className = "connect-provider" + (label === "Disconnect Suno" ? " linked" : "");
@@ -130,7 +131,7 @@ export function mountSuno(root, api, onUseSong) {
         indicator("Check connection");
         refresh();
       }, 300000);
-      status.textContent = "Approve read-only access in a new tab within five minutes. This panel updates automatically.";
+      status.textContent = result.creditAccess ? "Review credit access on Suno. Every charge requires approval." : "Approve read-only access in a new tab within five minutes. This panel updates automatically.";
       link(result.url, "Continue to Suno ↗");
       button("Check connection", "sunoStatus");
       button("Cancel", "sunoDisconnect");
@@ -139,21 +140,28 @@ export function mountSuno(root, api, onUseSong) {
       const loading = !result.songs && !songsLoaded && Date.now() >= nextLibraryAt;
       status.textContent = loading
         ? "Suno connected · Loading latest songs…"
-        : "Suno connected · Read-only for this session, up to one hour.";
+        : result.creditAccess ? "Suno connected · Review each charge" : "Suno connected · Read-only for this session, up to one hour.";
       timer = setTimeout(refresh, 60000);
-      button("Show latest songs", "sunoLibrary");
-      button("Disconnect Suno", "sunoDisconnect");
+      const actions = node("div", "");
+      actions.className = "row suno-actions";
+      button("Show latest songs", "sunoLibrary", undefined, actions);
+      button("Disconnect Suno", "sunoDisconnect", undefined, actions);
       if (result.songs) songsLoaded = true;
       if (result.songs?.length) {
         const list = node("ol", "");
         for (const { title, url, style, duration } of result.songs) {
-          const item = node("li", url ? "" : title, list);
-          if (url) link(url, title + " ↗", item);
+          const item = node("li", "", list);
+          item.className = "suno-song";
+          const meta = node("div", "", item);
+          meta.className = "suno-meta";
+          if (url) link(url, title + " ↗", meta);
+          else node("strong", title, meta);
           const details = [duration && Math.round(duration) + " s", style].filter(Boolean);
-          if (details.length) node("p", details.join(" · "), item);
+          if (details.length) node("p", details.join(" · "), meta);
           if (onUseSong) {
             const use = node("button", "Use in Create", item);
             use.type = "button";
+            use.className = "suno-use";
             use.dataset.song = title;
             use.setAttribute("aria-label", "Use in Create — " + title);
             use.onclick = () => onUseSong({ title, style, duration });
@@ -166,6 +174,7 @@ export function mountSuno(root, api, onUseSong) {
           if (active === epoch && root.dataset.state === "Connected" && !songsLoaded && !busy) run("sunoLibrary", true);
         });
       }
+      mountSunoActions(root,api,{songs:result.songs||[],creditAccess:result.creditAccess===true});
     } else {
       songsLoaded = false;
       status.textContent = result.issue === "reconnect"
@@ -173,7 +182,7 @@ export function mountSuno(root, api, onUseSong) {
         : result.revoked === false
         ? "Disconnected locally. Suno could not confirm revocation. Review access in your Suno account."
         : "Browse your latest songs and open them on Suno. No audio import or credit spending.";
-      node("p", "Connecting requests api:v0, library:read, and profile:read (Suno may also include visuals). Pressure One only reads your latest 10 songs and never generates, downloads audio, or spends credits.");
+      node("p", "Connecting requests api:v0, library:read, and profile:read (Suno may also include visuals). Read-only access shows your latest 10 songs, song and stem details. No generation, audio downloads or spending.");
       const label = node("label", "");
       label.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:8px 0 12px;cursor:pointer";
       const consent = document.createElement("input");
@@ -188,6 +197,7 @@ export function mountSuno(root, api, onUseSong) {
         }
         run("sunoStart", false, { apiAccess: true });
       });
+      mountSunoActions(root,api,{start:()=>run("sunoStart",false,{apiAccess:true,creditAccess:true})});
     }
   }
   reset();

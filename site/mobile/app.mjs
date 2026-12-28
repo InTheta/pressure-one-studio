@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { analyzeAudio, warpAudio, adjustTempo } from "./analysis.mjs";
 import { mountSuno } from "./suno.mjs";
 import { trackColor, trackName, decibels, audioIcon, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
@@ -22,8 +23,17 @@ const suno = mountSuno($("suno"), api, song => {
   if (field("context-toggle").getAttribute("aria-expanded") !== "true") field("context-toggle").click();
   context.value = next;
   context.dispatchEvent(new Event("input"));
+  const prefill = (name, selector, value) => {
+    const input = $("create").querySelector('[data-field="' + name + '"] ' + selector);
+    if (input && !input.value.trim() && typeof value === "string" && value.trim()) {
+      input.value = value.trim();
+      input.dispatchEvent(new Event("input"));
+    }
+  };
+  prefill("title", "input", song.title);
+  prefill("style", "textarea", song.style);
   context.focus();
-  say("Review the song details in Context before sending them to your writing model.");
+  say("Suno song details added to Context and empty Draft fields. Review before filling or saving.");
 });
 const say = message => {
   $("message").classList.toggle("compact", message === "Unsaved changes");
@@ -56,6 +66,8 @@ function pause(reset = false) {
 function lock(message = "") {
   generation++;
   clearTimeout(timer);
+  resetAnalysis();
+  loadMaster({},[]);
   spliceReset();
   pause(true);
   if (audio && audio.state !== "closed") audio.close();
@@ -103,7 +115,7 @@ async function api(action, fields = {}) {
   try {
     response = await fetch("/v1/mobile" + (action === "save" ? "/save" : ""), {
       method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
-      signal: AbortSignal.timeout(action === "save" || action === "load" ? 55000 : /^(spliceFinish|sunoLibrary)$/.test(action) ? 18000 : 8000),
+      signal: AbortSignal.timeout(action === "sunoCommit" ? 45000 : action === "save" || action === "load" ? 55000 : /^(spliceFinish|sunoLibrary|sunoCapabilities|sunoInfo|sunoStems|sunoReview|sunoCommit)$/.test(action) ? 18000 : 8000),
       headers: { "Content-Type": "application/json", "X-Pressure-Owner": owner || "" },
       body: JSON.stringify({ action, ...fields }),
     });
@@ -132,7 +144,7 @@ function spliceReset() {
   $("spliceConnect").querySelector("span").textContent = "Connect Splice";
   $("spliceLink").hidden = true;
   $("spliceLink").removeAttribute("href");
-  $("spliceState").textContent = "";
+  $("spliceState").textContent = "Verify Splice MCP tools for this session. No samples downloaded or credits spent.";
 }
 async function spliceAction(action) {
   if (!owner) return;
@@ -508,8 +520,35 @@ function connect(context, from, only, clip) {
 }
 // Compare only the editable controls. A changed stem list invalidates the
 // baseline without retaining a second copy of the private audio.
+function masterSettings() {
+  const settings={};
+  if($("masterWidth").checked)settings.imager={width:Number($("widthAmount").value)};
+  if($("masterMax").checked)settings.maximizer={threshold:Number($("maxThreshold").value),ceiling:Number($("maxCeiling").value)};
+  if($("masterDuck").checked)settings.sidechain={source:Number($("duckKey").value),target:Number($("duckTarget").value),threshold:Number($("duckThreshold").value)};
+  return Object.keys(settings).length ? settings : undefined;
+}
+function loadMaster(m={},list=tracks){
+  $("masterPanel").open=false;
+  $("masterWidth").checked=!!m.imager;
+  $("widthAmount").value=m.imager?.width??1.1;
+  $("masterMax").checked=!!m.maximizer;
+  $("maxThreshold").value=m.maximizer?.threshold??-6;
+  $("maxCeiling").value=m.maximizer?.ceiling??-1;
+  $("masterDuck").checked=!!m.sidechain;
+  $("duckThreshold").value=m.sidechain?.threshold??-24;
+  refreshBus(list,m.sidechain);
+}
+function refreshBus(list,sidechain){
+  for(const [id,value] of [["duckKey",sidechain?.source??1],["duckTarget",sidechain?.target??0]]){
+    $(id).replaceChildren(...list.map((t,i)=>new Option(t.name,i)));
+    if(list[value])$(id).value=value;
+  }
+  $("masterDuck").disabled=list.length<2;
+  $("masterPanel").hidden=!list.length||$("nativeRender").hidden;
+}
+$("masterPanel").onchange=()=>changed();
 function controls() {
-  return JSON.stringify([$("title").value, tracks.map(t => [t.gain, t.mute, t.solo, t.clips])]);
+  return JSON.stringify([$("title").value, masterSettings(), tracks.map(t => [t.gain, t.mute, t.solo, t.clips])]);
 }
 function changed() {
   dirty = savedControls !== controls();
@@ -770,7 +809,9 @@ portraitPhone.onchange = () => { if (!studio.matches) view(center, false); };
 function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
   $("create").dispatchEvent(new Event("mixchange"));
+  resetAnalysis();
   tracks = next;
+  loadMaster(mix.master);
   previousLevels = undefined;
   view("edit", false);
   arrangement.reset();
@@ -781,7 +822,69 @@ function setMix(mix = { name: "Untitled mix" }, next = []) {
   dirty = false;
   draw();
 }
+const scanned = new WeakMap();
+let analysisWork = Promise.resolve();
+function resetAnalysis() {
+  $("audioAnalysis").hidden = true;
+  $("scanSource").replaceChildren();
+  $("scanResult").textContent = $("scanBpm").value = "";
+  $("warpTarget").value = "";
+  $("audioAnalysis").open = false;
+}
+function selectedSource() {return tracks[Number($("scanSource").value)];}
+function refreshAnalysis(){
+  const track = selectedSource(), data = track && scanned.get(track.buffer);
+  $("scanResult").textContent = data ? [data.key || "Key unclear", data.bpm ? data.bpm.toFixed(1)+" BPM" : "Tempo unclear"].join(" · ") : "Analyzing…";
+  $("scanResult").title = data?.warnings.join(" ") || "";
+  $("scanBpm").value = track?.manualBpm || data?.bpm?.toFixed(1) || "";
+  $("warpAdd").disabled = !track || !Number($("scanBpm").value) || !Number($("warpTarget").value);
+}
+function scanTracks(){
+  const before = $("scanSource").value;
+  $("audioAnalysis").hidden = !tracks.length;
+  $("scanSource").replaceChildren(...tracks.map((t,i)=>new Option(t.name,i)));
+  if(tracks[Number(before)]) $("scanSource").value = before || "0";
+  for(const track of tracks){
+    const buffer=track.buffer, epoch=generation;
+    if(scanned.has(buffer)) continue;
+    scanned.set(buffer,null);
+    analysisWork=analysisWork.then(async()=>{
+      if(epoch!==generation || !tracks.includes(track)) {scanned.delete(buffer);return;}
+      let result;
+      try{result=await analyzeAudio(buffer);}
+      catch{result={warnings:["Analysis unavailable. Enter the source tempo manually."]};}
+      scanned.set(buffer,result);
+      if(epoch===generation && selectedSource()===track) refreshAnalysis();
+    });
+  }
+  refreshAnalysis();
+}
+$("scanSource").onchange=refreshAnalysis;
+$("scanBpm").oninput=$("warpTarget").oninput=()=>{
+  const track=selectedSource();
+  if(track)track.manualBpm=$("scanBpm").value;
+  $("warpAdd").disabled=!track || !Number($("scanBpm").value)|| !Number($("warpTarget").value);
+};
+for(const [id,factor] of [["halfTempo",.5],["twiceTempo",2]]) $(id).onclick=()=>{
+  try{$("scanBpm").value=adjustTempo(Number($("scanBpm").value),factor);$("scanBpm").oninput();}
+  catch(e){say(e.message);}
+};
+$("warpAdd").onclick=()=>run(async epoch=>{
+  const track=selectedSource(), from=Number($("scanBpm").value), to=Number($("warpTarget").value);
+  if(!track||!from||!to)throw Error("Enter both tempos.");
+  const length=Math.round(track.buffer.length*from/to);
+  if(tracks.length>=trackLimit || bytesUsed()+44+4*length>budget)throw Error("Warped WAV exceeds the cloud mix limit. Use a shorter clip.");
+  const buffer=await warpAudio(track.buffer,from,to);
+  check(epoch);
+  if(!tracks.includes(track))throw Error("Source changed. Select the track again.");
+  const file=new File([encode(buffer)],track.name.slice(0,55)+" · "+to+" BPM.wav",{type:"audio/wav"});
+  await importAudio([file],epoch);
+  tracks.at(-1).mute=true;
+  changed();draw();say("Added a muted warped copy. Unmute it and mute the original to compare.");
+});
 function draw() {
+  scanTracks();
+  refreshBus(tracks,masterSettings()?.sidechain);
   $("now").textContent = $("title").value || "Untitled mix";
   $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
     rows.length ? "No stems" : "Empty";
@@ -811,7 +914,7 @@ function draw() {
     card.setAttribute("aria-label", track.name);
     card.querySelector("input").setAttribute("aria-label", "Level for " + track.name);
     const [remove, mute, solo] = card.querySelectorAll("button");
-    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); changed(); draw(); });
+    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); $("masterDuck").checked=false; changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
       button.title = key === "mute" ? "Mute" : "Solo";
@@ -915,8 +1018,11 @@ function save(copy) {
     if (target === undefined) throw Error("Eight mixes saved. Delete one to free up space.");
     const title = $("title").value.trim();
     const name = copy ? title.slice(0, 73) + " (copy)" : title;
-    const result = await api("save", { slot: target, revision: copy ? "" : revision, name,
-      tracks: tracks.map(({ buffer, size, seconds, ...track }) => track) });
+    const master = masterSettings();
+    if(master?.sidechain && master.sidechain.source===master.sidechain.target) throw Error("Choose different sidechain tracks.");
+    if(master && [...$("masterPanel").querySelectorAll("input[type=number]")].some(el=>!el.value||!el.validity.valid))throw Error("Check the mastering values.");
+    const result = await api("save", { master, slot: target, revision: copy ? "" : revision, name,
+      tracks: tracks.map(({ buffer, size, seconds, manualBpm, ...track }) => track) });
     check(epoch);
     $("title").value = name;
     revision = result.revision;
@@ -996,7 +1102,7 @@ function mountSampler() {
     '<div id="steps" role="group" aria-label="Sixteenth notes"></div>' +
     '<div class="row"><button id="renderPattern">Add pattern track</button><button id="resetSteps">Reset</button></div>' +
     '<output id="patternStatus" role="status"></output>';
-  $("create").querySelector(".prompt-pane").prepend(sampler);
+  $("create").querySelector(".prompt-pane").append(sampler);
   $("sampleSource").onchange = () => {
     $("clipList").value = $("sampleSource").value;
     $("clipList").dispatchEvent(new Event("change"));

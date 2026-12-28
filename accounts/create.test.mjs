@@ -39,7 +39,7 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
     if (url === "https://example.test/") return route.fulfill({contentType:"text/html", body:
       '<link rel="stylesheet" href="/mobile.css"><link rel="stylesheet" href="/create.css"><input id="title" value="Test mix"><div id="create"></div><script type="module">import {mount} from "/create.mjs";window.clean=mount(document.querySelector("#create"),{run:f=>f(1),check:()=>{},say:()=>{},arrangement:{selection:()=>({clip:{start:3.25,length:2.5}})}})</script>'});
     const path = new URL(url).pathname;
-    if (!["/mobile.css","/create.css","/create.mjs"].includes(path)) return route.abort();
+    if (!["/mobile.css","/create.css","/create.mjs","/agent-handoff.mjs","/video.mjs"].includes(path)) return route.abort();
     return route.fulfill({contentType:path.endsWith("css")?"text/css":"text/javascript",body:await readFile(new URL("../site/mobile"+path,import.meta.url))});
   });
   await p.goto("https://example.test/");
@@ -73,7 +73,9 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
   }
   const download = p.waitForEvent("download");
   await get("save").click();
-  const saved = JSON.parse(await readFile(await (await download).path(),"utf8"));
+  const dl = await download;
+  assert.equal(dl.suggestedFilename(), "pressure-song-test.json");
+  const saved = JSON.parse(await readFile(await dl.path(),"utf8"));
   assert.deepEqual(saved.suno.controls,{weirdness:.33,style_influence:.85});
   assert.equal(saved.suno.submit,undefined);
   await get("undo").click();

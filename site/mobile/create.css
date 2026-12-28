@@ -7,6 +7,8 @@
 }
 #create :is(.prompt-pane,.review-pane)>:first-child{margin-top:0}
 #create h3{font-size:17px;letter-spacing:-.04em;margin:0}
+#create .workflow-steps{margin:0 0 10px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:-.01em}
+#create [data-id=rate-note]{margin:6px 0 0;font-size:12px;color:var(--accent)}
 #create label{display:block;margin:14px 0;color:var(--muted);font-size:13px;font-weight:650}
 #create :is(textarea,select,input:not([type=range],[type=checkbox])){
   display:block;width:100%;max-width:100%;margin:6px 0 0;min-height:46px;box-sizing:border-box;
@@ -49,7 +51,7 @@
   #desk #workspace:not(.docked)>#create{
     & summary{padding:7px 0;font-size:12px;color:var(--accent)}
     & .composer,& .prompt-pane{display:block;padding:0;border:0;background:none}
-    & :is(.sampler,.writer,.review-pane,.examples,#song-notes,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
+    & :is(.sampler,.writer,.agent-handoff,.review-pane,.examples,#song-notes,.workflow-steps,h3,label:not(:has([data-id=brief])),[data-id=agent-state],[data-id=fill],[data-id=part],[data-id=attach],[data-id=ask]),
     & .prompt-pane>p,& section>p,& .prompt-pane>.row>button:not(#agentMore){display:none}
     & label:has([data-id=brief]){display:block;margin:0;font-size:0}
     & [data-id=brief]{min-height:var(--control);height:var(--control);max-height:120px;field-sizing:content;resize:none;margin:0;padding:4px 8px;line-height:1.55}
@@ -64,3 +66,10 @@
     & section .row button{margin-bottom:10px}
   }
 }
+
+#create .agent-handoff,#create .router-video{margin:12px 0;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+#create .agent-handoff summary{font-size:14px}
+#create .router-video :is(video,canvas){display:block;width:100%;max-height:250px;border-radius:6px;margin-block:8px}
+#create .router-video canvas{height:48px;background:#101315;cursor:crosshair}
+#create .router-video a{color:var(--accent);display:block;margin-block:8px}
+#create .router-video [hidden]{display:none!important}

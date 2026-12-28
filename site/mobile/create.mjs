@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { mountHandoff } from "./agent-handoff.mjs";
+import { mountVideo } from "./video.mjs";
 const modes = {
   song: ["Suno song", "title", "lyrics", "style", "negative_style", "weirdness", "style_influence"],
   sound: ["Suno sound", "description", "tempo", "key"],
@@ -65,6 +67,7 @@ export function mount(root, options) {
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
     <div class="composer"><div class="prompt-pane">
+    <p class="workflow-steps">1. Brief &amp; context · 2. Draft or edit · 3. Review &amp; save</p>
     <label>Draft for<select data-id="mode"></select></label>
     <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Describe an edit, sound or song…"></textarea></label>
     <div class="row">
@@ -79,7 +82,7 @@ export function mount(root, options) {
     </div>
     <button data-id="part" hidden>Draft part for selected clip</button>
     <p data-id="agent-state" role="status"></p>
-    <details class="writer"><summary>Writing model · OpenRouter</summary>
+    <details class="writer"><summary data-id="writer-summary">Writing model · OpenRouter</summary>
     <button class="connect-provider" data-id="router"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-openrouter"/></svg><span>Connect OpenRouter</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button>
     <a data-id="router-link" hidden target="_blank" rel="noopener noreferrer">Continue to OpenRouter ↗</a>
     <p data-id="router-note">Choose a spending limit on OpenRouter. Access stays in this tab until disconnect or sign-out. Revoke the key on OpenRouter to invalidate it.</p>
@@ -87,6 +90,7 @@ export function mount(root, options) {
     <label hidden data-id="rates">USD per million input / output tokens · lowest output cost first
       <select data-id="catalog"></select>
     </label>
+    <p hidden data-id="rate-note"></p>
     <label>OpenRouter model ID<input data-id="writer" autocomplete="off" placeholder="provider/model"></label>
     <label>OpenRouter API key<input data-id="key" type="password" autocomplete="off"></label>
     </details>
@@ -96,7 +100,7 @@ export function mount(root, options) {
     <div class="review-pane"><div class="row"><h3>Draft</h3><button data-id="undo" hidden>Undo fill</button></div>
     <div data-id="fields"></div>
     <p>Review before saving. This downloads an editable Pressure One draft. No media is generated.</p>
-    <div class="row"><button data-id="save">Save draft</button><button data-id="clear">Clear</button></div>
+    <div class="row"><button data-id="save">Download draft (.json)</button><button data-id="clear">Clear</button></div>
     </div></div></details>`;
   const el = id => root.querySelector('[data-id="'+id+'"]');
   const mode = el("mode"), host = el("fields");
@@ -215,6 +219,8 @@ export function mount(root, options) {
     el("status").textContent = "Previous draft restored.";
   };
   el("prices").onclick = () => run(async epoch => {
+    const pricesBtn = el("prices");
+    pricesBtn.textContent = "Loading prices…";
     let models;
     try {
       const response = await fetch("https://openrouter.ai/api/v1/models", {
@@ -225,13 +231,21 @@ export function mount(root, options) {
       models = writingModels((await response.json()).data);
       if (!models.length) throw Error();
     } catch { throw Error("Prices unavailable. Enter a model ID manually."); }
+    finally { pricesBtn.textContent = "Compare writing costs"; }
     check(epoch);
     const catalog = el("catalog");
     catalog.replaceChildren(new Option("Select a text model",""));
     const price = n => "$"+Number(n.toPrecision(5));
+    const byId = new Map(models.map(m => [m.id, m]));
     for (const {id,input,output} of models) catalog.add(new Option(id+" · "+price(input)+" / "+price(output),id));
-    catalog.onchange = () => { if (catalog.value) el("writer").value = catalog.value; };
-    el("writer").oninput = () => { catalog.value = ""; };
+    catalog.onchange = () => {
+      if (!catalog.value) return;
+      el("writer").value = catalog.value;
+      const chosen = byId.get(catalog.value);
+      el("rate-note").textContent = chosen ? "Selected rate: " + price(chosen.input) + " / " + price(chosen.output) + " per 1M input / output tokens" : "";
+      el("rate-note").hidden = !chosen;
+    };
+    el("writer").oninput = () => { catalog.value = ""; el("rate-note").hidden = true; el("rate-note").textContent = ""; };
     el("rates").hidden = false;
   });
   let routerKey = "", pending, routerVersion = 0;
@@ -240,9 +254,12 @@ export function mount(root, options) {
   const nonce = () => encode(crypto.getRandomValues(new Uint8Array(32)));
   options.routerKey = () => routerKey;
   const agentState = () => {
-    const ready = el("writer").value.trim() && el("key").value.trim();
+    const model = el("writer").value.trim();
+    const ready = model && el("key").value.trim();
+    const stateLabel = routerKey ? (model ? "Connected" : "Choose model") : ready ? "1-request key" : "Setup needed";
+    el("writer-summary").textContent = "Writing model · OpenRouter · " + stateLabel;
     el("agent-state").textContent = "Local edits ready · OpenRouter " +
-      (routerKey ? (el("writer").value.trim() ? "connected" : "connected · choose a model") :
+      (routerKey ? (model ? "connected" : "connected · choose a model") :
        ready ? "key entered for one request" : "needs a model and key");
     el("key").disabled = !!routerKey;
     el("router").classList.toggle("linked", !!routerKey);
@@ -329,13 +346,125 @@ export function mount(root, options) {
     el("status").textContent = "Draft filled. Review each field.";
   });
   el("save").onclick = () => run(async epoch => {
-    const json = JSON.stringify(draft(active,values()),null,2);
+    const data = values();
+    const json = JSON.stringify(draft(active,data),null,2);
     check(epoch);
+    const slug = (typeof data.title === "string" ? data.title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") : "");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([json],{type:"application/json"}));
-    link.download = "pressure-"+active+".json";
+    link.download = "pressure-"+active+(slug ? "-"+slug.slice(0,32) : "")+".json";
     link.click(); setTimeout(() => URL.revokeObjectURL(link.href),1000);
-    say("Draft prepared. Open the file in Pressure One to continue.");
+    say("Draft downloaded. Open the file in Pressure One to continue.");
   });
-  return () => { controller.abort(); router.close(); routerVersion++; pending = undefined; routerKey = ""; cache.clear(); previous.clear(); root.replaceChildren(); };
+  // Send the session key only to the OpenRouter API. Only a reviewed click submits.
+  const video = document.createElement("section");
+  video.hidden = true;
+  video.className = "router-video";
+  video.innerHTML = `<h3>OpenRouter video</h3>
+    <p>Grok Imagine Video 1.5 Lite · 720p · silent. Only the video prompt is sent. Use the duration and aspect above.</p>
+    <button type="button">Check price</button><button type="button" hidden>Generate</button>
+    <output role="status"></output><a hidden download="pressure-visual.mp4">Download MP4</a>`;
+  host.after(video);
+  const preview = mountVideo(video, options);
+  const [price, generate] = video.querySelectorAll("button");
+  const feedback = video.querySelector("output"), download = video.querySelector("a");
+  let quote, asset, running = false;
+  const model = "x-ai/grok-imagine-video-1.5-lite";
+  function invalidateVideo() {
+    quote = undefined;
+    generate.hidden = true;
+    video.hidden = active !== "video";
+    if (!running) feedback.textContent = "";
+  }
+  mode.addEventListener("change", invalidateVideo);
+  host.addEventListener("input", invalidateVideo);
+  function requestVideo() {
+    const fields = draft("video",values()).suno;
+    return {model, prompt:fields.prompt, duration:fields.duration_s, aspect_ratio:fields.aspect,
+      resolution:"720p",generate_audio:false};
+  }
+  const endpoint = "https://openrouter.ai/api/v1/videos";
+  async function videoFetch(url, init = {}) {
+    const target = new URL(url, endpoint);
+    if (target.origin !== "https://openrouter.ai" || !target.pathname.startsWith("/api/v1/videos/") && target.href !== endpoint)
+      throw Error("Unexpected video URL.");
+    const response = await fetch(target, {...init,credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",
+      cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});
+    if (!response.ok) throw Error("OpenRouter returned "+response.status);
+    return response;
+  }
+  price.onclick = async () => {
+    invalidateVideo();
+    if (!routerKey) {
+      root.querySelector(".writer").open = true;
+      el("router").focus();
+      feedback.textContent = "Connect OpenRouter first.";
+      return;
+    }
+    price.disabled = true;
+    try {
+      const request = requestVideo();
+      const {data} = await (await videoFetch(endpoint+"/models")).json();
+      const row = data.find(m => m.id === model);
+      const cents = Number(row?.pricing_skus?.cents_per_video_output_second_720p);
+      if (!(cents > 0) || !row.supported_durations.includes(request.duration) ||
+          !row.supported_aspect_ratios.includes(request.aspect_ratio) ||
+          !row.supported_resolutions.includes("720p") || !row.generate_audio) throw Error();
+      if (JSON.stringify(request)!==JSON.stringify(requestVideo()) || active!=="video") return;
+      quote = {request, expires:Date.now()+60000,version:routerVersion};
+      generate.textContent = "Generate "+request.duration+"s · $"+(cents*request.duration/100).toFixed(2);
+      generate.hidden = false;
+      feedback.textContent = "Review the prompt. This will spend OpenRouter credits.";
+    } catch { feedback.textContent = "Check your prompt, duration and aspect or refresh pricing."; }
+    finally { price.disabled = false; }
+  };
+  generate.onclick = () => run(async epoch => {
+    if (running || !quote || !routerKey || routerVersion !== quote.version || Date.now()>quote.expires ||
+        active!=="video" || JSON.stringify(quote.request)!==JSON.stringify(requestVideo())) {
+      invalidateVideo(); feedback.textContent = "Check the price again."; return;
+    }
+    const {request,version} = quote;
+    const headers = {Authorization:"Bearer "+routerKey};
+    running = true;
+    invalidateVideo();
+    price.disabled = true;
+    if (asset) URL.revokeObjectURL(asset);
+    download.hidden = true;
+    feedback.textContent = "Submitting video…";
+    try {
+      const job = await (await videoFetch(endpoint,{method:"POST",headers:{...headers,"Content-Type":"application/json"},
+        body:JSON.stringify(request)})).json();
+      if (!job.polling_url) throw Error();
+      for (let i=0; i<120; i++) {
+        check(epoch);
+        if (version!==routerVersion) throw Error();
+        feedback.textContent = "Rendering video…";
+        await new Promise(done=>setTimeout(done,4000));
+        check(epoch);
+        const result = await (await videoFetch(job.polling_url,{headers})).json();
+        if (["failed","expired","cancelled"].includes(result.status)) throw Error();
+        if (result.status !== "completed") continue;
+        const url = result.unsigned_urls?.[0];
+        if (typeof url !== "string") throw Error();
+        const blob = await (await videoFetch(url,{headers})).blob();
+        check(epoch);
+        if (blob.size===0 || !blob.type.startsWith("video/") || version!==routerVersion) throw Error();
+        asset = URL.createObjectURL(blob);
+        preview.open(blob); download.href = asset; download.hidden = false;
+        feedback.textContent = "Video ready.";
+        return;
+      }
+      throw Error();
+    } catch { feedback.textContent = "Check OpenRouter activity before retrying. No automatic resubmission."; }
+    finally { running = false; price.disabled = false; }
+  });
+  controller.signal.addEventListener("abort",()=>{ preview.dispose(); if (asset) URL.revokeObjectURL(asset); });
+
+  const cleanup = mountHandoff(root, { apply: patch => {
+    const before = values();
+    previous.set(active,before);
+    render({...before,...patch});
+    invalidateVideo();
+  }});
+  return () => { cleanup(); controller.abort(); router.close(); routerVersion++; pending = undefined; routerKey = ""; cache.clear(); previous.clear(); root.replaceChildren(); };
 }

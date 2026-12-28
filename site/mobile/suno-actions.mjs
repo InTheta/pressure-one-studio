@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Mounted on a freshly rendered connection panel. Never persist prompts or approval tickets.
+export function mountSunoActions(root, api, { start, songs = [], creditAccess = false }) {
+  function node(parent, kind, text = "") {
+    const el = document.createElement(kind);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  function check(parent, text) {
+    const label = node(parent, "label");
+    label.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:10px 0";
+    const box = node(label, "input");
+    box.type = "checkbox";
+    box.style.cssText = "width:auto;min-height:0;flex:0 0 auto";
+    label.append(text);
+    return box;
+  }
+  function button(parent, text, run) {
+    const control = node(parent, "button", text);
+    control.type = "button";
+    control.onclick = run;
+    return control;
+  }
+  const section = node(root, "section");
+  node(section, "h4", start ? "Optional credit access" : "Song details and tools");
+  const status = node(section, "p");
+  status.setAttribute("role", "status");
+  if (start) {
+    const consent = check(section, "Allow credits:spend in addition to library and profile access for this session. Each generation or split needs separate approval. No download permission.");
+    button(section, "Connect with credit access", () => {
+      if (consent.checked) return start();
+      status.textContent = "Confirm optional credit access first.";
+      consent.focus();
+    });
+    return;
+  }
+  if (!creditAccess) status.textContent = "Read-only. Disconnect and choose credit access to review generation or new splits.";
+  const controls = node(section, "div");
+  const output = node(section, "div");
+  let busy = false;
+  async function run(action, fields, show) {
+    if (busy || section.isConnected === false) return;
+    busy = true;
+    status.textContent = action === "sunoCommit" ? "Sending once to Suno…" : "Checking Suno…";
+    try {
+      const result = await api(action, fields);
+      if (section.isConnected === false) return;
+      if (result.issue === "uncertain") throw Error();
+      if (result.issue) {
+        status.textContent = result.issue === "changed" ? "The quote or session changed. Review again."
+          : "Unavailable for this connection. No submission confirmed.";
+        return;
+      }
+      status.textContent = "";
+      show(result);
+    } catch {
+      status.textContent = action === "sunoCommit"
+        ? "Could not confirm submission. Check your Suno library and credit history before starting another request."
+        : "Could not verify Suno access. Check the connection.";
+    } finally { busy = false; }
+  }
+  function link(parent, url) {
+    if (!url || !/^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(url)) return;
+    const a = node(parent, "a", "Open on Suno ↗");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
+  function groupButton(id, group, label) {
+    button(output, label, () => run("sunoStems", { id, group }, result => {
+      output.replaceChildren();
+      node(output, "p", "Stem group · " + (result.status || "Unknown status"));
+      for (const stem of result.stems) {
+        const p = node(output, "p", [stem.part, stem.take && "Take " + stem.take, stem.status].filter(Boolean).join(" · ") + " ");
+        link(p, stem.url);
+      }
+      groupButton(id, group, "Refresh stem group");
+    }));
+  }
+  function review(draft) {
+    return run("sunoReview", draft, quote => {
+      output.replaceChildren();
+      const generate = quote.cost === null;
+      node(output, "h4", generate ? "Generate two songs" : "Split " + quote.title);
+      node(output, "p", generate ? quote.description : (quote.mode === "two" ? "2 parts" : "12 parts") + " · two takes");
+      node(output, "p", (generate ? "Suno does not quote the generation price. One request will spend an unknown number of song credits."
+        : "Suno quotes " + quote.cost + " song credits for this split.") + " Balance: " + quote.credits + ". Review expires in two minutes.");
+      const rights = check(output, "I own or have permission to use this song and any artist or voice material.");
+      const pay = check(output, generate ? "I accept the unknown price for one generation." : "I approve this split at the quoted price.");
+      const send = button(output, generate ? "Generate once with Suno credits" : "Split once with Suno credits", () => {
+        if (!rights.checked || !pay.checked) {
+          status.textContent = "Confirm your rights and the charge before sending.";
+          (!rights.checked ? rights : pay).focus();
+          return;
+        }
+        if (busy) return;
+        send.disabled = true;
+        output.replaceChildren();
+        return run("sunoCommit", { ticket: quote.ticket, rights: true, approveCredits: true, acceptUnquoted: generate }, result => {
+          if (result.group) {
+            node(output, "p", "Stem split submitted. Check progress here.");
+            groupButton(result.id, result.group, "Check stem group");
+          } else {
+            node(output, "p", "Submitted to Suno. Check progress or refresh your library.");
+            if (result.moderationWarning) node(output, "p", "Suno replaced an artist name with genre tags.");
+            result.ids.forEach((id, i) => infoButton(output, id, "Check song " + (i + 1)));
+          }
+        });
+      });
+      button(output, "Cancel review", () => { output.replaceChildren(); status.textContent = "Canceled. Nothing sent."; });
+    });
+  }
+  let caps;
+  function infoButton(parent, id, label) {
+    button(parent, label, () => run("sunoInfo", { id }, song => {
+      output.replaceChildren();
+      node(output, "h4", song.title);
+      node(output, "p", [song.status, song.model, song.style].filter(Boolean).join(" · "));
+      link(output, song.url);
+      if (caps.stems) song.groups.forEach((group, i) => groupButton(id, group, "Inspect existing stem group " + (i + 1)));
+      if (!song.groups.length) node(output, "p", "Suno returned no stem group IDs for this song.");
+      if (song.canSplit) for (const {mode, cost} of caps.modes) {
+        const label = "Review " + (mode === "two" ? 2 : 12) + "-part split · " + cost + " credits";
+        if (caps.credits >= cost) button(output, label, () => review({ id, mode }));
+        else node(output, "p", "Insufficient credits for " + mode + "-part split.");
+      }
+      infoButton(output, id, "Refresh song details");
+    }));
+  }
+  button(controls, "Check available Suno tools", () => run("sunoCapabilities", {}, result => {
+    caps = result;
+    controls.replaceChildren();
+    if (caps.info) for (const song of songs) {
+      if (song.id) infoButton(controls, song.id, "Inspect " + song.title);
+    }
+    if (!controls.children.length) node(controls, "p", "Song inspection unavailable. Try refreshing the library.");
+    if (!creditAccess) return;
+    node(controls, "p", caps.credits === null ? "Credit balance unavailable." : "Song credits available: " + caps.credits);
+    if (caps.generate) {
+      const prompt = node(node(controls, "label", "Describe a new original song"), "textarea");
+      prompt.maxLength = 400;
+      button(controls, "Review generation", () => {
+        if (!prompt.value?.trim()) { prompt.focus(); return; }
+        return review({ description: prompt.value.trim() });
+      });
+    } else node(controls, "p", "Generation unavailable for this account.");
+    if (!caps.modes.length) node(controls, "p", "No verified stem prices or split access.");
+  }));
+}

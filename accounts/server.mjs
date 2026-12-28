@@ -105,6 +105,10 @@ const assets = new Map([
   ["/manrope.woff2", ["../manrope.woff2", "font/woff2"]],
   ["/Manrope-LICENSE.txt", ["../Manrope-LICENSE.txt", "text/plain; charset=utf-8"]],
   ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/agent-handoff.mjs", ["agent-handoff.mjs","text/javascript"]],
+  ["/suno-actions.mjs", ["suno-actions.mjs","text/javascript"]],
+  ["/analysis.mjs", ["analysis.mjs","text/javascript"]],
+  ["/video.mjs", ["video.mjs","text/javascript"]],
   ["/create.mjs", ["create.mjs", "text/javascript"]],
   ["/create.css", ["create.css", "text/css"]],
   ["/arrange.mjs", ["arrange.mjs", "text/javascript"]],
@@ -125,8 +129,10 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
-    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
+    res.setHeader("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
       (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    if (suno && req.method === "GET" && route === "/suno-actions-client.json")
+      return res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify(clientMetadata(origin,true)));
     if (suno && req.method === "GET" && route === "/suno-client.json")
       return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(clientMetadata(origin)));
     if (suno && req.method === "GET" && route.startsWith("/api/auth/callback/suno?")) {

@@ -54,7 +54,7 @@ test("desktop handoff is opt-in, previewed, revocable, undoable and network-free
         }});
         Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>window.copied=s}});
         </script>`});
-      if (url.origin==="https://studio.test" && ["/create.mjs","/agent-handoff.mjs"].includes(url.pathname))
+      if (url.origin==="https://studio.test" && ["/create.mjs","/agent-handoff.mjs","/video.mjs"].includes(url.pathname))
         return route.fulfill({contentType:"text/javascript",body:await readFile(new URL("../site/mobile"+url.pathname,import.meta.url))});
       requests.push(url.pathname);
       await route.abort();

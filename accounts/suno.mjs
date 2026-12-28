@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pinned from https://api.suno.com/.well-known/oauth-protected-resource/mcp
 // and the issuer's RFC 8414 authorization server metadata.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const issuer = "https://studio-api-prod.suno.com/api/v2/external/oauth";
 const resource = "https://api.suno.com/mcp";
 const apiScope = "api:v0 library:read profile:read";
+const creditScope = "api:v0 credits:spend library:read profile:read";
 const allowedGrants = new Set([
   "api:v0 library:read profile:read",
   "api:v0 library:read profile:read visuals",
@@ -13,11 +14,11 @@ const allowedGrants = new Set([
 const hash = value => createHash("sha256").update(value).digest("base64url");
 const nonce = () => randomBytes(32).toString("base64url");
 
-export function clientMetadata(origin) {
-  return { client_id: origin + "/suno-client.json", client_name: "Pressure One",
+export function clientMetadata(origin, creditAccess = false) {
+  return { client_id: origin + (creditAccess ? "/suno-actions-client.json" : "/suno-client.json"), client_name: "Pressure One",
     client_uri: origin + "/", redirect_uris: [origin + "/api/auth/callback/suno"],
     grant_types: ["authorization_code"], response_types: ["code"],
-    token_endpoint_auth_method: "none", scope: apiScope };
+    token_endpoint_auth_method: "none", scope: creditAccess ? creditScope : apiScope };
 }
 
 export async function boundedJson(response, limit, eventId) {
@@ -51,8 +52,8 @@ export async function boundedJson(response, limit, eventId) {
   } finally { await reader.cancel(); }
 }
 
-async function library(request, token) {
-  const signal = AbortSignal.timeout(5500);
+async function connect(request, token, timeout = 5500) {
+  const signal = AbortSignal.timeout(timeout);
   const headers = { authorization: "Bearer " + token, accept: "application/json, text/event-stream",
     "content-type": "application/json" };
   async function rpc(id, method, params) {
@@ -80,10 +81,31 @@ async function library(request, token) {
   if (!["2025-06-18", "2025-03-26"].includes(init.protocolVersion)) throw Error();
   headers["mcp-protocol-version"] = init.protocolVersion;
   await rpc(undefined, "notifications/initialized");
-  const result = await rpc(2, "tools/call", { name: "library-list", arguments: { limit: 10 } });
-  const page = result.structuredContent ?? JSON.parse(result.content.find(x => x.type === "text").text);
+  let sequence = 1;
+  return {
+    async call(name, args) {
+      const result = await rpc(++sequence, "tools/call", { name, arguments: args });
+      return result.structuredContent ?? JSON.parse(result.content.find(x => x.type === "text").text);
+    },
+    async discover() {
+      const tools = new Map();
+      let cursor;
+      for (let page = 0; page < 6; page++) {
+        const result = await rpc(++sequence, "tools/list", cursor ? { cursor } : {});
+        for (const tool of result.tools) tools.set(tool.name, tool.inputSchema);
+        cursor = result.nextCursor;
+        if (!cursor) return tools;
+      }
+      throw Error();
+    },
+  };
+}
+
+async function library(request, token) {
+  const page = await (await connect(request, token)).call("library-list", { limit: 10 });
   if (!Array.isArray(page.items)) throw Error();
   return page.items.slice(0, 10).map(row => ({
+    ...(uuid(row.id) ? { id: row.id, groups: groupIds(row) } : {}),
     title: typeof row.title === "string" && row.title.trim() ? row.title.slice(0, 160) : "Untitled",
     style: typeof row.metadata?.style === "string" ? row.metadata.style.trim().slice(0, 512) || null : null,
     duration: [row.duration_seconds, row.duration_s, row.duration, row.metadata?.duration_s, row.metadata?.duration]
@@ -96,13 +118,12 @@ async function library(request, token) {
 // Bound to one authenticated session. No database, refresh tokens or cross-device grants.
 export function sunoSessions(origin, request = fetch) {
   const records = new Map();
-  const client = clientMetadata(origin);
   function sweep() {
     for (const [id, value] of records) if (value.until <= Date.now()) records.delete(id);
   }
   const timer = setInterval(sweep, 60000);
   timer.unref();
-  async function revoke(token) {
+  async function revoke(token, client) {
     try {
       const response = await request(issuer + "/revoke_token/", { method: "POST", redirect: "error",
         signal: AbortSignal.timeout(3000), body: new URLSearchParams({ client_id: client.client_id, token }) });
@@ -110,26 +131,30 @@ export function sunoSessions(origin, request = fetch) {
       return response.ok;
     } catch { return false; }
   }
-  return async (session, owner, expires, { action, state, code, apiAccess }) => {
+  return async (session, owner, expires, body, authorized = async () => false) => {
+    const { action, state, code, apiAccess } = body;
     if (!session) return { error: "session" };
     const id = hash(session);
     const entry = records.get(id);
     if (entry && entry.owner !== owner && action !== "logout") return { error: "session" };
     if (entry && entry.until <= Date.now()) records.delete(id);
     const current = records.get(id);
-    if (action === "sunoStatus") return { available: true, connected: !!current?.token };
+    const elevated = action === "sunoStart" ? body.creditAccess === true : !!current?.creditAccess;
+    const client = clientMetadata(origin, elevated);
+    const grant = elevated ? { creditAccess: true } : {};
+    if (action === "sunoStatus") return { available: true, connected: !!current?.token, ...grant };
     if (action === "sunoDisconnect" || action === "logout") {
       records.delete(id);
-      return { connected: false, revoked: !current?.token || await revoke(current.token) };
+      return { connected: false, revoked: !current?.token || await revoke(current.token, client) };
     }
     if (action === "sunoStart" && apiAccess === true && !current?.token && records.size < 4096) {
       const verifier = nonce();
-      const pending = { owner, verifier, scope: apiScope, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
+      const pending = { owner, verifier, scope: client.scope, ...grant, state: nonce(), until: Math.min(expires, Date.now() + 300000) };
       records.set(id, pending);
       const params = new URLSearchParams({ client_id: client.client_id, response_type: "code",
         redirect_uri: client.redirect_uris[0], resource, scope: pending.scope, state: pending.state,
         code_challenge_method: "S256", code_challenge: hash(verifier) });
-      return { url: issuer + "/authorize/?" + params };
+      return { url: issuer + "/authorize/?" + params, ...grant };
     }
     if (action === "sunoFinish" && current?.verifier && state === current.state &&
         typeof code === "string" && code.length && code.length <= 1500) {
@@ -144,12 +169,13 @@ export function sunoSessions(origin, request = fetch) {
           typeof data.scope === "string" ? [...new Set(data.scope.trim().split(/ +/).filter(Boolean))].sort().join(" ") : null;
         if (typeof data.access_token !== "string" || !/^\S{1,16384}$/.test(data.access_token) ||
             data.token_type?.toLowerCase() !== "bearer" ||
-            (granted !== undefined && !allowedGrants.has(granted)) ||
+            (elevated ? ![creditScope, creditScope + " visuals"].includes(granted)
+              : granted !== undefined && !allowedGrants.has(granted)) ||
             !Number.isFinite(data.expires_in) || data.expires_in <= 0 || records.get(id) !== current ||
             current.until <= Date.now()) throw Error();
-        records.set(id, { owner, token: data.access_token,
+        records.set(id, { owner, token: data.access_token, ...grant, songs: new Map(),
           until: Math.min(expires, Date.now() + Math.min(data.expires_in, 3600) * 1000) });
-        return { connected: true };
+        return { connected: true, ...grant };
       } catch {
         if (records.get(id) === current) records.delete(id);
       }
@@ -158,7 +184,10 @@ export function sunoSessions(origin, request = fetch) {
       current.next = Date.now() + 6000;
       try {
         const songs = await library(request, current.token);
-        if (records.get(id) === current && current.until > Date.now()) return { songs };
+        if (records.get(id) === current && current.until > Date.now()) {
+          for (const song of songs) if (song.id) remember(current, song);
+          return { songs, ...grant };
+        }
       } catch (error) {
         if (records.get(id) !== current) return { error: "suno" };
         if (error.status === 401) {
@@ -169,6 +198,166 @@ export function sunoSessions(origin, request = fetch) {
         return { connected: true, issue: "response" };
       }
     }
+    if (current?.token && ["sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
+      const valid = () => records.get(id) === current && current.until > Date.now();
+      try {
+        const result = await operation(request, current, body, async () => await authorized() && valid());
+        if (valid()) return result;
+      } catch { /* never expose provider errors */ }
+    }
     return { error: "suno" };
   };
+}
+
+const uuid = id => typeof id === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
+const clean = value => typeof value === "string" ? value.trim().slice(0, 160) : "";
+function groupIds(row) {
+  const values = [row.stem_group_id];
+  for (const key of ["stem_group_ids", "stem_groups"]) {
+    if (Array.isArray(row[key])) for (const group of row[key].slice(0, 12))
+      values.push(group?.group_id ?? group?.id ?? group);
+  }
+  return [...new Set(values.filter(uuid))].slice(0, 12);
+}
+function remember(current, song) {
+  const prior = current.songs.get(song.id);
+  const groups = [...new Set([...(song.groups || []), ...(prior?.groups || [])])].slice(0, 12);
+  current.songs.set(song.id, { title: song.title || prior?.title || "Untitled", groups });
+  if (current.songs.size > 64) current.songs.delete(current.songs.keys().next().value);
+  song.groups = groups;
+}
+
+// Require the advertised argument names and reject tools needing additional inputs.
+// No provider URL, tool name, credit amount or idempotency key comes from the browser.
+function supports(tools, name, keys) {
+  const schema = tools.get(name);
+  return schema?.type === "object" && keys.every(key => Object.hasOwn(schema.properties ?? {}, key)) &&
+    (schema.required ?? []).every(key => keys.includes(key));
+}
+async function capabilities(client, tools, creditAccess) {
+  const info = supports(tools, "audio-retrieve", ["id"]);
+  const stems = supports(tools, "audio-stems-retrieve", ["id", "group_id"]);
+  const result = { info, stems, modes: [], generate: false, credits: null };
+  if (!creditAccess || !supports(tools, "account-usage", [])) return result;
+  const usage = await client.call("account-usage", {});
+  const balance = usage.suno_account?.credits_remaining;
+  if (!Number.isSafeInteger(balance) || balance < 0 || !Array.isArray(usage.features)) return result;
+  result.credits = balance;
+  result.generate = balance > 0 && usage.features.includes("generate.simple") &&
+    supports(tools, "audio-create", ["description", "idempotency_key"]);
+  if (!info || !stems || !usage.features.includes("generate.stems") ||
+      !supports(tools, "audio-stems-create", ["id", "mode", "idempotency_key"]) ||
+      !supports(tools, "audio-costs", [])) return result;
+  const options = tools.get("audio-stems-create").properties.mode.enum;
+  // A price outage disables splits, not read-only tools or explicit unquoted generation.
+  const costs = await client.call("audio-costs", {}).catch(() => ({}));
+  for (const mode of ["two", "twelve"]) {
+    const rate = costs[mode + "_stem_split"];
+    if (Array.isArray(options) && options.includes(mode) && Number.isSafeInteger(rate?.default_cost) &&
+        rate.default_cost > 0 && Array.isArray(rate.model_specific_costs) && !rate.model_specific_costs.length)
+      result.modes.push({ mode, cost: rate.default_cost });
+  }
+  return result;
+}
+
+async function details(client, current, id) {
+  const song = current.songs.get(id);
+  if (!song) throw Error();
+  const row = await client.call("audio-retrieve", { id });
+  if (row.id !== id) throw Error();
+  const result = { id, title: clean(row.title) || song.title, status: clean(row.status),
+    model: clean(row.metadata?.model), style: clean(row.metadata?.style), groups: groupIds(row) };
+  const seconds = [row.duration_seconds,row.duration_s,row.duration,row.metadata?.duration_s,row.metadata?.duration]
+    .find(s => Number.isFinite(s) && s > 0 && s <= 86400);
+  result.canSplit = row.status === "complete" && row.can_use !== false && seconds <= 960 &&
+    !row.stem_type && !row.metadata?.stem_type && !row.stem_group_id;
+  if (typeof row.song_url === "string" && /^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(row.song_url))
+    result.url = row.song_url;
+  remember(current, result);
+  return result;
+}
+
+async function operation(request, current, body, authorized) {
+  const { action, id, group } = body;
+  const write = action === "sunoCommit";
+  if (write && current.last && current.last.ticket === body.ticket) return current.last.receipt;
+  if (current.busy) throw Error();
+  if (action === "sunoStems" && !current.songs.get(id)?.groups.includes(group)) throw Error();
+  current.reads = (current.reads ?? []).filter(t => t > Date.now() - 60000);
+  if (current.reads.length >= 24) throw Error();
+  current.reads.push(Date.now());
+  if ((write || action === "sunoReview") && !current.creditAccess) throw Error();
+  const review = current.review;
+  if (write && (!review || body.ticket !== review.ticket || review.until <= Date.now() ||
+      body.approveCredits !== true || body.rights !== true ||
+      (review.cost === null && body.acceptUnquoted !== true))) throw Error();
+  current.busy = true;
+  let sent = false;
+  try {
+    if (write || action === "sunoReview") delete current.review;
+    const client = await connect(request, current.token, write ? 30000 : 14000);
+    const tools = await client.discover();
+    if (action === "sunoInfo" && supports(tools, "audio-retrieve", ["id"])) return await details(client, current, id);
+    if (action === "sunoStems" && supports(tools, "audio-stems-retrieve", ["id", "group_id"])) {
+      const row = await client.call("audio-stems-retrieve", { id, group_id: group });
+      if (row.group_id && row.group_id !== group) throw Error();
+      const stems = (row.stems ?? []).slice(0,24).filter(s => uuid(s.audio_id)).map(s => ({
+        part: clean(s.stem_type ?? s.part ?? s.type ?? s.name), take: ["1","2"].includes(String(s.take)) ? String(s.take) : "",
+        status: clean(s.status), url: typeof s.song_url === "string" &&
+          /^https:\/\/suno\.com\/song\/[\w-]{1,128}$/.test(s.song_url) ? s.song_url : null,
+      }));
+      return { status: clean(row.status), stems };
+    }
+    if (action === "sunoStems" || action === "sunoInfo") throw Error();
+    const caps = await capabilities(client, tools, current.creditAccess);
+    if (action === "sunoCapabilities") return caps;
+    if (!write && action !== "sunoReview") throw Error();
+    const draft = write ? review.args : body;
+    let name, args, cost, title;
+    if (draft.mode === undefined && typeof draft.description === "string" && caps.generate) {
+      const description = draft.description.trim();
+      if (!description || description.length > 400 || Buffer.byteLength(description) > 1400) throw Error();
+      name = "audio-create";
+      args = { description };
+      // audio-costs does not quote simple generation. Never substitute a sound or stem price.
+      cost = null;
+    } else {
+      const offer = caps.modes.find(m => m.mode === draft.mode);
+      if (!offer || offer.cost > caps.credits) return { issue: "unavailable" };
+      const song = await details(client, current, draft.id);
+      if (!song.canSplit) return { issue: "unavailable" };
+      title = song.title;
+      name = "audio-stems-create";
+      args = { id: draft.id, mode: draft.mode };
+      cost = offer.cost;
+    }
+    if (!write) {
+      const ticket = nonce();
+      current.review = { ticket, args, title, cost, key: randomUUID(), until: Date.now() + 120000 };
+      return { ticket, ...args, title, cost, credits: caps.credits };
+    }
+    if (review.cost !== cost || review.title !== title || !await authorized() || review.until <= Date.now())
+      return { issue: "changed" };
+    // Consume before submission. A lost response can only recover this receipt, never issue another paid call.
+    current.last = { ticket: review.ticket, receipt: { issue: "uncertain" } };
+    sent = true;
+    const row = await client.call(name, { ...args, idempotency_key: review.key });
+    if (name === "audio-stems-create") {
+      const group = row.group_id ?? row.id;
+      if (!uuid(group)) throw Error();
+      remember(current, { id: args.id, title, groups: [group] });
+      current.last.receipt = { id: args.id, group };
+    } else {
+      const source = [row.audio_ids, row.clip_ids, row.clips, row.songs, row.items].find(Array.isArray) ?? [row.id];
+      const ids = [...new Set(source.map(item => item?.id ?? item).filter(uuid))].slice(0,2);
+      if (!ids.length) throw Error();
+      for (const id of ids) remember(current, { id });
+      current.last.receipt = { ids, moderationWarning: !!row.moderation_warning };
+    }
+    return current.last.receipt;
+  } catch {
+    return { issue: sent ? "uncertain" : "unavailable" };
+  } finally {
+    current.busy = false;
+  }
 }

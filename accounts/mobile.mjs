@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { validateMaster } from "./render.mjs";
 import { Binary } from "mongodb";
 import { randomUUID } from "node:crypto";
 import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
@@ -7,10 +8,10 @@ const cookie = "__Host-pressure-mobile";
 const validName = s => typeof s === "string" && s.trim() && s.length <= 80;
 const validSlot = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
 
-export function validate({ name, tracks }, forStorage = false) {
+export function validate({ name, tracks, master }, forStorage = false) {
   if (!validName(name) || !Array.isArray(tracks) || !tracks.length || tracks.length > trackLimit) throw Error();
   let remaining = budget, seconds = 0;
-  return { name, tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
+  return { name, ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, clips }) => {
     // Only Mongo returns Binary. An HTTP JSON object cannot supply a BSON instance.
     if (audio instanceof Binary) audio = audio.toString("base64");
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
@@ -115,9 +116,10 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     }
     return reply(result.error ? 400 : 200, result);
   }
-  if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect"].includes(action)) {
+  if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect",
+    "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
     if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
-    const result = await suno(token, owner, expires, body);
+    const result = await suno(token, owner, expires, body, authorized);
     if (!await authorized()) return reply(401);
     return reply(result.error ? 400 : 200, result);
   }
@@ -152,7 +154,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     const row = await projects.findOne(snapshot);
     if (!row) return reply(409);
     let wav;
-    try { wav = await render.run(validate(row).tracks); } catch { return reply(503); }
+    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master); } catch { return reply(503); }
     if (!wav) return reply(429);
     if (!await authorized() || !await render.allowed(owner)) return reply(401);
     if (!await projects.findOne(snapshot, { projection: { _id: 1 } })) return reply(409);
