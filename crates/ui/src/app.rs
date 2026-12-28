@@ -4709,7 +4709,7 @@ impl App {
             });
         }
         self.frame_trace.mark("menu bar");
-        self.account.draw(ui.ctx());
+        self.draw_account(ui.ctx());
         if let Some(rect) = region(Region::Tabs) {
             let bar = crate::kit::element::PROJECT_TABS.enter();
             in_region(ui, rect, |ui| self.tab_row(ui, &bar, &mut actions));

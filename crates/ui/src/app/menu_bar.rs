@@ -43,7 +43,7 @@ impl App {
                 Item::new(format!("menu.recent.{index}"), name).hint(path.display().to_string()).into()
             })
             .collect();
-        let file = vec![
+        let mut file = vec![
             item("file.new", "New or open…").into(),
             item("file.open", "Open…").into(),
             Entry::Submenu { label: "Open recent".into(), enabled: !recent.is_empty(), entries: recent },
@@ -133,6 +133,12 @@ impl App {
         }
         if option_env!("PRESSURE_ACCOUNTS") == Some("1") {
             options.push(Item::new("menu.account", "Pressure One account…").into());
+            file.insert(
+                7,
+                Item::new("menu.cloud", "Cloud projects…")
+                    .hint("Sign in to save a cloud copy or download a project to a new folder")
+                    .into(),
+            );
         }
         vec![
             Menu { title: "File", entries: file },
@@ -165,7 +171,7 @@ impl App {
                     self.status = Status::Done(format!("Disconnected {client}"));
                 }
             }
-            "menu.account" => self.account.show(),
+            "menu.account" | "menu.cloud" => self.account.show(),
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             "edit.undo" => actions.push(Action::new("edit.undo", json!({}))),
