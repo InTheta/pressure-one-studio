@@ -25,6 +25,10 @@ channels are protected. One deliberate apply runs one undoable mixer command. Ex
 requires explicit consent and sends the typed request, protection flags, role labels, levels and numeric track identifiers.
 No browser, network or model is required to edit or review locally.
 
+## Floating agent prompt
+
+In Arrangement, select **Agent prompt** or press **Ctrl+F10**. The card shares the draft, focus, model, effort and task permission with the side panel. Escape dismisses a focused menu before the card. The prompt uses the side panel in Launcher and when the timeline is too small. You can still use an external MCP client with the prompt closed.
+
 ## Handoff to T3 Code
 
 With agent access enabled, choose **T3 Code** in the prompt's provider picker or the Agents mode bar. The picker copies your unsent text to the review box. The MCP tab remains available for server configuration. Enter the ID of an idle local T3 Code thread and a text prompt. Use **Check T3 thread** to read the provider and model without sending anything. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
@@ -32,6 +36,8 @@ With agent access enabled, choose **T3 Code** in the prompt's provider picker or
 The worker uses the installed T3 command and passes the text on standard input. No project data, media or credentials are attached automatically. A successful handoff means the command accepted the message. Read the response in T3 Code and check the thread before repeating an uncertain send. The thread retains its own tools, permissions, model and billing. Editor focus does not restrict those tools. Avoid threads waiting for user input because a message can answer a pending question.
 
 ## Suno MCP
+
+For song creation, check the Suno account and open **Model** in the song editor. Choose an explicit version such as **v6.1** when the account offers it. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
 session. Opening the view sends nothing. A button requests account usage or recent song titles.

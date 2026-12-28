@@ -182,6 +182,19 @@ fn styles_and_lyrics_take_chips_and_project_facts_only_when_clicked() {
 }
 
 #[test]
+fn suno_song_version_reaches_the_generation_request() {
+    let mut h = panel(Value::Null);
+    h.state_mut().edit_draft(&json!({"provider":"suno","suno":{"description":"Rain"}}), false).unwrap();
+    h.state_mut().jobs.account = account();
+    h.state_mut().jobs.account["allowed_models"] = json!(["v6-mini", "v6", "v6-wild", "v6.1", "v6.1-wild"]);
+    h.run();
+    from_menu(&mut h, "Model Suno default", "v6.1");
+    assert_eq!(h.state().editor_request()["suno"]["model"], "v6.1");
+    from_menu(&mut h, "Model v6.1", "Suno default");
+    assert!(h.state().editor_request()["suno"].get("model").is_none());
+}
+
+#[test]
 fn models_come_from_the_account_and_one_replaces_the_other() {
     let mut h = panel(Value::Null);
     h.state_mut().edit_draft(&json!({"provider":"suno","suno":{"description":"Rain"}}), false).unwrap();
