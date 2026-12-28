@@ -1,0 +1,179 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+
+#[test]
+fn local_search_text_and_selection_never_become_a_provider_query() {
+    let mut b = BrowserState::default();
+    let sample = heading("local".into(), "Private");
+    b.search = "private folder".into();
+    b.selected = vec![sample.clone()];
+    b.scroll = 42.;
+    b.place = Some(Place::Studio("suno"));
+    b.switch_source();
+    assert!(b.search.is_empty() && b.selected.is_empty());
+    b.search = "provider query".into();
+    b.place = None;
+    b.switch_source();
+    assert_eq!(b.search, "private folder");
+    assert_eq!(b.selected, vec![sample]);
+    assert_eq!(b.scroll, 42.);
+    b.place = Some(Place::Studio("suno"));
+    b.switch_source();
+    assert_eq!(b.search, "provider query");
+}
+
+#[test]
+fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_files() {
+    let mut remote = Remote::default();
+    remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"Same","group_ids":["group"]}],"next_cursor":"next"}));
+    let page = remote.request(true);
+    assert_eq!(page["cursor"], "next");
+    remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"a","title":"Same"},{"id":"b","title":"Same","path":"relative.wav"}]}));
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert_eq!(view.songs.len(), 2);
+    assert_eq!(view.groups["studio:suno:a"], "group");
+    assert!(!view.more);
+    assert!(view.entries.iter().all(|r| r.item.path().is_none()));
+}
+
+#[test]
+fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
+    let mut remote = Remote::default();
+    let page = |start: usize| {
+        let end = (start + 50).min(814);
+        let songs: Vec<_> = (start..end).map(|n| json!({"id":format!("song-{n}"),"title":"Same"})).collect();
+        (songs, if end < 814 { json!(end.to_string()) } else { json!("") })
+    };
+    let mut request = remote.request(false);
+    let mut pages = 0;
+    loop {
+        let start = request["cursor"].as_str().map_or(0, |c| c.parse().unwrap());
+        let (songs, next) = page(start);
+        remote.receive(&json!({"ok":true,"request":request,"songs":songs,"next_cursor":next}));
+        pages += 1;
+        if pages == 1 {
+            assert_eq!(remote.message, "50 songs loaded · more available");
+        }
+        if remote.cursor.is_null() {
+            break;
+        }
+        request = remote.request(true);
+    }
+    assert_eq!((pages, remote.songs.len()), (17, 814));
+    assert_eq!(remote.message, "814 songs · all loaded");
+
+    // A provider that goes back to an earlier page does not keep the list open for ever.
+    let mut remote = Remote::default();
+    for (n, next) in ["a", "b", "a"].into_iter().enumerate() {
+        let request = remote.request(n > 0);
+        remote.receive(&json!({"ok":true,"request":request,"songs":[{"id":n.to_string()}],"next_cursor":next}));
+    }
+    assert!(remote.cursor.is_null());
+    assert_eq!(remote.songs.len(), 3);
+}
+
+#[test]
+fn a_failed_page_keeps_the_list_and_its_place_and_an_empty_one_keeps_looking() {
+    let mut remote = Remote { location: "liked".into(), query: "rare".into(), ..Default::default() };
+    remote.receive(&json!({"ok":true,"request":remote.request(false),"songs":[],"next_cursor":"a"}));
+    assert_eq!(remote.message, "No matches so far. Load more to keep looking.");
+    let page = remote.request(true);
+    remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"one"}],"next_cursor":"b"}));
+    let page = remote.request(true);
+    remote.receive(&json!({"ok":false,"request":page,"message":"Sign in to Suno and try again."}));
+    assert_eq!((remote.songs.len(), &remote.cursor), (1, &json!("b")));
+    assert_eq!(remote.request(true), page, "the same page can be asked for again");
+    // A song listed twice takes the file the later page found.
+    let local = std::env::temp_dir().join("one.wav");
+    remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"one","path":local}]}));
+    assert_eq!(remote.songs.len(), 1);
+    assert_eq!(remote.songs[0]["path"], json!(local));
+    assert_eq!(remote.message, "1 song · all loaded");
+}
+
+#[test]
+fn only_sunos_own_answer_says_a_song_needs_a_credit() {
+    for (code, status, access) in [
+        ("audio_locked", "Needs credit", SongAccess::NeedsCredit),
+        ("unavailable", "Unavailable", SongAccess::Unavailable),
+        ("access_denied", "No access", SongAccess::Ask),
+        ("tool_missing", "No access", SongAccess::Ask),
+        ("quota_exhausted", "Limit reached", SongAccess::Ask),
+        ("sign_in_required", "Sign in", SongAccess::Ask),
+        ("provider_missing", "Not connected", SongAccess::Ask),
+        ("check_download", "Check download", SongAccess::Ask),
+        ("suno_failed", "Remote", SongAccess::Ask),
+    ] {
+        let mut remote = Remote::default();
+        remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"One"}]}));
+        remote.refused.insert("a".into(), (code.into(), "Why".into()));
+        let mut view = StudioRows::default();
+        remote.render(&mut view);
+        assert_eq!(view.entries[0].context.as_deref(), Some(status));
+        let note = &view.notes["studio:suno:a"];
+        assert_eq!((note.access, note.why.as_str()), (access, "Why"));
+        let actions: Vec<_> = view.listen_actions("studio:suno:a").iter().map(|a| a.0).collect();
+        assert_eq!(actions.contains(&"unlock"), code == "audio_locked", "{code}");
+        assert_eq!(actions.contains(&"add"), access == SongAccess::Ask, "{code}");
+        assert!(actions.contains(&"local_copy"), "{code}: a file the person has always works");
+    }
+}
+
+#[test]
+fn remote_labels_disambiguate_suffix_collisions_across_pages() {
+    let mut remote = Remote::default();
+    remote.receive(
+        &json!({"ok":true,"songs":[{"id":"a","title":"Twin","display_name":"Twin · #12345678"}],"next_cursor":"next"}),
+    );
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert_eq!(view.entries[0].item.name, "Twin · #12345678");
+    let page = remote.request(true);
+    remote.receive(
+        &json!({"ok":true,"request":page,"songs":[{"id":"b","title":"Twin","display_name":"Twin · #12345678"}]}),
+    );
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert_eq!(view.entries[0].item.name, "Twin · a");
+    assert_eq!(view.entries[1].item.name, "Twin · b");
+    assert_eq!(view.songs["studio:suno:b"], "b");
+}
+
+#[test]
+fn only_one_take_can_be_dragged_as_a_stem_group() {
+    let mut b = BrowserState::default();
+    b.place = Some(Place::Studio("takes"));
+    b.switch_source();
+    let stem = |key: &str| BrowserItem { key: key.into(), name: "Same".into(), kind: ItemKind::Sample, plugin: false };
+    let (a, bass, c, mix) = (stem("a"), stem("bass"), stem("c"), stem("mix"));
+    b.studio.stems =
+        HashMap::from([("a".into(), "one".into()), ("bass".into(), "one".into()), ("c".into(), "two".into())]);
+    assert!(b.studio_group(&[a.clone(), bass.clone()]));
+    assert!(!b.studio_group(&[a.clone(), c.clone()]));
+    b.select(vec![a.clone(), bass, c.clone()]);
+    assert_eq!(b.selected, vec![c]);
+    b.select(vec![a, mix.clone()]);
+    assert_eq!(b.selected, vec![mix]);
+    assert!(!b.studio_group(&b.selected));
+}
+
+#[test]
+fn a_late_reply_belongs_only_to_its_original_search_and_folder() {
+    let mut remote = Remote { location: "album".into(), folder: "a".into(), query: "old".into(), ..Default::default() };
+    let req = remote.request(false);
+    assert!(remote.matches(&req));
+    remote.query = "new".into();
+    assert!(!remote.matches(&req));
+    remote.query = "old".into();
+    remote.folder = "b".into();
+    assert!(!remote.matches(&req));
+}
+
+#[test]
+fn split_discovery_uses_both_identifiers_and_stays_read_only() {
+    let r = Remote { audio: "song".into(), group: "group".into(), ..Default::default() };
+    assert_eq!(r.request(false), json!({"action":"stems","audio_id":"song","group_id":"group"}));
+}
