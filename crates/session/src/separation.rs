@@ -20,6 +20,9 @@ use crate::files::{TrackKind, absolute, insert_track};
 use crate::notes::{ClipAt, clip_at, clip_mut};
 use crate::{CommandError, Session, freeze_lock};
 
+#[path = "separation_download.rs"]
+mod download;
+
 const BUILTIN: &str = "band-splitter";
 const BANDS: [&str; 3] = ["Low", "Mid", "High"];
 

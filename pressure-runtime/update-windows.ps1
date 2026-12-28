@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][string]$Package,
     [Parameter(Mandatory)][string]$Staging,
+    [Parameter(ParameterSetName="All")][switch]$InstallStems,
     [Parameter(ParameterSetName="CLI")][switch]$CliOnly,
     [Parameter(ParameterSetName="Runtime")][switch]$RuntimeOnly
 )
@@ -65,3 +66,9 @@ try {
     throw
 }
 [pscustomobject]@{Backup=$backup; Replaced=$changed -join ', '; Package=$root}
+if ($InstallStems) {
+    & (Join-Path $root 'suhina-cli.exe') --install-stems
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning 'Update completed. Optional model installation failed. Retry from Options > Separation models.'
+    }
+}

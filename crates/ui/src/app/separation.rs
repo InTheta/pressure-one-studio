@@ -34,6 +34,7 @@ pub(super) struct Manager {
     path: String,
     message: String,
     confirm: bool,
+    downloading: bool,
     keep: bool,
     mix: Option<Vec<[f64; 4]>>,
     worker: Option<mpsc::Receiver<Outcome>>,
@@ -44,6 +45,7 @@ pub(super) struct Manager {
 enum Choice {
     Close,
     Split,
+    Download,
     Browse,
     Add,
     Remove,
@@ -140,6 +142,7 @@ impl Manager {
             Err(e) => {
                 self.message = e.to_string();
                 self.cancel = None;
+                self.downloading = false;
             }
         }
     }
@@ -156,9 +159,27 @@ impl Manager {
                     added = reply["model"].as_str().map(str::to_owned);
                 }
             }
-            let mut list = local.execute("separation.models", &json!({})).map_err(String::from)?;
-            let models = list["models"].as_array_mut().ok_or("Missing model list")?;
-            Ok(Reply::List(std::mem::take(models), added))
+            Self::listed(&mut local, added)
+        });
+    }
+
+    fn listed(local: &mut Session, added: Option<String>) -> Outcome {
+        let mut list = local.execute("separation.models", &json!({})).map_err(String::from)?;
+        let models = list["models"].as_array_mut().ok_or("Missing model list")?;
+        Ok(Reply::List(std::mem::take(models), added))
+    }
+
+    fn download(&mut self) {
+        self.message = "Installing HTDemucs 4…".into();
+        self.downloading = true;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        let progress = self.progress.clone();
+        progress.store(0, Ordering::Relaxed);
+        self.start(move || {
+            let mut local = Session::new(Default::default());
+            let id = local.install_stem_model(&cancel, |value| progress.store(value, Ordering::Relaxed))?;
+            Self::listed(&mut local, Some(id))
         });
     }
 
@@ -192,12 +213,26 @@ impl Manager {
         if self.worker.is_some() {
             line(ui, &self.message);
             if self.cancel.is_some() {
-                line(ui, &format!("Inference: {}%", self.progress.load(Ordering::Relaxed)));
-                if button(ui, "Cancel separation", false) {
+                let percent = self.progress.load(Ordering::Relaxed);
+                if self.downloading && percent == 100 {
+                    line(ui, "Verifying the model and saving it locally…");
+                    return None;
+                }
+                let (task, cancel) =
+                    if self.downloading { ("Download", "Cancel download") } else { ("Inference", "Cancel separation") };
+                line(ui, &format!("{task}: {percent}%"));
+                if button(ui, cancel, false) {
                     return Some(Choice::Close);
                 }
             }
             return None;
+        }
+        if !self.models.iter().any(|model| model["id"] == "htdemucs-4") {
+            line(ui, "Drums, bass, other and vocals • HTDemucs 4");
+            line(ui, "One download from Hugging Face. Your audio stays on this computer.");
+            if button(ui, "Download & install (166 MB)", true) {
+                return Some(Choice::Download);
+            }
         }
         if self.models.len() > 1 {
             let (prev, next) = pair(ui, "Previous model", "Next model");
@@ -353,6 +388,7 @@ impl App {
             if let Some(result) = outcome {
                 state.worker = None;
                 state.cancel = None;
+                state.downloading = false;
                 if !state.open {
                     return;
                 }
@@ -388,6 +424,7 @@ impl App {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
+            Some(Choice::Download) => state.download(),
             Some(Choice::Browse) => self.ask_pick(super::PickField::SeparationModel),
             Some(Choice::Add) => state.refresh(Some(("separation.addModel", json!({"path":state.path.trim()})))),
             Some(Choice::Remove) => state.refresh(Some(("separation.removeModel", json!({"model":model})))),

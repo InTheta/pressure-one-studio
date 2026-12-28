@@ -404,3 +404,9 @@ fn a_named_project_renders_the_audio_it_uses_from_outside_its_folder() {
         assert!(share_warnings.iter().any(|w| w.contains("not found")), "{share_warnings:?}");
     }
 }
+
+#[test]
+fn separation_download_flag_refuses_extra_arguments_before_accessing_settings() {
+    let install = subcommand("--install-stems").unwrap();
+    assert_eq!(install(&["unexpected".into()]).unwrap_err(), "usage: suhina-cli --install-stems");
+}

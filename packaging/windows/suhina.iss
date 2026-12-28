@@ -111,6 +111,7 @@ Root: HKA; Subkey: "Software\Classes\Applications\suhina.exe\SupportedTypes"; Va
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\suhina.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\suhina.exe"; Flags: uninsdeletekey
 
 [Run]
+Filename: "{app}\suhina-cli.exe"; Parameters: "--install-stems"; Description: "Download and install HTDemucs 4 for instrument stems (166 MB, Hugging Face)"; Flags: postinstall unchecked skipifsilent runasoriginaluser
 Filename: "{app}\suhina.exe"; Description: "{cm:LaunchProgram,Suhina}"; Flags: nowait postinstall skipifsilent
 ; An update Suhina started (crates/update/src/setup.rs): Suhina starts again, as the person who
 ; ran it and not as the administrator the setup runs as.

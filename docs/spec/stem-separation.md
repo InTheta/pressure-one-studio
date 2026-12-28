@@ -3,10 +3,11 @@ description: How stem separation behaves: an audio clip split offline into stems
 read_when: stem separation, separate stems, vocals drums bass other, separation crate, separation model, model manifest, inference backend, tract, ort, ONNX, overlap-add, chunking, window weighting, band splitter, test backend
 type: spec
 status: draft
-last_verified: 2026-12-27
+last_verified: 2026-12-28
 covers:
   - crates/separation/**
   - crates/session/src/separation.rs
+  - crates/session/src/separation_download.rs
   - crates/session/src/commands/separation.rs
 ---
 
@@ -45,11 +46,15 @@ else (`.stem.mp4`, [`stems-format.md`](stems-format.md)), and nothing here is ca
 
 ### HTDemucs four-stem quick start
 
-1. Download [htdemucs_fp16weights.onnx from the pinned StemSplitio export](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx).
-   Keep the original filename. The model is 165,612,636 bytes. Review the publisher's terms first.
-2. In **Options → Separation models…**, choose **Browse…**, select the file and click **Install model**.
-   The app checks the byte count and SHA-256 against the [built-in manifest](../../crates/separation/src/htdemucs-4.json)
-   before copying. A different export needs its own accurate manifest.
+1. Open **Options → Separation models…** or right-click an audio clip and choose **Separate stems…**.
+   Review the model card, then choose **Download & install (166 MB)**. The app selects HTDemucs 4
+   after installation. Only the model download contacts Hugging Face. Audio stays local.
+2. You can also select the optional HTDemucs download at the end of Windows Setup, pass
+   `-InstallStems` to a full portable Windows update, or run `suhina-cli --install-stems`.
+   These options use the system's curl and skip an already verified copy. They are off by default.
+   For offline installation, keep the original [htdemucs_fp16weights.onnx filename](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx)
+   and use **Browse… → Install model**. Both routes check the 165,612,636 bytes and SHA-256 against
+   the [built-in manifest](../../crates/separation/src/htdemucs-4.json). A different export needs its own accurate manifest.
 3. Stop playback and recording, right-click one arrangement audio clip and choose **Separate stems…**.
    Check the selected model and whether the original clip should be muted. Run the split to create
    **Drums**, **Bass**, **Other** and **Vocals** in that order. Undo removes the edit in one step.
@@ -66,7 +71,7 @@ and four times the input peak. This check does not limit normal output or certif
 
 ### Other models
 
-- Suhina ships no weights and downloads none. A user adds a model from a file they have
+- Other models require local files. A user adds a model from a file they have
   (`separation.addModel`); it is kept in `<settings>/models/<id>/`.
 - A model is described by a **manifest** (`ModelManifest`), data and not code: id, name, architecture (which backend
   runs it), its stems (id, name, color), sample rate, channels, window, hop and weighting, each
