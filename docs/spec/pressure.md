@@ -307,6 +307,13 @@ the lower rows. With multiple projects open, use the second row or Ctrl+Tab
 to change projects without changing workspace. Changing projects cancels a
 pending task and clears the previous draft and approval.
 
+Right-click a project tab or press the Menu key on the active tab to open its
+menu. Choose to close that tab, the other tabs, tabs to its left or
+right, or all tabs. Opening the menu keeps the active project. Closing runs
+from right to left and checks each project for unsaved changes. Cancel or a
+failed save stops the remaining closes. Already closed projects stay closed.
+Closing the final tab returns to the start panel.
+
 The record control needs a running output and an armed track. During recording
 the transport shows Recording and keeps Stop available. Disabled controls
 explain their prerequisites on hover. Stem rows shorten long names in the

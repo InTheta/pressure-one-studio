@@ -538,6 +538,7 @@ pub struct App {
     /// A project with unsaved changes waiting for Save, Don't save or Cancel before it is closed,
     /// replaced or the app quits.
     unsaved_prompt: Option<Leaving>,
+    tab_closes: Option<tabs::TabCloses>,
     /// Projects being left while their plug-ins are read for edits ([`LeaveCheck`]), one after
     /// another in the order asked: a second close while a read goes on waits its turn.
     leave_checks: std::collections::VecDeque<LeaveCheck>,
@@ -1007,6 +1008,7 @@ impl App {
             open_prompt: None,
             zip_prompt: None,
             unsaved_prompt: None,
+            tab_closes: None,
             leave_checks: std::collections::VecDeque::new(),
             leave_checks_paused: false,
             checked_close: None,
@@ -4287,6 +4289,7 @@ impl App {
         {
             self.leave_checks.push_front(LeaveCheck { project, then: LeaveThen::Close(action) });
         }
+        self.next_tab_close();
         self.poll_leave_check(ui.ctx());
         // A close whose plug-ins were read goes on now.
         let checked_close = self.checked_close.take();

@@ -4,6 +4,7 @@
 //! Project tabs: switching, keeping each project's edits, new, open and close, and asking before losing changes.
 
 use super::*;
+use egui_kittest::kittest::NodeT;
 
 #[test]
 fn ctrl_n_asks_for_a_new_project_and_ctrl_s_saves_one() {
@@ -108,6 +109,80 @@ fn tab_with_ctrl_held(harness: &mut Harness<'static, App>) {
     }
     harness.step();
     harness.step();
+}
+
+fn tab_menu(h: &mut Harness<'static, App>, tab: &str, command: &str) {
+    h.get_by_label(tab).click_secondary();
+    h.run();
+    h.get_by_label(command).click();
+    // Each project gets its own plug-in check before leaving.
+    h.run_steps(8);
+}
+
+#[test]
+fn tab_menu_closes_by_clicked_project_and_keeps_the_surviving_active_tab() {
+    let mut app = App::new();
+    for _ in 0..4 {
+        app.open_project(Session::new(demo_project()), &[], OpenAs::NewTab);
+    }
+    let mut h = window(app);
+    let ids = h.state().projects().ids();
+    h.key_press(Key::Menu);
+    h.run();
+    assert_eq!(h.state().projects().active(), Some(ids[3]));
+    assert!(h.get_by_label("Close tabs to the right").accesskit_node().is_disabled());
+    h.key_press(Key::Escape);
+    h.run();
+    h.get_by_label("Tab Untitled 1").click();
+    h.run();
+    tab_menu(&mut h, "Tab Untitled 2", "Close tabs to the right");
+    assert_eq!(h.state().projects().ids(), ids[..2]);
+    assert_eq!(h.state().projects().active(), Some(ids[0]));
+    tab_menu(&mut h, "Tab Untitled 2", "Close other tabs");
+    assert_eq!(h.state().projects().ids(), [ids[1]]);
+    assert_eq!(h.state().projects().active(), Some(ids[1]));
+}
+
+#[test]
+fn tab_menu_closes_one_or_all_without_quitting() {
+    let mut h = two_projects();
+    let ids = h.state().projects().ids();
+    tab_menu(&mut h, "Tab Untitled 1", "Close tab");
+    assert_eq!(h.state().projects().ids(), [ids[1]]);
+    let mut h = two_projects();
+    tab_menu(&mut h, "Tab Untitled 2", "Close tabs to the left");
+    assert_eq!(h.state().projects().ids(), [ids[1]]);
+    let mut h = two_projects();
+    tab_menu(&mut h, "Tab Untitled 1", "Close all tabs");
+    assert_eq!(h.state().projects().len(), 0);
+    assert!(!h.state().quitting());
+}
+
+#[test]
+fn cancel_stops_a_tab_batch_including_when_choosing_a_save_name() {
+    let mut h = two_projects();
+    let ids = h.state().projects().ids();
+    h.get_by_label("Turn Bass off").click();
+    h.run();
+    for save in [false, true] {
+        tab_menu(&mut h, "Tab Untitled 1", "Close all tabs");
+        if save {
+            h.get_by_label("Save the changes").click();
+            h.run();
+            h.key_press(Key::Escape);
+        } else {
+            h.get_by_label("Cancel and keep the project open").click();
+        }
+        h.run();
+        h.run();
+        assert_eq!(h.state().projects().ids(), ids);
+        assert!(!h.state().unsaved_prompt_open());
+        assert!(h.state().session().is_some_and(Session::has_unsaved_changes));
+    }
+    tab_menu(&mut h, "Tab Untitled 1", "Close all tabs");
+    h.get_by_label("Don't save the changes").click();
+    h.run();
+    assert_eq!(h.state().projects().len(), 0);
 }
 
 #[test]
