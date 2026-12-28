@@ -8,12 +8,69 @@ pub(super) struct Mixes {
     title: String,
     ready: Option<(String, u64, u64)>,
     rows: Option<Vec<Value>>,
+    originals: Option<u64>,
     downloaded: Option<PathBuf>,
     arranged: Option<arrange::Arranged>,
     open: bool,
 }
 
 impl Mixes {
+    /// Mix and track names can repeat. Scope actions to the saved revision and announce
+    /// the slot so a keyboard or screen reader user can choose the intended copy.
+    fn library(&mut self, ui: &mut egui::Ui) -> Option<(Value, &'static str)> {
+        use crate::kit::controls::button_named;
+
+        let rows = self.rows.as_ref()?;
+        if rows.is_empty() {
+            ui.label("No web mixes yet.");
+            return None;
+        }
+        ui.label("Arrange keeps clips, levels, mutes and solos. Original tracks have no web edits.");
+        let mut request = None;
+        for row in rows {
+            let (Some(name), Some(tracks), Some(slot @ 0..=7), Some(revision)) =
+                (row["name"].as_str(), row["tracks"].as_array(), row["slot"].as_u64(), row["revision"].as_str())
+            else {
+                continue;
+            };
+            ui.push_id(("web-mix", slot, revision), |ui| {
+                let title = format!("Slot {} · {name}", slot + 1);
+                ui.strong(&title);
+                ui.horizontal_wrapped(|ui| {
+                    if button_named(ui, "Bring mix into Arrange", &format!("Bring {title} into Arrange")).clicked() {
+                        self.arranged = None;
+                        request = Some((
+                            json!({"action":"mix_download","arrange":true,"slot":slot,"revision":revision}),
+                            "Downloading the mix into a new project…",
+                        ));
+                    }
+                    let expanded = self.originals == Some(slot);
+                    let action = if expanded { "Hide originals" } else { "Show originals" };
+                    if button_named(ui, &format!("{action} ({})", tracks.len()), &format!("{action} for {title}"))
+                        .clicked()
+                    {
+                        self.originals = (!expanded).then_some(slot);
+                    }
+                });
+                if self.originals == Some(slot) {
+                    for (index, track) in tracks.iter().enumerate() {
+                        let Some(source) = track["name"].as_str() else { continue };
+                        let label = format!("Download {source} from {title}, track {}", index + 1);
+                        ui.label(format!("{}. {source}", index + 1));
+                        if button_named(ui, "Download original", &label).clicked() {
+                            self.downloaded = None;
+                            request = Some((
+                                json!({"action":"mix_download","slot":slot,"revision":revision,"track":index}),
+                                "Downloading original audio…",
+                            ));
+                        }
+                    }
+                }
+            });
+        }
+        request
+    }
+
     pub(super) fn apply(&mut self, reply: &Value, message: &mut &'static str) -> bool {
         *message = match reply["state"].as_str() {
             Some("mix_ready") => {
@@ -25,6 +82,7 @@ impl Mixes {
                 "Review the destination before uploading."
             }
             Some("mix_list") => {
+                self.originals = None;
                 self.rows = reply["mixes"].as_array().cloned();
                 ""
             }
@@ -85,6 +143,12 @@ impl Account {
             }
         }
 
+        if let Some(path) = &mixes.downloaded {
+            ui.label(path.display().to_string());
+            if button(ui, "Copy audio path").clicked() {
+                ui.ctx().copy_text(path.display().to_string());
+            }
+        }
         ui.label("Use File → Export to make an MP3. We suggest 192 kbps. Up to 10 MiB and 360 seconds including encoder padding.");
         let mut request = None;
         if let Some((hash, seconds, bytes)) = &mixes.ready {
@@ -125,41 +189,8 @@ impl Account {
             if button(ui, "Refresh web mixes").clicked() {
                 request = Some((json!({"action":"mix_list"}), "Loading web mixes…"));
             }
-            if let Some(rows) = &mixes.rows {
-                ui.label(if rows.is_empty() {
-                    "No web mixes yet."
-                } else {
-                    "Bring a mix into Arrange as a new project with its clips, levels, mutes and solos, but no effects. Download original gives one track without web edits."
-                });
-                for row in rows {
-                    let (Some(name), Some(tracks)) = (row["name"].as_str(), row["tracks"].as_array()) else { continue };
-                    ui.label(name);
-                    let label = format!("Bring {name} into Arrange");
-                    if crate::kit::controls::button_named(ui, "Bring mix into Arrange", &label).clicked() {
-                        mixes.arranged = None;
-                        request = Some((
-                            json!({"action":"mix_download","arrange":true,"slot":row["slot"],"revision":row["revision"]}),
-                            "Downloading the mix into a new project…",
-                        ));
-                    }
-                    for (index, track) in tracks.iter().enumerate() {
-                        let Some(title) = track["name"].as_str() else { continue };
-                        let label = format!("Download {title} from {name}, track {}", index + 1);
-                        ui.label(title);
-                        if crate::kit::controls::button_named(ui, "Download original", &label).clicked() {
-                            request = Some((
-                                json!({"action":"mix_download","slot":row["slot"],"revision":row["revision"],"track":index}),
-                                "Downloading original audio…",
-                            ));
-                        }
-                    }
-                }
-            }
-            if let Some(path) = &mixes.downloaded {
-                ui.label(path.display().to_string());
-                if button(ui, "Copy audio path").clicked() {
-                    ui.ctx().copy_text(path.display().to_string());
-                }
+            if let Some(download) = mixes.library(ui) {
+                request = Some(download);
             }
         }
         if let Some((mut request, message)) = request {
@@ -213,6 +244,46 @@ mod tests {
     }
 
     #[test]
+    fn repeated_titles_and_track_names_target_the_chosen_revision() {
+        for width in [320., 960.] {
+            let mut mixes = Mixes::default();
+            let reply = json!({"state":"mix_list","mixes":[
+                {"name":"Song","slot":0,"revision":"first","tracks":[{"name":"Hit"}]},
+                {"name":"Song","slot":5,"revision":"second","tracks":[{"name":"Hit"},{"name":"Hit"}]}]});
+            mixes.apply(&reply, &mut "");
+            let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 640.)).build_ui_state(
+                |ui, (mixes, request): &mut (Mixes, Option<Value>)| {
+                    let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+                    if let Some((value, _)) = mixes.library(ui) {
+                        *request = Some(value);
+                    }
+                },
+                (mixes, None),
+            );
+            crate::kit::theme::install(&h.ctx);
+            h.run();
+            h.get_by_label("Show originals for Slot 6 · Song").click();
+            h.run();
+            assert!(h.state().1.is_none());
+            h.get_by_label("Download Hit from Slot 6 · Song, track 2").click();
+            h.run();
+            assert_eq!(
+                h.state_mut().1.take(),
+                Some(json!({"action":"mix_download","slot":5,"revision":"second","track":1}))
+            );
+            h.get_by_label("Bring Slot 1 · Song into Arrange").click();
+            h.run();
+            assert_eq!(
+                h.state_mut().1.take(),
+                Some(json!({"action":"mix_download","slot":0,"revision":"first","arrange":true}))
+            );
+            h.state_mut().0.apply(&reply, &mut "");
+            h.run();
+            assert!(h.query_by_label("Download Hit from Slot 6 · Song, track 2").is_none());
+        }
+    }
+
+    #[test]
     fn a_web_mix_is_brought_in_on_request_and_opened_only_after_its_notes() {
         let path = std::env::temp_dir().join("Web mix - Song.suhina");
         for width in [360., 960.] {
@@ -236,7 +307,7 @@ mod tests {
             );
             crate::kit::theme::install(&h.ctx);
             h.run();
-            h.get_by_label("Bring Song into Arrange");
+            h.get_by_label("Bring Slot 1 · Song into Arrange");
             h.get_by_label("Not included: master effects.");
             assert!(h.state().open_request.is_none() && h.state().account.pending.is_none());
             h.get_by_label("Open mix in new tab").click();
