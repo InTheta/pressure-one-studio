@@ -1202,7 +1202,14 @@ fn midi_effects_have_their_own_heading_and_go_before_the_instrument() {
     assert!(harness.query_by_label(&row("Pitch")).is_some(), "MIDI Effects lists the pitch effect");
     harness.get_by_label(&row("Effects")).click();
     harness.run();
-    assert!(harness.query_by_label(&row("Pitch")).is_some(), "and Effects does not take it over");
+    // The expanded Effects list can push Pitch outside the painted viewport.
+    // Check its parent in the full tree, then collapse Effects for the drag.
+    let rows = harness.state().browser.rows();
+    let pitch = rows.iter().position(|r| r.item.name == "Pitch").unwrap();
+    let parent = rows[..pitch].iter().rev().find(|r| r.depth < rows[pitch].depth).unwrap();
+    assert_eq!(parent.item.name, "MIDI Effects", "Effects must not take over Pitch");
+    harness.get_by_label(&row("Effects")).click();
+    harness.run();
     let bass_devices = |app: &App| {
         app.session().map_or(Vec::new(), |s| {
             let p = s.project();
