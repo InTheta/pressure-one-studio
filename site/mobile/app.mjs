@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { analyzeAudio, warpAudio, adjustTempo } from "./analysis.mjs";
 import { mountSuno } from "./suno.mjs";
+import { importIssues } from "./suno-actions.mjs";
 import { trackColor, trackName, decibels, audioIcon, timeline, waveform, trackEnd, schedule } from "./arrange.mjs";
 import { effects } from "./effects.mjs";
 import { stripFlacTags, budget, trackLimit, inspectAudio, secondsLimit, encode } from "./wav.mjs";
@@ -35,25 +36,27 @@ const suno = mountSuno($("suno"), api, song => {
   prefill("style", "textarea", song.style);
   context.focus();
   say("Suno song details added to Context and empty Draft fields. Review before filling or saving.");
-}, (id,title)=>run(async epoch=>{
-  if (tracks.length >= trackLimit || bytesUsed() >= budget)
-    throw Error("This mix is full. Open a new mix before importing.");
-  say("Checking Suno for an unlocked MP3…");
-  const result = await api("sunoImport",{id});
-  check(epoch);
-  if (!result.audio) throw Error(({
-    locked:"Locked on Suno. Unlock there first. No credit used.",
-    processing:"Suno is preparing the file. Try again shortly.",
-    permission:"Reconnect Suno with download permission.",
-    size:"The file exceeds the 10 MiB mix limit."
-  })[result.issue] || "Suno could not provide the MP3. Try a downloaded file.");
-  if (tracks.some(t=>t.audio===result.audio)) return say("Already in this mix.");
-  const bytes=Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0));
-  const file = new File([bytes],(title||"Suno").slice(0,74)+".mp3",{type:"audio/mpeg"});
-  await importAudio([file],epoch);
-  view(portraitPhone.matches?"edit":"arrange");
-  say("Added to the mix. Save to keep this audio in your cloud project.");
-}));
+}, async (id,title)=>{
+  let issue;
+  await run(async epoch=>{
+    if (tracks.length >= trackLimit || bytesUsed() >= budget)
+      throw Error("This mix is full. Open a new mix before importing.");
+    say("Checking Suno for an MP3 you can download…");
+    const result = await api("sunoImport",{id});
+    check(epoch);
+    if (!result.audio) {
+      issue = Object.hasOwn(importIssues,result.issue) ? result.issue : "unavailable";
+      throw Error(importIssues[issue]);
+    }
+    if (tracks.some(t=>t.audio===result.audio)) return say("Already in this mix.");
+    const bytes=Uint8Array.from(atob(result.audio),c=>c.charCodeAt(0));
+    const file = new File([bytes],(title||"Suno").slice(0,74)+".mp3",{type:"audio/mpeg"});
+    await importAudio([file],epoch);
+    view(portraitPhone.matches?"edit":"arrange");
+    say("Added to the mix. Save to keep this audio in your cloud project.");
+  });
+  return issue;
+});
 const say = message => {
   $("message").classList.toggle("compact", message === "Unsaved changes");
   $("message").textContent = message;
@@ -859,15 +862,31 @@ function browse() {
     if (portraitPhone.matches) say("Playhead moved. Rotate to edit the clip.");
     else $("stage").focus();
   });
-  for (const item of $("suno").querySelectorAll("li")) {
-    const use = item.querySelector("button");
-    if (use) add("Suno", use.dataset.song, () => {
+  const { count: loaded, more, loading } = suno.library();
+  if (!results.hidden && (scope === "Suno" || scope === "All")) {
+    for (const use of $("suno").querySelectorAll(".suno-use[data-song]")) add("Suno", use.dataset.song, () => {
       view("library");
       use.focus();
     });
   }
-  $("matches").textContent = count ? count + (count === 1 ? " result" : " results") :
-    scope === "Suno" ? "Show latest songs in Suno to search loaded titles." : "No matches";
+  const searching = query && (scope === "Suno" || scope === "All");
+  const matches = count ? count + (count === 1 ? " result" : " results") : "No matches";
+  $("matches").textContent = results.hidden ? "" : searching && loaded
+    ? matches + " · " + loaded + (loaded === 1 ? " Suno song searched" : " Suno songs searched")
+    : scope === "Suno" && !loaded ? "No Suno songs loaded." : matches;
+  if (searching && more) {
+    const load = document.createElement("button");
+    load.type = "button";
+    load.textContent = loading ? "Loading more…" : "Search more Suno songs";
+    load.disabled = loading;
+    load.onclick = () => {
+      $("find").focus();
+      const epoch = generation;
+      suno.searchMore(query, () => epoch === generation && $("find").value.trim().toLowerCase() === query &&
+        (scope === "Suno" || scope === "All") && !document.hidden);
+    };
+    results.append(load);
+  }
 }
 new MutationObserver(browse).observe($("suno"), {childList:true, subtree:true, attributes:true, attributeFilter:["hidden"]});
 $("filters").onclick = event => {

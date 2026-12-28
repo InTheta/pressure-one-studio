@@ -185,7 +185,7 @@ The [Suno capability matrix](pressure-runtime/suno-capabilities.md) distinguishe
 
 ## From Suno to an editable arrangement
 
-In the source build, open **Create** and choose **Suno** in the browser to find an existing take. Preview available audio and bring a take into the arrangement. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
+In the source build, open **Create** and choose **Suno** in the browser to find an existing take. Use **Load more** to reach older songs. In [Cloud Studio](https://mobile.pressureone.app/), use **Load more songs** or **Search more Suno songs** while searching. **Use in Create** copies song details into a draft. **Add to Arrange** needs an authorized audio file. If Suno asks for a download credit, you can import a copy you already have instead. You can also start with a folder of local WAVs. Each stem gets its own track, so you can move a bass pickup, mute a drum fill or keep the original vocal.
 
 ![Create with a song draft, style controls and the clip launcher](assets/pressure-one/night-create.png)
 

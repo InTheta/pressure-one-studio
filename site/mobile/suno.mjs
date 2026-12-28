@@ -361,7 +361,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
           view.more = !!next;
           progress.textContent = count() + (next ? added.length ? "" : " That page had no new songs. Load more to continue."
             : " " + (page.limited ? ended : "End of your Suno library."));
-          if (next) return;
+          if (next) return true;
           const focused = document.activeElement === more;
           more.hidden = true;
           if (focused) (added[0]?.item.querySelector("a") ?? added[0]?.item.querySelector("button") ??
@@ -408,5 +408,19 @@ export function mountSuno(root, api, onUseSong, onImport) {
     if (busy) throw Error("Please wait for the Suno library to finish loading.");
     return review.models();
   }
-  return { reset, refresh, library: () => ({...library}), loadMore: () => loadMore?.(), load: () => run("sunoStatus"), reviewDraft, models };
+  async function searchMore(query, active) {
+    const read = loadMore;
+    // Search forward until a matching page, the end, an error or a new search.
+    // Keep a single user request below the service's page-read rate limit.
+    for (let i = 0; i < 20 && read && read === loadMore && library.more && active(); i++) {
+      const previous = library.count;
+      if (!await read()) break;
+      const rows = root.querySelectorAll(".suno-use[data-song]");
+      for (let j = previous; j < rows.length; j++) {
+        if (rows[j].dataset.song.toLowerCase().includes(query)) return;
+      }
+    }
+  }
+  return { reset, refresh, library: () => ({...library}), loadMore: () => loadMore?.(), searchMore,
+    load: () => run("sunoStatus"), reviewDraft, models };
 }

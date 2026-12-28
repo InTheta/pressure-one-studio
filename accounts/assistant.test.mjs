@@ -72,7 +72,11 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
         sunoStart:{url:"https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?state=test"},sunoFinish:{connected},sunoDisconnect:{connected},
         sunoImport:action==="sunoImport"?{audio:audio.toString("base64")}:{},sunoInfo:{title:"Last train",groups:["group"],status:"complete"},
         sunoCapabilities:{info:true,stems:true,modes:[]},sunoStems:{status:"complete",stems:[{id:"stem",part:"vocals",take:1,status:"complete"}]},
-        sunoLibrary:{downloadAccess:true,songs:[{id:"song",title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
+        sunoLibrary:route.request().postDataJSON().page === "middle"
+          ? {downloadAccess:true,next:"older",songs:[{id:"middle-song",title:"Night bus"}]}
+          : route.request().postDataJSON().page === "older"
+          ? {downloadAccess:true,songs:[{id:"older-song",title:"Night express"}]}
+          : {downloadAccess:true,next:"middle",songs:[{id:"song",title:"Last train",style:"two step",duration:123.4}]},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+60000},list:[]};
       return route.fulfill({json:data[route.request().postDataJSON().action] ?? {}});
     }
     if (url.pathname === "/api/auth/callback/suno") return route.fulfill({contentType:"text/html",
@@ -226,9 +230,14 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await checked;
   await p.click("#browser summary");
   await p.click('[data-scope="Suno"]');
+  await p.fill("#find","EXPRESS");
+  await p.getByRole("button",{name:"Search more Suno songs"}).click();
+  await p.locator("#results").getByText("Night express").waitFor({timeout:4000});
+  assert.match(await p.locator("#matches").textContent(), /3 Suno songs searched/);
+  assert.equal(await p.getByRole("button",{name:"Search more Suno songs"}).count(),0);
   await p.fill("#find","TRAIN");
   await p.getByRole("button",{name:"Last train", exact:true}).click();
-  await p.getByText("Use in Create").click();
+  await p.getByRole("button",{name:"Use in Create — Last train"}).click();
   assert.match(await get("context").inputValue(), /Last train · two step · 123 seconds/);
   assert.equal(await title.inputValue(), "Last train");
   assert.equal(await p.locator('[data-field="style"] textarea').inputValue(), "two step");
