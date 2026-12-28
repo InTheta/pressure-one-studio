@@ -729,6 +729,7 @@ function view(active, focus = true) {
   $("editor").hidden = !shown.edit;
   $("arrangement").hidden = !shown.arrange;
   if (!wide) $("connections").hidden = !shown.library;
+  else $("library").setAttribute("aria-pressed",String(scope==="Suno" && $("browser").open));
   // The studio keeps a compact prompt over the timeline when the dock is closed.
   $("create").hidden = $("compose").hidden || !(wide || shown.compose);
   $("workspace").classList.toggle("docked", wide && docked);

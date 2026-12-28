@@ -64,11 +64,14 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const signingOut = cookies.includes("__Host-pressure-logout=1");
   const set = value => res.setHeader("Set-Cookie", sessionCookies(value));
   const session = () => signingOut ? {} : handle({ action: "status", token }, ip, true);
+  // A failed identity refresh must withhold data, without misreporting a revoked login.
+  let authFailure = 401;
   const authorized = async () => {
     const result = await session();
+    authFailure = result.error === "limit" ? 429 : result.error === "offline" ? 503 : 401;
     return result.owner && result.owner === req.headers["x-pressure-owner"] && result.expires > Date.now();
   };
-  if (save && !await authorized()) return reply(401);
+  if (save && !await authorized()) return reply(authFailure);
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -111,8 +114,8 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     if (!splice) return action === "spliceStatus" ? reply(200, { available: false }) : reply(404);
     const result = await splice(token, owner, expires, body);
     if (!await authorized()) {
-      await splice(token, null, 0, { action: "logout" });
-      return reply(401);
+      if (authFailure === 401) await splice(token, null, 0, { action: "logout" });
+      return reply(authFailure);
     }
     return reply(result.error ? 400 : 200, result);
   }
@@ -120,7 +123,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     "sunoImport", "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
     if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
     const result = await suno(token, owner, expires, body, authorized);
-    if (!await authorized()) return reply(401);
+    if (!await authorized()) return reply(authFailure);
     return reply(result.error ? 400 : 200, result);
   }
   if (!save && ["profile", "confirmAddress", "newAddress", "replaceAddress"].includes(action)) {
@@ -158,7 +161,8 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     let wav;
     try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format); } catch { return reply(503); }
     if (!wav) return reply(429);
-    if (!await authorized() || !await render.allowed(owner)) return reply(401);
+    if (!await authorized()) return reply(authFailure);
+    if (!await render.allowed(owner)) return reply(401);
     if (!await projects.findOne(snapshot, { projection: { _id: 1 } })) return reply(409);
     return res.writeHead(200, { "content-type": "audio/"+format, "content-length": wav.length,
       "content-disposition": `attachment; filename="Pressure One.${format}"` }).end(wav);

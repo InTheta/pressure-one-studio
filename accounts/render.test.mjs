@@ -20,7 +20,7 @@ function fixture(value) {
 }
 
 test("render uses only the saved owner revision and rechecks access before delivering", async () => {
-  let allowed=false, active=true, calls=0, version="saved", after=()=>{};
+  let transient, allowed=false, active=true, calls=0, version="saved", after=()=>{};
   const projects = {findOne: async key => key.owner==="alice" && key._id==="alice/0" && key.revision===version ?
     {name:"Mix",tracks:[fixture(.25)]}:null};
   const render={allowed:async()=>allowed,run:async tracks=>{
@@ -32,7 +32,7 @@ test("render uses only the saved owner revision and rechecks access before deliv
     Object.assign(req,{method:"POST",url:"/v1/mobile",headers:{origin,"content-type":"application/json",
       "x-pressure-owner":owner,cookie:"__Host-pressure-mobile=test"}});
     const res={writeHead(code){return {end:()=>code}}};
-    return mobile(req,res,async()=>active?{owner:sessionOwner,expires:Date.now()+10000}:{},projects,origin,"127.0.0.1",false,null,render);
+    return mobile(req,res,async()=>transient?{error:transient}:active?{owner:sessionOwner,expires:Date.now()+10000}:{},projects,origin,"127.0.0.1",false,null,render);
   }
   assert.equal(await request(),404);
   allowed=true;
@@ -41,6 +41,11 @@ test("render uses only the saved owner revision and rechecks access before deliv
   assert.equal(await request("alice","stale"),409);
   assert.equal(calls,0);
   assert.equal(await request(),200);
+  for (const [error,code] of [["limit",429],["offline",503]]) {
+    after=()=>{transient=error};
+    assert.equal(await request(),code);
+    transient=undefined;
+  }
   after=()=>{version="new"};
   assert.equal(await request(),409);
   version="saved";after=()=>{active=false};
