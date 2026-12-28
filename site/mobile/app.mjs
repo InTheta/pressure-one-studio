@@ -51,7 +51,7 @@ function lock(message = "") {
   generation++;
   clearTimeout(timer);
   pause(true);
-  audio?.close();
+  if (audio && audio.state !== "closed") audio.close();
   audio = owner = slot = revision = undefined;
   rows = []; tracks = [];
   previousLevels = savedControls = undefined;
@@ -593,15 +593,35 @@ $("play").onclick = () => {
   startPlayback();
 };
 function startPlayback(only, clip) {
-  audio ??= new AudioContext();
-  const ready = audio.resume();
   run(async epoch => {
-    await ready;
+    check(epoch);
+    if (!audio || audio.state === "closed") {
+      const context = audio = new AudioContext();
+      context.onstatechange = () => {
+        if (context !== audio || !playing || context.state === "running") return;
+        pause();
+        refreshClock();
+        say("Audio interrupted. Tap Play to resume.");
+      };
+    }
+    // Resume within the gesture. Start sources only after session validation.
+    const message = "Audio unavailable. Check your output and tap Play again.";
+    let timeout;
+    try {
+      const ready = Promise.race([
+        audio.resume().catch(() => { throw Error(message); }),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(Error(message)), 5000); }),
+      ]);
+      await Promise.all([verify(), ready]);
+    } finally {
+      clearTimeout(timeout);
+    }
     check(epoch);
     if (document.hidden) return;
+    if (audio.state !== "running") throw Error(message);
     resumePlayback(only, clip);
-  });
-}
+  }, false);
+};
 function resumePlayback(only, clip) {
   if (offset >= duration()) offset = 0;
   const { nodes, when } = connect(audio, offset, only, clip);

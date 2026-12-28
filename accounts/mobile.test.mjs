@@ -136,7 +136,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await a({ action: "logout" });
   assert.equal((await a(save)).status, 401);
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.MOBILE_BROWSER || undefined });
   t.after(() => browser.close());
   const context = await browser.newContext({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 700 } });
   const page = await context.newPage();
@@ -144,6 +144,26 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", e => { if (e.type() === "error" && !e.text().includes("401")) console.log(e.text()); });
+  // Tap the real-time output just before the device, independently of WAV export.
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function(target, ...args) {
+      if (this.context instanceof AudioContext && target === this.context.destination) {
+        if (window.outputMeter?.context !== this.context) {
+          window.outputMeter = this.context.createAnalyser();
+          connect.call(window.outputMeter, target);
+        }
+        connect.call(this, window.outputMeter, ...args);
+        return target;
+      }
+      return connect.call(this, target, ...args);
+    };
+    window.outputPeak = () => {
+      const samples = new Float32Array(window.outputMeter.fftSize);
+      window.outputMeter.getFloatTimeDomainData(samples);
+      return Math.max(...samples.map(Math.abs));
+    };
+  });
   await page.goto(origin);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const email = "phone@example.org";
@@ -247,6 +267,17 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#play");
   await page.waitForSelector("text=Pause");
   await page.click("#play");
+  // A blocked device must not leave the authenticated workspace disabled.
+  for (const hang of [false, true]) {
+    await page.evaluate(hang => {
+      window.outputMeter.context.resume = () => hang ? new Promise(() => {}) : Promise.reject(Error());
+    }, hang);
+    await page.click("#play");
+    await page.waitForSelector("#message:has-text('Audio unavailable')");
+    await page.waitForSelector("#desk:enabled");
+    assert.equal(await page.textContent("#play"), "Play");
+    await page.evaluate(() => { delete window.outputMeter.context.resume; });
+  }
   await page.locator("#seek").fill("2");
   const download = page.waitForEvent("download");
   await page.click("#wav");
@@ -290,7 +321,10 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.locator("article").count(), 0);
   assert.equal(await page.textContent("#play"), "Play");
   assert.equal((await page.context().cookies()).length, 0);
+  const signedOutStatus = page.waitForResponse(response =>
+    response.url() === origin + "/v1/mobile" && response.request().postDataJSON()?.action === "status");
   await page.reload();
+  assert.equal((await signedOutStatus).status(), 401);
   await page.waitForSelector("#send:enabled");
   await locked();
 
@@ -419,9 +453,35 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
     await page.click("#open");
     await page.waitForSelector("#tracks article:nth-child(2)");
     assert.deepEqual(await page.locator("article strong").allTextContents(), ["Export.mp3", "Sample.wav"]);
+    // Audition the short WAV on its own, then seek beyond it into the MP3.
+    const solo = page.locator("article .solo").last();
+    await solo.click();
+    await page.click("#play");
+    await page.waitForSelector("#play:text-is('Pause')");
+    await page.waitForFunction(() => window.outputPeak() > .08);
+    await page.waitForFunction(() => Number(document.querySelector("#seek").value) > 1.2 && window.outputPeak() < .001);
+    await page.click("#play");
+    await solo.click();
     await page.locator("#seek").fill("120");
     await page.click("#play");
     await page.waitForFunction(() => Number(document.querySelector("#seek").value) > 120.2);
+    await page.waitForFunction(() => window.outputPeak() > .08);
+    await page.evaluate(() => window.outputMeter.context.suspend());
+    await page.waitForSelector("#play:text-is('Play')", { timeout: 3000 });
+    const stopped = Number(await page.inputValue("#seek"));
+    assert.ok(stopped >= 120.2);
+    await page.evaluate(() => window.outputMeter.context.resume());
+    await page.waitForFunction(() => window.outputPeak() < .001);
+    assert.equal(Number(await page.inputValue("#seek")), stopped);
+    await page.evaluate(() => window.outputMeter.context.suspend());
+    await page.click("#play");
+    await page.waitForFunction(t => Number(document.querySelector("#seek").value) > t + .2 &&
+      window.outputPeak() > .08, stopped);
+    const mute = page.locator("article .mute").first();
+    await mute.click();
+    await page.waitForFunction(() => window.outputPeak() < .001);
+    await mute.click();
+    await page.waitForFunction(() => window.outputPeak() > .08);
     await page.click("#play");
     const exported = page.waitForEvent("download");
     await page.click("#wav");

@@ -22,6 +22,8 @@ Saving replaces a single document atomically. An outdated revision cannot overwr
 
 Use **Mixer** for levels, mute, solo and automatic balancing. On a phone rotate to landscape for **Arrange**. Tablets can show Arrange in either orientation. Tap or drag on a waveform to seek, use + and − to zoom up to 8× around the playhead, and use the arrows to pan. The M and S buttons control the same tracks as Mixer. Seeking during playback continues from the new position. Select a clip to audition, split, move, trim or duplicate it. Clips on one lane cannot overlap. Duplicate shifts later clips on that lane. Undo and redo work in the current session. Each track retains at least one clip and supports up to 64. Playback and WAV export follow the same clip positions, including silence between clips.
 
+If the browser interrupts audio, the mixer pauses at the current position. Tap Play to resume after checking the output device. If audio fails to start within five seconds, the controls become available again.
+
 Mute takes priority. Export WAV renders stereo 48 kHz 16-bit PCM in the browser at no extra charge. Keep summed levels below clipping. Export requires an active session before rendering and again before download. The downloaded WAV is outside app control.
 
 Save before leaving. Page exit, sign-out, session expiry or a detected disconnect clears the in-memory mix and stops playback. A hidden tab pauses and hides the workspace until revalidation. The browser offline event locks immediately. A five-second session check detects remote revocation or network failures, subject to browser scheduling and an eight-second request timeout. This cannot guarantee instantaneous detection of a silent network failure. No offline editing or recovery, persistent project storage in the browser, or service-worker cache. A failed logout may leave the HTTP-only session cookie valid. Reconnect and sign out again.
@@ -46,6 +48,8 @@ Follow the account service setup in [README.md](README.md). Ship both the accoun
 ## Local qualification
 
 Run npm ci --ignore-scripts in accounts. Run npm test. The full integration case opts in via MONGOD pointing to a local mongod executable and Playwright available as playwright or via PLAYWRIGHT_MODULE pointing to its ESM entry point. Provide its matching Chromium executable via the regular Playwright browser cache. Without MONGOD the integration case skips.
+
+Set MOBILE_BROWSER to chrome or msedge to run the mixer integration case with an installed browser. The default is Playwright Chromium. The test measures synthetic audio before the device output. It cannot verify physical speakers.
 
 Set FFMPEG to an FFmpeg executable with libmp3lame to include the three-minute MP3 and 24-bit WAV import, save, reopen, seek and export checks.
 

@@ -40,7 +40,7 @@
 <label>Email address<input id="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
 <label hidden id="challenge">Eight-digit code<input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
 <label id="secret" hidden>Password (12 to 128 characters)<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password"></label>
-<button class="primary" id="send">Email me a code</button><button type="reset" id="again" hidden>Start over</button>
+<button class="primary" id="send" disabled>Email me a code</button><button type="reset" id="again" hidden>Start over</button>
 </form>
 <details class="install"><summary>Install on this device</summary><p>On iPhone or iPad, open Share in Safari and choose Add to Home Screen. On Android, choose Install app in Chrome. You’ll need an internet connection to work on mixes.</p></details>
 </div>
@@ -82,7 +82,7 @@
 <p id="space"></p>
 <p class="hint">Choose downloaded files you own or have permission to use, including Suno exports and licensed Splice samples. MP3 or 16/24-bit PCM WAV at 44.1 or 48 kHz. Six minutes total.</p>
 <div class="row manage">
-<label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" value="Untitled mix" autocomplete="off"></label>
+<label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" autocomplete="off"></label>
 <button id="copy">Save a copy</button></div>
 <p>Save before leaving. Losing connection or signing out clears unsaved edits.</p>
 <details><summary>Manage project</summary><button id="remove">Delete cloud mix</button></details>
