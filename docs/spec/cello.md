@@ -3,7 +3,7 @@ description: The Cello bowed-string instrument powered by the Spectral FFT engin
 read_when: Cello, cello, bowed string, spectral, FFT, polyphony, articulation, pizzicato, harmonics, mute, sounding point, bow noise, vibrato, release, expression, room, finish, device panel
 type: spec
 status: current
-last_verified: 2026-12-27
+last_verified: 2026-12-28
 covers:
   - devices/cello/**
   - crates/strings-fft/**
@@ -12,7 +12,7 @@ covers:
 
 # Cello
 
-Cello is Suhina's built-in bowed-string cello (`devices/cello`, `suhina-device-cello`). It is a thin device wrapper around `suhina-strings-fft` (`crates/strings-fft`), which adapts the vendored FFT bowed-string synth from [Viola Ex Machina](https://github.com/peastman/ViolaExMachina) by Peter Eastman (`third_party/viola-ex-machina-synth`, LGPL-2.1-or-later). The device always uses this Spectral engine; there is no engine selector. Simple four-voice polyphony is always on. The original physical-model Waveguide core remains available in `crates/strings-core` as a library for future work.
+Cello is Suhina's built-in bowed-string cello (`devices/cello`, `suhina-device-cello`). It is a thin device wrapper around `suhina-strings-fft` (`crates/strings-fft`), which adapts the vendored FFT bowed-string synth from [Viola Ex Machina](https://github.com/peastman/ViolaExMachina) by Peter Eastman (`third_party/viola-ex-machina-synth`, LGPL-2.1-or-later). The device always uses this Spectral engine; there is no engine selector. Simple four-voice polyphony is always on. The instrument is labeled **Cello (experimental)** in Suhina. The original physical-model Waveguide core remains available in `crates/strings-core` as a library for future work.
 
 ## Parameters
 

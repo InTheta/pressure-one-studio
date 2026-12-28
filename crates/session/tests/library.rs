@@ -405,20 +405,20 @@ fn search_finds_built_in_devices_by_category() {
     assert_eq!(
         names(&instruments),
         [
-            "Cello",
-            "Viola",
-            "Violin",
             "Sampler",
             "Drum Kit",
             "FM Synth",
-            "Double Bass",
             "Subtractive",
-            "Instrument (experimental)"
+            "Cello (experimental)",
+            "Viola (experimental)",
+            "Violin (experimental)",
+            "Instrument (experimental)",
+            "Double Bass (experimental)"
         ]
     );
-    assert_eq!(instruments["items"][0]["item"], "device:cello");
-    assert_eq!(instruments["items"][1]["item"], "device:viola");
-    assert_eq!(instruments["items"][2]["item"], "device:violin");
+    assert_eq!(instruments["items"][4]["item"], "device:cello");
+    assert_eq!(instruments["items"][5]["item"], "device:viola");
+    assert_eq!(instruments["items"][6]["item"], "device:violin");
     assert!(
         run(&mut p, "library.search", json!({ "text": "breaklab" })).unwrap()["items"].as_array().unwrap().is_empty(),
         "BreakLab is hidden from release discovery"
