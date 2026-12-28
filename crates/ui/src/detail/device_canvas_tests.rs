@@ -6049,6 +6049,7 @@ fn breaklab_waveform_audition_reaches_only_the_clicked_slice_and_releases_it() {
                         &mut actions,
                         false,
                         None,
+                        None,
                     );
                 },
             );
