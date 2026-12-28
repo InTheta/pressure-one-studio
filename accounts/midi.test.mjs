@@ -6,6 +6,7 @@ import { validate } from "./mobile.mjs";
 import { inspectAudio } from "../site/mobile/wav.mjs";
 import { blank, parseMidi, soundFor, importNotes, validatePattern, patternSeconds, patternTicks, equalSlices, transientSlices,
   fitTempo, layOut, renderPattern, encodePattern, encodedSize, patternOf, fingerprint, noteLimit } from "../site/mobile/midi.mjs";
+import { assertSameAudioString, assertSameSamples } from "./audio-assert.mjs";
 
 const text = s => [...Buffer.from(s, "latin1")];
 const u32 = n => [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255];
@@ -80,7 +81,7 @@ test("every sound renders the exact pattern length, repeatably and without clipp
     const samples = once.getChannelData(0);
     assert.ok(samples.every(Number.isFinite), sound);
     assert.ok(peak(samples) > .1 && peak(samples) <= .981, sound + " " + peak(samples));
-    assert.deepEqual(samples, again.getChannelData(0));
+    assertSameSamples(samples, again.getChannelData(0), sound);
     // The second hit starts on its beat, slowly for a pad. The loop closes on silence.
     assert.ok(peak(samples.subarray(samples.length / 2, samples.length / 2 + (sound === "pad" ? 12000 : 2400))) > .1, sound);
     assert.equal(Math.abs(samples.at(-1)), 0);
@@ -132,7 +133,7 @@ test("a stem carries its pattern through cloud validation and stays ordinary aud
     assert.ok(encodedSize(pattern) >= bytes.length && encodedSize(pattern) < bytes.length + 40);
     const audio = Buffer.from(bytes).toString("base64");
     const saved = validate({ name: "Mix", tracks: [{ name: "Keys.wav", gain: 1, mute: false, solo: false, audio }] });
-    assert.equal(saved.tracks[0].audio, audio);
+    assertSameAudioString(saved.tracks[0].audio, audio, "validated stem audio");
     assert.deepEqual(patternOf(saved.tracks[0].audio), pattern);
     const head = Buffer.from(bytes);
     head.write("9", head.indexOf('"beats":4') + 8);

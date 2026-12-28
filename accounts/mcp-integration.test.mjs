@@ -10,6 +10,7 @@ import { Socket } from "node:net";
 import { accounts } from "./auth.mjs";
 import { accountServer } from "./server.mjs";
 import { encode } from "../site/mobile/wav.mjs";
+import { assertSameAudioString, assertSameMix, assertSameTrack } from "./audio-assert.mjs";
 
 const origin = "https://mobile.pressureone.app";
 const claude = "https://claude.ai/api/mcp/auth_callback";
@@ -170,7 +171,8 @@ test("harness: synthetic sessions own separate projects and nothing leaves the m
   await b.save(0, "Beta", [track("Pad", 22)]);
   assert.equal(db ? await projects.countDocuments() : projects.rows.size, 2);
   const mine = await a.load(0);
-  assert.deepEqual([mine.name, mine.revision, mine.tracks[0].audio], ["Alpha", revision, sound(11)]);
+  assert.deepEqual([mine.name, mine.revision], ["Alpha", revision]);
+  assertSameAudioString(mine.tracks[0].audio, sound(11), "loaded track audio");
   assert.equal((await b.load(0)).name, "Beta");
   await a.mobile({ action: "logout" });
   assert.equal((await a.mobile({ action: "list" })).status, 401);
@@ -469,13 +471,15 @@ test("an edit grant changes only the mix, survives its own edits and rejects sta
   for (const gain of [-1, 1.6, "0.5", null]) assert.ok(failed(await edit(first, { gain })), String(gain));
   for (const extra of [{ owner: b.owner }, { slot: 1 }]) assert.ok(failed(await edit(first, { gain: 0.5 }, extra)));
   assert.ok(failed(await edit(first, { audio: sound(99) })));
-  assert.deepEqual(await a.load(0), before);
+  assertSameMix(await a.load(0), before, "rejected edit keeps mix");
 
   const changed = await edit(first, { gain: 0.5 });
   assert.ok(!failed(changed), JSON.stringify(changed));
   const after = await a.load(0);
   assert.notEqual(after.revision, first);
-  assert.deepEqual(after.tracks, before.tracks.map((row, i) => i ? row : { ...row, gain: 0.5 }));
+  const expectedTracks = before.tracks.map((row, i) => i ? row : { ...row, gain: 0.5 });
+  assert.equal(after.tracks.length, expectedTracks.length);
+  for (let i = 0; i < expectedTracks.length; i++) assertSameTrack(after.tracks[i], expectedTracks[i], "after.tracks[" + i + "]");
   assert.equal(after.name, before.name);
   assert.ok(failed(await edit(first, { gain: 0.7 })), "stale revision");
   assert.equal((await a.load(0)).tracks[0].gain, 0.5);
@@ -483,7 +487,8 @@ test("an edit grant changes only the mix, survives its own edits and rejects sta
   // The grant follows its own edit, and only one of two racing edits lands.
   const race = await Promise.all([edit(after.revision, { gain: 0.6 }), edit(after.revision, { gain: 0.8 })]);
   assert.equal(race.filter(body => !failed(body)).length, 1);
-  assert.deepEqual([await a.load(1), await b.load(0)], others);
+  assertSameMix(await a.load(1), others[0], "other slot");
+  assertSameMix(await b.load(0), others[1], "other owner");
   assert.ok(!mcp.seen.some(reply => reply.includes(sound(11).slice(400, 440)) || reply.includes(mcp.token)));
 });
 

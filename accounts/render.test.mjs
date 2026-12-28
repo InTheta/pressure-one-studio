@@ -11,6 +11,7 @@ import { nativeRenderer, validateMaster } from "./render.mjs";
 import { mobile } from "./mobile.mjs";
 import { encode } from "../site/mobile/wav.mjs";
 import { Readable } from "node:stream";
+import { assertSameBytes } from "./audio-assert.mjs";
 
 // Windows has named pipes instead of socket files.
 const socketIn = dir => process.platform === "win32" ? "\\\\.\\pipe\\" + dir.split("\\").at(-1) : join(dir,"render.sock");
@@ -116,7 +117,7 @@ test("native master controls and external key affect the rendered samples",
     const key=signal(i=>i>=12000 && i<24000 ? .8*Math.sin(i*Math.PI/24):0,()=>0);
     const bed=signal(()=>0,i=>.1*Math.sin(i*Math.PI/6));
     const dry=await run([key,bed]);
-    assert.deepEqual(await run([key,bed],{}),dry);
+    assertSameBytes(await run([key,bed],{}),dry,"dry render");
     const duck=await run([key,bed],{sidechain:chain.sidechain});
     assert.equal(peak(duck,0),peak(dry,0));
     assert.ok(peak(duck,1)<.05, String(peak(duck,1)));

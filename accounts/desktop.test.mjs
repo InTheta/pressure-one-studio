@@ -14,6 +14,7 @@ import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { accounts } from "./auth.mjs";
 import { accountServer } from "./server.mjs";
 import { desktopStorage } from "./desktop.mjs";
+import { assertSameBytes } from "./audio-assert.mjs";
 
 async function port() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -117,7 +118,7 @@ test("native cloud copies are private, immutable and verified", { skip: !process
   const restored = await get(alice);
   assert.equal(restored.headers.get("cache-control"), "no-store");
   assert.equal(restored.headers.get("x-project-sha256"), sha256);
-  assert.deepEqual(Buffer.from(await restored.arrayBuffer()), body);
+  assertSameBytes(Buffer.from(await restored.arrayBuffer()), body, "restored project archive");
 
   await db.collection("desktopArchives.chunks").updateOne(
     { files_id: new ObjectId(project.id), n: 0 }, { $set: { data: Buffer.alloc(255 * 1024) } });

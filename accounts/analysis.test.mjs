@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyzeAudio, warpAudio, adjustTempo } from "../site/mobile/analysis.mjs";
+import { assertSameSamples } from "./audio-assert.mjs";
 
 class TestBuffer {
   constructor({sampleRate, length, numberOfChannels}) {
@@ -69,7 +70,7 @@ test("WSOLA changes duration, keeps pitch, stereo phase and original buffer", as
       assert.ok(Number.isFinite(x[i]) && Math.abs(x[i]+y[i])<1e-6);
     }
     assert.ok(Math.abs(crossings*48000/x.length-440)<3);
-    assert.deepEqual(b.getChannelData(0),original);
+    assertSameSamples(b.getChannelData(0),original,"original channel");
     assert.notEqual(x,b.getChannelData(0));
   }
   await assert.rejects(warpAudio(b,0,120));
