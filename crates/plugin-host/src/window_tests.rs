@@ -135,7 +135,7 @@ fn a_press_lands_on_the_part_under_it() {
 /// The button says where the app's shortcuts pressed in the window go.
 #[test]
 fn the_shortcuts_button_names_where_they_go() {
-    assert_eq!(shortcuts_label(true), "Shortcuts: Suhina");
+    assert_eq!(shortcuts_label(true), "Shortcuts: Pressure One");
     assert_eq!(shortcuts_label(false), "Shortcuts: plug-in");
 }
 

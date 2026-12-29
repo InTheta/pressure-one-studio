@@ -808,7 +808,7 @@ impl Cx<'_> {
             self.ui.add_enabled_ui(inherited, |ui| ui.put(rect, egui::Slider::new(value, 0..=100).suffix(" %"))).inner;
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, inherited, self.name));
         if !crate::kit::liquid::available(self.ui.ctx()) {
-            response.clone().on_hover_text("Saved for later. To see liquid, select GPU in Appearance › Advanced › Graphics renderer, enable Animations and restart Suhina.");
+            response.clone().on_hover_text("Saved for later. To see liquid, select GPU in Appearance › Advanced › Graphics renderer, enable Animations and restart Pressure One.");
         }
         self.outcome.adjusting |= response.dragged() || response.is_pointer_button_down_on();
         self.outcome.changed |= response.changed();
@@ -1864,7 +1864,7 @@ fn theme_dialog(ui: &Ui, themes: &ThemesView, mut dialog: ThemeDialog) -> (Optio
     let cancelled = theme_modal(ui, "theme-dialog", |ui| match &mut dialog {
         ThemeDialog::NewTheme(new) => {
             dialog_title(ui, "New theme");
-            let start = new.from.as_deref().map_or("Suhina's defaults".to_owned(), |from| {
+            let start = new.from.as_deref().map_or("Pressure One's defaults".to_owned(), |from| {
                 let base = crate::kit::theme_vars::split_id(from).0;
                 let name = themes.list.iter().find(|(id, _, _)| id == base).map_or(base, |(_, name, _)| name);
                 match crate::kit::theme_vars::split_id(from).1 {
@@ -1877,7 +1877,7 @@ fn theme_dialog(ui: &Ui, themes: &ThemesView, mut dialog: ThemeDialog) -> (Optio
                 let label = format!("Start from {start}");
                 let combo = egui::ComboBox::from_id_salt("new-theme-from").selected_text(start).width(260.0);
                 let response = widgets::combo_box(ui, combo, |ui| {
-                    if crate::kit::menu::item(ui, "Suhina's defaults", new.from.is_none()).clicked() {
+                    if crate::kit::menu::item(ui, "Pressure One's defaults", new.from.is_none()).clicked() {
                         new.from = None;
                         ui.close();
                     }
@@ -2142,7 +2142,7 @@ fn theme_card(
         if item(
             ui,
             "Show in folder",
-            built_in.then_some("Built-in themes are inside Suhina; Export theme… writes one's folder"),
+            built_in.then_some("Built-in themes are inside Pressure One; Export theme… writes one's folder"),
         ) {
             asked = Some(ThemeRequest::Reveal(base.to_owned()));
             ui.close();
@@ -3186,12 +3186,12 @@ fn output_rows(
         ("Buffer size", note)
     } else if wasapi {
         let note = match period_ms {
-            Some(ms) => format!("Suhina's render block; Windows plays this device in {ms:.1} ms periods"),
-            None => "Suhina's render block; Windows sets the device's buffer".to_string(),
+            Some(ms) => format!("Pressure One's render block; Windows plays this device in {ms:.1} ms periods"),
+            None => "Pressure One's render block; Windows sets the device's buffer".to_string(),
         };
         ("Engine block", note)
     } else {
-        ("Engine block", "Suhina's render block; the driver keeps its own buffer size".to_string())
+        ("Engine block", "Pressure One's render block; the driver keeps its own buffer size".to_string())
     };
     match buffer_row(&sizes, device_sets, host.is_some_and(|h| h.name == "ASIO")) {
         // A driver that takes one size, as one whose size is set in its own control panel: the
@@ -3230,7 +3230,7 @@ fn output_rows(
         let note = if device.is_some_and(|d| !d.exclusive) {
             "This device does not allow it; it plays shared"
         } else {
-            "The device plays only Suhina; other programs are not heard on it"
+            "The device plays only Pressure One; other programs are not heard on it"
         };
         label(painter, r, "Exclusive mode", note);
         if let Some(on) = switch(ui, painter, r, "Exclusive mode", choice.exclusive) {

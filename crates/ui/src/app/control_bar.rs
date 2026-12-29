@@ -73,7 +73,7 @@ impl App {
                 &ui.painter_at(inside),
                 inside,
                 Align2::LEFT_CENTER,
-                "Suhina",
+                "Pressure One",
                 theme::ui_font(theme::TEXT),
                 caption_ink(),
             );

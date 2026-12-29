@@ -82,12 +82,12 @@ const APP_MENU: &[AppLine] = &[
     AppLine::HideOthers,
     AppLine::ShowAll,
     AppLine::Separator,
-    AppLine::Window { id: "menu.quit", label: "Quit Suhina", key: "q" },
+    AppLine::Window { id: "menu.quit", label: "Quit Pressure One", key: "q" },
 ];
 
 fn build(menus: &[menus::Menu], picked: Arc<Mutex<Vec<MenuId>>>) -> Option<MacMenu> {
     let menu = Menu::new();
-    let app = Submenu::new("Suhina", true);
+    let app = Submenu::new("Pressure One", true);
     let (mut lines, mut items) = (Vec::new(), Vec::new());
     for line in APP_MENU {
         let added = match *line {
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn quit_is_the_windows_own_so_it_asks_first() {
         let windows: Vec<_> = APP_MENU.iter().filter(|l| matches!(l, AppLine::Window { .. })).collect();
-        assert_eq!(windows, [&AppLine::Window { id: "menu.quit", label: "Quit Suhina", key: "q" }]);
+        assert_eq!(windows, [&AppLine::Window { id: "menu.quit", label: "Quit Pressure One", key: "q" }]);
         assert_eq!(APP_MENU.last(), windows.first().copied(), "Quit ends the menu, as macOS expects");
     }
 

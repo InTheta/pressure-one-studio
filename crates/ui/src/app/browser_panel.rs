@@ -313,8 +313,9 @@ impl App {
             return;
         }
         let opened_at = *self.map_window.opened_at.get_or_insert(self.settings.map_window_rect);
-        let mut builder =
-            egui::ViewportBuilder::default().with_title("Sample map - Suhina").with_min_inner_size([320.0, 240.0]);
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title("Sample map - Pressure One")
+            .with_min_inner_size([320.0, 240.0]);
         builder = match opened_at {
             Some([x, y, w, h]) => builder.with_position([x as f32, y as f32]).with_inner_size([w as f32, h as f32]),
             None => builder.with_inner_size(MAP_WINDOW_SIZE),

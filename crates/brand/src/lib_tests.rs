@@ -12,20 +12,20 @@ fn pixel(image: &[u8], index: usize) -> [u8; 4] {
 #[test]
 fn the_logo_file_is_read_whole() {
     let logo = parse(SVG).unwrap();
-    assert_eq!(logo.size, [12525.0, 3663.0]);
-    // Six letters with the dot of the i, and the wave in its own color.
-    assert_eq!(logo.shapes.len(), 8);
-    assert_eq!(logo.shapes.iter().filter(|(_, c)| *c == Some([255, 217, 125])).count(), 1);
-    assert!((aspect() - 12525.0 / 3663.0).abs() < 1e-3);
+    assert_eq!(logo.size, [7702.0, 1000.0]);
+    // Eleven letters and the equalizer in its own color.
+    assert_eq!(logo.shapes.len(), 12);
+    assert_eq!(logo.shapes.iter().filter(|(_, c)| *c == Some([255, 172, 118])).count(), 1);
+    assert!((aspect() - 7702.0 / 1000.0).abs() < 1e-3);
 }
 
 #[test]
-fn it_draws_the_name_in_the_color_asked_for_and_the_wave_in_its_own() {
+fn it_draws_the_name_in_the_color_asked_for_and_the_equalizer_in_its_own() {
     let image = render(400, 117, [10, 20, 30, 255], None).unwrap();
     assert_eq!(image.len(), 400 * 117 * 4);
     let drawn: Vec<[u8; 4]> = (0..400 * 117).map(|i| pixel(&image, i)).filter(|p| p[3] == 255).collect();
     assert!(drawn.contains(&[10, 20, 30, 255]), "the name");
-    assert!(drawn.contains(&[255, 217, 125, 255]), "the wave");
+    assert!(drawn.contains(&[255, 172, 118, 255]), "the equalizer");
     // Most of the box is empty: letters, not a filled rectangle.
     assert!(drawn.len() < 400 * 117 / 2);
 }
@@ -51,7 +51,7 @@ fn numbers_and_paths_are_read_and_bad_input_is_refused() {
     }
     assert!(parse("<svg viewBox=\"0 0 10 10\"><path d=\"M0,0L10,0 10,10Z\" fill=\"#ff0000\"/></svg>").is_some());
     assert_eq!(color("tomato"), None);
-    assert_eq!(color("#FFD97D"), Some(Some([255, 217, 125])));
+    assert_eq!(color("#FFAC76"), Some(Some([255, 172, 118])));
     assert!(render(0, 10, [255; 4], None).is_none());
     assert!(render(MAX_SIDE + 1, 10, [255; 4], None).is_none());
 }

@@ -7,7 +7,7 @@ validation). The files here are the only copy.
 | File | Asset id | What it is | Size |
 |---|---|---|---|
 | `editor-surface.jpg` | `artwork-light` | Both canvases' background: a warm ivory surface whose relief waves at the left and right edges are blurred to soft folds, with no logo. The compact panel shows the 620 × 168 points of it a little below its middle | 1250 × 795, for the 880 × 560 canvas |
-| `logo.png` | `logo` | The Suhina wordmark in dark espresso on transparency, at the editor's top center and the compact panel's top left | 324 × 90, three times its 108 × 30 place |
+| `pressure-one.png` | `logo` | The Pressure One wordmark in dark espresso on transparency, at the editor's top center and the compact panel's top left | 324 × 42, drawn at 154 × 20 or 69 × 9 |
 | `knob-large.png` | `knob-large` | The face of the editor's large dial: an ivory dome with a fine brushed sheen and an engraved inner ring on an espresso rim, with its shadow, on transparency | 468 × 468, three times its 156 × 156 place |
 | `knob-small.png` | `knob-small` | The face of the other dials, in the editor and the compact panel: the same dome and rim, smaller, without the inner ring | 192 × 192, three times 64 × 64 |
 

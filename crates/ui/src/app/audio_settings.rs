@@ -208,7 +208,7 @@ impl App {
             let frame = self.own_window_frame();
             self.page.frame = frame;
             let builder = egui::ViewportBuilder::default()
-                .with_title("Settings - Suhina")
+                .with_title("Settings - Pressure One")
                 .with_decorations(true)
                 .with_resizable(true)
                 .with_inner_size(SETTINGS_SIZE)

@@ -197,7 +197,7 @@ fn the_type_field_saves_a_dawproject() {
         (prompt, None),
     );
     harness.run();
-    harness.get_by_label("Type Suhina project (.suhina)").click();
+    harness.get_by_label("Type Pressure One project (.suhina)").click();
     harness.run();
     harness.get_by_label("DAWproject (.dawproject)").click();
     harness.run();

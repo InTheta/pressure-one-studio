@@ -162,7 +162,7 @@ fn sound_choices(ui: &mut Ui, metronome: &suhina_session::MetronomeState, curren
         let holds = family.sounds.iter().any(|(id, _)| Some(id.as_str()) == current);
         let hint = match &family.folder {
             Some(folder) => format!("Sound files in the library's Sounds/Metronome/{folder}"),
-            None => "Built into Suhina".to_string(),
+            None => "Built into Pressure One".to_string(),
         };
         menu::submenu(ui, &family.name, holds, |ui| {
             for (id, name) in &family.sounds {

@@ -119,7 +119,7 @@ impl App {
             help.push(Item::new("menu.nightSignal", "Open Night Signal demo").into());
         }
         help.push(Item::new("menu.checkUpdates", "Check for updates…").into());
-        help.push(item("help.about", "About Suhina").into());
+        help.push(item("help.about", "About Pressure One").into());
         let mut options =
             vec![item("settings.open", "Settings").into(), item("menu.separationModels", "Separation models…").into()];
         if !self.agents.is_empty() {

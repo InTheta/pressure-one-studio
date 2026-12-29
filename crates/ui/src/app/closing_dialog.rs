@@ -43,7 +43,7 @@ fn draw(ui: &Ui, dialog: &crate::kit::element::Entered, area: Rect, waiting: &[S
     let height = (1 + listed) as f32 * LINE;
     let outer =
         Rect::from_center_size(area.center(), crate::kit::dialog::size(dialog, area, Vec2::new(WIDTH, height), true));
-    let (painted, title) = crate::kit::dialog::paint(&painter, dialog, outer, Some("Closing Suhina"));
+    let (painted, title) = crate::kit::dialog::paint(&painter, dialog, outer, Some("Closing Pressure One"));
     drop(title);
     let content = painted.content;
 

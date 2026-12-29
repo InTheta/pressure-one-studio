@@ -25,7 +25,7 @@ const EDITOR_LIGHT: &[u8] = include_bytes!("../panel/editor-surface.jpg");
 /// (left, top, right, bottom): 620 × 168 of its 880 × 560 points, a little below its middle.
 const COMPACT_CROP: [f32; 4] = [130.0 / 880.0, 196.0 / 560.0, 750.0 / 880.0, 364.0 / 560.0];
 /// The logo, and the dials' machined faces, large and small.
-const LOGO: &[u8] = include_bytes!("../panel/logo.png");
+const LOGO: &[u8] = include_bytes!("../panel/pressure-one.png");
 const KNOB_LARGE: &[u8] = include_bytes!("../panel/knob-large.png");
 const KNOB_SMALL: &[u8] = include_bytes!("../panel/knob-small.png");
 /// Both canvases look the same with every theme: their own sheet gives every control espresso
@@ -628,9 +628,9 @@ fn compact() -> DeviceUi {
     panel.asset("logo", LOGO);
     panel.asset("knob-small", KNOB_SMALL);
     panel.add(
-        "Suhina",
-        Widget::Graphic { drawing: vec![Draw::image("logo", [0.0, 0.0, 54.0, 15.0])] },
-        [14.0, 11.0, 54.0, 15.0],
+        "Pressure One",
+        Widget::Graphic { drawing: vec![Draw::image("logo", [0.0, 0.0, 69.0, 9.0])] },
+        [9.0, 14.0, 69.0, 9.0],
         None,
         UiGesture::Drag,
         "",

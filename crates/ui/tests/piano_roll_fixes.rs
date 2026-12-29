@@ -157,13 +157,13 @@ fn ctrl_x_c_and_v_reach_the_piano_roll_as_the_window_sends_them() {
     assert_eq!(notes(&h).len(), before.len() - 1, "Ctrl+X cut the selected note");
     // Paste brings it back (a cut put a line on the system clipboard, so the window sends a
     // paste event for Ctrl+V).
-    clipboard(&mut h, egui::Event::Paste("Suhina: notes copied".into()));
+    clipboard(&mut h, egui::Event::Paste("Pressure One: notes copied".into()));
     assert_eq!(notes(&h).len(), before.len(), "Ctrl+V pasted it");
     // Copy and paste: one more.
     let at = note_rect(&h, &before[0]).center();
     click(&mut h, at);
     clipboard(&mut h, egui::Event::Copy);
-    clipboard(&mut h, egui::Event::Paste("Suhina: notes copied".into()));
+    clipboard(&mut h, egui::Event::Paste("Pressure One: notes copied".into()));
     assert_eq!(notes(&h).len(), before.len() + 1, "Ctrl+C and Ctrl+V added a copy");
 }
 

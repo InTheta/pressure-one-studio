@@ -52,9 +52,9 @@ pub(super) fn canvas() -> DeviceUi {
     ui.asset("knob-small", super::KNOB_SMALL);
     // The logo in place of a title, and the model in small capitals under it.
     ui.add(
-        "Suhina",
-        Widget::Graphic { drawing: vec![Draw::image("logo", [0.0, 0.0, 108.0, 30.0])] },
-        [386.0, 18.0, 108.0, 30.0],
+        "Pressure One",
+        Widget::Graphic { drawing: vec![Draw::image("logo", [0.0, 0.0, 154.0, 20.0])] },
+        [363.0, 23.0, 154.0, 20.0],
         None,
         UiGesture::Drag,
         "",

@@ -594,6 +594,20 @@ fn a_stacked_generated_list_keeps_its_width_in_any_column() {
 }
 
 #[test]
+fn native_effect_headers_name_pressure_one_without_changing_the_device_name() {
+    for (id, name) in
+        [("airlift", "AirLift FX"), ("match-eq", "Match EQ"), ("vintage-compressor", "Vintage Compressor")]
+    {
+        let mut project = demo_project();
+        project.channels[0].devices.push(Device::new(name, DeviceKind::Builtin(id.into())));
+        let Detail::Devices(chain) = build(&project, Some(TrackId(1)), None) else { panic!() };
+        let effect = &chain.devices[0];
+        assert_eq!(effect.name, name);
+        assert_eq!(effect.kind, "Pressure One");
+    }
+}
+
+#[test]
 fn an_audio_effect_shows_its_label_and_only_visible_nodes() {
     let mut graph =
         suhina_device_sdk::DeviceGraph::new("org.example.gain", "Example Gain", suhina_device_sdk::DeviceRole::Effect);

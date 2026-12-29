@@ -217,7 +217,7 @@ impl SaveFormat {
     /// The words in the type field.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Suhina => "Suhina project (.suhina)",
+            Self::Suhina => "Pressure One project (.suhina)",
             Self::Dawproject => "DAWproject (.dawproject)",
         }
     }
@@ -509,7 +509,7 @@ pub enum AboutChoice {
 /// One line that names this build, to paste into a bug report:
 /// `Suhina 0.0.1 build 20261016+a15ad35 (linux x86_64)`.
 pub fn version_line() -> String {
-    format!("Suhina {VERSION} build {BUILD} ({})", platform())
+    format!("Pressure One {VERSION} build {BUILD} ({})", platform())
 }
 
 fn platform() -> String {
@@ -544,7 +544,7 @@ fn draw_about(ui: &mut Ui, dialog: &crate::kit::element::Entered, area: Rect) ->
     let logo_height = ABOUT_LOGO_WIDTH / crate::kit::logo::aspect();
     let facts_top = PAD + logo_height + PAD;
     let height = facts_top + facts.len() as f32 * LINE + PAD + dialog::BUTTON_HEIGHT;
-    let panel = panel(ui, dialog, area, Vec2::new(SAVE_WIDTH, height), "About Suhina", &mut closed);
+    let panel = panel(ui, dialog, area, Vec2::new(SAVE_WIDTH, height), "About Pressure One", &mut closed);
     let painter = ui.painter_at(area);
     // The logo, as on the splash, above what names the build.
     let logo = Rect::from_center_size(
@@ -754,7 +754,7 @@ fn draw_recovery(
     let panel = panel(ui, dialog, area, size, "Backup found", &mut closed);
     let painter = ui.painter_at(area);
     let lines = [
-        format!("Suhina closed before {name} was saved."),
+        format!("Pressure One closed before {name} was saved."),
         if saved {
             format!("A backup from {written} is newer than the project file.")
         } else {
@@ -1115,7 +1115,7 @@ pub(crate) fn kind(path: &Path) -> String {
         Some("als") => "Live Set".into(),
         Some("flp") => "FLP project".into(),
         Some("dawproject") => "DAWproject".into(),
-        _ => "Suhina project".into(),
+        _ => "Pressure One project".into(),
     }
 }
 

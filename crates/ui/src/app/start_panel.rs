@@ -147,7 +147,7 @@ pub fn show(
 
     // The footer: the version.
     let footer = Rect::from_min_max(Pos2::new(content.left(), content.bottom() - LINE), content.max);
-    let version = format!("Suhina {version}");
+    let version = format!("Pressure One {version}");
     widgets::text_in(&painter, footer, Align2::LEFT_CENTER, &version, theme::ui_font(theme::TEXT_SMALL), hint_ink());
 
     // A newer build, under the actions.
