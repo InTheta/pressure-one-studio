@@ -6,7 +6,34 @@
 //! element's `color` attribute. The suggestions in [`PALETTE`] belong to Suhina, not to a
 //! theme; [`LEGACY`] stays as it is, since it says what a saved file means.
 
-use suhina_model::Rgb;
+use suhina_model::{Extension, Rgb, Track};
+
+fn is_opacity(e: &Extension) -> bool {
+    e.format == "pressure-one" && e.key == "header-opacity"
+}
+
+/// Per-track header strength, or None to follow the theme and view settings.
+pub fn header_opacity(track: &Track) -> Option<u8> {
+    match track.extensions.0.iter().find(|e| is_opacity(e))?.data.as_slice() {
+        [value @ 0..=100] => Some(*value),
+        _ => None,
+    }
+}
+
+pub(crate) fn set_header_opacity(track: &mut Track, value: Option<u8>) -> bool {
+    if header_opacity(track) == value {
+        return false;
+    }
+    track.extensions.0.retain(|e| !is_opacity(e));
+    if let Some(value) = value {
+        track.extensions.0.push(Extension {
+            format: "pressure-one".into(),
+            key: "header-opacity".into(),
+            data: vec![value],
+        });
+    }
+    true
+}
 
 /// Number of suggestions in each of the palette's three rows.
 pub const PALETTE_COLUMNS: usize = 12;

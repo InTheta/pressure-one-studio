@@ -1447,7 +1447,13 @@ fn column_header(
     // Appearance › Selection color; its own color with Clip's own color), with its own color
     // in a band along its top; its column is outlined as a whole (below), not its header again.
     let selection_fill = (selected && !column.mute && !preview).then(|| crate::kit::selection::fill(&own)).flatten();
-    let fill = selection_fill.unwrap_or_else(|| color_picker::fill(column.color, column.mute && !preview));
+    let fill = selection_fill.unwrap_or_else(|| {
+        if column.mute && !preview {
+            color_picker::fill(column.color, true)
+        } else {
+            color_picker::header_fill(ui, &own, column.track, column.color, selected && !preview)
+        }
+    });
     if preview
         || !crate::kit::skin::paint_in_view(
             painter,

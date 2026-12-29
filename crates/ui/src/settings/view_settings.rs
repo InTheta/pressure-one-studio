@@ -497,7 +497,7 @@ impl Default for ViewSettings {
             automation: AutomationAppearance::default(),
             selection: crate::kit::selection::SelectionLook::default(),
             audio_color_strength: 82,
-            header_color_strength: 82,
+            header_color_strength: 65,
             mixer_height: MIXER_HEIGHTS.1,
             strip_fader: 0,
             mixer_io: false,

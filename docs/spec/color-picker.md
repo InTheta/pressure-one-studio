@@ -41,9 +41,14 @@ its target. Switching projects closes it; removing its last target disables edit
 Closing it preserves applied edits. It follows the main window when minimised and does
 not stay above unrelated applications. Remembered placement is kept on the current screen.
 
-While the tool is open, its target track headers are drawn as unselected and unmuted ones in
-their own color (the Launcher's header in the exact color, the Arrangement's in its header
-shading of it, with the color's band) instead of the selection fill, tint or muted grey. Selection outlines and all selection/track state stay
+The track menu and the floating track color window share an **Opacity** slider. It sets the
+header tint for all targeted tracks in the Arrangement, Launcher and Mixer, including returns.
+At 0% the theme surface shows through, at 100% the header shows the full track color. Right-click
+the slider to follow the theme or the global Track header color strength again. The override
+travels with the project and leaves clip colors and the track's RGB value alone.
+
+While the tool is open, its target track headers show their own color at the chosen opacity
+in place of the selection fill or muted grey. Selection outlines and all selection/track state stay
 intact; clips and lane selection shading keep their ordinary look. Closing the tool restores
 the configured header appearance without changing the selection or saved appearance setting.
 The native client area must paint the active theme's background, and idle rendering must

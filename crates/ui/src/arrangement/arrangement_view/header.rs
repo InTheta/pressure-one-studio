@@ -341,33 +341,17 @@ pub(super) fn track_header(
     let selection_fill = (state.selected_tracks.contains(&lane.track) && !lane.mute && !preview)
         .then(|| crate::kit::selection::fill(&own))
         .flatten();
-    // The theme's header colors (`--track-headerBackground`, `--track-headerSelectedBackground`),
-    // which the track's color is worked into; a rule for `track-header` paints over the result.
-    // While the color tool edits the track, the unselected one, so the header shows the color
-    // with the shading it will have.
-    let background = own
-        .style()
-        .and_then(|style| {
-            style.color_variable(if selected && !preview {
-                "--track-headerSelectedBackground"
-            } else {
-                "--track-headerBackground"
-            })
-        })
-        .unwrap_or(egui::Color32::TRANSPARENT);
-    let strength = crate::kit::style_class::theme_header_tint().unwrap_or(state.header_color_strength);
     // A muted track's header is the `track-header[muted]` gray, as its clips are, not a dimmer
     // shade of its color (#1393); its color stays in the band down its edge. The gray is the
     // computed background, so `--track-headerMutedBackground` reaches it.
     let header_fill = if preview {
-        color_surface(background, rgb(lane.color), strength)
+        color_picker::header_fill(ui, &own, lane.track, lane.color, false)
     } else if lane.mute {
         own.computed_background_or(muted_header_gray(selected))
     } else if let Some(fill) = selection_fill {
         fill
     } else {
-        let surface = color_surface(background, rgb(lane.color), strength);
-        if selected { motion::mix(surface, crate::kit::element::name_ink(), 0.07) } else { surface }
+        color_picker::header_fill(ui, &own, lane.track, lane.color, selected)
     };
     if preview
         || !crate::kit::skin::paint_in_view(

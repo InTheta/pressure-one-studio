@@ -62,7 +62,11 @@ fn mixer_and_name_css_materials_override_native_tint_and_paint_gradients() {
         });
         let grid = TrackGrid::build(&crate::demo::demo_project(), None);
         let name_fill = if name_gradient {
-            color_picker::fill(grid.columns[0].color, false)
+            crate::kit::motion::mix(
+                theme::default_color("track-headerBackground").unwrap(),
+                color_picker::fill(grid.columns[0].color, false),
+                0.65,
+            )
         } else {
             Color32::from_rgb(0x20, 0x30, 0x40)
         };

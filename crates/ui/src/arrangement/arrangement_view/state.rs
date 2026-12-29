@@ -517,7 +517,7 @@ impl Default for ArrangementViewState {
             rgb_waveforms: false,
             icons: true,
             clip_grid: std::sync::Arc::default(),
-            header_color_strength: 82,
+            header_color_strength: 65,
             header_buttons: crate::settings::view_settings::TrackButtons::default(),
             insert: None,
             open_devices: None,
