@@ -198,6 +198,33 @@ fn a_trailing_silence_of_the_arrangement_is_kept() {
     assert_eq!(samples.len(), 26);
 }
 
+#[test]
+fn browser_catalog_matches_the_native_effects_and_every_default_is_accepted() {
+    use suhina_device_api::Role;
+    use suhina_device_registry::{DEVICES, is_file_device, listed_in_browser};
+    let catalog = master::catalog();
+    let effects = catalog.as_array().unwrap();
+    let visible = |role| DEVICES.iter().filter(|d| d.role == role && listed_in_browser(&d.id)).count();
+    println!(
+        "{} registered, {} visible audio effects, {} instruments, {} MIDI effects, {} cloud inserts",
+        DEVICES.len(),
+        visible(Role::Effect),
+        visible(Role::Instrument),
+        visible(Role::MidiEffect),
+        effects.len()
+    );
+    for device in DEVICES {
+        let id = device.id.as_ref();
+        let allowed = device.role == Role::Effect && listed_in_browser(id) && !is_file_device(id);
+        let available = effects.iter().find(|d| d["id"] == id);
+        assert_eq!(available.is_some(), allowed, "{id}");
+        let params: serde_json::Map<_, _> =
+            device.params.iter().map(|p| (p.id.to_string(), json!(p.default))).collect();
+        let master: master::Master = serde_json::from_value(chain(id, Value::Object(params), false)).unwrap();
+        assert_eq!(master.apply(&mut Project::default()).is_ok(), allowed, "{id}");
+    }
+}
+
 /// A new effect with a tail has to join `TAILS`, or its end is cut off.
 #[test]
 fn every_other_effect_is_quiet_soon_after_its_input() {

@@ -150,6 +150,15 @@ test("worker independently rejects unsafe master requests", {skip:!process.env.P
   }
 });
 
+test("the shipped effect controls match the native worker catalog",
+  {skip:!process.env.PRESSURE_RENDER_BIN}, async () => {
+    const {execFileSync} = await import("node:child_process");
+    const {readFile} = await import("node:fs/promises");
+    const native = execFileSync(process.env.PRESSURE_RENDER_BIN, ["--catalog"], { timeout: 10000 });
+    const controls = await readFile(new URL("../site/mobile/effects.mjs", import.meta.url), "utf8");
+    assertSameBytes(native, Buffer.from(controls.replaceAll("\r\n", "\n")), "regenerate effects.mjs with pressure-render --catalog");
+  });
+
 test("insert order, bypass and typed parameters survive cloud validation",()=>{
   const insert={id:"utility",params:{gain:-3},bypass:false};
   const master={chain:[insert,{...insert,bypass:true}]};

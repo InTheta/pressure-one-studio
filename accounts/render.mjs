@@ -69,13 +69,14 @@ export function validateMaster(master, count) {
 
 export function nativeRenderer(socketPath) {
   let busy = false;
-  return async (tracks, master, format = "wav", returns) => {
+  return async (tracks, master, format = "wav", returns, tempo) => {
+    if (tempo !== undefined && !(Number.isFinite(tempo) && tempo >= 20 && tempo <= 400)) throw Error("tempo");
     if (!["wav","flac"].includes(format)) throw Error("format");
     if (busy) return null;
     busy = true;
     try {
       const buses = returns === undefined ? undefined : validateReturns(returns);
-      const payload = JSON.stringify({ format, returns: buses, tracks: tracks.map(({ audio, gain, mute, solo, clips, sends }) =>
+      const payload = JSON.stringify({ format, tempo, returns: buses, tracks: tracks.map(({ audio, gain, mute, solo, clips, sends }) =>
         ({ audio, gain, mute, solo, clips, sends: sends && validateSends(sends, buses?.length) })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
       return await new Promise((resolve, reject) => {
         const req = request({ socketPath, method: "POST", path: "/render", agent: false,
