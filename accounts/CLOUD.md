@@ -53,6 +53,20 @@ Do not scale a worker against an already-owned socket. Drain before replacing
 either process. Switch the trusted tunnel back to the previous port on failure.
 Watch storage admission during rollback since older writers can ignore new limits.
 
+### Container smoke test
+
+In a disposable Compose project use an empty secrets directory and a test
+VAULT_ADDR. Set PRESSURE_RENDER_BIN to the matching binary. The test starts
+only the worker and a temporary client. It checks a trimmed synthetic waveform
+through the Rust engine without starting an account listener.
+
+```sh
+docker compose -p studio-smoke -f accounts/compose.yaml --profile render build
+docker compose -p studio-smoke -f accounts/compose.yaml --profile render up -d --wait render
+docker compose -p studio-smoke -f accounts/compose.yaml --profile render run --rm --no-deps studio node accounts/check-container.mjs
+docker compose -p studio-smoke -f accounts/compose.yaml --profile render down
+```
+
 ## Storage and scale decisions
 
 - Keep MongoDB as the owner and revision authority. GridFS holds native archives.
