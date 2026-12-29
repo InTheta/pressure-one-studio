@@ -42,7 +42,7 @@ Tick the **add songs to Arrange** option when connecting to use **Add to Arrange
 
 ## Patterns, samples and returns
 
-Choose **Pattern** to edit a piano roll, import a MIDI file or slice a source clip. You can also drop a single .mid or .midi file into the workspace. Render the pattern to a track, then save the mix. The track carries the editable pattern in its WAV file. Keep the original audio in the mix to edit slices later. A shorter replacement that would cut off a clip edit must go on a new track.
+Choose **Pattern** to edit a piano roll, import a MIDI file or slice a source clip. You can also drop a single .mid or .midi file into the workspace. Render the pattern to a track, then save the mix. The track carries the editable pattern in its WAV file. Keep the original audio in the mix to edit slices later. The current desktop importer opens the printed sound and a muted MIDI track with the same cuts. To play your own instrument, add it to the MIDI track, mute the print and unmute the notes. Synth patches and slice mapping stay in the Cloud pattern. A shorter replacement that would cut off a clip edit must go on a new track.
 
 Use the mixer’s **Returns** to add up to four shared reverb or delay channels. Raise a track’s send to hear it through that effect. Sends follow track level, mute and solo. Return levels and effect settings are saved with the mix. The browser and cloud engine each render the returns, so the sound can differ.
 

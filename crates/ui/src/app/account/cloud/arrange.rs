@@ -8,6 +8,8 @@ use suhina_engine::model::{
     ContentLane, Extensions, LaneData, LauncherColumn, Project, Slot, Track, TrackId,
 };
 
+mod patterns;
+
 pub(super) struct Arranged {
     pub(super) path: PathBuf,
     pub(super) notes: Vec<&'static str>,
@@ -131,12 +133,16 @@ pub(super) fn write(reply: &Value) -> Option<Arranged> {
     let mix = &reply["mix"];
     let folder = reply["folder"].as_str().map(Path::new).filter(|p| p.is_absolute())?;
     let path = folder.join(file_name(mix["name"].as_str()?));
-    let project = project(mix)?;
+    let mut project = project(mix)?;
+    let mut notices = notes(mix);
+    patterns::restore(folder, &mut project, mix, &mut notices);
+    project.fill_track_colors();
+    project.assign_ids().ok()?;
     if path.exists() {
         return None;
     }
     suhina_project_file::write_file(&path, &project).ok()?;
-    Some(Arranged { path, notes: notes(mix) })
+    Some(Arranged { path, notes: notices })
 }
 
 #[cfg(test)]
@@ -166,6 +172,38 @@ mod tests {
              "clips":[{"start":1.0,"offset":0.0,"length":1.0},{"start":2.0,"offset":1.5,"length":1.5}]},
             {"name":"Bass","gain":1.5,"mute":true,"solo":false,"seconds":3.0,"file":"Audio/Track 1.wav",
              "clips":[{"start":0.0,"offset":0.0,"length":3.0}]}]})
+    }
+
+    #[test]
+    fn printed_pattern_keeps_editable_notes_without_doubling_the_audio() {
+        let folder = downloaded("pattern");
+        let path = folder.join("Audio/Track 1.wav");
+        let mut bytes = std::fs::read(&path).unwrap();
+        let mut pattern = br#"{"version":1,"bpm":120,"notes":[[60,96,48,127]]}"#.to_vec();
+        if pattern.len() % 2 == 1 {
+            pattern.push(b' ');
+        }
+        let mut chunk = b"p1md".to_vec();
+        chunk.extend((pattern.len() as u32).to_le_bytes());
+        chunk.extend(pattern);
+        bytes.splice(36..36, chunk);
+        let size = bytes.len() as u32 - 8;
+        bytes[4..8].copy_from_slice(&size.to_le_bytes());
+        std::fs::write(&path, &bytes).unwrap();
+        let made = write(&json!({"folder":folder,"mix":mix()})).unwrap();
+        assert!(made.notes[0].contains("MIDI"));
+        let (session, warnings) = Session::open(&made.path).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let p = session.project();
+        assert_eq!(p.tracks.len(), 3);
+        assert!(p.channel(p.tracks[2].channel.unwrap()).unwrap().mute);
+        let LaneData::Notes(notes) = &p.contents[2].lanes[0].data else { panic!() };
+        assert_eq!((notes[0].key, notes[0].time, notes[0].duration, notes[0].velocity), (60, 0.75, 0.375, 1.));
+        assert_eq!(p.arrangement.lanes[2].clips[1].offset, 2.25);
+        bytes[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        assert!(patterns::pattern(&path, 90., 4.5).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
