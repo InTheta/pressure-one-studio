@@ -148,16 +148,20 @@ export function mountCopies(panel, { session, check, signOut }) {
       const response = await fetch("/v1/mobile/" + path, {
         method: !body ? "GET" : type === "application/json" ? "POST" : "PUT", body,
         headers: { "X-Pressure-Owner":owner, ...(body ? {"Content-Type":type} : {}) },
-        cache: "no-store", redirect: "error", credentials: "same-origin",
+        cache: "no-store", redirect: "error", credentials: "same-origin", referrerPolicy: "same-origin",
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
       });
       guard();
       if (response.status === 401) { signOut(); throw Error(); }
-      if (!response.ok) throw new Problem(({
+      if (!response.ok) {
+        const stage = path === "uploads" ? "Starting upload" : path.startsWith("uploads/") ?
+          "Uploading part " + (Number(path.split("/").pop()) + 1) : path === "projects" ? "Listing copies" : "Downloading copy";
+        throw new Problem(({
         404:"Copy unavailable. Refresh the list.", 409:"Cloud limit or upload conflict. Refresh before uploading again.",
         413:"This copy exceeds the cloud size limit.", 422:"Verification failed. Check the archive and refresh.",
         503:"Cloud storage unavailable. Refresh before trying again.",
-      })[response.status] || "Cloud request failed. Refresh before trying again.");
+        })[response.status] || stage + " failed (HTTP " + response.status + "). Refresh before trying again.");
+      }
       return response;
     };
     buttons();
@@ -201,7 +205,7 @@ export function mountCopies(panel, { session, check, signOut }) {
     progress.value = 0;
     for (let start = 0; start < bytes.length; start += chunk) {
       const end = Math.min(start + chunk, bytes.length);
-      notice("Uploading " + size(bytes.length) + "…");
+      notice("Uploading part " + (1 + start / chunk) + " of " + Math.ceil(bytes.length / chunk) + "…");
       const answer = await (await request("uploads/" + id + "/" + start / chunk, bytes.subarray(start,end))).json();
       guard();
       if (answer.received !== end) throw Error();

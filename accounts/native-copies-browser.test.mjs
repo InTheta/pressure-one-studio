@@ -89,6 +89,10 @@ test("private desktop archive upload, verified read-only timeline and download a
     await notice("Invalid desktop copy");
     assert.equal(uploads.length,0);
     const chunk = 16*1024*1024, input = copy(chunk);
+    await page.route("**/v1/mobile/uploads", route => route.fulfill({status:403,body:"private error"}),{times:1});
+    await upload(input);
+    await notice("Starting upload failed (HTTP 403)");
+    assert.doesNotMatch(await page.textContent("#nativeNotice"), /private error/);
     await upload(input);
     await notice("Private copy saved");
     assert.deepEqual(uploads,[chunk,input.length-chunk]);
