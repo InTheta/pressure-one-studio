@@ -278,13 +278,14 @@ export function sunoSessions(origin, request = fetch) {
 
 const uuid = id => typeof id === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
 const clean = value => typeof value === "string" ? value.trim().slice(0, 160) : "";
+const stemGroupId = id => uuid(id) || (typeof id === "string" && id.startsWith("stemgrp_") && uuid(id.slice(8)));
 function groupIds(row) {
   const values = [row.stem_group_id];
   for (const key of ["stem_group_ids", "stem_groups"]) {
     if (Array.isArray(row[key])) for (const group of row[key].slice(0, 12))
       values.push(group?.group_id ?? group?.id ?? group);
   }
-  return [...new Set(values.filter(uuid))].slice(0, 12);
+  return [...new Set(values.filter(stemGroupId))].slice(0, 12);
 }
 function admit(current, key, limit) {
   current[key] = (current[key] ?? []).filter(t => t > Date.now() - 60000);
@@ -594,7 +595,7 @@ async function operation(request, current, body, authorized) {
     if (action === "sunoInfo" && supports(tools, "audio-retrieve", ["id"])) return await details(client, current, id);
     if (action === "sunoStems" && supports(tools, "audio-stems-retrieve", ["id", "group_id"])) {
       const row = await client.call("audio-stems-retrieve", { id, group_id: group });
-      if (row.group_id && row.group_id !== group) throw Error();
+      if ((row.group_id ?? row.id ?? group) !== group || (row.source_audio_id && row.source_audio_id !== id)) throw Error();
       const stems = (row.stems ?? []).slice(0,24).filter(s => uuid(s.audio_id)).map(s => ({
         id:s.audio_id, part: clean(s.stem_type ?? s.part ?? s.type ?? s.name), take: ["1","2"].includes(String(s.take)) ? String(s.take) : "",
         status: clean(s.status), url: typeof s.song_url === "string" &&
@@ -658,7 +659,7 @@ async function operation(request, current, body, authorized) {
     const row = await client.call(name, { ...args, idempotency_key: review.key });
     if (name === "audio-stems-create") {
       const group = row.group_id ?? row.id;
-      if (!uuid(group)) throw Error();
+      if (!stemGroupId(group) || (row.source_audio_id && row.source_audio_id !== args.id)) throw Error();
       remember(current, { id: args.id, title, groups: [group] });
       current.last.receipt = { id: args.id, group };
     } else {

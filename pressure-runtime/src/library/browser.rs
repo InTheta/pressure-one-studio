@@ -107,7 +107,7 @@ fn seconds(row: &V) -> V {
 // Each verified pair gets an independent local marker, even for pending splits.
 pub(super) fn remember(root: &Path, audio: &str, group: &str) -> R<()> {
     let dir = root.join("SunoSplits").join(Uuid::parse_str(audio)?.to_string());
-    let name = Uuid::parse_str(group)?.to_string();
+    let name = stem_group_id(group)?;
     if !dir.join(&name).exists() {
         publish(&dir, &name, b"")?;
     }
@@ -120,7 +120,7 @@ fn known(root: &Path, id: &str) -> Vec<String> {
         .flatten()
         .flatten()
         .take(128)
-        .filter_map(|entry| Uuid::parse_str(entry.file_name().to_str()?).ok().map(|u| u.to_string()))
+        .filter_map(|entry| stem_group_id(entry.file_name().to_str()?).ok())
         .collect();
     ids.sort();
     ids

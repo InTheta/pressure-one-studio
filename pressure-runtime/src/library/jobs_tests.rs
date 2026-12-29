@@ -75,6 +75,9 @@ fn split_receipts_and_missing_confirmation_never_trigger_a_second_submission() {
     let group = Uuid::new_v4().to_string();
     assert_eq!(split_group(&json!({"group_id":null,"id":group})).unwrap(), group);
     assert_eq!(split_group(&json!({"group_id":group})).unwrap(), group);
+    let prefixed = format!("stemgrp_{group}");
+    assert_eq!(split_group(&json!({"id":prefixed})).unwrap(), prefixed);
+    assert!(split_group(&json!({"id":"stemgrp_../bad"})).is_err());
     assert!(split_group(&json!({"group_id":"invalid","id":group})).is_err());
     let root = tempfile::tempdir().unwrap();
     let j = journal(root.path());

@@ -23,6 +23,13 @@ fn clean(s: &str) -> String {
 fn uid(v: &V) -> R<String> {
     Ok(Uuid::parse_str(v.as_str().ok_or("Missing ID")?)?.to_string())
 }
+// Suno returns stemgrp_<uuid> for new splits. Older journals store bare UUIDs.
+fn stem_group_id(value: &str) -> R<String> {
+    if let Some(id) = value.strip_prefix("stemgrp_") {
+        return Ok(format!("stemgrp_{}", Uuid::parse_str(id)?));
+    }
+    Ok(Uuid::parse_str(value)?.to_string())
+}
 fn cached_format(id: &str, format: Option<&str>) -> Option<PathBuf> {
     cached_in(&home().ok()?, id, format)
 }
@@ -378,7 +385,7 @@ pub fn dispatch(v: &V) -> R<V> {
         }
         "suno_analysis" | "suno_alignment" | "suno_listen" | "suno_listen_wait" => insight::read(v, fetch),
         "studio_group" | "suno_stems" => {
-            let group = uid(&v["group_id"])?;
+            let group = stem_group_id(v["group_id"].as_str().ok_or("Missing group ID")?)?;
             let source = uid(&v["audio_id"])?;
             let data = fetch("audio-stems-retrieve", json!({"id":source,"group_id":group}))?;
             browser::group(&root, &source, &group, &data)

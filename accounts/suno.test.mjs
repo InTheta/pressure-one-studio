@@ -495,7 +495,7 @@ async function syntheticActions(options = {}) {
         if (options.library) return options.library(params.arguments,success);
         return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
-        duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
+        duration_s:98, stem_group_ids:[groupId,"stemgrp_"+groupId,"stemgrp_../bad"], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
         {take:1,stem_type:"drums",audio_id:songId,status:"complete",song_url:"https://other.invalid/private"}]});
       case "voices-list": return success({voices:[{name:"Mine",id:"owned-voice",status:"ready"},
@@ -509,7 +509,7 @@ async function syntheticActions(options = {}) {
       case "audio-create":
       case "audio-stems-create":
         if (options.lost) throw Error("private error");
-        return success(params.name === "audio-create" ? {audio_ids:[songId]} : {group_id:groupId});
+        return success(params.name === "audio-create" ? {audio_ids:[songId]} : {id:"stemgrp_"+groupId,source_audio_id:songId});
       default: throw Error("unexpected tool");
     }
   });
@@ -533,7 +533,7 @@ test("credit actions isolate grants and inspect existing groups without a paid c
   assert.equal((await call("sunoInfo",{id:songId})).issue,"unavailable");
   await call("sunoLibrary");
   const info = await call("sunoInfo",{id:songId});
-  assert.deepEqual(info.groups,[groupId]);
+  assert.deepEqual(info.groups,[groupId,"stemgrp_"+groupId]);
   assert.equal(info.model,"M");
   const stems = await call("sunoStems",{id:songId,group:groupId});
   assert.equal(stems.stems[0].part,"drums");
@@ -558,7 +558,8 @@ test("credit actions bind a single split to session, account, reviewed price and
   const approved=approve((await review()).ticket);
   const submit=()=>call("sunoCommit",{...approved,mode:"twelve",id:groupId});
   const results=await Promise.all([submit(),submit()]);
-  assert.equal(results[0].group,groupId);
+  assert.equal(results[0].group,"stemgrp_"+groupId);
+  assert.equal((await call("sunoStems",{id:songId,group:results[0].group})).status,"complete");
   assert.deepEqual(await submit(),results[0]);
   assert.equal(writes().length,1);
   const args=writes()[0].arguments;

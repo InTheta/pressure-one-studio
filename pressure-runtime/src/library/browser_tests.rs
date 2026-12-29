@@ -124,6 +124,7 @@ fn page_and_scope() {
     let d = tempfile::tempdir().unwrap();
     let id = Uuid::new_v4().to_string();
     let group = Uuid::new_v4().to_string();
+    let group = format!("stemgrp_{group}");
     remember(d.path(), &id, &group).unwrap();
     let v = json!({"source":"workspace","folder_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false});
     let page=list(d.path(),&v,|tool,args|{

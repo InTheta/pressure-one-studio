@@ -102,7 +102,7 @@ fn created(data: &V) -> R<ResultData> {
 
 fn split_group(data: &V) -> R<String> {
     let group = data.get("group_id").filter(|id| !id.is_null()).unwrap_or(&data["id"]);
-    uid(group)
+    stem_group_id(group.as_str().ok_or("Missing group ID")?)
 }
 
 fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
