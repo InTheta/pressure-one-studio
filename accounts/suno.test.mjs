@@ -1331,6 +1331,7 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
           if (first === 100 && !failed) { failed = true; return route.fulfill({status:400,json:{error:"suno"}}); }
           return route.fulfill({json:{downloadAccess:true,...(first+50<814 ? {next:String(first+50)} : {}),
             songs:Array.from({length:Math.min(50,814-first)},(_,i)=>({id:libraryId(first+i),title:"Song "+(first+i),
+              ...(first+i === 0 ? {bpm:128.5,musicalKey:"F# minor"} : {}),
               url:"https://suno.com/song/fixture-"+(first+i)}))}});
         }
         const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+600000},list:[],
@@ -1361,6 +1362,7 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
     await p.keyboard.press("Enter");
     await panel.getByText("814 songs shown. End of your Suno library.").waitFor();
     assert.equal(await rows.count(),814);
+    assert.match(await rows.first().innerText(), /128\.5 BPM · F# minor/);
     assert.equal(await more.count(),0);
     // Focus moves to the first song of the last page, not back to the top of the document.
     assert.match(await p.evaluate(()=>document.activeElement.textContent),/Song 800/);
