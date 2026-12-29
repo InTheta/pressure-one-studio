@@ -318,14 +318,14 @@ fn help_about_shows_the_version_and_copies_it() {
     assert!(harness.query_by_label_contains(version).is_none());
     harness.get_by_label("Help").click();
     harness.run();
-    harness.get_by_label("About Suhina").click();
+    harness.get_by_label("About Pressure One").click();
     harness.run();
     // The logo heads the dialog, above the version it names.
-    let logo = harness.get_by_label("Suhina").rect();
+    let logo = harness.get_by_label("Pressure One").rect();
     assert!(logo.height() > 0.0 && logo.width() > logo.height(), "{logo:?}");
     let line = suhina_ui::app::project_dialog::version_line();
     assert!(harness.get_by_label(&format!("Copy version: {line}")).rect().top() > logo.bottom());
-    assert!(line.starts_with(&format!("Suhina {version} build ")), "{line}");
+    assert!(line.starts_with(&format!("Pressure One {version} build ")), "{line}");
     assert!(line.contains(build), "the copied line carries the build string: {line}");
     harness.get_by_label(&format!("Copy version: {line}")).click();
     harness.run();
@@ -338,17 +338,21 @@ fn help_about_shows_the_version_and_copies_it() {
 }
 
 #[test]
-fn help_check_for_updates_opens_the_dialog_and_offers_no_gh_on_the_nightly_channel() {
+fn help_check_for_updates_offers_pressure_releases_without_github_credentials() {
     let mut harness = window(demo_app());
     harness.get_by_label("Help").click();
     harness.run();
     harness.get_by_label_contains("Check for updates").click();
     harness.run();
     harness.run();
-    assert!(harness.query_by_label("Check for updates now").is_some());
-    // The GitHub CLI is only offered for test builds, and only connected on a click.
+    let action = if cfg!(target_os = "windows") && !suhina_update::version::pressure_version().is_empty() {
+        "Check for updates now"
+    } else {
+        "View Pressure One releases"
+    };
+    assert!(harness.query_by_label(action).is_some());
     assert!(harness.query_by_label("Connect Suhina to your gh").is_none());
     harness.key_press(Key::Escape);
     harness.run();
-    assert!(harness.query_by_label("Check for updates now").is_none());
+    assert!(harness.query_by_label(action).is_none());
 }

@@ -6,7 +6,10 @@ use crate::settings::Settings;
 
 /// Kept in `settings.json` but changed outside the Settings window: the browser, the map window
 /// and the plug-in manager's table as they were left.
-const NOT_IN_THE_WINDOW: [&str; 18] = [
+const NOT_IN_THE_WINDOW: [&str; 20] = [
+    // Preserved for upstream compatibility. Pressure One offers only its public releases.
+    "update_channel",
+    "developer_mode",
     "saved_colors",
     "color_window_rect",
     // The piano roll toolbar's Highlight switches it.
