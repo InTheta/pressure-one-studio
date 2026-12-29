@@ -180,9 +180,12 @@ fn draw(
             for path in &lists.recent {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LINE), Sense::hover());
                 let painter = ui.painter().clone();
-                let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-                let label = format!("Recent {}", stem(path));
-                if row(ui, &painter, r, path, (&stem(path), &folder), (&label, note_ink)).clicked() {
+                let entry = recent_name(path, &lists.recent);
+                let label = format!("Recent {}", entry.label());
+                if row(ui, &painter, r, path, (&entry.title, &entry.folder), (&label, note_ink))
+                    .on_hover_text(path.display().to_string())
+                    .clicked()
+                {
                     choice = Some(Choice::Open(path.clone()));
                 }
             }
@@ -1088,10 +1091,13 @@ pub(crate) fn row(
     painter.rect_filled(rect, 0.0, el.hover_fade(widgets::hover(ui, &response), Look::background));
     let inner = rect.shrink2(Vec2::new(PAD, 0.0));
     let font = theme::ui_font(theme::TEXT);
-    let name_width = widgets::text_width(ui, name, font.clone()).min(inner.width() * 0.6);
-    widgets::text_in(painter, inner, Align2::LEFT_CENTER, name, font, el.color());
-    let rest = Rect::from_min_max(Pos2::new(inner.left() + name_width + 8.0, inner.top()), inner.max);
+    // Reserve the note's space before fitting the title. Long project names used to paint over the folder.
     let small = theme::ui_font(theme::TEXT_SMALL);
+    let note_width = (widgets::text_width(ui, note, small.clone()) + 8.0).min(inner.width() * 0.45);
+    let mut title = inner;
+    title.max.x -= note_width;
+    widgets::text_in(painter, title, Align2::LEFT_CENTER, name, font, el.color());
+    let rest = Rect::from_min_max(Pos2::new(title.right() + 8.0, inner.top()), inner.max);
     widgets::text_in(painter, rest, Align2::RIGHT_CENTER, note, small, note_ink);
     response
 }
@@ -1103,6 +1109,47 @@ pub(crate) fn scrolled(ui: &mut Ui, rect: Rect, salt: &str, add: impl FnOnce(&mu
             add(ui);
         });
     });
+}
+
+pub(super) struct RecentName {
+    pub title: String,
+    pub folder: String,
+    duplicate: bool,
+}
+
+impl RecentName {
+    pub fn label(&self) -> String {
+        if self.duplicate { format!("{} · {}", self.title, self.folder) } else { self.title.clone() }
+    }
+}
+
+/// Take enough trailing folders to distinguish copies, even when they share a parent name.
+/// Compare against the full history so filtering leaves the labels stable. No disk access.
+pub(super) fn recent_name(path: &Path, recent: &[PathBuf]) -> RecentName {
+    let parent = path.parent().unwrap_or(Path::new(""));
+    let mut depth = 1;
+    let mut duplicate = false;
+    let mut show_extension = false;
+    for other in recent {
+        if other == path || other.file_stem() != path.file_stem() {
+            continue;
+        }
+        duplicate = true;
+        let folder = other.parent().unwrap_or(Path::new(""));
+        if parent == folder {
+            show_extension = true;
+        } else {
+            let common = parent.components().rev().zip(folder.components().rev()).take_while(|(a, b)| a == b).count();
+            depth = depth.max(common + 1);
+        }
+    }
+    let mut parts: Vec<_> = parent.components().rev().take(depth).collect();
+    parts.reverse();
+    let folder: PathBuf = parts.into_iter().collect();
+    let folder = if folder.as_os_str().is_empty() { ".".into() } else { folder.display().to_string() };
+    let title =
+        if show_extension { path.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { stem(path) };
+    RecentName { title, folder, duplicate }
 }
 
 pub(crate) fn stem(path: &Path) -> String {

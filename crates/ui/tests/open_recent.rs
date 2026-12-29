@@ -77,6 +77,19 @@ fn open_recent_lists_the_recent_projects_and_opens_one_as_the_setting_says() {
         "{:?}",
         harness.state().status()
     );
+    // Both copies keep their own menu target. The folder is visible without hovering.
+    let first = dir.join("Original/Mix.suhina");
+    let second = dir.join("Edited/Mix.suhina");
+    for path in [&first, &second] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "{}").unwrap();
+    }
+    harness.state_mut().set_project_lists(vec![first, second.clone()], Vec::new());
+    open_recent(&mut harness);
+    assert!(harness.query_by_label("Mix · Original").is_some());
+    harness.get_by_label("Mix · Edited").click();
+    harness.run_steps(4);
+    assert_eq!(harness.state_mut().take_open_request(), Some((second, OpenAs::NewTab)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
