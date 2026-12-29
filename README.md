@@ -31,6 +31,8 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 [Watch all five demos](https://www.pressureone.app/#sessions). Bring It and Orbit replay desktop edits with rendered audio and a command timeline.
 
+[Watch seven stems become a master in 63 seconds](https://www.pressureone.app/#studio-flow). Follow a local Pressure Agent command through preview and apply, split the drums, add guitar reverb and export a WAV. This recording uses isolated storage and the native Windows renderer.
+
 **Try the two Cloud Studio edits** in a copy of your mix. [Zoom into a beat](https://www.pressureone.app/#studio-zoom) by dragging down on the timeline ruler, then drag up to see the whole arrangement. [Split a drum clip](https://www.pressureone.app/#studio-split) at the playhead and choose Undo to restore it. Both 12-second recordings show the browser editor with local Sunshine Motel excerpts and the synced Velvet Club master.
 
 | Session | Length | Listen for |
