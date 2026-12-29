@@ -84,7 +84,7 @@ async function start() {
   });
   // Dedicated loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
-  if (!["8789", "8790", "8791", "8792", "8793", "8794"].includes(port)) throw Error("Invalid account port");
+  if (!["8789", "8790", "8791", "8792", "8793", "8794", "8795"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
   const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
