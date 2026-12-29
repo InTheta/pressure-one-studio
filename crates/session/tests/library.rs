@@ -742,7 +742,7 @@ fn the_browser_lists_both_builds_and_finds_each_by_its_width() {
     std::fs::write(settings.join("plugins").join("plugin-catalog.json"), text.to_string()).unwrap();
     let mut p = projects(&settings);
     let all = run(&mut p, "library.search", json!({ "category": "plugins" })).unwrap();
-    assert_eq!(names(&all), ["Comp (Stereo)", "Comp (Mono)"]);
+    assert_eq!(names(&all), ["Comp (Stereo)", "Comp (Mono)", "AirLift FX"]);
     let first = run(&mut p, "library.search", json!({ "text": "comp", "category": "plugins", "limit": 1 })).unwrap();
     assert_eq!(names(&first), ["Comp (Stereo)"]);
     let stereo = run(&mut p, "library.search", json!({ "text": "comp stereo", "category": "plugins" })).unwrap();
