@@ -184,7 +184,31 @@ fn block<'a>(bytes: &mut &'a [u8]) -> ResultOf<&'a [u8]> {
     Ok(payload)
 }
 
+// The label comes from another machine. Never interpret it as a path.
+fn restored_name(label: &str) -> String {
+    let name = label.trim();
+    let base = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let device = matches!(base.as_str(), "CON" | "AUX" | "NUL" | "PRN" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|prefix| {
+            base.strip_prefix(prefix).is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
+        });
+    if base.is_empty()
+        || device
+        || name.len() > 200
+        || name.ends_with('.')
+        || name.chars().any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c))
+    {
+        return "Restored.p1proj".into();
+    }
+    format!("{name}.p1proj")
+}
+
+#[cfg(test)]
 fn unpack(root: &Path, archive: &[u8]) -> ResultOf<PathBuf> {
+    unpack_named(root, archive, "")
+}
+
+fn unpack_named(root: &Path, archive: &[u8], name: &str) -> ResultOf<PathBuf> {
     if archive.len() > LIMIT {
         return Err("too_large");
     }
@@ -215,7 +239,7 @@ fn unpack(root: &Path, archive: &[u8]) -> ResultOf<PathBuf> {
     for (file, data) in files {
         fs::write(folder.path().join(file), data).map_err(|_| "storage")?;
     }
-    let path = folder.path().join("Restored.p1proj");
+    let path = folder.path().join(restored_name(name));
     fs::write(&path, serde_json::to_vec(&doc).map_err(|_| "invalid_project")?).map_err(|_| "storage")?;
     let _ = folder.keep();
     Ok(path)
@@ -248,7 +272,8 @@ pub(crate) fn transfer(args: &[String]) -> R<()> {
             if digest(&bytes) != *destination {
                 return Err("Archive checksum mismatch".into());
             }
-            let path = unpack(&home()?.join("Cloud copies"), &bytes)?;
+            let name = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            let path = unpack_named(&home()?.join("Cloud copies"), &bytes, name)?;
             json!({"path":path,"bytes":bytes.len(),"sha256":destination})
         }
         _ => return Err("Unknown transfer command".into()),
@@ -378,7 +403,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             {
                 return Err("digest");
             }
-            let path = unpack(&root.join("Cloud copies"), &bytes)?;
+            let path = unpack_named(&root.join("Cloud copies"), &bytes, v["name"].as_str().unwrap_or_default())?;
             Ok(json!({"state":"cloud_restored","path":path,"bytes":bytes.len(),"sha256":expected}))
         }
         _ => Err("invalid_project"),
@@ -497,13 +522,24 @@ mod tests {
             assert_eq!(call(json!({"action":"cloud_restore","id":p["id"],"sha256":sha,"bytes":bytes})), Err("digest"));
             assert!(!dir.join("Cloud copies").exists());
         }
-        let restored =
-            call(json!({"action":"cloud_restore","id":p["id"],"sha256":p["sha256"],"bytes":p["bytes"]})).unwrap();
+        let restored = call(
+            json!({"action":"cloud_restore","id":p["id"],"name":p["name"],"sha256":p["sha256"],"bytes":p["bytes"]}),
+        )
+        .unwrap();
+        assert!(Path::new(restored["path"].as_str().unwrap()).ends_with("Private.p1proj"));
         assert_eq!(digest(&pack(Path::new(restored["path"].as_str().unwrap())).unwrap()), saved["sha256"]);
         let output = Path::new(restored["path"].as_str().unwrap()).parent().unwrap();
         assert_eq!(hash, digest(&fs::read(output.join("Audio/0.wav")).unwrap()));
         drop(server.stdin.take());
         assert!(server.wait().unwrap().success());
+    }
+
+    #[test]
+    fn restored_titles_are_portable_and_cannot_choose_a_directory() {
+        assert_eq!(restored_name("Switch It - Club 1.2"), "Switch It - Club 1.2.p1proj");
+        for unsafe_name in ["../Song", r"C:\Song", "con", "Lpt1.wav", "COM¹", "x:stream", ".hidden", ""] {
+            assert_eq!(restored_name(unsafe_name), "Restored.p1proj");
+        }
     }
 
     #[test]

@@ -176,6 +176,7 @@ impl Account {
         let Some(project) = found.filter(|_| self.pending.is_none()) else { return };
         let mut request = self.cloud_request("cloud_restore");
         request["id"] = json!(id);
+        request["name"] = project["name"].clone();
         request["sha256"] = project["sha256"].clone();
         request["bytes"] = project["bytes"].clone();
         self.cloud.downloaded = None;
