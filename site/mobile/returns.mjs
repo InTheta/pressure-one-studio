@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Return channels: post-fader sends into a reverb or a delay that runs fully wet.
-// The account service imports the limits and checks. apps/pressure-render/src/returns.rs
+// The account service imports the limits and checks. crates/pressure-mix/src/returns.rs
 // holds the same limits and plays the same routing in the cloud.
 import { decibels, trackName } from "./arrange.mjs";
 

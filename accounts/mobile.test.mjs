@@ -837,6 +837,12 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.getByRole("button", {name:"Add delay return"}).click();
   await page.locator("#returns .sends input").last().fill("35");
   await page.click("#mainFx");
+  await page.selectOption("#effectType","lfo");
+  await page.click("#addEffect");
+  await page.getByLabel("Modulate · linked Utility").selectOption("width");
+  await page.selectOption("#effectType","match-eq");
+  await page.click("#addEffect");
+  await page.selectOption("#inserts [data-reference]","2");
   await page.selectOption("#effectType","airlift");
   await page.click("#addEffect");
   await menu(false);
@@ -848,6 +854,8 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.inputValue("#projectTempo"), "128");
   assert.equal(await page.locator("#returns .sends input").last().inputValue(), "35");
   assert.match(await page.textContent("#inserts"), /AirLift FX/);
+  assert.equal(await page.inputValue("#inserts [data-reference]"),"2");
+  assert.equal(await page.getByLabel("Modulate · linked Utility").inputValue(),"width");
   await page.click("#patterns");
   await midi.locator('[data-midi="pattern"]').selectOption("5");
   await midi.locator('[data-midi="render"]').filter({hasText:"Update track"}).waitFor();

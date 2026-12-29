@@ -31,7 +31,8 @@ fn project(mix: &Value) -> Option<Project> {
     project.channels.retain(|c| c.role == ChannelRole::Master);
     project.arrangement.lanes.clear();
     project.launcher.columns.clear();
-    let main = project.channels.first()?.id;
+    let master = project.channels.pop()?;
+    let main = master.id;
     let scenes = project.launcher.scenes.len();
     let tracks = mix["tracks"].as_array().filter(|t| (1..=8).contains(&t.len()))?;
     for (id, track) in (1u32..).zip(tracks) {
@@ -83,6 +84,11 @@ fn project(mix: &Value) -> Option<Project> {
         let slots = vec![Slot { clip: None, has_stop: true }; scenes];
         project.launcher.columns.push(LauncherColumn { track: TrackId(id), slots });
     }
+    if let Some(routing) = mix.get("routing") {
+        pressure_mix::restore(&mut project, master, routing.clone()).ok()?;
+    } else {
+        project.channels.push(master);
+    }
     project.fill_track_colors();
     project.assign_ids().ok()?;
     Some(project)
@@ -92,6 +98,11 @@ fn project(mix: &Value) -> Option<Project> {
 fn notes(mix: &Value) -> Vec<&'static str> {
     let mut notes: Vec<&'static str> = Vec::new();
     for part in mix["unsupported"].as_array().into_iter().flatten() {
+        // Older clients still need these notices. New clients have already
+        // validated and reconstructed the supplied routing before calling notes.
+        if mix.get("routing").is_some() && matches!(part.as_str(), Some("master" | "sidechain" | "returns")) {
+            continue;
+        }
         let note = match part.as_str() {
             Some("master") => "Not included: master effects.",
             Some("sidechain") => "Not included: sidechain ducking.",
@@ -182,6 +193,60 @@ mod tests {
             [[1.0, 0.0, 1.0], [2.0, 1.5, 1.5]]
         );
         assert!(clips.iter().all(|c| !c.audio.warped));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn web_routing_survives_project_save_and_reopen() {
+        let folder = downloaded("routing");
+        let mut mix = mix();
+        mix["unsupported"] = json!(["master", "returns", "sidechain"]);
+        mix["routing"] = json!({
+            "master":{"chain":[{"id":"utility","params":{"gain":-3},"bypass":true},
+                               {"id":"match-eq","params":{},"bypass":false,"reference":1},
+                               {"id":"lfo","params":{},"bypass":false,"modulate":"balance"}],
+                      "imager":{"width":1.2},"maximizer":{"threshold":-6,"ceiling":-1},
+                      "sidechain":{"source":0,"target":1,"threshold":-20}},
+            "returns":[{"type":"delay","gain":0.7,"mute":false,"params":{"time":0.3,"feedback":0.2}}],
+            "sends":[[0.4],null]
+        });
+        let made = write(&json!({"folder":folder,"mix":mix})).unwrap();
+        assert!(made.notes.is_empty());
+        let (session, warnings) = Session::open(&made.path).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let p = session.project();
+        let main = p.channels.iter().find(|c| c.role == ChannelRole::Master).unwrap();
+        assert_eq!(
+            main.devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            ["utility", "match-eq", "lfo", "utility", "imager", "maximizer"]
+        );
+        assert_eq!(main.devices[1].inputs.len(), 1);
+        assert_eq!(p.modulations.len(), 1);
+        assert_eq!(p.modulations[0].source, main.devices[2].id);
+        assert_eq!(p.modulations[0].target, main.devices[3].id);
+        assert_eq!(p.modulations[0].param, "balance");
+        assert!(!main.devices[0].enabled);
+        assert_eq!(main.devices[0].params[0].value, -3.);
+        let send = &p.channel(ChannelId(1)).unwrap().sends[0];
+        assert_eq!(send.level, 0.4);
+        let bus = p.channel(send.target).unwrap();
+        assert_eq!(bus.output, Some(main.id));
+        assert_eq!(bus.devices[0].name, "delay");
+        let key = &p.channel(ChannelId(2)).unwrap().devices[0];
+        assert_eq!(key.name, "compressor");
+        assert_eq!(
+            key.inputs,
+            [suhina_engine::model::DeviceInput::key(ChannelId(1), suhina_engine::model::TapPoint::PostFader)]
+        );
+        for (path, bad) in [
+            ("/routing/master/chain/0/id", json!("external")),
+            ("/routing/master/sidechain/source", json!(2)),
+            ("/routing/sends/0/0", json!(1.1)),
+        ] {
+            let mut broken = mix.clone();
+            *broken.pointer_mut(path).unwrap() = bad;
+            assert!(project(&broken).is_none());
+        }
         std::fs::remove_dir_all(folder).unwrap();
     }
 

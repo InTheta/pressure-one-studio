@@ -9,6 +9,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
+pressure-mix.workspace = true
 suhina-output.workspace = true  # Mastering comparison output
 ebur128 = "0.1.11"  # MIT, offline stereo loudness and true peak
 getrandom = "0.4"  # MIT OR Apache-2.0

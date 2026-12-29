@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One request per process in an empty private directory. No project paths, plug-ins or commands.
-mod master;
-mod returns;
+use pressure_mix::{master, returns};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;

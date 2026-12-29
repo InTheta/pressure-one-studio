@@ -5387,11 +5387,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
+name = "pressure-mix"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "suhina-device-api",
+ "suhina-device-registry",
+ "suhina-engine",
+]
+
+[[package]]
 name = "pressure-render"
 version = "0.0.1"
 dependencies = [
  "base64",
  "hound",
+ "pressure-mix",
  "serde",
  "serde_json",
  "suhina-device-api",
@@ -7402,6 +7414,7 @@ dependencies = [
  "hound",
  "image",
  "memory-stats",
+ "pressure-mix",
  "resvg",
  "rustfft",
  "serde_json",

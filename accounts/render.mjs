@@ -32,7 +32,8 @@ export function validateMaster(master, count) {
     if (id === "chain") {
       if (!Array.isArray(settings) || settings.length > 12) throw Error("chain");
       result.chain = settings.map(insert => {
-        if (!record(insert) || Object.keys(insert).length !== 3 || typeof insert.bypass !== "boolean" ||
+        if (!record(insert) || Object.keys(insert).some(key => !["id","params","bypass","reference","modulate"].includes(key)) ||
+            typeof insert.bypass !== "boolean" ||
             !record(insert.params)) throw Error("insert");
         const device = effects.find(d => d.id === insert.id);
         if (!device) throw Error("effect");
@@ -43,7 +44,19 @@ export function validateMaster(master, count) {
               (p.integer && !Number.isInteger(value))) throw Error("effect parameter");
           params[key] = value;
         }
-        return {id:device.id, params, bypass:insert.bypass};
+        const result = {id:device.id, params, bypass:insert.bypass};
+        if (Object.hasOwn(insert, "modulate")) {
+          if (device.id !== "lfo" || !["balance","gain","width"].includes(insert.modulate))
+            throw Error("LFO target");
+          result.modulate = insert.modulate;
+        }
+        if (Object.hasOwn(insert, "reference")) {
+          const index = insert.reference;
+          if (device.id !== "match-eq" || !Number.isInteger(index) || index < 0 || index >= count)
+            throw Error("Match EQ reference");
+          result.reference = index;
+        }
+        return result;
       });
       continue;
     }

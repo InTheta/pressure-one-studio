@@ -652,6 +652,11 @@ function connect(context, from, only, clip) {
 const returns = mountReturns($("returns"), { readTracks: () => tracks, check: () => check(generation), changed });
 let inserts = [];
 $("effectType").replaceChildren(...effects.map(d=>new Option(d.name,d.id)));
+function referenceOptions(select, index, list) {
+  select.replaceChildren(new Option("Choose a reference…",""),
+    ...list.map((t,i)=>new Option((i+1)+" · "+t.name,i)));
+  select.value = list[index] ? String(index) : "";
+}
 function drawInserts() {
   $("addEffect").disabled = inserts.length >= 12;
   $("inserts").replaceChildren(...inserts.map((item,i)=>{
@@ -673,8 +678,38 @@ function drawInserts() {
     action("Down",()=>inserts.splice(i+1,0,...inserts.splice(i,1)),i===inserts.length-1);
     action("Remove",()=>inserts.splice(i,1));
     panel.append(row);
+    if (item.id === "match-eq") {
+      const label = document.createElement("label");
+      label.textContent = "Reference track · after fader";
+      const select = document.createElement("select");
+      select.dataset.reference = i;
+      referenceOptions(select,item.reference,tracks);
+      select.onchange = () => {
+        if (select.value === "") delete item.reference;
+        else item.reference = Number(select.value);
+        changed();
+      };
+      label.append(select);
+      panel.append(label);
+    }
+    if (item.id === "lfo") {
+      const label = document.createElement("label");
+      label.textContent = "Modulate · linked Utility";
+      const target = document.createElement("select");
+      target.replaceChildren(new Option("Unmapped",""), new Option("Stereo balance","balance"),
+        new Option("Gain","gain"), new Option("Stereo width","width"));
+      target.value = item.modulate ?? "";
+      target.onchange = () => {
+        if (target.value) item.modulate = target.value;
+        else delete item.modulate;
+        changed();
+      };
+      label.append(target);
+      panel.append(label);
+    }
     panel.ontoggle=()=>{
-      if (!panel.open || panel.childElementCount>2) return;
+      if (!panel.open || panel.dataset.ready) return;
+      panel.dataset.ready = "true";
       for (const p of device.params) {
         const label=document.createElement("label");
         label.textContent=[p.group,p.name].filter(Boolean).join(" · ");
@@ -691,7 +726,8 @@ function drawInserts() {
 }
 $("addEffect").onclick=()=>{
   if(inserts.length>=12)return;
-  inserts.push({id:$("effectType").value,params:{},bypass:false});
+  const id = $("effectType").value;
+  inserts.push({id,params:{},bypass:false,...(id==="match-eq" ? {reference:0} : id==="lfo" ? {modulate:"balance"} : {})});
   drawInserts(); $("inserts").lastElementChild.open=true; changed();
 };
 function masterSettings() {
@@ -715,6 +751,8 @@ function loadMaster(m={},list=tracks){
   refreshBus(list,m.sidechain);
 }
 function refreshBus(list,sidechain){
+  for (const select of $("inserts").querySelectorAll("[data-reference]"))
+    referenceOptions(select, inserts[select.dataset.reference].reference, list);
   for(const [id,value] of [["duckKey",sidechain?.source??1],["duckTarget",sidechain?.target??0]]){
     $(id).replaceChildren(...list.map((t,i)=>new Option(t.name,i)));
     if(list[value])$(id).value=value;
@@ -1211,7 +1249,12 @@ function draw() {
     card.setAttribute("aria-label", track.name);
     card.querySelector("input").setAttribute("aria-label", "Level for " + track.name);
     const [remove, mute, solo] = card.querySelectorAll("button");
-    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); $("masterDuck").checked=false; changed(); draw(); });
+    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1);
+      for (const item of inserts) {
+        if (item.reference === i) { delete item.reference; item.bypass = true; }
+        else if (item.reference > i) item.reference--;
+      }
+      $("masterDuck").checked=false; changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
       button.title = key === "mute" ? "Mute" : "Solo";
@@ -1338,6 +1381,8 @@ function save(copy) {
     const free = () => Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
     const title = $("title").value.trim();
     const name = copy ? title.slice(0, 73) + " (copy)" : title;
+    if (inserts.some(item=>item.id==="match-eq" && !item.bypass && !tracks[item.reference]))
+      throw Error("Choose a reference track for Match EQ or bypass it before saving.");
     const master = masterSettings();
     if(master?.sidechain && master.sidechain.source===master.sidechain.target) throw Error("Choose different sidechain tracks.");
     if(master && [...$("masterPanel").querySelectorAll("input[type=number]")].some(el=>!el.value||!el.validity.valid))throw Error("Check the mastering values.");

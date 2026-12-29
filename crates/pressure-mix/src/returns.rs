@@ -12,7 +12,7 @@ const LIMIT: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Return {
+pub struct Return {
     #[serde(rename = "type")]
     kind: String,
     gain: f64,
@@ -48,7 +48,7 @@ fn device(kind: &str, params: &BTreeMap<String, f64>) -> Result<Device> {
 
 /// Adds the returns after the channels already in `project`. `sends` holds each stem's levels in
 /// saved order, one per return. Tells whether a return can sound after the last clip.
-pub(super) fn apply(returns: &[Return], sends: Vec<Option<Vec<f64>>>, project: &mut Project) -> Result<bool> {
+pub fn apply(returns: &[Return], sends: Vec<Option<Vec<f64>>>, project: &mut Project) -> Result<bool> {
     if returns.len() > LIMIT {
         return Err("return limit".into());
     }
