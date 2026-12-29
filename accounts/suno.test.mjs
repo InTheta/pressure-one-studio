@@ -40,8 +40,8 @@ test("authenticated mobile PKCE, read-only MCP, 50-song sanitization, revocation
     assert.deepEqual(rpc.params, { name: "library-list", arguments: { limit: 50 } });
     const items = [
       { title: "Example", song_url: "https://suno.com/song/song-1", audio_url: "private",
-        metadata: { style: "  Dub  ", duration: 61.5, lyrics: "private" } },
-      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, metadata: { style: [] } },
+        metadata: { style: "  Dub  ", duration: 61.5, bpm: "128.5", key_signature: " F# minor ", lyrics: "private" } },
+      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, tempo: 10000, metadata: { style: [], key: "private", bpm: "125 BPM or 140" } },
       ...Array.from({ length: 49 }, (_, i) => ({
         title: "Track " + (i + 3),
         song_url: "https://suno.com/song/song-" + (i + 3),
@@ -94,7 +94,7 @@ test("authenticated mobile PKCE, read-only MCP, 50-song sanitization, revocation
   // A newly opened callback tab can ask for the same library during cooldown.
   assert.deepEqual(await (await post("sunoLibrary")).json(),{songs});
   assert.deepEqual(songs.slice(0, 2), [
-    { title: "Example", style: "Dub", duration: 61.5, url: "https://suno.com/song/song-1" },
+    { title: "Example", style: "Dub", duration: 61.5, bpm: 128.5, musicalKey: "F# minor", url: "https://suno.com/song/song-1" },
     { title: "Other", style: null, duration: null, url: null },
   ]);
   assert.deepEqual(await (await post("sunoDisconnect")).json(), { connected: false, revoked: true });

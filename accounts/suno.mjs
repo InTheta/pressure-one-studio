@@ -117,6 +117,17 @@ async function connect(request, token, timeout = 5500) {
 // Suno accepts at most 50 songs a page. The page count only stops a runaway list.
 const pageSize = 50, pageLimit = 200;
 // One provider page. The cursor stays here; the browser gets a random token for it.
+// Keep provider analysis separate from style prose and user project settings.
+function musicalTags(row) {
+  const fields = [row, row.metadata].filter(Boolean);
+  const bpm = fields.flatMap(item => [item.bpm, item.tempo])
+    .filter(value => typeof value === "number" || (typeof value === "string" && /^\d{1,3}(\.\d+)?$/.test(value.trim())))
+    .map(Number).find(value => value >= 20 && value <= 400);
+  const key = fields.flatMap(item => [item.musical_key, item.key_signature, item.key])
+    .find(value => typeof value === "string" && /^[a-g][#b♯♭]?(?:\x20?(?:m|maj|min|major|minor))?$/i.test(value.trim()));
+  return { ...(bpm ? { bpm } : {}), ...(key ? { musicalKey: key.trim() } : {}) };
+}
+
 async function library(request, token, { cursor, seen = [] } = {}) {
   const page = await (await connect(request, token, 12000)).call("library-list", { limit: pageSize, ...(cursor ? { cursor } : {}) });
   if (!Array.isArray(page.items)) throw Error();
@@ -126,6 +137,7 @@ async function library(request, token, { cursor, seen = [] } = {}) {
   // A repeated or malformed cursor, or a very long list, ends here instead of looping.
   const valid = typeof next === "string" && next.length <= 8192 && !visited.includes(next) && visited.length + 1 < pageLimit;
   const songs = page.items.slice(0, pageSize).map(row => ({
+    ...musicalTags(row),
     ...(uuid(row.id) ? { id: row.id, groups: groupIds(row) } : {}),
     title: typeof row.title === "string" && row.title.trim() ? row.title.slice(0, 160) : "Untitled",
     style: typeof row.metadata?.style === "string" ? row.metadata.style.trim().slice(0, 512) || null : null,
@@ -427,7 +439,7 @@ async function details(client, current, id) {
   if (!song) throw Error();
   const row = await client.call("audio-retrieve", { id });
   if (row.id !== id) throw Error();
-  const result = { id, title: clean(row.title) || song.title, status: clean(row.status),
+  const result = { ...musicalTags(row), id, title: clean(row.title) || song.title, status: clean(row.status),
     model: clean(row.metadata?.model), style: clean(row.metadata?.style), groups: groupIds(row) };
   const seconds = [row.duration_seconds,row.duration_s,row.duration,row.metadata?.duration_s,row.metadata?.duration]
     .find(s => Number.isFinite(s) && s > 0 && s <= 86400);

@@ -307,7 +307,7 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
       if (choices) output.replaceChildren(choices);
       else output.replaceChildren();
       node(output, "h4", song.title);
-      node(output, "p", [song.status, song.style].filter(Boolean).join(" · "));
+      node(output, "p", [song.status, song.bpm && song.bpm + " BPM", song.musicalKey, song.style].filter(Boolean).join(" · "));
       node(output, "p", song.model ? "Model reported by Suno · " + song.model : "Suno has not reported a model for this take.");
       link(output, song.url);
       if (song.status === "complete") arrange(output,id,song.title);
