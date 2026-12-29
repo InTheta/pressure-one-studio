@@ -202,6 +202,7 @@ impl Editor {
 
     /// The models this account lists. None is assumed: without an account there is only the default.
     fn model(&mut self, ui: &mut Ui, f: &mut Form, width: f32) {
+        self.prefer_song_model(f.account);
         let custom = self.named("custom_model_id");
         let v = &mut self.settings;
         let known = f.account.is_object();
@@ -238,6 +239,7 @@ impl Editor {
             return;
         }
         let model = index.checked_sub(1).and_then(|i| models.get(i)).copied().unwrap_or_default();
+        self.model_chosen = true;
         put(v, "model", model.into());
         put(v, "custom_model_id", String::new());
     }

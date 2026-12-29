@@ -37,7 +37,7 @@ The worker uses the installed T3 command and passes the text on standard input. 
 
 ## Suno MCP
 
-For song creation, check the Suno account and open **Model** in the song editor. Choose an explicit version such as **v6.1** when the account offers it. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
+For song creation, check the Suno account and open **Model** in the song editor. New songs start with **v6.1** when the account lists it. Choose a different version to override it. Reopening a saved draft preserves its selection. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
 session. Opening the view sends nothing. A button requests account usage or recent song titles.
