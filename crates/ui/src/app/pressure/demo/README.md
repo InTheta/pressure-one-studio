@@ -6,6 +6,6 @@ in the Pressure One source tree. No samples, remote models or other recordings
 are used. The score and rendered audio are released under CC0-1.0 (see
 LICENSE-CC0.txt). The Rust implementation is GPL-3.0-or-later.
 
-Open Night Signal.suhina from this folder to edit six unwarped tracks at
+Open Night Signal.p1proj from this folder to edit six unwarped tracks at
 132 BPM. Keep all six WAV files beside it. For the guided comparison start
 a new demo from Pressure One. The fixed proposal works offline.

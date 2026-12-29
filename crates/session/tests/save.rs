@@ -14,6 +14,29 @@ fn folder(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn both_native_suffixes_keep_the_json_format_and_save_in_place() {
+    let dir = folder("native-suffixes");
+    for name in ["Current.P1PrOj", "Legacy.SuHiNa"] {
+        let path = dir.join(name);
+        let mut session = Session::new(blank_project());
+        session.save(&path, false).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["format"], "suhina");
+        assert_eq!(json["version"], suhina_project_file::VERSION);
+        let (mut opened, _) = Session::open(&path).unwrap();
+        opened.execute("track.setVolume", &json!({ "tracks": ["1 MIDI"], "db": -6.0 })).unwrap();
+        opened.execute("project.save", &json!({})).unwrap();
+        assert_eq!(opened.source(), Some(path.as_path()));
+        assert_eq!(Session::open(&path).unwrap().0.project(), opened.project());
+    }
+    assert!(!dir.join("Legacy.p1proj").exists());
+    for name in ["Kit.PRESET.SUHINA", "Dark.Theme.Suhina", "Archive.p1copy"] {
+        assert!(!suhina_session::is_project_file(&dir.join(name)));
+    }
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_saved_project_opens_as_it_was() {
     let dir = folder("round-trip");
     let mut session = Session::new(blank_project());
@@ -23,7 +46,7 @@ fn a_saved_project_opens_as_it_was() {
     assert!(session.execute("project.save", &json!({})).is_err());
 
     let saved = session.execute("project.save", &json!({ "path": dir.join("song").display().to_string() }));
-    let path = dir.join("song.suhina");
+    let path = dir.join("song.p1proj");
     assert_eq!(saved.ok().and_then(|v| v["path"].as_str().map(String::from)), Some(path.display().to_string()));
     assert_eq!(session.source(), Some(path.as_path()));
     assert!(!session.has_unsaved_changes());
@@ -155,7 +178,10 @@ fn what_cannot_be_saved_or_opened_is_an_error() {
     let old = dir.join("good.locr");
     std::fs::copy(dir.join("good.suhina"), &old).unwrap_or_default();
     let error = Session::open(&old).err().map(String::from).unwrap_or_default();
-    assert!(error.contains("Suhina opens a project (.suhina) or imports .als, .flp and .dawproject files"), "{error}");
+    assert!(
+        error.contains("Pressure One opens a project (.p1proj or .suhina) or imports .als, .flp and .dawproject files"),
+        "{error}"
+    );
     assert!(Session::from_template(&old, None).is_err());
     let _clean = std::fs::remove_dir_all(&dir);
 }

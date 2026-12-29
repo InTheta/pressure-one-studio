@@ -189,7 +189,7 @@ fn an_unknown_suffix_keeps_the_suhina_default() {
         .execute("project.save", &json!({ "path": dir.join("Song.v2").display().to_string() }))
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(saved["format"].as_str(), Some("suhina"));
-    assert!(dir.join("Song.v2.suhina").is_file(), "{:?}", saved);
+    assert!(dir.join("Song.v2.p1proj").is_file(), "{:?}", saved);
     assert!(session.execute("project.save", &json!({ "format": "wat" })).is_err());
     let _clean = std::fs::remove_dir_all(&dir);
 }

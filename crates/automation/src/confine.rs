@@ -163,7 +163,7 @@ fn confine_export(workspace: &Workspace, params: &mut Value) -> Result<(), Strin
 }
 
 /// `project.save` writes below the write root only. Its `path` must be there, with the extension
-/// the format picks (`.suhina`, or `.dawproject` for a DAWproject copy); without a path it saves
+/// the format picks (`.p1proj` or `.suhina`, or `.dawproject` for a DAWproject copy); without a path it saves
 /// over the project's own `.suhina` file, which must be there too. Either way an existing file is
 /// replaced only with `overwrite: true`, an MCP parameter that is taken out before the command
 /// runs.

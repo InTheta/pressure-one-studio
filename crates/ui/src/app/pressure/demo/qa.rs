@@ -113,7 +113,7 @@ fn exercise(dir: &Path) -> PathBuf {
     assert_eq!(state["state"], "ready", "{state}");
     let session = app.session().unwrap();
     let path = session.source().unwrap().to_owned();
-    assert!(path.starts_with(dir) && path.ends_with("Night Signal.suhina"));
+    assert!(path.starts_with(dir) && path.ends_with("Night Signal.p1proj"));
     let saved = fs::read(&path).unwrap();
     let doc: Value = serde_json::from_slice(&saved).unwrap();
     for part in doc["project"]["contents"].as_array().unwrap() {
@@ -219,7 +219,7 @@ fn offline_demo_two_profiles() {
     assert!(folder.starts_with(&first.0) && folder != first.0);
     fs::rename(folder, &moved).unwrap();
     drop(first);
-    let (mut reopened, warnings) = Session::open(&moved.join("Night Signal.suhina")).unwrap();
+    let (mut reopened, warnings) = Session::open(&moved.join("Night Signal.p1proj")).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     let (pool, warnings) = suhina_media::load_project_audio(reopened.project(), &moved);
     assert!(warnings.is_empty(), "{warnings:?}");

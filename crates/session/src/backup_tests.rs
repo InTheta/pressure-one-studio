@@ -81,7 +81,7 @@ fn a_snapshot_already_being_written_is_not_queued_twice() {
     assert!(!projects.backup_due(id), "the revision is on its way to the writer");
     let _ = projects.back_up(id).unwrap();
     wait_for_backup(&mut projects, id);
-    let files = files_in(&settings).iter().filter(|n| n.ends_with(".suhina")).count();
+    let files = files_in(&settings).iter().filter(|n| n.ends_with(".p1proj")).count();
     assert_eq!(files, 1, "one snapshot, not a duplicate");
     let _ = std::fs::remove_dir_all(settings);
 }
@@ -111,7 +111,7 @@ fn unsaved_changes_are_backed_up_once_the_interval_has_passed() {
     assert_eq!(projects.tick_backups().next, None);
     assert!(!projects.backup_due(id));
     assert!(projects.backups.flush(Duration::from_secs(10)));
-    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".suhina")).count(), 1);
+    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".p1proj")).count(), 1);
     // The backups were written on the backup thread, never on this one.
     let threads = WRITER_THREADS.lock().unwrap().clone();
     assert!(!threads.is_empty() && threads.iter().all(|t| t == "suhina-backup"), "{threads:?}");
@@ -275,12 +275,12 @@ fn closing_and_quitting_normally_leave_nothing_to_offer() {
     // Closing is critical: the changes are backed up, then the entry goes.
     projects.execute("project.close", &json!({ "project": id.0 })).unwrap();
     assert!(projects.backups.flush(Duration::from_secs(10)));
-    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".suhina")).count(), 1);
+    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".p1proj")).count(), 1);
     assert!(read_journal(&settings.join(JOURNAL)).is_empty());
     let other = projects.add(Session::new(blank_project()), None).unwrap();
     projects.execute("transport.setTempo", &json!({ "bpm": 90 })).unwrap();
     assert!(projects.finish_backups(Duration::from_secs(10)));
-    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".suhina")).count(), 2, "quitting is critical");
+    assert_eq!(files_in(&settings).iter().filter(|n| n.ends_with(".p1proj")).count(), 2, "quitting is critical");
     assert!(read_journal(&settings.join(JOURNAL)).is_empty());
     assert!(projects.get(other).is_some());
     let mut next_run = Projects::new();

@@ -1511,7 +1511,7 @@ impl App {
                 Ok(Some(found)) => self.zip_prompt = Some(tabs::ZipPrompt::new(path, found)),
                 Ok(None) => {
                     self.status = Status::Error(format!(
-                        "{} holds no project (.flp, .als, .suhina or .dawproject)",
+                        "{} holds no project (.flp, .als, .p1proj, .suhina or .dawproject)",
                         path.display()
                     ))
                 }
@@ -2725,7 +2725,7 @@ impl App {
         self.saved_path.take()
     }
 
-    /// Saves the active project: to its own `.suhina` file, or, the first time and when `ask`,
+    /// Saves the active project: to its own native file, or, the first time and when `ask`,
     /// to a name and folder the user gives.
     fn save_active(&mut self, ask: bool) {
         self.save_active_collecting(ask, false);
@@ -2768,14 +2768,14 @@ impl App {
                     folder: folder.display().to_string(),
                     focus: true,
                     collect,
-                    format: SaveFormat::Suhina,
+                    format: SaveFormat::default(),
                     replace: None,
                 });
             }
         }
     }
 
-    /// The project's own `.suhina` file, once it has been saved or was opened from one.
+    /// The project's own native file, once it has been saved or was opened from one.
     fn own_file(&self, id: ProjectId) -> Option<PathBuf> {
         self.projects.get(id)?.source().filter(|s| suhina_session::is_project_file(s)).map(Path::to_path_buf)
     }
@@ -2791,7 +2791,7 @@ impl App {
             folder,
             focus: true,
             collect: false,
-            format: SaveFormat::Suhina,
+            format: SaveFormat::default(),
             replace: None,
         });
     }
@@ -2911,15 +2911,15 @@ impl App {
                     // A DAWproject write is a copy and cannot satisfy Save-before-quit; ask for
                     // the Suhina file before spending a packaging pass on it.
                     if prompt.format == SaveFormat::Dawproject && self.save_then.is_some() {
-                        prompt.format = SaveFormat::Suhina;
-                        project_dialog::retarget_name(&mut prompt.name, SaveFormat::Suhina);
+                        prompt.format = SaveFormat::default();
+                        project_dialog::retarget_name(&mut prompt.name, SaveFormat::default());
                         prompt.replace = None;
                         self.save_prompt = Some(prompt);
                         self.status = Status::Hint("Save the project as a Pressure One project to quit.".into());
                     } else {
                         let collected = !prompt.collect || self.collect_into(&path);
                         let result = if collected {
-                            self.save_to(&path, prompt.template, Some(prompt.format.extension()))
+                            self.save_to(&path, prompt.template, Some(prompt.format.writer()))
                         } else {
                             SaveResult::Failed
                         };

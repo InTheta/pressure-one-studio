@@ -154,7 +154,7 @@ fn draw(
         ui,
         field,
         egui::TextEdit::singleline(&mut state.path)
-            .hint_text("Path to a .suhina, .als, .flp or .dawproject file, or a zip holding one")
+            .hint_text("Path to a .p1proj, .suhina, .als, .flp or .dawproject file, or a zip holding one")
             .font(small.clone()),
     );
     edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Project path"));
@@ -202,25 +202,41 @@ fn draw(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SaveFormat {
     #[default]
+    PressureOne,
     Suhina,
     Dawproject,
 }
 
 impl SaveFormat {
-    pub const ALL: [Self; 2] = [Self::Suhina, Self::Dawproject];
+    pub const ALL: [Self; 3] = [Self::PressureOne, Self::Suhina, Self::Dawproject];
 
     /// The extension, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
-            Self::Suhina => suhina_session::PROJECT_EXTENSION,
+            Self::PressureOne => suhina_session::PROJECT_EXTENSION,
+            Self::Suhina => "suhina",
             Self::Dawproject => "dawproject",
         }
+    }
+
+    /// Both native extensions use the existing project.save writer.
+    pub fn writer(self) -> &'static str {
+        match self {
+            Self::PressureOne | Self::Suhina => "suhina",
+            Self::Dawproject => "dawproject",
+        }
+    }
+
+    fn suffix_length(name: &str) -> Option<usize> {
+        let (_, extension) = name.rsplit_once('.')?;
+        Self::ALL.into_iter().find(|f| extension.eq_ignore_ascii_case(f.extension())).map(|_| extension.len() + 1)
     }
 
     /// The words in the type field.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Suhina => "Pressure One project (.suhina)",
+            Self::PressureOne => "Pressure One project (.p1proj)",
+            Self::Suhina => "Suhina project (.suhina)",
             Self::Dawproject => "DAWproject (.dawproject)",
         }
     }
@@ -286,8 +302,8 @@ fn save_path(folder: &str, name: &str, format: SaveFormat) -> Option<std::path::
         }
         // Keep the case the person typed.
         name.to_string()
-    } else if let Some(suffix) = [".suhina", ".dawproject"].into_iter().find(|suffix| lower.ends_with(suffix)) {
-        let stem = &name[..name.len() - suffix.len()];
+    } else if let Some(suffix) = SaveFormat::suffix_length(name) {
+        let stem = &name[..name.len() - suffix];
         if stem.is_empty() {
             return None;
         }
@@ -300,11 +316,10 @@ fn save_path(folder: &str, name: &str, format: SaveFormat) -> Option<std::path::
 
 /// A name whose extension names a project format follows the type field.
 pub(crate) fn retarget_name(name: &mut String, format: SaveFormat) {
-    let lower = name.to_ascii_lowercase();
-    let Some(suffix) = [".suhina", ".dawproject"].into_iter().find(|s| lower.ends_with(s)) else {
+    let Some(suffix) = SaveFormat::suffix_length(name) else {
         return;
     };
-    *name = format!("{}.{}", &name[..name.len() - suffix.len()], format.extension());
+    *name = format!("{}.{}", &name[..name.len() - suffix], format.extension());
 }
 
 fn draw_save(

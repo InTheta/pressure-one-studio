@@ -8,9 +8,9 @@ use super::*;
 pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: "project.save",
-        label: "Save the project as a Suhina project (.suhina) or a DAWproject file (.dawproject) with its plug-ins' state as it is now; without a path, to the project file it was opened from or last saved to",
+        label: "Save the project as a Pressure One project (.p1proj or .suhina) or a DAWproject file (.dawproject) with its plug-ins' state as it is now; without a path, to the project file it was opened from or last saved to",
         params: &[
-            optional("path", ParamType::Path(PathKind::WriteFile), "file to save to; .suhina is added when missing"),
+            optional("path", ParamType::Path(PathKind::WriteFile), "file to save to; .p1proj is added when missing"),
             optional(
                 "format",
                 ParamType::Text,

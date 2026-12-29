@@ -66,9 +66,7 @@ impl App {
         let mut tabs = Vec::new();
         for id in self.projects.ids() {
             let Some(session) = self.projects.get(id) else { continue };
-            let Some(path) =
-                session.source().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina")))
-            else {
+            let Some(path) = session.source().filter(|p| suhina_session::is_project_file(p)) else {
                 continue;
             };
             let viewport = if Some(id) == self.shown_project {

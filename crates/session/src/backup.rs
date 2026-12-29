@@ -497,7 +497,11 @@ pub(crate) fn clean_up(folder: &Path, name: &str, keep: usize) {
 /// The project name in a backup's file name (`Song 2026-10-15 14-05-09 (2).suhina` is
 /// `Song`), or `None` when it is not a backup's name.
 fn project_name_of_file(file: &str) -> Option<String> {
-    let stem = file.strip_suffix(&format!(".{}", suhina_project_file::EXTENSION))?;
+    let path = Path::new(file);
+    if !suhina_project_file::is_project_file(path) {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
     project_name_of(stem)
 }
 

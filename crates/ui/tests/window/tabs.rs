@@ -23,7 +23,7 @@ fn ctrl_n_asks_for_a_new_project_and_ctrl_s_saves_one() {
     assert_eq!(harness.state_mut().take_new_request(), Some(suhina_ui::NewProject::Blank { returns: true }));
     assert!(!harness.state().project_dialog_open());
 
-    // Ctrl+S on a project without a .suhina file asks for a name, in the projects folder.
+    // Ctrl+S on a project without a .p1proj file asks for a name, in the projects folder.
     harness.key_press_modifiers(Modifiers::COMMAND, Key::S);
     harness.run();
     harness.get_by_label("Name").click();
@@ -33,7 +33,7 @@ fn ctrl_n_asks_for_a_new_project_and_ctrl_s_saves_one() {
     harness.run();
     harness.get_by_label("Save").click();
     harness.run();
-    let saved = dir.join("Projects").join("Night drive.suhina");
+    let saved = dir.join("Projects").join("Night drive.p1proj");
     assert!(saved.is_file(), "{:?}", harness.state().status());
     assert_eq!(harness.state_mut().take_saved_path(), Some(saved.clone()));
     let session = harness.state().session();
@@ -47,7 +47,7 @@ fn ctrl_n_asks_for_a_new_project_and_ctrl_s_saves_one() {
     harness.run();
     harness.get_by_label("Save").click();
     harness.run();
-    assert!(dir.join("Templates").join("Night drive.suhina").is_file());
+    assert!(dir.join("Templates").join("Night drive.p1proj").is_file());
     assert_eq!(harness.state().session().and_then(|s| s.source()), Some(saved.as_path()));
 }
 
@@ -470,7 +470,7 @@ fn closing_or_quitting_with_unsaved_changes_asks_first() {
     harness.get_by_label("Save").click();
     harness.step();
     harness.step();
-    let saved = dir.join("Projects").join("Before quitting.suhina");
+    let saved = dir.join("Projects").join("Before quitting.p1proj");
     assert!(saved.is_file(), "{:?}", harness.state().status());
     assert!(!unsaved(&harness));
     assert!(!harness.state().unsaved_prompt_open());
@@ -508,7 +508,7 @@ fn a_dawproject_copy_does_not_complete_save_before_quit() {
     harness.run();
     // Save As with DAWproject writes only a copy; the project still has no Suhina file, so the
     // window must not close and the prompt must ask for one again.
-    harness.get_by_label("Type Pressure One project (.suhina)").click();
+    harness.get_by_label("Type Pressure One project (.p1proj)").click();
     harness.run();
     harness.get_by_label("DAWproject (.dawproject)").click();
     harness.run();
@@ -521,7 +521,7 @@ fn a_dawproject_copy_does_not_complete_save_before_quit() {
     );
     assert!(!asked_to_close(&harness), "a DAWproject copy is not a Suhina save");
     assert_eq!(harness.state().projects().len(), 2);
-    assert!(harness.query_by_label("Type Pressure One project (.suhina)").is_some(), "the prompt asks again");
+    assert!(harness.query_by_label("Type Pressure One project (.p1proj)").is_some(), "the prompt asks again");
     harness.get_by_label("Cancel saving").click();
     harness.run();
 }
@@ -540,7 +540,7 @@ fn saving_a_dawproject_copy_packages_on_its_worker() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.get_by_label("Name").type_text("Copy");
     harness.run();
-    harness.get_by_label("Type Pressure One project (.suhina)").click();
+    harness.get_by_label("Type Pressure One project (.p1proj)").click();
     harness.run();
     harness.get_by_label("DAWproject (.dawproject)").click();
     harness.run();

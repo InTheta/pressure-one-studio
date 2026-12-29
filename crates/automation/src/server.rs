@@ -27,13 +27,13 @@ use crate::confine::confine;
 use crate::render::{LaunchStep, render_launch_script, render_wav, scene_as_arrangement};
 use crate::workspace::{Workspace, display_path};
 
-const INSTRUCTIONS: &str = "Suhina, an open-source clip-launching DAW. Open a Suhina project (.suhina) or a Live Set (.als) with project_open \
+const INSTRUCTIONS: &str = "Suhina, an open-source clip-launching DAW. Open a native project (.p1proj or .suhina) or a Live Set (.als) with project_open \
 (paths are relative to the read root granted at launch), look at it with project_inspect, discover command ids \
 and parameters with command_list, and change it with command_run or command_batch (each editing command is one \
 undo step; edit.undo reverts it). Several projects can be open, like tabs: each project_open adds one and makes it \
 active; project.list, project.switch, project.next and project.close manage them, and the `project` argument \
 of a tool targets another open project without switching. project_render writes a WAV file below the write root; with `launches` it \
-renders clip launches offline. project.save writes a .suhina file only below the write root, and replaces an existing \
+renders clip launches offline. project.save writes a .p1proj or .suhina file only below the write root, and replaces an existing \
 file (the project's own included) only with overwrite: true in its params. Transport commands (clip.launch, scene.launch, track.stop, transport.play, \
 transport.stop, transport.setPosition, launcher.state) play on a real audio device only when the server was started with --audio.";
 
@@ -97,7 +97,7 @@ Transport commands play on the window's audio output.";
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenParams {
-    /// Path of a Suhina project (`.suhina`) or a Live Set (`.als`), relative to the read root.
+    /// Path of a native project (`.p1proj` or `.suhina`) or a Live Set (`.als`), relative to the read root.
     pub path: String,
 }
 
@@ -376,7 +376,7 @@ impl SuhinaMcp {
     }
 
     #[tool(
-        description = "Open a Suhina project (.suhina) or a Live Set (.als) below the read root and make it the active project. Returns a summary and the warnings from reading it (unsupported content is skipped, not fatal)."
+        description = "Open a native project (.p1proj or .suhina) or a Live Set (.als) below the read root and make it the active project. Returns a summary and the warnings from reading it (unsupported content is skipped, not fatal)."
     )]
     async fn project_open(&self, Parameters(p): Parameters<OpenParams>) -> Result<CallToolResult, McpError> {
         if self.is_attached() {

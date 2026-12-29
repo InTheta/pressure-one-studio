@@ -41,7 +41,7 @@ use suhina_model::{
 use suhina_model::{LaneGroup, LaneLayout, LaneRef, MAX_LAYOUT_GROUPS, MAX_LAYOUT_LANES};
 use suhina_model::{MAX_PANEL_PAGE, MAX_PANEL_PAGES, PanelPage};
 
-/// The file extension, without the dot.
+/// The default file extension, without the dot. Both native suffixes use the same JSON format.
 pub const EXTENSION: &str = suhina_model::PROJECT_EXTENSION;
 /// The `format` every file names.
 const FORMAT: &str = "suhina";

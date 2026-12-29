@@ -183,6 +183,12 @@ fn the_save_prompt_makes_the_path_from_name_and_folder() {
 fn a_name_that_is_only_the_extension_is_refused() {
     assert_eq!(save_path("songs", ".dawproject", SaveFormat::Dawproject), None);
     assert_eq!(save_path("songs", ".suhina", SaveFormat::Suhina), None);
+    assert_eq!(SaveFormat::default().writer(), "suhina");
+    assert_eq!(save_path("songs", ".p1proj", SaveFormat::default()), None);
+    for name in ["Song", "Song.SUHINA", "Song.dawproject"] {
+        assert_eq!(save_path("songs", name, SaveFormat::default()), Some(Path::new("songs").join("Song.p1proj")));
+    }
+    assert_eq!(save_path("songs", "Song.P1PROJ", SaveFormat::Suhina), Some(Path::new("songs").join("Song.suhina")));
     assert_eq!(
         save_path("songs", "Night drive", SaveFormat::Dawproject),
         Some(Path::new("songs").join("Night drive.dawproject"))
@@ -210,7 +216,7 @@ fn the_type_field_saves_a_dawproject() {
         (prompt, None),
     );
     harness.run();
-    harness.get_by_label("Type Pressure One project (.suhina)").click();
+    harness.get_by_label("Type Suhina project (.suhina)").click();
     harness.run();
     harness.get_by_label("DAWproject (.dawproject)").click();
     harness.run();
