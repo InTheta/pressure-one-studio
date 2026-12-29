@@ -9,7 +9,14 @@ covers:
   - crates/model/src/ids.rs
 ---
 
-# The .suhina project file
+# The .p1proj and .suhina project file
+
+Pressure One uses `.p1proj` for new editable projects. It also reads legacy
+`.suhina` projects and keeps that suffix when saving an existing file in place.
+Both suffixes identify the same JSON document described below, including its
+`"format": "suhina"` field. A `.p1copy` archive packages the project and media
+for transfer. Restore the archive before opening the project in the editor.
+Preset and theme files keep their own suffixes.
 
 Suhina's own project file ([ADR 0010](../decisions/0010-project-files.md)), version 34 (the last
 row of *Versions* below; `VERSION` in `crates/project-file/src/lib.rs`). It is
