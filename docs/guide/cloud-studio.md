@@ -17,6 +17,8 @@ The native desktop DAW remains independent and offline-capable (including deskto
 
 *All screenshots below were captured from offline synthetic fixture harnesses with no real user accounts, private audio, or provider tokens.*
 
+[View the native desktop arrangement and mixer at 4K](../../assets/pressure-one/native-desktop-4k.png)
+
 ## First mix on a phone
 
 Tap **+ New**, then **+ Add stems** for a file or **New pattern** to sketch notes. Open **Create → Write** to choose a song, speech, sound, Lyria or video draft. Switch to **Agent** to describe what you want. A draft does not spend Suno credits. Model calls and generation can have separate costs.

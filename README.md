@@ -11,7 +11,7 @@
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
-[![Pressure Night arrangement with four color-coded tracks, grouped transport and two returns](assets/pressure-one/night-arrangement.png)](https://www.pressureone.app/#editor)
+[![Night Signal arrangement and mixer in Pressure One at 4K](assets/pressure-one/native-desktop-4k.png)](assets/pressure-one/native-desktop-4k.png)
 
 **Source preview** · [Explore six native screenshots](https://www.pressureone.app/#editor). These screens use sample projects and simulated provider states. The downloadable Windows beta 2 predates this interface.
 
