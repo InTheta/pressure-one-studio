@@ -394,7 +394,8 @@ function showIdentity(identity) {
 }
 function clearSettings() {
   accountEmail = "";
-  $("menu").open = $("settings").open = $("firstMix").open = $("startTips").open = false;
+  $("menu").open = $("settings").open = $("firstMix").open = false;
+  for (const lesson of $("firstMix").querySelectorAll("details")) lesson.open = false;
   for (const id of ["profile", "address", "credentials"]) $(id).reset();
   $("resetFields").hidden = true;
   $("newPassword").required = $("resetCode").required = false;
@@ -450,9 +451,7 @@ $("signin").onsubmit = event => {
     channel.postMessage("changed");
     await enter(epoch);
     if (mode === "signup") {
-      $("menu").open = $("firstMix").open = true;
-      $("menu").querySelector(".sheet").scrollTop = 0;
-      $("firstMix").querySelector("summary").focus();
+      showQuickStart();
       say("Account activated. You can set a password in Manage account.");
     }
   }, false);
@@ -735,6 +734,7 @@ function changed() {
   say(dirty ? "Unsaved changes" : "");
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
+  if ($("firstMix").open) updateLessons();
 }
 const arrangement = timeline({ position, duration, level, seek,
   tempo: () => projectTempo,
@@ -799,7 +799,7 @@ function layout() {
       if (arranged) center = "arrange";
     }
     if (wide && center === "compose") docked = true;
-    $("add").textContent = wide ? "+ Audio track" : "+ Add stems";
+    $("add").firstElementChild.textContent = wide ? "+ Audio track" : "+ Add stems";
     arranged = wide;
   }
   $("browser").open = inline.matches;
@@ -815,11 +815,35 @@ $("phoneProjects").onclick = () => {
   $("menu").open = true;
   ($("projects").disabled ? $("title") : $("projects")).focus();
 };
-$("phoneDraft").onclick = () => {
-  $("create").querySelector('[data-id="assist"]')?.click();
-  $("compose").click();
-};
-$("phonePattern").onclick = () => $("patterns").click();
+function showQuickStart() {
+  $("menu").open = $("firstMix").open = true;
+  $("menu").querySelector(".sheet").scrollTop = 0;
+  $("firstMix").querySelector("summary").focus();
+}
+$("phoneHelp").onclick = showQuickStart;
+function previewExample() {
+  const brief = $("create").querySelector("[data-id=brief]");
+  return tracks.length && brief?.value === "" ? (tracks[0].mute ? "unmute 1" : "mute 1") : "";
+}
+function savedMaster() {
+  return !dirty && slot !== undefined && !!revision && !$("masterPanel").hidden;
+}
+function updateLessons() {
+  const example = previewExample();
+  $("agentLesson").textContent = example
+    ? "Try “" + example + "” in this browser. Review the change, then choose Apply edit or leave it unapplied."
+    : tracks.length ? "Your brief is still here. To try a free edit, enter “mute 1” and choose Preview locally."
+      : "Add a track first. In Agent, enter “mute 1” and choose Preview locally. Only Apply edit changes your mix.";
+  $("startCreate").dataset.preview = example;
+  $("startCreate").textContent = example ? "Preview “" + example + "” locally" : "Open Agent";
+  $("masterLesson").textContent = savedMaster()
+    ? "Listen to the saved mix with Main effects. Cloud export includes those effects. Local WAV skips them."
+    : "Add effects to Main and save your mix. Return here to hear the saved version with its effects.";
+  $("startMaster").dataset.preview = String(savedMaster());
+  $("startMaster").textContent = savedMaster() ? "Play saved master" : "Open mastering";
+}
+$("firstMix").addEventListener("toggle", updateLessons);
+$("menu").addEventListener("toggle", updateLessons);
 // Quick start shares the ordinary actions and their availability. Opening a
 // provider panel never initiates sign-in or submits a request.
 function startWith(action) {
@@ -832,7 +856,19 @@ $("startPattern").onclick = () => startWith(() => $("patterns").click());
 $("startCreate").onclick = () => startWith(() => {
   view("compose");
   $("create").querySelector('[data-id="assist"]')?.click();
+  const example = previewExample();
+  if (!example || $("startCreate").dataset.preview !== example) return;
+  const brief = $("create").querySelector("[data-id=brief]");
+  brief.value = example;
+  brief.dispatchEvent(new Event("input", { bubbles: true }));
+  $("create").querySelector("[data-id=local]").click();
 });
+$("startMaster").onclick = () => {
+  const play = savedMaster() && $("startMaster").dataset.preview === "true";
+  $("firstMix").open = false;
+  $("mainFx").click();
+  if (play) $("listenMaster").click();
+};
 $("startSuno").onclick = () => startWith(() => view("library"));
 function view(active, focus = true) {
   const wide = studio.matches;
@@ -1145,6 +1181,7 @@ $("warpAdd").onclick=()=>run(async epoch=>{
 function draw() {
   scanTracks();
   refreshBus(tracks,masterSettings()?.sidechain);
+  if ($("firstMix").open) updateLessons();
   $("now").textContent = $("title").value || "Untitled mix";
   $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
     rows.length ? "No stems" : "Empty";

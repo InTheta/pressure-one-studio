@@ -47,12 +47,16 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
 #firstMix p{margin:0 0 12px;line-height:1.45}
 #firstMix strong{color:var(--text)}
 #desk #startStudio{width:100%;min-height:44px;margin:0 0 10px;color:var(--bg);background:var(--accent)}
-#desk:has(#library[hidden]) #startCreate{grid-column:1/-1}
 #desk:has(#firstMix[open]) #phonePicker:has(#projects:disabled){display:none}
-.start-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));gap:6px;margin:0 0 14px}
-#desk .start-actions button{min-height:44px;height:auto;padding:6px;white-space:normal;color:var(--text)}
-#desk:has(#compose[hidden]) #startCreate,#desk:has(#library[hidden]) #startSuno{display:none}
-#desk:has(#add:disabled) #startImport,#desk:has(#patterns:disabled) #startPattern{display:none}
+.start-actions{display:flex;gap:6px;margin:0 0 12px}
+#desk #firstMix button{min-height:44px;height:auto;padding:6px;white-space:normal}
+#desk .start-actions button{flex:1}
+#firstMix details button{width:100%;margin-bottom:12px}
+#firstMix details summary{color:var(--text)}
+#desk:has(#compose[hidden]) #startAgentTip,#desk:has(#library[hidden]) #startSuno{display:none}
+#desk:has(#add:disabled) #startImport,#desk:has(#patterns:disabled) #startPatternTip{display:none}
+#desk:has(#masterPanel[hidden]) #startMasterTip{display:none}
+#desk #phoneHelp,#add span:last-child{display:none}
 .sheet form{border-top:1px solid var(--line);padding:12px 0}
 .sheet label{color:var(--muted);font-size:12px;font-weight:650}
 .sheet input{background:var(--bg)}
@@ -238,9 +242,11 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
   #desk:has(#tracks:empty) :is(.transport,#seek){display:none}
   #phoneStart strong{font-size:24px;letter-spacing:-.04em}
   #phoneStart p{max-width:38ch;line-height:1.6}
-  #desk #phoneStart button{border-radius:24px;padding-inline:14px}
-  #desk #phoneDraft{background:var(--accent);color:var(--bg)}
-  #desk:has(#compose[hidden]) #phoneDraft,#editor:has(#tracks:empty) .strips{display:none}
+  #editor:has(#tracks:empty) :is(.strips,#add span:first-child){display:none}
+  #desk:has(#tracks:empty) #add{flex:2;background:var(--accent);color:var(--bg);padding-inline:8px}
+  #desk:has(#tracks:empty) #phoneHelp{flex:1;display:block;border-radius:22px}
+  #editor:has(#tracks:empty) #add span:last-child{display:inline}
+  #editor:has(#tracks:empty) #space{width:100%;text-align:center;margin-top:6px}
   #desk #tracks{display:grid;gap:7px;overflow:visible;margin:0}
   #desk #tracks:empty{display:none}
   #desk #tracks article{position:relative;display:grid;grid-template-columns:1fr auto;max-width:none;padding:0 8px 8px;border-radius:10px}
