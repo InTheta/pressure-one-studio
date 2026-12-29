@@ -7,6 +7,30 @@ use super::*;
 use egui_kittest::kittest::NodeT;
 
 #[test]
+fn legacy_save_stays_in_place_and_save_as_defaults_to_pressure_one() {
+    let dir = crate::temp_dir::TempDir::new("ui-legacy-save");
+    let legacy = dir.join("Legacy.SuHiNa");
+    let branded = dir.join("Legacy.p1proj");
+    let mut session = Session::new(demo_project());
+    session.save(&legacy, false).unwrap();
+    let mut app = demo_app();
+    app.open_project(session, &[], OpenAs::NewTab);
+    let mut harness = window(app);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    harness.run();
+    assert_eq!(harness.state_mut().take_saved_path(), Some(legacy.clone()));
+    assert!(!branded.exists());
+
+    harness.state_mut().do_action("file.saveAs", &mut Vec::new());
+    harness.run();
+    assert!(harness.query_by_label("Type Pressure One project (.p1proj)").is_some());
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(harness.state_mut().take_saved_path(), Some(branded.clone()));
+    assert!(legacy.is_file() && branded.is_file());
+}
+
+#[test]
 fn ctrl_n_asks_for_a_new_project_and_ctrl_s_saves_one() {
     let dir = crate::temp_dir::TempDir::new("ui-save");
     let mut app = demo_app();
