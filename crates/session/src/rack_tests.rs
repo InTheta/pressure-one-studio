@@ -138,6 +138,24 @@ fn export_gather_names_a_failed_read_before_using_its_fallback() {
 }
 
 #[test]
+fn periodic_reads_spread_host_work_without_skipping_large_racks() {
+    for count in [0, 1, 7, 8, 9, 100, 513] {
+        let mut queue = SnapshotQueue::default();
+        let expected: Vec<u64> = (0..count).collect();
+        queue.begin(expected.clone());
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            let batch: Vec<_> = queue.next_batch().collect();
+            assert!(batch.len() <= expected.len().div_ceil(8));
+            seen.extend(batch);
+        }
+        assert_eq!(queue.next_batch().next(), None);
+        seen.sort_unstable();
+        assert_eq!(seen, expected);
+    }
+}
+
+#[test]
 fn periodic_reads_count_transitions_and_time_without_counting_missing_states_as_edits() {
     let mut stats = PeriodicSnapshotStats::default();
     let a = SavedState::from(vec![1]);

@@ -72,6 +72,26 @@ fn still_in_grace(hung_since: &mut Option<(Instant, u64)>, answered: u64, now: I
 /// How often the state of each running plug-in is read, so a restart after a crash gets back
 /// what the user set in its editor (ADR 0006, decision 5).
 const SAVE_EVERY: Duration = Duration::from_secs(30);
+
+// Saving state can briefly monopolise a plug-in. Spread periodic reads over at
+// most eight health ticks instead of asking every host in the same audio block.
+// Explicit project saves and the quit-time edit check never use this queue.
+#[derive(Default)]
+struct SnapshotQueue {
+    keys: Vec<u64>,
+    batch: usize,
+}
+
+impl SnapshotQueue {
+    fn begin(&mut self, keys: Vec<u64>) {
+        self.batch = keys.len().div_ceil(8);
+        self.keys = keys;
+    }
+
+    fn next_batch(&mut self) -> impl Iterator<Item = u64> + '_ {
+        self.keys.drain(self.keys.len().saturating_sub(self.batch)..)
+    }
+}
 /// How long saving a project waits for its plug-ins to give their state.
 const SAVE_WAIT: Duration = Duration::from_secs(1);
 /// MIDI controller numbers an all-notes-off is sent as.
@@ -1082,6 +1102,7 @@ pub struct Rack {
     saved: Instant,
     /// How often running plug-ins' states are read: [`SAVE_EVERY`], shorter in tests.
     save_every: Duration,
+    periodic_queue: SnapshotQueue,
     periodic: PeriodicSnapshotStats,
     /// The window editors open over (owned by it), when the session runs in one.
     owner: Option<u64>,
@@ -1174,6 +1195,7 @@ impl Default for Rack {
             edit_check: None,
             saved: Instant::now(),
             save_every: SAVE_EVERY,
+            periodic_queue: SnapshotQueue::default(),
             periodic: PeriodicSnapshotStats::default(),
             owner: None,
             embed: false,
@@ -2941,7 +2963,7 @@ impl Rack {
             return false;
         }
         self.checked = Instant::now();
-        let save = self.saved.elapsed() >= self.save_every;
+        let save = self.periodic_queue.keys.is_empty() && self.saved.elapsed() >= self.save_every;
         if save {
             self.saved = Instant::now();
         }
@@ -2981,13 +3003,24 @@ impl Rack {
             }
         }
         // Kept by the control half for a restart; read where waiting does not matter.
-        for key in to_save {
+        if save {
+            self.periodic_queue.begin(to_save);
+        }
+        let mut queue = std::mem::take(&mut self.periodic_queue);
+        for key in queue.next_batch() {
+            // A host can close, crash or enter ARA editing between ticks.
+            if !self.instances.get(&key).is_some_and(|instance| {
+                instance.status == PluginStatus::Running && !(instance.editor_open && instance.ara_layout.is_some())
+            }) {
+                continue;
+            }
             let _busy_then_next_time = self.lend(key, |control| {
                 let start = Instant::now();
                 let state = control.save_state().ok();
                 Done::Saved(state, Some(start.elapsed()))
             });
         }
+        self.periodic_queue = queue;
         reroute
     }
 
@@ -3053,6 +3086,7 @@ impl Rack {
     /// Postpone the periodic state read for one interval in an isolated playback
     /// benchmark. Explicit saves and crash monitoring continue normally.
     pub fn postpone_benchmark_snapshot(&mut self) {
+        self.periodic_queue.keys.clear();
         self.saved = Instant::now();
     }
 

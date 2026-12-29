@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::Duration;
 
 use suhina_session::{MainWaveform, MainWaveformJob, MainWaveformStamp, ProjectId};
@@ -33,7 +33,24 @@ struct Work {
     target: Target,
     job: Arc<MainWaveformJob>,
     cancel: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
     result: Receiver<Sent>,
+}
+
+impl Work {
+    fn matches(&self, target: Option<Target>) -> bool {
+        target.is_some_and(|(id, stamp, tracks)| {
+            self.target.0 == id && self.target.1.same_arrangement(stamp) && (self.target.2 || !tracks)
+        })
+    }
+}
+
+// Only the offline worker waits. Dropping a project must also release a paused render.
+fn stopped(cancel: &AtomicBool, paused: &AtomicBool) -> bool {
+    while paused.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    cancel.load(Ordering::Relaxed)
 }
 
 impl Drop for Work {
@@ -84,7 +101,13 @@ impl App {
         let target = self.main_waveform_target();
         // An export has the machine to itself, and a take is not disturbed.
         let busy = self.export.is_some() || self.session().is_some_and(|s| s.is_recording() || s.records_arrangement());
+        let playing = self
+            .session()
+            .and_then(|s| s.player())
+            .is_some_and(|p| p.monitor().running() || p.preview_monitor().playing());
+        self.arrangement.main_waveform.paused = playing;
         if let Some(work) = self.main_waveform.work.take() {
+            work.paused.store(playing, Ordering::Relaxed);
             let mut sent = work.result.try_recv();
             while let Ok(Sent::Part(part)) = sent {
                 self.take_part(&work, part);
@@ -92,7 +115,7 @@ impl App {
             }
             match sent {
                 Err(TryRecvError::Empty) => {
-                    if busy || target != Some(work.target) {
+                    if busy || !work.matches(target) {
                         work.cancel.store(true, Ordering::Relaxed);
                     }
                     self.main_waveform.work = Some(work);
@@ -117,7 +140,7 @@ impl App {
             self.main_waveform.waiting = None;
             return;
         };
-        if busy {
+        if busy || playing {
             self.main_waveform.waiting = None;
             ctx.request_repaint_after(LOOK);
             return;
@@ -145,14 +168,26 @@ impl App {
             lane.current = true;
             return;
         }
-        let (send, result) = channel();
+        // A stalled window should retain at most one full-size preview. The final
+        // result waits for delivery and the audio callback never touches this channel.
+        let (send, result) = sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
-        let work = Work { target: (id, stamp, tracks), job: job.clone(), cancel: cancel.clone(), result };
+        let paused = Arc::new(AtomicBool::new(false));
+        let work = Work {
+            target: (id, stamp, tracks),
+            job: job.clone(),
+            cancel: cancel.clone(),
+            paused: paused.clone(),
+            result,
+        };
         let started = std::thread::Builder::new().name("suhina-main-waveform".into()).spawn(move || {
             // The window may be gone by the time it is done.
-            let done = job.render_in_parts(&cancel, |part| {
-                let _unheard = send.send(Sent::Part(part));
-            });
+            let done = job.render_interactive(
+                || stopped(&cancel, &paused),
+                |part| {
+                    let _unheard = send.try_send(Sent::Part(part));
+                },
+            );
             let _unheard = send.send(Sent::Done(done.map_err(String::from)));
         });
         match started {
@@ -166,16 +201,17 @@ impl App {
     fn take_part(&mut self, work: &Work, part: MainWaveform) {
         let lane = &mut self.arrangement.main_waveform;
         let whole = lane.stamp.is_some() && (lane.has_tracks || !work.job.has_tracks());
-        if !whole && self.main_waveform_target() == Some(work.target) {
+        if !whole && work.matches(self.main_waveform_target()) {
             self.arrangement.main_waveform.shown = Some(Arc::new(part));
         }
     }
 
     /// Shows what `work` rendered, unless the project it was for has changed or gone since.
     fn take_main_waveform(&mut self, work: &Work, result: Rendered) {
-        if self.main_waveform_target() != Some(work.target) {
+        if !work.matches(self.main_waveform_target()) {
             return;
         }
+        let current = self.main_waveform_target() == Some(work.target);
         let lane = &mut self.arrangement.main_waveform;
         match result {
             // Given up for an export or a take: rendered again after it.
@@ -194,7 +230,7 @@ impl App {
         }
         lane.stamp = Some(work.target.1);
         lane.has_tracks = work.job.has_tracks();
-        lane.current = true;
+        lane.current = current;
     }
 
     /// Renders Main's waveform now and waits for it, for a test that looks at the open lane.
@@ -205,6 +241,7 @@ impl App {
             self.main_waveform.waiting = self.main_waveform_target().map(|target| (target, f64::NEG_INFINITY));
             self.step_main_waveform(ctx, 0.0);
             if let Some(work) = self.main_waveform.work.take() {
+                work.paused.store(false, Ordering::Relaxed);
                 let result = loop {
                     match work.result.recv() {
                         Ok(Sent::Part(_)) => {}
@@ -243,14 +280,31 @@ mod tests {
     }
 
     #[test]
+    fn a_paused_pass_resumes_or_cancels_without_waiting_for_playback_to_end() {
+        let cancel = AtomicBool::new(false);
+        let paused = AtomicBool::new(true);
+        std::thread::scope(|scope| {
+            let pass = scope.spawn(|| stopped(&cancel, &paused));
+            std::thread::sleep(Duration::from_millis(40));
+            assert!(!pass.is_finished());
+            paused.store(false, Ordering::Relaxed);
+            assert!(!pass.join().unwrap());
+        });
+        paused.store(true, Ordering::Relaxed);
+        cancel.store(true, Ordering::Relaxed);
+        assert!(stopped(&cancel, &paused));
+    }
+
+    #[test]
     fn a_render_no_longer_wanted_is_told_to_stop() {
         let mut session = session();
-        let (_send, result) = channel();
+        let (_send, result) = sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let work = Work {
             target: (ProjectId(1), session.main_waveform_stamp(), false),
             job: Arc::new(session.main_waveform_job(false)),
             cancel: cancel.clone(),
+            paused: Arc::default(),
             result,
         };
         drop(work);

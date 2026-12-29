@@ -165,6 +165,26 @@ pub struct MainWaveformStamp {
     implicit_tones: bool,
 }
 
+impl MainWaveformStamp {
+    /// A plug-in snapshot may change mid-render even when the arrangement is untouched.
+    /// Finish the current pass in that case, but keep its original stamp so a refresh follows.
+    pub fn same_arrangement(self, other: Self) -> bool {
+        Self { plugin_edits: other.plugin_edits, ..self } == other
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn plugin_snapshot_refreshes_but_does_not_invalidate_render_progress() {
+    let s = Session::new(crate::demo_project());
+    let stamp = s.main_waveform_stamp();
+    let observed = MainWaveformStamp { plugin_edits: stamp.plugin_edits + 1, ..stamp };
+    assert_ne!(observed, stamp);
+    assert!(observed.same_arrangement(stamp));
+    assert!(!MainWaveformStamp { changes: stamp.changes + 1, ..observed }.same_arrangement(stamp));
+    assert!(!MainWaveformStamp { audio_files: stamp.audio_files + 1, ..observed }.same_arrangement(stamp));
+}
+
 /// A snapshot to render Main's waveform from, on any thread.
 pub struct MainWaveformJob {
     data: ExportData,
@@ -266,7 +286,17 @@ impl MainWaveformJob {
         cancel: &AtomicBool,
         part: impl FnMut(MainWaveform),
     ) -> Result<Option<MainWaveform>, CommandError> {
-        self.render_with_tap(cancel, part, |_, _, _| {})
+        self.render_interactive(|| cancel.load(Ordering::Relaxed), part)
+    }
+
+    /// Render offline with a checkpoint before setup and between audio blocks.
+    /// The worker may wait at the checkpoint during playback. Returning true cancels.
+    pub fn render_interactive(
+        &self,
+        stopped: impl Fn() -> bool,
+        part: impl FnMut(MainWaveform),
+    ) -> Result<Option<MainWaveform>, CommandError> {
+        self.render_with_tap(stopped, part, |_, _, _| {})
     }
 
     /// Estimate the arrangement's post-fader Main key, with the same routing as its waveform.
@@ -280,7 +310,7 @@ impl MainWaveformJob {
         let mut samples = Vec::new();
         let width = (u64::from(self.sample_rate) * 24).min(6_000_000);
         let waveform = self.render_with_tap(
-            cancel,
+            || cancel.load(Ordering::Relaxed),
             |_| {},
             |offset, total, frames| {
                 let start = total.saturating_sub(width) / 2;
@@ -298,11 +328,10 @@ impl MainWaveformJob {
 
     fn render_with_tap(
         &self,
-        cancel: &AtomicBool,
+        stopped: impl Fn() -> bool,
         mut part: impl FnMut(MainWaveform),
         mut tap: impl FnMut(u64, u64, &[[f32; 2]]),
     ) -> Result<Option<MainWaveform>, CommandError> {
-        let stopped = || cancel.load(Ordering::Relaxed);
         if stopped() {
             return Ok(None);
         }
