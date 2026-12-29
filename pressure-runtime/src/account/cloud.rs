@@ -109,7 +109,7 @@ fn audio_ext(file: &Path) -> ResultOf<&'static str> {
 fn pack(project: &Path) -> ResultOf<Vec<u8>> {
     if !project.is_absolute()
         || project.is_symlink()
-        || !project.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina"))
+        || !project.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina") || e.eq_ignore_ascii_case("p1proj"))
     {
         return Err("invalid_project");
     }
@@ -215,7 +215,7 @@ fn unpack(root: &Path, archive: &[u8]) -> ResultOf<PathBuf> {
     for (file, data) in files {
         fs::write(folder.path().join(file), data).map_err(|_| "storage")?;
     }
-    let path = folder.path().join("Restored.suhina");
+    let path = folder.path().join("Restored.p1proj");
     fs::write(&path, serde_json::to_vec(&doc).map_err(|_| "invalid_project")?).map_err(|_| "storage")?;
     let _ = folder.keep();
     Ok(path)
@@ -261,6 +261,33 @@ fn run(v: &V, token: &str) -> ResultOf<V> {
     run_at(v, token, BASE, &home().map_err(|_| "storage")?)
 }
 
+fn copy_id(value: &V) -> Option<&str> {
+    value.as_str().filter(|id| id.len() == 24 && id.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')))
+}
+
+fn saved_id<'a>(receipt: &'a V, expected: Option<&str>, bytes: usize, hash: &str) -> ResultOf<&'a str> {
+    let project = &receipt["project"];
+    let id = copy_id(&project["id"]).ok_or("digest")?;
+    if project["bytes"] != bytes
+        || project["sha256"] != hash
+        || expected.is_some_and(|reserved| reserved != id || receipt["received"] != bytes)
+    {
+        return Err("digest");
+    }
+    Ok(id)
+}
+
+fn cloud_list(projects: V) -> ResultOf<V> {
+    if !projects["projects"].is_array() {
+        return Err("offline");
+    }
+    let mut result = json!({"state":"cloud_list","projects":projects["projects"]});
+    if let Some(quota) = projects.get("quota") {
+        result["quota"] = quota.clone();
+    }
+    Ok(result)
+}
+
 fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
     let auth = format!("Bearer {token}");
     let client = http();
@@ -284,10 +311,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             let mut res =
                 client.get(format!("{base}/projects")).header("Authorization", auth).call().map_err(failed)?;
             let projects: V = res.body_mut().with_config().limit(256 * 1024).read_json().map_err(failed)?;
-            if !projects["projects"].is_array() {
-                return Err("offline");
-            }
-            Ok(json!({"state":"cloud_list","projects":projects["projects"]}))
+            cloud_list(projects)
         }
         Some("cloud_save") => {
             let path = Path::new(v["path"].as_str().ok_or("missing")?);
@@ -302,10 +326,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                     .send(json!({"name":name,"bytes":data.len(),"sha256":hash}).to_string().as_bytes())
                     .map_err(failed)?;
                 let receipt: V = reservation.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
-                let id = receipt["id"]
-                    .as_str()
-                    .filter(|id| id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-                    .ok_or("offline")?;
+                let id = copy_id(&receipt["id"]).ok_or("offline")?;
                 let mut sent = 0;
                 for (index, chunk) in data.chunks(CHUNK).enumerate() {
                     let mut res = client
@@ -317,10 +338,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                     let ack: V = res.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
                     sent += chunk.len();
                     if sent == data.len() {
-                        let project = &ack["project"];
-                        if project["sha256"] != hash || project["bytes"] != sent || project["id"] != id {
-                            return Err("digest");
-                        }
+                        saved_id(&ack, Some(id), sent, &hash)?;
                         return Ok(json!({"state":"cloud_saved","id":id,"bytes":sent,"sha256":hash}));
                     }
                     if ack["received"] != sent {
@@ -338,10 +356,11 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                 .send(data.as_slice())
                 .map_err(failed)?;
             let result: V = res.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
-            if res.status().as_u16() != 201 || result["project"]["sha256"] != hash {
+            if res.status().as_u16() != 201 {
                 return Err("digest");
             }
-            Ok(json!({"state":"cloud_saved","id":result["project"]["id"]}))
+            let id = saved_id(&result, None, data.len(), &hash)?;
+            Ok(json!({"state":"cloud_saved","id":id}))
         }
         Some("cloud_restore") => {
             let id = v["id"]
@@ -373,6 +392,63 @@ pub(super) fn dispatch(v: &V, token: &str) -> V {
 mod tests {
     use super::*;
     #[test]
+    fn list_preserves_optional_quota_and_legacy_shape() {
+        let legacy = json!({"state":"cloud_list","projects":[]});
+        assert_eq!(cloud_list(json!({"projects":[]})), Ok(legacy.clone()));
+        let quota = json!({"usedBytes":42,"maxBytes":1024});
+        let mut expected = legacy;
+        expected["quota"] = quota.clone();
+        assert_eq!(cloud_list(json!({"projects":[],"quota":quota,"extra":true})), Ok(expected));
+        assert_eq!(cloud_list(json!({"quota":quota})), Err("offline"));
+    }
+
+    #[test]
+    fn only_matching_receipts_confirm_a_save() {
+        let id = "1234567890abcdef12345678";
+        let hash = digest(b"test");
+        let receipt = json!({"project":{"id":id,"bytes":4,"sha256":hash}});
+        assert_eq!(saved_id(&receipt, None, 4, &hash), Ok(id));
+        assert_eq!(saved_id(&receipt, Some(id), 4, &hash), Err("digest"));
+        for bad in [V::Null, json!("bad"), json!("ABCDEF123456789012345678")] {
+            let mut wrong = receipt.clone();
+            wrong["project"]["id"] = bad;
+            assert_eq!(saved_id(&wrong, None, 4, &hash), Err("digest"));
+        }
+        assert_eq!(saved_id(&receipt, None, 5, &hash), Err("digest"));
+        assert_eq!(saved_id(&receipt, None, 4, &digest(b"else")), Err("digest"));
+        let mut ack = receipt;
+        ack["received"] = json!(3);
+        assert_eq!(saved_id(&ack, Some(id), 4, &hash), Err("digest"));
+        ack["received"] = json!(4);
+        assert_eq!(saved_id(&ack, Some(id), 4, &hash), Ok(id));
+        assert_eq!(saved_id(&ack, Some("000000000000000000000000"), 4, &hash), Err("digest"));
+    }
+
+    #[test]
+    fn missing_or_wrong_media_never_creates_a_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Song.suhina");
+        let doc = json!({"format":"suhina","version":34,"project":{"contents":[{"file":"loop.wav"}]}});
+        fs::write(&source, doc.to_string()).unwrap();
+        assert_eq!(pack(&source), Err("missing"));
+        let mut data = [0; 64];
+        data[..3].copy_from_slice(b"ID3");
+        fs::write(dir.path().join("loop.wav"), data).unwrap();
+        assert_eq!(pack(&source), Err("unsupported_media"));
+        data[..4].copy_from_slice(b"RIFF");
+        data[8..12].copy_from_slice(b"WAVE");
+        fs::write(dir.path().join("loop.wav"), data).unwrap();
+        let mut archive = pack(&source).unwrap();
+        let root = dir.path().join("output");
+        let block_start = archive.len() - data.len() - 5;
+        assert_eq!(unpack(&root, &archive[..block_start]), Err("invalid_project"));
+        archive[block_start] = 2;
+        archive[block_start + 5..block_start + 8].copy_from_slice(b"ID3");
+        assert_eq!(unpack(&root, &archive), Err("invalid_project"));
+        assert!(!root.exists());
+    }
+
+    #[test]
     #[ignore = "requires a private local project and new archive output path"]
     fn round_trip_local_fixture() {
         let path = PathBuf::from(std::env::var_os("PRESSURE_COPY_SOURCE").unwrap());
@@ -400,7 +476,7 @@ mod tests {
         }
         let hash = digest(&audio);
         fs::write(dir.join("stem.wav"), audio).unwrap();
-        let path = dir.join("Private.suhina");
+        let path = dir.join("Private.p1proj");
         let doc = json!({"format":"suhina","version":34,"project":{"contents":[{"file":"stem.wav"}]}});
         fs::write(&path, doc.to_string()).unwrap();
         let mut server = Command::new("node")
@@ -417,8 +493,13 @@ mod tests {
         let p = &list["projects"][0];
         assert_eq!(p["sha256"], saved["sha256"]);
         assert_eq!(p["id"], saved["id"]);
+        for (sha, bytes) in [(json!(digest(b"wrong")), p["bytes"].clone()), (p["sha256"].clone(), json!(1))] {
+            assert_eq!(call(json!({"action":"cloud_restore","id":p["id"],"sha256":sha,"bytes":bytes})), Err("digest"));
+            assert!(!dir.join("Cloud copies").exists());
+        }
         let restored =
             call(json!({"action":"cloud_restore","id":p["id"],"sha256":p["sha256"],"bytes":p["bytes"]})).unwrap();
+        assert_eq!(digest(&pack(Path::new(restored["path"].as_str().unwrap())).unwrap()), saved["sha256"]);
         let output = Path::new(restored["path"].as_str().unwrap()).parent().unwrap();
         assert_eq!(hash, digest(&fs::read(output.join("Audio/0.wav")).unwrap()));
         drop(server.stdin.take());
@@ -461,7 +542,12 @@ mod tests {
         let project = json!({"format":"suhina","version":17,"project":{"contents":[{"lanes":[{"audio":{"file":"track.wav","absolute_file":"private"}}]}],"channels":[{"devices":[{"state":sample}]}]}});
         fs::write(&source, project.to_string()).unwrap();
         let bytes = pack(&source).unwrap();
+        let native = dir.path().join("Song.p1proj");
+        fs::copy(&source, &native).unwrap();
+        assert_eq!(pack(&native).unwrap(), bytes);
         let a = unpack(dir.path(), &bytes).unwrap();
+        assert_eq!(a.file_name().unwrap(), "Restored.p1proj");
+        assert_eq!(pack(&a).unwrap(), bytes);
         let b = unpack(dir.path(), &bytes).unwrap();
         assert_ne!(a, b);
         let doc = document(&fs::read(&a).unwrap()).unwrap();
