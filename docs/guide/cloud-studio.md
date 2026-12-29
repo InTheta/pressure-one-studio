@@ -3,7 +3,7 @@ description: Pressure One Cloud Studio (mobile.pressureone.app) guide covering t
 read_when: Cloud Studio, mobile.pressureone.app, cloud timeline, Main waveform, cloud MIDI, pattern editor, cloud returns, Pressure Agent, cloud Suno
 type: howto
 status: current
-last_verified: 2026-12-28
+last_verified: 2026-12-29
 covers:
   - site/mobile/app.mjs
   - accounts/mobile.mjs
@@ -38,15 +38,53 @@ The native desktop DAW remains independent and offline-capable (including deskto
 
 - **Shared Reverb and Delay:** Add up to four shared **Returns** in the mixer and raise per-track sends. Sends follow track level, mute, and solo, and return settings save with the cloud mix.
 
-## Pressure Agent and Suno access
+## Bring in a licensed Splice sample
+
+**Cloud Studio.** If you already have the file, choose **Choose files** on an empty timeline or **+ Audio track** (**+ Add stems** on smaller screens). You can also drop the file onto the timeline. No Splice connection is needed.
+
+To check account access, open the mix name → **Connections → Connect Splice**. Select **Continue to Splice** and approve in the new tab within five minutes. Return to the studio and look for the number of verified MCP tools. Reopen **Connections** to refresh the status. This only checks which tools Splice offers for this session. It does not search the catalog, sync files or spend credits. Use **Disconnect Splice** to end the connection.
+
+**Desktop.** Open **Setup guide → Add Splice samples → Open Splice in Browser**. If the list is empty, check the drive and use **Choose folder…** to point to your existing sample folder. Preview a sample and drag it into the arrangement. You can use local files without Bridge.
+
+**Optional tempo-synced previews.** [Splice Bridge](https://support.splice.com/en/articles/8652855-what-is-splice-bridge) requires Sounds+, Creator or Creator+ and a VST3 or AU host. Use Windows 10+ or macOS 13+ for setup. The Bridge page lists macOS 10.15+, but the [required desktop app](https://support.splice.com/en/articles/8652653-which-operating-systems-are-compatible-with-the-splice-desktop-app) requires macOS 13+ and does not support Linux.
+
+Follow [Splice’s installation steps](https://support.splice.com/en/articles/8652856-how-do-i-install-splice-bridge) in the Splice desktop app under **Apps & Plugins**. In Pressure One, scan for the VST3 and try it on a MIDI track. Keep Splice open, choose the project key there and preview a loop during playback. Pressure One is outside Splice’s officially tested DAW list. Plug-in detection alone does not verify playback or sync.
+
+## Connect Suno
 
 ![Cloud Studio Suno library browser and floating Pressure Agent prompt](../../assets/pressure-one/cloud-suno.png)
 
-- **Floating Pressure Agent (`Preview locally`):** Run quick mix edits such as `"mute 2"`, `"track 1 80%"`, or `"split 4s"` free in the browser without a network model call.
-- **Model-assisted drafts and edits:** Connect OpenRouter (session key or pasted API key), or use **Pair desktop** to route reviewed briefs to an existing desktop **Codex** or **Claude Code** CLI subscription.
-- **Optional Suno connection:** Starts read-only (`Use in Create`). Explicit opt-in checkboxes are required for **Add to Arrange** (authorized audio only, stops without spending credits if locked) or **Get stems** / generation review.
+**Cloud Studio.** Open **Suno** in the library. Leave both options unchecked, choose **Connect Suno** and approve in the browser. Your latest songs should appear. Read-only access lasts up to an hour. **Use in Create** fills a draft without adding audio. To change permissions, choose **Disconnect Suno** and reconnect with only the option you need.
 
-Choose MP3 or WAV on the song or stem before importing. **Download file** saves a separate copy when the audio exceeds the mix limits. **Use in Create** fills the draft without adding audio to the timeline.
+- **Add songs to Arrange** allows downloads of eligible songs and stems. Choose MP3 or WAV, then **Add to Arrange**. A locked song stays locked. **Download file** saves a separate copy if the file exceeds the mix limits.
+- **Generate and split stems** allows paid requests. Review the song, action and credit cost before confirming a new split or generation. If the result is uncertain, check Suno activity before trying again.
+
+**Desktop.** Open **Setup guide → Connect Suno**. Install the Codex CLI if needed, use **Copy Suno command** and run the copied command in a terminal. Choose **Sign in to Suno**, finish in the browser and return to **Check Suno plan**. This reads account and credit information. Desktop Suno uses Codex even when another writer drafts the text. Cloud sign-in is separate.
+
+In the desktop browser, open **Suno → My songs** and choose **Refresh**. Use **Local audio** for files already on the computer. If a song requires an unlock, stop before approving a charge.
+
+## Choose how an agent works
+
+**Try a local edit first.** With a track loaded, open the floating **Pressure Agent**, type `track 1 80%` and choose **Preview locally**. Check the proposed level, then choose **Apply edit**. Use **Undo edit** to restore it. This path makes no model request.
+
+### Ask a model from Cloud Studio
+
+Open **Create** and choose one route. Review the brief and attached text before sending. Model usage can count against your plan or incur charges.
+
+- **OpenRouter.** Choose **Connect OpenRouter** and return to the original tab, or enter a key for one request. Choose a model and review its rates. Set spending limits with OpenRouter. The connected key stays in this tab until disconnect or sign-out.
+- **Desktop subscription.** Expand **Use a desktop subscription instead**, select **Codex** or **Claude Code**, then **Pair desktop → Copy private code**. On your computer, open **Setup guide → Choose a writer**, check the matching CLI sign-in and paste the code under **Cloud Studio · desktop agents**. Choose **Pair desktop** there and leave the guide open. Back in the browser, choose **Check pairing**. If the code expired, request a new one.
+
+For an edit, select **What to edit** and choose **Ask for a preview**. On the paired route, inspect each request on the computer and choose **Run once** or **Decline**. Review the returned proposal before applying it. **Disconnect desktop** ends pairing.
+
+### Give an external client access to a saved cloud mix
+
+Where enabled, save the mix and open **Create → Control a project from Claude or Codex → Copy server URL**. Add it as a remote MCP server in the client. Follow the authorization link, check the client and select one saved project. Leave editing unchecked for read-only access and choose **Allow access**. Ask the client to inspect the track list first. An edit grant lets the client change the saved mix directly. Use **Manage access → Disconnect** to revoke it.
+
+### Work in the desktop editor
+
+- **Agents → In-app.** Check the writer under **Setup guide → Choose a writer**. Select the project and provider, describe the task and review the mix data you will share. Select **Allow this task** and **Run with** the chosen provider. Each task needs fresh approval.
+- **Agents → T3 Code.** Enter an idle thread’s ID and choose **Check T3 thread**. Verify the provider and model, review the prompt, select **Approve this external prompt** and choose **Send to T3 Code**. This text handoff needs no live editor access. The thread retains its own tool permissions.
+- **Agents → External MCP.** Enable **AI agents edit projects** in Settings. Choose **Copy MCP config**, add the configuration to a compatible client and start the connection. Approve the expected client in the editor. Have it run `project.list` and `project.info` to confirm the intended tab before editing. Copying the configuration alone grants no access.
 
 ## Live vs pending
 
