@@ -148,6 +148,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   const openMix = async (tab, name) => {
     await tab.waitForSelector("#desk:enabled");
     name ??= await tab.locator("#projects option:checked").textContent();
+    if (await tab.isVisible("#phoneProjects")) await tab.click("#phoneProjects");
     if (await tab.isVisible("#open")) {
       await tab.selectOption("#projects", { label: name });
       await tab.click("#open");
@@ -178,7 +179,14 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.waitForSelector("#desk");
   await page.waitForSelector("#settings[open]");
   await menu(false);
-  await page.click("#compose");
+  await page.waitForSelector("#compose");
+  if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, "phone-new.png") });
+  await page.click("#phonePattern");
+  await page.waitForSelector("#midi[open]");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#midi", { state: "hidden" });
+  await page.click("#phoneDraft");
+  if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, "phone-create.png") });
   await page.fill('#create [data-id="brief"]', "Private draft");
   await page.click("#create .writer summary");
   await page.fill('#create [data-id="key"]', "fixture");
@@ -648,6 +656,27 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.ok(await page.evaluate(() => [...document.querySelectorAll("#laneLabels output")].every(el =>
     el.getBoundingClientRect().left >= document.querySelector("#stage").getBoundingClientRect().right)));
   await shot(390, 844, "phone-stems");
+  assert.equal(await page.isVisible(".phone-brand"), true);
+  await page.click("#phoneProjects");
+  assert.equal(await page.isVisible("#projects"), true);
+  await menu(false);
+  const wave = await page.locator("#tracks canvas").first().boundingBox();
+  await page.touchscreen.tap(wave.x + wave.width / 2, wave.y + 12);
+  assert.ok(Math.abs(Number(await page.inputValue("#seek")) - 5) < .05);
+  const mute = page.locator("#tracks .mute").first();
+  const initialMute = await mute.getAttribute("aria-pressed");
+  await mute.click();
+  await page.waitForSelector("#desk:enabled");
+  assert.notEqual(await mute.getAttribute("aria-pressed"), initialMute);
+  await mute.click();
+  await page.waitForSelector("#desk:enabled");
+  await page.click("#rewind");
+  await page.locator("#workspace").evaluate(el => el.scrollTop = el.scrollHeight);
+  assert.ok(await page.evaluate(() => ["#play", "#save", "#compose"].every(selector => {
+    const rect = document.querySelector(selector).getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  })));
+  await page.locator("#workspace").evaluate(el => el.scrollTop = 0);
   assert.equal(await page.isVisible("#tracks input"), false);
   assert.equal(await page.textContent("#mixView"), "Stems");
   await page.click("#browser summary");

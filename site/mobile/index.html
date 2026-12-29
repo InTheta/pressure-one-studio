@@ -82,6 +82,8 @@ SOFTWARE.
 <div class="library row">
 <button id="sidebar" aria-controls="browser" aria-label="Library" title="Show or hide the library (Ctrl K to search)"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v14H3zM9 5v14"/></svg></button>
 <img class="mark" src="icon-192.png" width="26" height="26" alt="Pressure One">
+<span class="phone-brand wordmark">Pressure One</span>
+<button id="phoneProjects" aria-controls="menu">Projects</button>
 <select aria-label="Cloud projects" id="projects"></select>
 <button id="open">Open</button><button id="fresh">+ New</button>
 </div>
@@ -93,6 +95,7 @@ SOFTWARE.
 <details class="identity" id="menu">
 <summary title="Mix name, copies and account"><h2 id="now"></h2><span id="summary"></span></summary>
 <div class="sheet">
+<div id="phonePicker" class="row"></div>
 <label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" autocomplete="off"></label>
 <div class="row"><button id="copy">Save a copy</button><button id="remove">Delete cloud mix</button></div>
 <label id="cloudOutput" hidden>Cloud export<select id="cloudFormat"><option value="wav">WAV · 16-bit</option><option value="flac">FLAC · 24-bit</option></select></label>
@@ -202,6 +205,17 @@ SOFTWARE.
 <div class="row tools"><button id="add">+ Add stems</button>
 <input hidden type="file" id="files" accept=".mid,.midi,audio/midi,.wav,.flac,.mp3,audio/wav,audio/flac,audio/mpeg" multiple>
 <button id="balance">Auto balance</button><button id="undo">Undo balance</button><span id="space"></span></div>
+<div id="phoneStart">
+<svg viewBox="0 0 320 74" width="320" height="74" aria-hidden="true">
+<path d="M0 12H320M0 37H320M0 62H320M40 0V74M80 0V74M120 0V74M160 0V74M200 0V74M240 0V74M280 0V74" stroke="currentColor" opacity=".09"/>
+<g fill="#ff9939"><rect x="0" y="3" width="118" height="18" rx="4"/><rect x="120" y="3" width="78" height="18" rx="4"/><rect x="80" y="28" width="158" height="18" rx="4" opacity=".65"/><rect x="160" y="53" width="118" height="18" rx="4" opacity=".4"/></g>
+<path d="M63 0v74M58 0h10l-5 6Z" fill="var(--accent)" stroke="var(--accent)"/>
+</svg>
+<strong>Start a track</strong>
+<p>Bring in audio or MIDI, or build a new part here.</p>
+<button id="phoneDraft">Create with Agent</button>
+<button id="phonePattern">New pattern</button>
+</div>
 <p class="rotate-note">Rotate for Mixer and Arrange</p>
 <div class="strips"><div id="tracks"></div><section id="returns" aria-label="Returns"></section>
 <div id="main" role="group" aria-label="Main output"><strong>Main <button hidden type="button" id="mainFx" aria-controls="masterPanel" aria-label="Main effects and mastering" title="Main effects and mastering">FX</button></strong>

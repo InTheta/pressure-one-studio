@@ -769,6 +769,7 @@ const agentHint = "Try “mute 2”, “track 1 80%” or “split 4s”";
 let scope = "All", center = "edit", mixer = true, docked = false, arranged;
 function layout() {
   const wide = studio.matches;
+  placeProjects();
   if (wide !== arranged) {
     const nav = $("desk").querySelector("nav"), bar = $("desk").querySelector(".library");
     const session = $("desk").querySelector(".session"), transport = $("desk").querySelector(".transport");
@@ -788,7 +789,7 @@ function layout() {
       transport.append($("wav"));
       nav.append($("save"), $("desk").querySelector(".zoom"));
       $("stage").before($("desk").querySelector(".heads"));
-      $("open").after($("fresh"));
+      bar.append($("fresh"));
       $("editor").querySelector(".tools").append($("space"));
       $("editor").querySelector(".tools").prepend($("add"));
       $("workbench").append($("connections"));
@@ -802,6 +803,17 @@ function layout() {
   view(center, false);
   browse();
 }
+// Reuse the real project controls in the mix sheet on upright phones.
+function placeProjects() {
+  if (portraitPhone.matches) $("phonePicker").append($("projects"), $("open"));
+  else $("phoneProjects").after($("projects"), $("open"));
+}
+$("phoneProjects").onclick = () => {
+  $("menu").open = true;
+  ($("projects").disabled ? $("title") : $("projects")).focus();
+};
+$("phoneDraft").onclick = () => $("compose").click();
+$("phonePattern").onclick = () => $("patterns").click();
 function view(active, focus = true) {
   const wide = studio.matches;
   if (wide) {
@@ -817,6 +829,10 @@ function view(active, focus = true) {
       browse();
     }
   } else center = active === "arrange" && portraitPhone.matches ? "edit" : active;
+  if (portraitPhone.matches && focus) {
+    $("browser").open = false;
+    $("workspace").scrollTop = 0;
+  }
   $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
   const shown = wide ? { edit: mixer, arrange: true, compose: docked } :
     { edit: center === "edit", arrange: center === "arrange", compose: center === "compose", library: center === "library" };
@@ -1008,7 +1024,10 @@ for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () =
   }
   view(id);
 };
-portraitPhone.onchange = () => { if (!studio.matches) view(center, false); };
+portraitPhone.onchange = () => {
+  placeProjects();
+  if (!studio.matches) view(center, false);
+};
 
 function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
@@ -1158,7 +1177,14 @@ function draw() {
       show();
       changed();
     };
-    waveform(card.querySelector("canvas"), track, i, duration());
+    const wave = card.querySelector("canvas");
+    // The transport range provides the same seek action for keyboard users.
+    wave.onclick = event => {
+      if (!portraitPhone.matches || $("desk").disabled) return;
+      const box = wave.getBoundingClientRect();
+      seek(duration() * (event.clientX - box.left) / box.width);
+    };
+    waveform(wave, track, i, duration());
     return card;
   }));
   arrangement.reset(tracks);
@@ -1188,6 +1214,7 @@ $("open").onclick = () => {
       seconds += decoded.seconds;
     }
     setMix(mix, next);
+    if (portraitPhone.matches) $("menu").open = false;
   });
 };
 $("balance").onclick = () => run(() => {
@@ -1545,6 +1572,10 @@ function refreshClock() {
     $("peak").classList.toggle("over", mainPeak > 1);
   }
   $("seek").value = position();
+  if (portraitPhone.matches && tracks.length) {
+    const at = (100 * position() / (duration() || 1)).toFixed(3) + "%";
+    if ($("tracks").style.getPropertyValue("--at") !== at) $("tracks").style.setProperty("--at", at);
+  }
   $("desk").classList.toggle("dirty", !!dirty);
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;
