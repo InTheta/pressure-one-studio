@@ -17,9 +17,17 @@ The native desktop DAW remains independent and offline-capable (including deskto
 
 *All screenshots below were captured from offline synthetic fixture harnesses with no real user accounts, private audio, or provider tokens.*
 
+## First mix on a phone
+
+Tap **+ New**, then **+ Add stems** for a file or **New pattern** to sketch notes. Open **Create → Write** to choose a song, speech, sound, Lyria or video draft. Switch to **Agent** to describe what you want. A draft does not spend Suno credits. Model calls and generation can have separate costs.
+
+On **Stems**, tap any waveform to move the playhead for all tracks. Use **Mute** and **Solo** to compare parts. Rotate to landscape for the mixer and arrangement. Tap the project name for **Quick start**, **Connections** and mastering. Choose **Save**, then **Projects** to reopen the mix.
+
+<img src="../../assets/pressure-one/phone-stems.png" width="260" alt="Phone Stems view with synced waveforms, mute and solo, transport and bottom navigation">
+
 ## Integrated timeline and Main waveform
 
-![Cloud Studio timeline with bar/beat ruler, Main summed waveform, three tracks and mixer](../../assets/pressure-one/cloud-timeline.png)
+![Cloud Studio at 4K with eight tracks, a local agent edit preview and the mixer](../../assets/pressure-one/cloud-desktop-4k.png)
 
 - **Bar/beat ruler and drag zoom:** The ruler follows the project BPM (`4/4` bar and beat markers). Tap to seek, drag vertically on the ruler to zoom at the pointer, or use `+`/`−` and the pan arrows.
 - **Main mix waveform:** Sums audible clips before sends and mastering, reflecting track gain, mute, solo, and phase cancellation.

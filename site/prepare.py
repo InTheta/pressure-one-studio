@@ -59,7 +59,7 @@ def build(video, output, domain=None, reels=None):
         shutil.copyfile(source / name, output / name)
     for asset in ("codex.png", "night-arrangement.png", "night-create.png", "night-agents.png",
                   "night-master.png", "night-wave.png", "night-artwork.png",
-                  "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
+                  "phone-stems.png", "cloud-desktop-4k.png", "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     stage_film(video, output, "sunshine")
     for stem, (filename, expected) in REELS.items():

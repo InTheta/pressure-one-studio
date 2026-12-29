@@ -16,6 +16,7 @@ CAPTIONS = {
     "night-wave": "Audio waveforms and MIDI notes in the browser",
     "night-create": "Song draft controls under the clip launcher",
     "night-artwork": "Local sample packs in Image view",
+    "cloud-desktop-4k": "Eight audio tracks in Cloud Studio with the mixer and a local edit preview",
     "cloud-timeline": "Integrated Cloud Studio timeline with bar/beat ruler, Main waveform and mixer",
     "cloud-midi": "Cloud Studio Pattern editor with piano roll and MIDI import",
     "cloud-returns": "Cloud Studio Mixer with shared Reverb and Delay returns",
