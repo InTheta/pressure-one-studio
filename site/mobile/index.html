@@ -96,18 +96,27 @@ SOFTWARE.
 <summary title="Mix name, copies and account"><h2 id="now"></h2><span id="summary"></span></summary>
 <div class="sheet">
 <div id="phonePicker" class="row"></div>
+<details id="firstMix"><summary>Quick start · Make your first mix</summary>
+<p>Import files or start a pattern without connecting an agent.</p>
+<div class="start-actions">
+<button id="startImport" type="button">Import audio or MIDI</button>
+<button id="startPattern" type="button">New pattern</button>
+<button id="startCreate" type="button">Create with Agent</button>
+<button id="startSuno" type="button">Open Suno</button>
+</div>
+<p><strong>Arrange.</strong> Tap a waveform to seek. Rotate your phone for the timeline and mixer.</p>
+<button type="button" id="startStudio">Explore the studio</button>
+<details id="startTips"><summary>Editing, mastering and desktop tips</summary>
+<p><strong>Try a local edit.</strong> With two tracks open, enter “mute 2” in Pressure Agent. Preview locally, then apply or undo the edit.</p>
+<p><strong>Save and master.</strong> Name your mix below and save it. In Mastering, add an effect to Main, save again and choose Preview saved master. Cloud export includes Main effects. Local WAV skips them.</p>
+<p><strong>Continue on desktop.</strong> Sign in with the same email and refresh Web mixes. An MP3 sent back to Cloud Studio is a stereo reference.</p>
+</details>
+</details>
 <label class="mix-title">Mix name<input id="title" aria-label="Mix name" maxlength="80" autocomplete="off"></label>
 <div class="row"><button id="copy">Save a copy</button><button id="remove">Delete cloud mix</button></div>
 <label id="cloudOutput" hidden>Cloud export<select id="cloudFormat"><option value="wav">WAV · 16-bit</option><option value="flac">FLAC · 24-bit</option></select></label>
 <button id="nativeRender" hidden title="Render the saved mix on the Pressure One server at 48 kHz">Export saved mix · Cloud</button>
 <p>Save before leaving. Unsaved edits stay in this tab during a brief outage and clear on sign-out or session expiry.</p>
-<details id="firstMix"><summary>Quick start · Create, connect and master</summary>
-<p><strong>Start with sound.</strong> Add your own audio or MIDI. On a phone, tap a waveform to seek. Rotate for the full mixer and arrangement.</p>
-<p><strong>Try an edit.</strong> With two tracks open, enter “mute 2” in Pressure Agent. Choose Preview locally, then Apply edit or Undo edit. On a phone, open Create → Agent.</p>
-<p><strong>Write a song.</strong> Choose Song and add lyrics and a style, or leave lyrics empty for an instrumental. Use an agent for a draft or review it in Suno. Check the model and cost before submitting.</p>
-<p><strong>Hear the master.</strong> If Mastering is available, add an effect to Main, save the mix, then choose Preview saved master. Cloud export includes Main effects. Local WAV skips them.</p>
-<p><strong>Open on desktop.</strong> Save, then sign in with the same email and refresh Web mixes. An MP3 sent back to Cloud Studio is a stereo reference.</p>
-</details>
 <details id="masterPanel" hidden><summary>Mastering · Cloud</summary>
 <p class="hint">Preview the saved mix through the native chain. The transport and local WAV include returns but skip Main inserts and mastering.</p>
 <button type="button" id="listenMaster">Preview saved master</button>

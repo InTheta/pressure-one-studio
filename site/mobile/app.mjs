@@ -394,7 +394,7 @@ function showIdentity(identity) {
 }
 function clearSettings() {
   accountEmail = "";
-  $("menu").open = $("settings").open = false;
+  $("menu").open = $("settings").open = $("firstMix").open = $("startTips").open = false;
   for (const id of ["profile", "address", "credentials"]) $(id).reset();
   $("resetFields").hidden = true;
   $("newPassword").required = $("resetCode").required = false;
@@ -450,7 +450,9 @@ $("signin").onsubmit = event => {
     channel.postMessage("changed");
     await enter(epoch);
     if (mode === "signup") {
-      $("menu").open = $("settings").open = true;
+      $("menu").open = $("firstMix").open = true;
+      $("menu").querySelector(".sheet").scrollTop = 0;
+      $("firstMix").querySelector("summary").focus();
       say("Account activated. You can set a password in Manage account.");
     }
   }, false);
@@ -818,6 +820,20 @@ $("phoneDraft").onclick = () => {
   $("compose").click();
 };
 $("phonePattern").onclick = () => $("patterns").click();
+// Quick start shares the ordinary actions and their availability. Opening a
+// provider panel never initiates sign-in or submits a request.
+function startWith(action) {
+  $("menu").open = $("firstMix").open = false;
+  action();
+}
+$("startStudio").onclick = () => startWith(() => $("menu").querySelector("summary").focus());
+$("startImport").onclick = () => startWith(() => { view("edit"); $("add").click(); });
+$("startPattern").onclick = () => startWith(() => $("patterns").click());
+$("startCreate").onclick = () => startWith(() => {
+  view("compose");
+  $("create").querySelector('[data-id="assist"]')?.click();
+});
+$("startSuno").onclick = () => startWith(() => view("library"));
 function view(active, focus = true) {
   const wide = studio.matches;
   if (wide) {
