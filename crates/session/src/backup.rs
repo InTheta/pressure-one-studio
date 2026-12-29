@@ -121,6 +121,8 @@ pub(crate) struct SessionBackups {
     /// Backups written to the settings folder, while the project had no file of its own.
     pub(crate) in_settings: Vec<PathBuf>,
     pub(crate) last: Option<Backup>,
+    /// Claim this journal entry only once the recovered session has an open tab.
+    pub(crate) recovered_from: Option<PathBuf>,
 }
 
 impl Default for SessionBackups {
@@ -132,6 +134,7 @@ impl Default for SessionBackups {
             since: Instant::now(),
             in_settings: Vec::new(),
             last: None,
+            recovered_from: None,
         }
     }
 }
@@ -268,7 +271,13 @@ enum Message {
         run: String,
         project: u32,
     },
-    /// Takes the entry for this backup out of the journal (opened or ignored on start).
+    /// Transfer an existing crash snapshot to the new tab without first removing it.
+    Adopt {
+        run: String,
+        project: u32,
+        backup: PathBuf,
+    },
+    /// Takes the entry for this backup out of the journal (ignored on start).
     ForgetBackup(PathBuf),
     /// Takes the entries of other runs whose backups are no longer worth offering out.
     Prune {
@@ -343,6 +352,14 @@ impl Writer {
                         let before = entries.len();
                         entries.retain(|e| !(e.run == run && e.project == project));
                         if entries.len() != before {
+                            save_journal(journal.as_deref(), &entries);
+                        }
+                    }
+                    Message::Adopt { run, project, backup } => {
+                        if let Some(entry) = entries.iter_mut().find(|entry| entry.backup == backup && entry.run != run)
+                        {
+                            entry.run = run;
+                            entry.project = project;
                             save_journal(journal.as_deref(), &entries);
                         }
                     }
@@ -713,7 +730,13 @@ impl Projects {
         found
     }
 
-    /// Takes a backup offered on start out of the journal, once it was opened or ignored.
+    /// Keep the crash snapshot available until the recovered tab saves, closes, or supersedes it.
+    pub(crate) fn adopt_backup(&mut self, id: ProjectId, backup: PathBuf) {
+        let run = self.backups.run.clone();
+        self.backups.send(Message::Adopt { run, project: id.0, backup });
+    }
+
+    /// Takes an ignored backup out of the journal.
     pub fn forget_backup(&mut self, backup: &Path) {
         self.backups.send(Message::ForgetBackup(backup.to_path_buf()));
     }

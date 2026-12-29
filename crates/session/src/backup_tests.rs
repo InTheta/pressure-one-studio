@@ -211,15 +211,60 @@ fn a_backup_left_by_a_crash_is_offered_and_opens_unsaved_tied_to_its_file() {
     let id = next_run.add(session, None).unwrap();
     assert_eq!(next_run.name(id), Some("Song"));
     assert!(!next_run.backup_due(id), "the backup already holds it");
-    next_run.forget_backup(&offer.backup);
+    // A recovered tab owns the old snapshot even if a second crash happens before the next edit.
     assert!(next_run.backups.flush(Duration::from_secs(10)));
-    assert!(next_run.leftover_backups().is_empty(), "offered once");
+    assert!(next_run.leftover_backups().is_empty(), "never offer an open tab to its own run");
+    let entries = read_journal(&settings.join(JOURNAL));
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].run, next_run.backups.run);
+    assert_eq!(entries[0].project, id.0);
+    assert_eq!(entries[0].backup, offer.backup);
     // Saving writes the original file, and the backup stays.
     next_run.execute("project.save", &json!({})).unwrap();
     assert_eq!(suhina_project_file::read_file(&file).unwrap().transport.tempo_bpm, 99.0);
+    assert!(next_run.backups.flush(Duration::from_secs(10)));
+    assert!(read_journal(&settings.join(JOURNAL)).is_empty());
     assert!(backup.exists());
     let _ = std::fs::remove_dir_all(settings);
     let _ = std::fs::remove_dir_all(music);
+}
+
+#[test]
+fn a_never_saved_tab_survives_two_crashes_and_its_next_backup_supersedes_the_original() {
+    let settings = temporary("second-crash");
+    let original = {
+        let (mut projects, id) = changed_projects(&settings);
+        projects.back_up(id).unwrap();
+        wait_for_backup(&mut projects, id).path
+    };
+    for crash_again in [true, false] {
+        let mut projects = Projects::new();
+        projects.set_backup_folder(Some(settings.clone()));
+        let offers = projects.leftover_backups();
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].backup, original);
+        assert!(offers[0].file.is_none());
+        let (session, _) = Session::recover(&original, None, None).unwrap();
+        // The recovered tab can have a different numeric id from the old one.
+        projects.add(Session::new(blank_project()), None).unwrap();
+        let id = projects.add(session, None).unwrap();
+        assert!(projects.backups.flush(Duration::from_secs(10)));
+        assert!(!projects.backup_due(id));
+        assert!(projects.leftover_backups().is_empty());
+        if crash_again {
+            continue;
+        }
+        projects.execute("transport.setTempo", &json!({"bpm":144})).unwrap();
+        projects.back_up(id).unwrap();
+        let next = wait_for_backup(&mut projects, id).path;
+        let entries = read_journal(&settings.join(JOURNAL));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].backup, next);
+        assert_ne!(next, original);
+        assert!(projects.finish_backups(Duration::from_secs(10)));
+        assert!(read_journal(&settings.join(JOURNAL)).is_empty());
+    }
+    let _ = std::fs::remove_dir_all(settings);
 }
 
 #[test]

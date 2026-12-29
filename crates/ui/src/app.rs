@@ -3052,7 +3052,7 @@ impl App {
             let written = written.get(..16).unwrap_or(&written);
             match project_dialog::show_recovery(ui, window, &offer.name(), written, offer.file.is_some()) {
                 Some(RecoveryChoice::Open) => {
-                    self.projects.forget_backup(&offer.backup);
+                    // Leave the journal intact until the desktop has opened a recovered tab.
                     self.recovery.remove(0);
                     self.recovery_open = Some(offer);
                 }

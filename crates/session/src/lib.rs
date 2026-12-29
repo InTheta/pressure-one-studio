@@ -2154,6 +2154,7 @@ impl Session {
         session.history.changes = 1;
         // ...and the backup holds them, so it is not written again until something changes.
         session.backup.backed_at = 1;
+        session.backup.recovered_from = Some(backup.to_path_buf());
         Ok((session, warnings))
     }
 

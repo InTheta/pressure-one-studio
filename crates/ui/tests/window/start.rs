@@ -57,13 +57,39 @@ fn a_backup_a_crash_left_is_offered_on_start_and_opens_tied_to_its_file() {
     assert!(session.has_unsaved_changes());
     assert_eq!((session.source(), session.project().transport.tempo_bpm), (Some(file.as_path()), 97.0));
 
-    // Offered once: the next start finds nothing.
+    // After a graceful shutdown the next start finds nothing.
     assert!(harness.state_mut().finish_backups());
     let mut next = App::new();
     next.projects_mut().set_backup_folder(Some(dir.join("settings")));
     next.offer_recovery();
     let harness = window(next);
     assert!(harness.query_by_label("Open the backup").is_none());
+}
+
+#[test]
+fn failed_recovery_keeps_the_offer_for_the_next_start() {
+    let dir = crate::temp_dir::TempDir::new("ui-recovery-failed");
+    let (_, backup) = crashed_run(&dir);
+    let start = || {
+        let mut app = App::new();
+        app.projects_mut().set_backup_folder(Some(dir.join("settings")));
+        app.offer_recovery();
+        window(app)
+    };
+    {
+        let mut harness = start();
+        harness.get_by_label("Open the backup").click();
+        harness.run();
+        let offer = harness.state_mut().take_recovery_request().unwrap();
+        // Simulate a briefly unavailable backup between the dialog and the file read.
+        let away = dir.join("away.suhina");
+        std::fs::rename(&backup, &away).unwrap();
+        assert!(Session::recover(&offer.backup, offer.file.as_deref(), None).is_err());
+        std::fs::rename(&away, &backup).unwrap();
+        assert!(harness.state_mut().finish_backups());
+    }
+    let h = start();
+    assert!(h.query_by_label("Open the backup").is_some());
 }
 
 #[test]
