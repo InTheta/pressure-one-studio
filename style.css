@@ -117,6 +117,7 @@ h2{font-size:clamp(41px,4.2vw,66px)}
 .reel h4{font-size:24px;font-weight:800;letter-spacing:-.04em;margin:0}
 .reel small{font-size:14px;font-weight:650;letter-spacing:0;color:#45534f;margin-left:6px}
 .reel a{font-size:14px;font-weight:800;color:var(--green);padding:8px 0}
+#studio-flow{grid-column:1/-1}
 .reel p{font-size:16px;max-width:55ch}
 @media(max-width:760px){.session-reels{grid-template-columns:1fr;gap:32px}}
 .demo-pill{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;min-height:42px;border-radius:11px;border:1px solid #98aaa0;background:#fbfaf5;color:var(--ink);font-size:14px;font-weight:750;text-decoration:none}
