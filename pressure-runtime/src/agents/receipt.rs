@@ -47,7 +47,7 @@ impl Session {
     pub(super) fn snapshot(&mut self) -> R<V> {
         let tracks = self.execute("project.tracks", &json!({}))?;
         let clips = self.execute("project.clips", &json!({}))?;
-        let tracks:Vec<_>=rows(&tracks)?.iter().map(|t|json!({"id":t["id"],"name":t["name"],"mute":t["mute"],"solo":t["solo"],"volume_db":t["volume_db"],"pan":t["pan"],"devices":t["devices"]})).collect();
+        let tracks:Vec<_>=rows(&tracks)?.iter().map(|t|json!({"id":t["id"],"name":t["name"],"plays":t["plays"],"role":t["role"],"color":t["color"],"mute":t["mute"],"solo":t["solo"],"volume_db":t["volume_db"],"pan":t["pan"],"devices":t["devices"]})).collect();
         let clips:Vec<_>=rows(&clips)?.iter().map(|c|json!({"id":c["id"],"track":c["track"],"start":c["start"],"length":c["length"],"enabled":c["enabled"]})).collect();
         let main = self.devices(&json!("main"))?;
         let mut state = json!({"tracks":tracks,"clips":clips,"main":main});
@@ -63,7 +63,7 @@ impl Session {
     pub(super) fn guard(&self, state: &V) -> R<()> {
         if self.previous.as_ref().is_some_and(|previous| previous != state) {
             fs::write(self.base.join("concurrent"), "1")?;
-            return Err("Concurrent edit".into());
+            return self.stop("changed", "", "Concurrent edit".into());
         }
         Ok(())
     }
@@ -96,7 +96,7 @@ impl Session {
         let mut audit = fs::OpenOptions::new().append(true).create(true).open(&log)?;
         let count = fs::read_to_string(&log)?.lines().count();
         if count >= 12 {
-            return Err("Limit reached".into());
+            return self.stop("limit", id, "Limit reached".into());
         }
         let mut item = json!({"provider":self.scope["provider"],"project":self.scope["project"],"request_id":self.scope["request_id"],"id":id,"outcome":"unreadable"});
         let Ok((state, masked, before)) = self.observe(id, p, false) else {
@@ -104,7 +104,7 @@ impl Session {
                 item["outcome"] = json!("concurrent");
             }
             writeln!(audit, "{item}")?;
-            return Err("Cannot verify target".into());
+            return self.stop("target", id, "Cannot verify target".into());
         };
         let focus = &self.scope["focus"];
         if !focus::permits(focus, &state, id, p)
@@ -112,7 +112,7 @@ impl Session {
                 && !id.starts_with("transport.")
                 && before.iter().any(|row| row["device_id"] != focus["device_id"])
         {
-            return Err("Outside the focus".into());
+            return self.stop("blocked", id, "Outside the focus".into());
         }
         item["before"] = V::Array(before);
         let mut marker = fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
@@ -145,9 +145,10 @@ impl Session {
         audit.flush()?;
         fs::remove_file(pending)?;
         if outcome != "verified" {
-            return Err("Edit not verified".into());
+            let cause = if outcome == "concurrent" { "changed" } else { "mismatch" };
+            return self.stop(cause, id, "Edit not verified".into());
         }
-        Ok(json!({"applied":true,"id":id,"before":item["before"],"after":item["after"]}))
+        Ok(json!({"applied":true,"calls":count + 1,"id":id,"before":item["before"],"after":item["after"]}))
     }
 }
 
@@ -178,6 +179,16 @@ fn extract(state: &mut V, id: &str, p: &V, after: bool) -> R<Vec<V>> {
             out.push(
                 json!({"name":name,"track":track,"clip":target["clip"],"parameter":"enabled","unit":"","value":value}),
             );
+        }
+    } else if id == "track.setColor" {
+        for track in rows(&p["tracks"])? {
+            let name = track_name(state, track)?;
+            let value = match find(&mut state["tracks"], "id", track)?["color"].take() {
+                V::Null => json!("default"),
+                V::String(hex) => json!(hex.to_ascii_lowercase()),
+                _ => return Err("Missing color".into()),
+            };
+            out.push(json!({"name":name,"track":track,"parameter":"color","unit":"","value":value}));
         }
     } else if id.starts_with("track.") {
         let track = if id == "track.rename" { &p["track"] } else { &p["tracks"][0] };
@@ -252,6 +263,14 @@ fn verify(id: &str, p: &V, item: &V, reply: &V) -> bool {
         "track.setMute" => *val == p["mute"],
         "track.setSolo" => *val == p["solo"],
         "track.rename" => *val == p["name"],
+        "track.setColor" => {
+            let want = p["color"].as_str().map(|c| if c == "none" { "default".into() } else { c.to_ascii_lowercase() });
+            want.is_some()
+                && item["after"].as_array().is_some_and(|a| {
+                    Some(a.len()) == p["tracks"].as_array().map(Vec::len)
+                        && a.iter().all(|row| row["value"].as_str() == want.as_deref())
+                })
+        }
         "device.add" => {
             after["id"] == p["id"] && after["device_id"].is_u64() && after["device_id"] == reply["device_id"]
         }
@@ -310,6 +329,37 @@ mod tests {
         after["tracks"][1]["mute"] = json!(true);
         assert_ne!(before, after);
         assert!(extract(&mut after, id, &p, true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn colors_verify_on_every_track_and_leave_the_rest_alone() -> R<()> {
+        let id = "track.setColor";
+        let p = json!({"tracks":[1,2],"color":"#AA3300"});
+        let mut before = json!({"tracks":[{"id":1,"name":"Kick","color":null},{"id":2,"name":"Snare","color":"#112233"},
+            {"id":3,"name":"Bass","color":"#445566"}]});
+        let mut after = before.clone();
+        after["tracks"][0]["color"] = json!("#AA3300");
+        let old = extract(&mut before.clone(), id, &p, false)?;
+        let half = extract(&mut after.clone(), id, &p, true)?;
+        assert!(!verify(id, &p, &json!({"after":half}), &V::Null), "one track kept its color");
+        after["tracks"][1]["color"] = json!("#aa3300");
+        let mut other = after.clone();
+        other["tracks"][2]["color"] = json!("#000000");
+        let new = extract(&mut after, id, &p, true)?;
+        extract(&mut before, id, &p, false)?;
+        extract(&mut other, id, &p, true)?;
+        assert_eq!(before, after);
+        assert_ne!(before, other, "a third track changed");
+        let item = json!({"id":id,"before":old,"after":new,"outcome":"verified"});
+        assert!(verify(id, &p, &item, &V::Null));
+        let text = line(&item);
+        assert!(text.contains(r##""Kick" · color  "default" → "#aa3300""##), "{text}");
+        let reset = json!({"tracks":[3],"color":"none"});
+        let mut plain = json!({"tracks":[{"id":3,"name":"Bass","color":null}]});
+        let rows = extract(&mut plain, id, &reset, true)?;
+        assert!(verify(id, &reset, &json!({"after":rows}), &V::Null));
+        assert!(extract(&mut plain, id, &json!({"tracks":[9],"color":"none"}), false).is_err());
         Ok(())
     }
 

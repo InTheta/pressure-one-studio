@@ -104,6 +104,39 @@ fn partial_or_mismatched_results_cannot_claim_verified_completion() {
 }
 
 #[test]
+fn a_task_without_edits_says_whether_permission_tools_or_the_request_stopped_it() {
+    let f = fixture();
+    let task = f.engineer.workspace.task.as_ref().unwrap();
+    for (status, cause, title) in [
+        ("failed", "permission", "Not permitted"),
+        ("failed", "disconnected", "Not permitted"),
+        ("failed", "blocked", "Edit not allowed"),
+        ("failed", "discovery", "Studio tools not reached"),
+        ("failed", "unused", "Studio tools not reached"),
+        ("failed", "signin", "Sign-in needed"),
+        ("failed", "changed", "Project changed"),
+        ("failed", "unconfirmed", "No edit confirmed"),
+        ("failed", "provider", "Failed"),
+        ("read_only", "declined", "No edits made"),
+        ("read_only", "unchanged", "No change needed"),
+        // An older worker sends no cause, and a worker cannot turn a failure into a success.
+        ("read_only", "", "No edits made"),
+        ("failed", "", "Failed"),
+        ("failed", "complete", "Failed"),
+    ] {
+        let receipt = task.receipt(Ok(json!({"project":7,"provider":"Codex","request_id":"public-id","ok":false,
+            "status":status,"cause":cause,"message":"Why it ended","actions":"","receipts":[]})));
+        assert_eq!(receipt.title, format!("Codex · {title}"), "{status} {cause}");
+        assert!(receipt.detail.contains("Why it ended") && !receipt.verified);
+    }
+    let mut same = verified();
+    same["cause"] = json!("unchanged");
+    assert_eq!(task.receipt(Ok(same.clone())).title, "Codex · No change needed");
+    same["receipts"][0]["outcome"] = json!("mismatch");
+    assert_eq!(task.receipt(Ok(same)).title, "Codex · Partial · check changes");
+}
+
+#[test]
 fn verified_receipts_fold_and_other_outcomes_open_on_their_own() {
     const DETAIL: &str = "Requested: CLI default · low\nOne edit\nBass -3 dB to -4 dB\nTab 7 · Task public-id";
     for (outcome, title, open) in
