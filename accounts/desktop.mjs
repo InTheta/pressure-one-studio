@@ -42,7 +42,7 @@ function arrangement(row) {
   const { name, tracks, master = {}, returns = [] } = validate(row);
   const { chain = [], sidechain, ...devices } = row.master ?? {};
   const complete = known(row, ["_id", "owner", "slot", "revision", "mcpLineage", "name", "tempo", "tracks", "master", "returns"]) &&
-    row.tracks.every(track => known(track, ["name", "gain", "mute", "solo", "audio", "clips", "sends"]) &&
+    row.tracks.every(track => known(track, ["name", "gain", "mute", "solo", "audio", "audioSha256", "clips", "sends"]) &&
       (track.clips ?? []).every(clip => known(clip, ["start", "offset", "length"])));
   return {
     name, ...(row.tempo >= 20 && row.tempo <= 400 ? { tempo: row.tempo } : {}),
@@ -104,10 +104,10 @@ async function mixes(req, res, projects, owner, authorized) {
     } catch { return fail(res, 400, "invalid"); }
     const occupied = new Set((await projects.find({ owner }, { projection: { slot: 1 } }).toArray())
       .map(row => row.slot));
-    if (!await authorized()) return fail(res, 401, "expired");
     const revision = randomUUID();
     for (let slot = 0; slot < 8; slot++) {
       if (occupied.has(slot)) continue;
+      if (!await authorized()) return;
       try {
         await projects.insertOne({ _id: id(slot), owner, slot, revision, ...mix });
         return res.writeHead(201).end(JSON.stringify({ slot, revision, sha256: info.sha256 }));
@@ -119,19 +119,23 @@ async function mixes(req, res, projects, owner, authorized) {
   if (req.url === base) {
     const rows = await projects.find({ owner, _id: { $in: Array.from({length: 8}, (_, i) => id(i)) } },
       { projection: { _id: 0, name: 1, slot: 1, revision: 1, "tracks.name": 1 } }).sort({ slot: 1 }).toArray();
+    if (!await authorized()) return;
     return res.end(JSON.stringify({ mixes: rows }));
   }
   const match = req.url.match(/^\/v1\/desktop\/mixes\/([0-7])\/([a-f0-9-]{36})(?:\/([0-7]))?$/);
   if (!match) return fail(res, 404, "missing");
   const [, slot, revision, index] = match;
   const row = await projects.findOne({ _id: id(slot), owner, revision });
-  if (!row || (index && !row.tracks[index])) return fail(res, 404, "missing");
+  if (!await authorized()) return;
+  if (!row || (index && !row.tracks?.[index])) return fail(res, 404, "missing");
   if (!index) {
     let mix;
     try { mix = arrangement(row); } catch { return fail(res, 422, "unsupported"); }
     return res.end(JSON.stringify(mix));
   }
-  const bytes = Buffer.from(validate(row).tracks[index].audio, "base64");
+  let bytes;
+  try { bytes = Buffer.from(validate(row).tracks[index].audio, "base64"); }
+  catch { return fail(res, 422, "unsupported"); }
   res.writeHead(200, { "content-type": inspectAudio(bytes).mp3 ? "audio/mpeg" : bytes[0] === 102 ? "audio/flac" : "audio/wav",
     "content-length": bytes.length, "x-project-sha256": hash(bytes), "content-disposition": "attachment" });
   res.end(bytes);
@@ -216,7 +220,11 @@ export async function desktopStorage(db) {
       if (!(expires > Date.now())) return fail(res, 401, "expired");
       return mixes(req, res, db.collection("mobileProjects"), owner, async () => {
         const current = await status();
-        return current.owner === owner && current.expires > Date.now();
+        if (current.error === "offline") fail(res, 503, "offline");
+        else if (current.error === "limit") fail(res, 429, "limit");
+        else if (current.owner !== owner || !(current.expires > Date.now())) fail(res, 401, "expired");
+        else return true;
+        return false;
       });
     }
     if (req.method === "POST" && req.url === "/v1/desktop/save") return save(req, res, owner);

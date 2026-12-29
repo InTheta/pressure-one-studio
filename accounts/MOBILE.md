@@ -8,7 +8,7 @@ Choose **+ New**. Use **+ Add stems** for audio or MIDI, or **New pattern** to s
 
 Choose **Agent** to fill a draft or propose an edit. For a free first test, add two tracks, type *mute 2*, choose **Preview locally**, then apply or undo. A model request uses the selected provider. Review attached context first. See the [connection guide](../docs/guide/cloud-studio.md).
 
-To continue on desktop, sign in with the same email, refresh **Web mixes** and open the saved mix in a new tab. To listen on a phone after editing on desktop, export a stereo MP3 or up to eight aligned MP3 stems, choose **Upload as new web mix** and open it from **Projects**. Keep the native project for editable devices and automation.
+To continue on desktop, sign in with the same email, refresh **Web mixes** and open the saved mix in a new tab. To listen on a phone after editing on desktop, export a stereo MP3 or up to eight aligned MP3 stems, then choose **Upload as new web mix** and open it from **Projects**. Current desktop source builds offer **Choose MP3 files…** so you can select those files without pasting paths. Keep the native project for editable devices and automation.
 
 ## Workspace
 

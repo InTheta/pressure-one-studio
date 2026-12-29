@@ -33,6 +33,12 @@ async function fixture() {
       if (row && row.owner === owner && (!revision || row.revision === revision))
         return BSON.deserialize(BSON.serialize(row));
     },
+    async replaceOne({ _id, owner, revision }, row) {
+      const existing=rows.get(_id);
+      if (existing?.owner!==owner || existing.revision!==revision) return {matchedCount:0};
+      rows.set(_id,BSON.deserialize(BSON.serialize(row)));
+      return {matchedCount:1};
+    },
     async insertOne(row) {
       if (rows.has(row._id)) throw Object.assign(Error(), { code: 11000 });
       rows.set(row._id, BSON.deserialize(BSON.serialize(row)));
@@ -108,6 +114,85 @@ if (process.argv[2] === "rust-fixture") {
   assert.equal(results.filter(r=>r.status===409).length,2);
   assert.equal(rows.size,8);
   assert.equal(rows.get("alice/0").revision,revision);
+});
+
+if (process.argv[2] !== "rust-fixture") test("a desktop stem bundle stays ordered, private and intact after a routed Cloud save", async t => {
+  const {server,base,rows,load}=await fixture();
+  t.after(()=>server.close());
+  const url=base+"desktop/mixes";
+  const stems=Array.from({length:8},(_,index)=>{
+    const frame=Buffer.alloc(384);
+    frame.set([255,251,148,0]);
+    frame[250]=index;
+    return Buffer.concat(Array(40+index).fill(frame));
+  });
+  const bytes=Buffer.concat(stems.flatMap(stem=>{
+    const size=Buffer.alloc(4);
+    size.writeUInt32LE(stem.length);
+    return [size,stem];
+  }));
+  const post=await fetch(url,{method:"POST",headers:{...alice,"content-type":"application/vnd.pressure.mp3-stems",
+    "x-project-name":Buffer.from("Eight stems").toString("base64"),"x-project-sha256":sha(bytes)},body:bytes});
+  assert.equal(post.status,201);
+  const {slot,revision}=await post.json();
+  const mix=await (await load(slot)).json();
+  assert.equal(mix.revision,revision);
+  assert.equal(mix.tracks.length,stems.length);
+  for (const [i,track] of mix.tracks.entries()) {
+    assertSameAudioString(track.audio,stems[i].toString("base64"),"stem "+i);
+    assert.equal(track.name,"Stem "+(i+1));
+    assert.equal(track.audioSha256,undefined);
+    assert.equal(rows.get("alice/"+slot).tracks[i].audioSha256,sha(stems[i]));
+  }
+  const save=async()=>fetch(base+"mobile/save",{method:"POST",headers:browser,body:JSON.stringify({
+    ...mix,action:"save",master:{chain:[{id:"match-eq",params:{amount:.8},bypass:false,reference:7}]},
+  })});
+  // Storage checksums are derived from the bytes, never trusted from an HTTP body.
+  mix.tracks[1].audioSha256="0".repeat(64);
+  const updated=await save();
+  assert.equal(updated.status,200);
+  const {revision:next}=await updated.json();
+  assert.equal((await save()).status,409);
+  const get=(index,headers=alice,rev=next)=>fetch(url+"/"+slot+"/"+rev+index,{headers});
+  assert.equal((await get("/1",bob)).status,404);
+  assert.equal((await get("/1",alice,revision)).status,404);
+  const manifest=await (await get("")).json();
+  assert.deepEqual(manifest.unsupported,["master"]);
+  assert.ok(manifest.tracks.every(track=>track.audioSha256===undefined));
+  assert.equal((await (await load(slot)).json()).tracks[1].audioSha256,undefined);
+  assert.equal(manifest.routing.master.chain[0].reference,7);
+  for (const [i,stem] of stems.entries()) {
+    const file=await get("/"+i);
+    assert.equal(file.headers.get("x-project-sha256"),sha(stem));
+    assertSameBytes(Buffer.from(await file.arrayBuffer()),stem,"stem "+i);
+  }
+  // A valid replacement frame still parses. The stored digest must catch the change.
+  const stored=rows.get("alice/"+slot).tracks[1];
+  stored.audio.buffer[250]^=1;
+  assert.equal((await load(slot)).status,422);
+  assert.equal((await get("")).status,422);
+  const damaged=await get("/1");
+  assert.equal(damaged.status,422);
+  assert.equal(damaged.headers.has("x-project-sha256"),false);
+});
+
+if (process.argv[2] !== "rust-fixture") test("revocation while fetching a saved revision withholds the response", async t => {
+  for (const target of ["list","manifest","stem","mobile"]) {
+    const {server,base,rows}=await fixture();
+    t.after(()=>server.close());
+    const frame=Buffer.alloc(384);
+    frame.set([255,251,148,0]);
+    const revision="11111111-1111-4111-8111-111111111111";
+    rows.set("revoked/0",{_id:"revoked/0",owner:"revoked",slot:0,revision,name:"Fixture",
+      tracks:[{name:"Track",gain:1,mute:false,solo:false,audio:Buffer.concat([frame,frame]).toString("base64")}]});
+    const suffix=target==="list"?"":"/0/"+revision+(target==="stem"?"/0":"");
+    const res=target==="mobile"?
+      await fetch(base+"mobile",{method:"POST",headers:{...browser,cookie:"__Host-pressure-mobile=revoked","x-pressure-owner":"revoked"},
+        body:JSON.stringify({action:"load",slot:0})}) :
+      await fetch(base+"desktop/mixes"+suffix,{headers:{authorization:"Bearer revoked"}});
+    assert.equal(res.status,401,target);
+    assert.equal(res.headers.has("x-project-sha256"),false);
+  }
 });
 
 if (process.argv[2] !== "rust-fixture") test("a saved web arrangement reaches the desktop with its unsupported parts named", async t => {
