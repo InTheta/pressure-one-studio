@@ -275,7 +275,7 @@ matching capability, the composer sends no overrides. CLI default sends a
 blank model ID. The status check reads Codex's local models_cache.json and the newest Claude
 Code model catalog. Only listed, enabled CLI model IDs appear. These cached suggestions may lag
 account changes. When unavailable, CLI default and Custom remain usable. Refresh connections
-after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
+after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with qwen/qwen3.7-flash. Its custom IDs may
 also include slashes and colons. Presets do not guarantee account access.
 Switching providers resets both options. Changes revoke approval. Task history
 shows the requested model and effort, not proof of provider fulfillment.

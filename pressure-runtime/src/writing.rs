@@ -33,7 +33,7 @@ fn request(v: &V, send: impl FnOnce(&str, V) -> R<V>) -> R<V> {
             .ok_or("Unknown writing provider")?,
     };
     let model = match (provider, v.get("model")) {
-        ("OpenRouter", None) => Some("openai/gpt-5-mini"),
+        ("OpenRouter", None) => Some("qwen/qwen3.7-flash"),
         ("OpenRouter", Some(id)) => Some(
             id.as_str()
                 .filter(|s| {
@@ -117,14 +117,14 @@ mod tests {
         }
         v["accept_cost"] = json!(true);
         let result = request(&v, |_, body| {
-            assert_eq!(body["model"], "openai/gpt-5-mini");
+            assert_eq!(body["model"], "qwen/qwen3.7-flash");
             assert!(!body.to_string().contains("private"));
             assert!(body.get("tools").is_none());
             assert_eq!(body["messages"][1]["content"], "A lighthouse");
             Ok(json!({"choices":[{"finish_reason":"stop","message":{"content":" A new line "}}]}))
         })
         .unwrap();
-        assert_eq!(result, json!({"ok":true,"text":"A new line","provider":"OpenRouter","model":"openai/gpt-5-mini"}));
+        assert_eq!(result, json!({"ok":true,"text":"A new line","provider":"OpenRouter","model":"qwen/qwen3.7-flash"}));
         for brief in [" ".to_owned(), "x".repeat(2001)] {
             v["brief"] = json!(brief);
             assert!(request(&v, |_, _| panic!("invalid brief")).is_err());

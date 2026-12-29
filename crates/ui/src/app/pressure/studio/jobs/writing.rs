@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn a_model_id_names_a_vendor_and_cannot_be_an_option() {
-        for good in ["", "openai/gpt-5-mini", "me/ft:base:run-1"] {
+        for good in ["", "qwen/qwen3.7-flash", "me/ft:base:run-1"] {
             assert_eq!(model_error(good), None, "{good}");
         }
         for bad in ["gpt-5", "-x/y", "a/", "/b", "a b/c", &format!("a/{}", "b".repeat(96))] {

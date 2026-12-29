@@ -344,7 +344,7 @@ fn router_body(live: bool, text: &str, input: &V, options: TaskOptions<'_>, focu
         MIX.to_owned()
     };
     let mut body = json!({
-        "model": "openai/gpt-5-mini",
+        "model": "qwen/qwen3.7-flash",
         "response_format": {"type":"json_object"},
         "messages": [
             {"role":"system","content":system},
@@ -736,7 +736,7 @@ mod cli_task_tests {
             router_body(false, "", &input, options, &V::Null),
             router_body(true, "", &input, TaskOptions::DEFAULT, &V::Null),
         ] {
-            assert_eq!(body["model"], "openai/gpt-5-mini");
+            assert_eq!(body["model"], "qwen/qwen3.7-flash");
             assert!(body.get("reasoning").is_none());
         }
         for model in ["", "-flag", " a", "a b", "a\n", "a\0", &"m".repeat(97)] {

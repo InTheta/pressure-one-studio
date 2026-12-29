@@ -46,11 +46,11 @@ struct TaskOptions {
     effort: usize,
 }
 
-const ROUTER_DEFAULT: &str = "openai/gpt-5-mini";
+const ROUTER_DEFAULT: &str = "qwen/qwen3.7-flash";
 
 fn presets<'a>(provider: &str, status: Option<&'a Value>) -> Vec<&'a str> {
     if provider == "OpenRouter" {
-        return vec![ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"];
+        return vec![ROUTER_DEFAULT, "deepseek/deepseek-v4-flash-0731", "qwen/qwen3.8-flash"];
     }
     let mut ids = vec![""];
     if let Some(models) = status.and_then(|s| s["models"][provider].as_array()) {
