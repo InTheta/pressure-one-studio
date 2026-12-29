@@ -40,6 +40,17 @@ class PublicGuides(unittest.TestCase):
             self.assertFalse((out / "mobile").exists())
             self.assertEqual(len({item["title"] for item in GUIDES}), len(GUIDES))
 
+    def test_cloud_walkthroughs_are_packaged_with_captions(self):
+        html = (SOURCE / "index.html").read_text(encoding="utf8")
+        for stem in ("studio-zoom", "studio-split"):
+            with self.subTest(stem=stem):
+                self.assertIn(f'id="{stem}"', html)
+                for ext in ("mp4", "webm", "vtt", "jpg"):
+                    self.assertIn(f'"{stem}.{ext}"', html)
+                self.assertTrue((SOURCE / f"{stem}.vtt").read_text(encoding="utf8").startswith("WEBVTT"))
+                self.assertEqual((SOURCE / f"{stem}.mp4").read_bytes()[4:8], b"ftyp")
+                self.assertTrue((SOURCE / f"{stem}.jpg").read_bytes().startswith(b"\xff\xd8"))
+
     def test_custom_host_is_consistent(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

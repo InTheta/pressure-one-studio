@@ -177,7 +177,7 @@
       ],
       [
         "Edit on the timeline and Pattern editor",
-        "Drag vertically on the bar/beat ruler to zoom and check the summed Main mix waveform. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
+        "Drag down on the ruler to zoom into a beat and up to see the whole mix. The Main waveform shows the combined tracks. To try an edit, tap a drum clip where you want the cut, choose Split, then Undo to join the two pieces again. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
       ],
       [
         "Review agent edits and Suno takes",

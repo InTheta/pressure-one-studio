@@ -29,7 +29,9 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 ### Watch the other sessions
 
-[Play all three demos](https://www.pressureone.app/#sessions) in your browser. The two shorter films replay edits with rendered audio and a command timeline.
+[Watch all five demos](https://www.pressureone.app/#sessions). Bring It and Orbit replay desktop edits with rendered audio and a command timeline.
+
+**Try the two Cloud Studio edits** in a copy of your mix. [Zoom into a beat](https://www.pressureone.app/#studio-zoom) by dragging down on the timeline ruler, then drag up to see the whole arrangement. [Split a drum clip](https://www.pressureone.app/#studio-split) at the playhead and choose Undo to restore it. Both 12-second recordings show the browser editor with local Sunshine Motel excerpts and the synced Velvet Club master.
 
 | Session | Length | Listen for |
 | --- | --- | --- |
