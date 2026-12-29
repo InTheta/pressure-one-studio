@@ -193,7 +193,15 @@
       ],
       [
         "Continue on desktop",
-        "Sign in with the same email in the desktop source build. Refresh Web mixes and open your mix in a new tab. To send audio back, export a stereo MP3 or up to eight aligned MP3 stems. Enter one path per line and choose Upload as new web mix. Keep the desktop project to preserve instruments and automation."
+        "Save your mix in Cloud Studio. In the desktop source build, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
+      ],
+      [
+        "Send a mix back to the browser",
+        "Export one MP3 for listening or up to eight MP3 stems from the same start point for separate tracks. Stay within 10 MiB and six minutes combined. In Web mixes…, select Choose MP3 files… or paste one path per line. Enter a title, select Review MP3… and check the account and files before choosing Upload as new web mix."
+      ],
+      [
+        "Keep the desktop session",
+        "Web mixes carry audio back to the browser. To preserve instruments, automation and plug-in settings, keep the desktop project. Cloud copies can back up a saved project and its linked audio for desktop restore. Use File → Collect and save first to bring external audio into the project folder."
       ],
       [
         "Hear the saved master",

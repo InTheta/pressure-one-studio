@@ -138,6 +138,24 @@ fn export_gather_names_a_failed_read_before_using_its_fallback() {
 }
 
 #[test]
+fn periodic_reads_spread_host_work_without_skipping_large_racks() {
+    for count in [0, 1, 7, 8, 9, 100, 513] {
+        let mut queue = SnapshotQueue::default();
+        let expected: Vec<u64> = (0..count).collect();
+        queue.begin(expected.clone());
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            let batch: Vec<_> = queue.next_batch().collect();
+            assert!(batch.len() <= expected.len().div_ceil(8));
+            seen.extend(batch);
+        }
+        assert_eq!(queue.next_batch().next(), None);
+        seen.sort_unstable();
+        assert_eq!(seen, expected);
+    }
+}
+
+#[test]
 fn periodic_reads_count_transitions_and_time_without_counting_missing_states_as_edits() {
     let mut stats = PeriodicSnapshotStats::default();
     let a = SavedState::from(vec![1]);
@@ -2370,4 +2388,20 @@ fn a_frozen_faust_plug_in_probes_with_its_source_spec() {
     let relative = make("gain.dsp");
     let key = plugin_devices(&relative)[0].key;
     assert!(rack.resting_probe_launch(&relative, key).is_none(), "a relative Faust source is not launched");
+}
+
+#[test]
+fn parameter_presets_prefer_vst2_unless_a_valid_opener_was_saved() {
+    use suhina_plugins::preset_file::PresetType;
+    let catalog = Catalog::from_json(&serde_json::json!({"version": 7, "entries": [
+        {"path": "test:vst2", "modified": 1, "size": 1, "plugins": [{"id": "73796C31", "name": "Synth"}]},
+        {"path": "test:vst3", "modified": 1, "size": 1, "plugins": [{"id": "56535473796C3173796E746800000000", "name": "Synth"}]}
+    ]}).to_string());
+    let mut env = PluginEnv::new(catalog, PathBuf::new());
+    let kind = PresetType::Vst2(0x7379_6C31);
+    env.presets.insert(kind.key(), "missing".into());
+    assert_eq!(env.preset_plugin(kind, false).unwrap().format(), "vst3");
+    assert_eq!(env.preset_plugin(kind, true).unwrap().format(), "vst2");
+    env.presets.insert(kind.key(), "test:vst3".into());
+    assert_eq!(env.preset_plugin(kind, true).unwrap().format(), "vst3");
 }

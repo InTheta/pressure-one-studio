@@ -161,6 +161,35 @@ fn a_render_in_parts_ends_with_the_whole() {
     let mut parts = Vec::new();
     let whole = job.render_in_parts(&AtomicBool::new(false), |part| parts.push(part)).unwrap().unwrap();
     assert_eq!(whole, job.render(&AtomicBool::new(false)).unwrap().unwrap());
+    let calls = std::cell::Cell::new(0);
+    let resumed = job
+        .render_interactive(
+            || {
+                calls.set(calls.get() + 1);
+                if calls.get() == 10 {
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+                false
+            },
+            |_| {},
+        )
+        .unwrap()
+        .unwrap();
+    assert!(calls.get() > 10);
+    assert_eq!(whole, resumed);
+    let stop = calls.get() / 2;
+    calls.set(0);
+    assert!(
+        job.render_interactive(
+            || {
+                calls.set(calls.get() + 1);
+                calls.get() >= stop
+            },
+            |_| {}
+        )
+        .unwrap()
+        .is_none()
+    );
     for part in parts {
         // The last peak was still being gathered.
         let known = part.peaks.len().saturating_sub(1);
@@ -221,4 +250,38 @@ fn the_main_tempo_uses_continuous_audio_and_is_independent_of_the_key() {
     assert_eq!(main.bpm, source.bpm);
     assert!(main.key.is_none());
     assert!(job.main_music(&AtomicBool::new(true)).unwrap().bpm.is_none());
+}
+
+/// Opt-in regression check on a local, disposable project copy. No audio is exported.
+#[test]
+#[ignore = "requires PRESSURE_WAVEFORM_FIXTURE pointing to a local project copy"]
+fn private_project_renders_to_completion_without_losing_progress() {
+    let path = std::path::PathBuf::from(std::env::var_os("PRESSURE_WAVEFORM_FIXTURE").unwrap());
+    let (mut session, mut warnings) = Session::open(&path).expect("open waveform fixture");
+    warnings.extend(suhina_session::Projects::new().load_audio(&mut session));
+    let job = session.main_waveform_job(true);
+    let mut last = 0;
+    let mut parts = 0;
+    let result = job
+        .render_interactive(
+            || false,
+            |part| {
+                assert!(part.peaks.len() >= last);
+                last = part.peaks.len();
+                parts += 1;
+                if parts % 20 == 0 {
+                    eprintln!("progress={last}");
+                }
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!result.peaks.is_empty() && result.peaks.len() >= last);
+    assert!(result.peaks.iter().any(|p| p.full > 0.0));
+    eprintln!(
+        "peaks={} parts={parts} open_warnings={} render_notices={}",
+        result.peaks.len(),
+        warnings.len(),
+        result.notices.len()
+    );
 }

@@ -28,6 +28,7 @@ pub struct MainWaveformLane {
     pub(crate) has_tracks: bool,
     /// `shown` is what the project sounds like now.
     pub(crate) current: bool,
+    pub(crate) paused: bool,
     pub(crate) error: Option<String>,
 }
 
@@ -48,6 +49,7 @@ impl MainWaveformLane {
             (Some(_), _, true) => "Could not render",
             (_, Some(waveform), true) if !waveform.notices.is_empty() => "Plug-in problems",
             (_, Some(_), true) => "Up to date",
+            (_, _, false) if self.paused => "Paused for playback",
             (_, Some(_), false) => "Updating…",
             _ => "Rendering…",
         }

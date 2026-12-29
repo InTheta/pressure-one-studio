@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { validateMaster } from "./render.mjs";
 import { Binary } from "mongodb";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
 import { validateReturns, validateSends } from "../site/mobile/returns.mjs";
 
@@ -15,18 +15,26 @@ export function validate({ name, tracks, master, returns, tempo }, forStorage = 
   const buses = returns === undefined ? undefined : validateReturns(returns);
   let remaining = budget, seconds = 0;
   return { name, ...(tempo === undefined ? {} : { tempo }), ...(buses ? { returns: buses } : {}),
-    ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, clips, sends }) => {
+    ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, audioSha256, clips, sends }) => {
     // Only Mongo returns Binary. An HTTP JSON object cannot supply a BSON instance.
-    if (audio instanceof Binary) audio = audio.toString("base64");
+    const stored = audio instanceof Binary;
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
-        typeof mute !== "boolean" || typeof solo !== "boolean" || typeof audio !== "string") throw Error();
-    const bytes = Buffer.from(audio, "base64");
+        typeof mute !== "boolean" || typeof solo !== "boolean" || (!stored && typeof audio !== "string")) throw Error();
+    const bytes = stored ? audio.value() : Buffer.from(audio, "base64");
     remaining -= bytes.length;
-    if (remaining < 0 || bytes.toString("base64") !== audio) throw Error();
+    if (remaining < 0 || (!stored && bytes.toString("base64") !== audio)) throw Error();
+    if (stored) audio = audio.toString("base64");
     const { frames, rate } = inspectAudio(bytes);
     seconds += frames / rate;
     if (seconds > secondsLimit) throw Error();
     const track = { name, gain, mute, solo, audio: forStorage ? new Binary(bytes) : audio };
+    // Never trust a digest from a client. Older saved tracks have no digest
+    // until their next save. The field stays out of browser and desktop JSON.
+    if (forStorage || audioSha256 !== undefined) {
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      if (forStorage) track.audioSha256 = hash;
+      else if (audioSha256 !== hash) throw Error("audio integrity");
+    }
     if (clips !== undefined) track.clips = validateClips(clips, frames / rate);
     if (sends !== undefined) track.sends = validateSends(sends, buses?.length);
     return track;
@@ -150,6 +158,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!save && action === "list") {
     const rows = await projects.find({ owner, _id: { $in: Array.from({length: 8}, (_, i) => id(i)) } },
       { projection: { _id: 0, name: 1, slot: 1, revision: 1, tempo: 1 } }).sort({ slot: 1 }).toArray();
+    if (!await authorized()) return reply(authFailure);
     return reply(200, rows);
   }
   if (!validSlot(slot)) return reply(400);
@@ -157,11 +166,10 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   if (!save && action === "load") {
     const row = await projects.findOne(key, { projection: { _id: 0, owner: 0, mcpLineage: 0 } });
     if (!row) return reply(404);
-    // Previous versions stored base64. Preserve the browser wire format for both.
-    for (const track of row.tracks) {
-      if (track.audio instanceof Binary) track.audio = track.audio.toString("base64");
-    }
-    return reply(200, row);
+    if (!await authorized()) return reply(authFailure);
+    let mix;
+    try { mix = validate(row); } catch { return reply(422); }
+    return reply(200, { ...mix, slot, revision: row.revision });
   }
   if (typeof revision !== "string" || revision.length > 36) return reply(400);
   if (!save && action === "render") {

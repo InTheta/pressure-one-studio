@@ -327,11 +327,29 @@ async function list(epoch) {
   $("projects").replaceChildren(...rows.map(row => new Option(row.name, row.slot)));
   if (!rows.length) $("projects").add(new Option("No saved mixes", ""));
   $("projects").disabled = !rows.length;
-  if (slot !== undefined) $("projects").value = slot;
+  if (rows.some(row => row.slot === slot)) $("projects").value = slot;
   $("open").disabled = !rows.length;
   drawTabs();
   browse();
 }
+// Refresh the list only. A save from another client must never replace the
+// local revision, playback or edits until the user explicitly opens it.
+$("refreshProjects").onclick = async () => {
+  const epoch = generation;
+  await run(async current => {
+    say("Checking cloud projects…");
+    await list(current);
+    $("copy").disabled = slot === undefined || rows.length >= 8 || !tracks.length || !$("title").value.trim();
+    const saved = rows.find(row => row.slot === slot);
+    if (slot !== undefined && saved?.revision !== revision) {
+      clearMasterPreview();
+      say(saved ? "This mix changed elsewhere. Open the cloud version or save a copy to keep your edits." :
+        "This mix was removed elsewhere. Save a copy to keep it.");
+    } else say(rows.length ? "Cloud projects refreshed. Your mix is unchanged." : "No saved cloud projects yet.");
+  });
+  if (generation === epoch && !$("desk").hidden && document.activeElement === document.body)
+    $("refreshProjects").focus();
+};
 // Saved cloud mixes as project tabs, after an unsaved mix when one is open.
 function drawTabs() {
   const tab = (name, current, open) => {
@@ -343,11 +361,12 @@ function drawTabs() {
     return button;
   };
   const title = $("title").value || "Untitled mix";
-  const tabs = rows.map(row => tab(row.slot === slot ? title : row.name, row.slot === slot, () => {
+  const current = rows.find(row => row.slot === slot && row.revision === revision);
+  const tabs = rows.map(row => tab(row === current ? title : row.name, row === current, () => {
     $("projects").value = row.slot;
     $("open").click();
   }));
-  if (!rows.some(row => row.slot === slot)) tabs.unshift(tab(title, true));
+  if (!current) tabs.unshift(tab(slot === undefined ? title : title + " · This tab", true));
   $("tabs").replaceChildren(...tabs);
 }
 async function enter(epoch) {
@@ -846,12 +865,18 @@ function layout() {
 }
 // Reuse the real project controls in the mix sheet on upright phones.
 function placeProjects() {
-  if (portraitPhone.matches) $("phonePicker").append($("projects"), $("open"));
-  else $("phoneProjects").after($("projects"), $("open"));
+  const controls = [$("projects"), $("open"), $("refreshProjects")];
+  if (portraitPhone.matches) $("phonePicker").append(...controls);
+  else if (studio.matches) {
+    $("phoneProjects").after($("projects"), $("open"));
+    $("tabs").after($("refreshProjects"));
+  }
+  else $("phoneProjects").after(...controls);
 }
 $("phoneProjects").onclick = () => {
   $("menu").open = true;
-  ($("projects").disabled ? $("title") : $("projects")).focus();
+  if ($("projects").disabled) $("firstMix").open = false;
+  ($("projects").disabled ? $("refreshProjects") : $("projects")).focus();
 };
 function showQuickStart() {
   $("menu").open = $("firstMix").open = true;
