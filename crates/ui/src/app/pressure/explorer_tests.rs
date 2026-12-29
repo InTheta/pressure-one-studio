@@ -27,7 +27,7 @@ fn local_search_text_and_selection_never_become_a_provider_query() {
 #[test]
 fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_files() {
     let mut remote = Remote::default();
-    remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"Same","group_ids":["group"]}],"next_cursor":"next"}));
+    remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"Same","group_ids":["group"],"thumbnail_url":"fixture"}],"next_cursor":"next"}));
     let page = remote.request(true);
     assert_eq!(page["cursor"], "next");
     remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"a","title":"Same"},{"id":"b","title":"Same","path":"relative.wav"}]}));
@@ -35,6 +35,8 @@ fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_f
     remote.render(&mut view);
     assert_eq!(view.songs.len(), 2);
     assert_eq!(view.groups["studio:suno:a"], "group");
+    assert_eq!(view.covers["studio:suno:a"], "fixture");
+    assert!(view.read_cover.is_some());
     assert!(!view.more);
     assert!(view.entries.iter().all(|r| r.item.path().is_none()));
 }

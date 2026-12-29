@@ -34,7 +34,7 @@ pub(crate) fn remote_art(
     read: fn(&str) -> Option<Vec<u8>>,
 ) -> Option<Arc<TextureHandle>> {
     let cache = ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Arc<Mutex<RemoteArt>>>(egui::Id::new("suno-thumbnail-cache")).clone()
+        data.get_temp_mut_or_default::<Arc<Mutex<RemoteArt>>>(egui::Id::unique("suno-thumbnail-cache")).clone()
     });
     let mut state = cache.lock().ok()?;
     if let Some((_, art)) = state.entries.iter().find(|(key, _)| key == url) {

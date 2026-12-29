@@ -378,6 +378,27 @@ mod tests {
     }
 
     #[test]
+    fn ready_videos_offer_the_provider_page_without_audio_or_cover_actions() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let panel = Panel {
+            open: true,
+            source: "visuals".into(),
+            result: json!({"songs":[{"id":"v","kind":"video","status":"ready","duration_s":5,
+                "model_label":"Example","suno_url":"https://suno.com/visual/demo"}]}),
+            ..Default::default()
+        };
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(420., 900.))
+            .build_ui_state(|ui, p: &mut Panel| p.body(ui, None), panel);
+        h.run();
+        h.get_by_label("Video");
+        h.get_by_label("Open on Suno");
+        h.get_by_label("5.0 s");
+        assert!(h.query_by_label("Review as song cover").is_none());
+    }
+
+    #[test]
     fn catalog_requests_do_not_send_unrelated_searches() {
         assert_eq!(browse("profile", "private", &Value::Null), json!({"op":"suno_catalog","source":"profile"}));
         assert_eq!(browse("loved", "v", &Value::Null)["collection"], "loved");
