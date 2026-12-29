@@ -74,6 +74,13 @@ export function mount(root, options) {
   const {run,check,say,arrangement,owner} = options;
   const controller = new AbortController();
   root.innerHTML = `<details><summary>✦ Pressure Agent</summary>
+    <div class="phone-create">
+      <div class="create-kinds" role="group" aria-label="Create type"></div>
+      <div class="create-pages" role="group" aria-label="Writing mode">
+        <button type="button" data-id="write">Write</button>
+        <button type="button" data-id="assist">✦ Agent</button>
+      </div>
+    </div>
     <div class="composer"><div class="prompt-pane">
     <label>Draft for<select data-id="mode"></select></label>
     <label>Brief<textarea data-id="brief" maxlength="3000" placeholder="Describe an edit, sound or song…"></textarea></label>
@@ -150,6 +157,30 @@ export function mount(root, options) {
   const el = id => root.querySelector('[data-id="'+id+'"]');
   const mode = el("mode"), host = el("fields");
   for (const [id,[label]] of Object.entries(modes)) mode.add(new Option(label,id));
+  const phone = matchMedia("(orientation: portrait) and (max-width: 719px)");
+  const toolbar = root.querySelector(".phone-create");
+  const titles = {song:"Song", speech:"Speech", sound:"Sound", lyria:"Lyria", video:"Video"};
+  for (const [id, title] of Object.entries(titles)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title;
+    button.dataset.kind = id;
+    button.onclick = () => {
+      if (mode.value === id) return;
+      mode.value = id;
+      mode.dispatchEvent(new Event("change", {bubbles:true}));
+    };
+    toolbar.firstElementChild.append(button);
+  }
+  function page(agent, reveal = false) {
+    toolbar.dataset.page = agent ? "agent" : "write";
+    el("assist").setAttribute("aria-pressed", String(agent));
+    el("write").setAttribute("aria-pressed", String(!agent));
+    if (reveal && phone.matches && toolbar.offsetHeight) toolbar.scrollIntoView({block:"start"});
+  }
+  el("assist").onclick = () => page(true, true);
+  el("write").onclick = () => page(false, true);
+  page(false);
   const controls = {};
   const values = () => Object.fromEntries(Object.entries(controls).map(([k,input]) =>
     [k, input.type === "checkbox" ? input.checked : input.value]));
@@ -206,9 +237,13 @@ export function mount(root, options) {
     host.append(label);
   }
   function render(data = {}) {
+    for (const button of toolbar.querySelectorAll("[data-kind]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.kind === active));
+    }
     el("brief").placeholder = prompts[active];
     el("part").hidden = !arrangement || !["sound","lyria"].includes(active);
     el("undo").hidden = !previous.has(active);
+    host.dataset.kind = active;
     host.replaceChildren();
     for (const k of Object.keys(controls)) delete controls[k];
     const list = modes[active].slice(1);
@@ -222,6 +257,12 @@ export function mount(root, options) {
       label.textContent = (active === "speech" && ({title:"Title",style:"Tone",backing_music:"Background music"})[k]) || names[k] || (k === "loop" ? "Loop" : "Video model ID (optional)");
       const options = k === "aspect" ? aspects : k === "key" ? keys : null;
       const input = document.createElement(options ? "select" : ["prompt","lyrics","style","description","script"].includes(k) ? "textarea" : "input");
+      input.placeholder = ({
+        lyrics:"[Verse]\nWrite a line at a time. Leave blank for an instrumental.",
+        style:active === "speech" ? "Pace, character and tone" : "Genre, mood, instruments and groove",
+        title:"Optional", negative_style:"Sounds to leave out", description:prompts.sound,
+        script:"Write the words to speak", prompt:prompts[active],
+      })[k] || "";
       controls[k] = input;
       label.dataset.field = k;
       if (input.tagName === "TEXTAREA") input.rows = k === "lyrics" ? 6 : 3;
@@ -240,8 +281,23 @@ export function mount(root, options) {
       }
       label.append(input); host.append(label);
     }
+    if (active === "song") {
+      const details = document.createElement("details");
+      details.className = "song-options";
+      const summary = document.createElement("summary");
+      summary.textContent = "More options";
+      details.append(summary);
+      for (const key of ["negative_style","weirdness","style_influence"]) details.append(controls[key].parentElement);
+      host.append(details);
+      // The full studio shows every field. Phones keep advanced settings a tap away.
+      details.open = !phone.matches;
+    }
   }
   render();
+  phone.addEventListener("change", () => {
+    const details = host.querySelector(".song-options");
+    if (details) details.open = !phone.matches;
+  }, {signal:controller.signal});
   mode.onchange = () => {
     cache.set(active, {data:values(),brief:el("brief").value});
     active = mode.value;
@@ -599,6 +655,7 @@ export function mount(root, options) {
     previous.set(active, values());
     render({...selected, backing_music:controls.backing_music?.checked, model:controls.model?.value, loop:controls.loop?.checked});
     el("status").textContent = "Draft filled. Review each field.";
+    page(false, true);
   });
   el("review-suno").onclick = async () => {
     try { await options.reviewSuno(draft(active,values())); }
@@ -723,6 +780,7 @@ export function mount(root, options) {
     const before = values();
     previous.set(active,before);
     render({...before,...patch});
+    page(false, true);
     invalidateVideo();
   }});
   return () => { cleanup(); controller.abort(); router.close(); routerVersion++; pending = undefined; routerKey = ""; cache.clear(); previous.clear(); root.replaceChildren(); };

@@ -102,6 +102,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   const get = id => p.locator('[data-id="'+id+'"]');
   const click = id => get(id).click();
   await p.click("#compose");
+  await click("assist");
   await get("brief").fill("A synthetic draft");
   // A paired desktop is offered without replacing the visible OpenRouter choice.
   const desk = p.locator(".desktop-options > summary");
@@ -121,6 +122,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   await get("undo").waitFor({timeout:8000});
   assert.equal(await p.locator('[data-field="title"] input').inputValue(),"Desktop draft");
   await click("undo");
+  await click("assist");
   await p.locator('[data-provider="Claude Code"]').click();
   await click("ask");
   await get("apply").waitFor({timeout:8000});
@@ -249,6 +251,7 @@ test("offline mobile review, apply, stale rejection, undo and private context", 
   assert.equal(await get("target").inputValue(), "song");
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(requests.length, 2, "attaching a song never sends it to a model");
+  await click("assist");
   await get("target").selectOption("pattern");
   response = {bpm:138, steps:[2,8,15]};
   await get("brief").fill("Make a pattern");
@@ -352,6 +355,7 @@ test("provider choice survives a lost pairing without a paid request, at phone, 
       await get("revert").click();
       await p.click("#agentMore");
     } else await p.click("#compose");
+    if (await get("assist").isVisible()) await get("assist").click();
     assert.equal(await get("router").isVisible(),true);
     assert.equal(await get("local-model").isVisible(),false);
     if (touch && !wide) for (const id of ["local","router","prices","catalog","fill","ask"])
@@ -364,6 +368,7 @@ test("provider choice survives a lost pairing without a paid request, at phone, 
     await p.reload();
     await p.waitForSelector("#compose:not([hidden])");
     await p.click("#compose");
+    if (await get("assist").isVisible()) await get("assist").click();
     await get("pair").waitFor();
     await get("remote-mcp").locator("summary").click();
     assert.equal(await get("mcp-url").textContent(),"https://example.test/mcp");

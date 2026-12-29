@@ -110,3 +110,37 @@
 #create .remote-options a{color:var(--accent);display:inline-block;padding:8px}
 #create [data-id=pair-steps] ol{padding-left:20px;font-size:13px}
 #create [data-id=pair-steps] li{margin-bottom:6px}
+
+/* One set of fields for the full studio and the phone writing surface. */
+.phone-create{display:none}
+#create .song-options>summary{color:var(--muted);font-size:14px}
+@media(orientation:portrait) and (max-width:719px){
+  #desk #create .phone-create{display:block;padding-bottom:12px}
+  #desk #create>details:first-child>summary{font-size:16px;padding-block:6px 12px}
+  #desk #create .create-kinds,#desk #create .create-pages{display:flex;gap:2px}
+  #desk #create .create-kinds{border-bottom:1px solid var(--line);margin-bottom:12px}
+  #desk #create .create-kinds button{flex:1;color:var(--muted);padding:0;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:13px}
+  #desk #create .create-kinds [aria-pressed=true]{color:var(--text);border-color:var(--accent)}
+  #desk #create .create-pages{background:var(--panel);border-radius:26px;width:fit-content;padding:3px}
+  #desk #create .create-pages button{background:none;border:none;color:var(--muted);border-radius:24px;padding:0 20px}
+  #desk #create .create-pages [aria-pressed=true]{background:var(--raised);color:var(--text)}
+  #desk #create .phone-create[data-page=write]+.composer .prompt-pane,
+  #desk #create .phone-create[data-page=agent]+.composer .review-pane,
+  #desk #create .prompt-pane>label:has([data-id=mode]){display:none}
+  #desk #create .review-pane{border:none;background:none;padding:0}
+  #desk #create .review-pane h3{font-size:15px}
+  #desk #create .review-pane>.row:first-child:not(:has(button:not([hidden]))){display:none}
+  #desk #create [data-id=fields]{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+  #desk #create [data-field],#desk #create .song-options{margin:0;background:var(--panel);border-radius:14px;padding:12px 14px;color:var(--text);font-size:14px}
+  #desk #create [data-field] :is(textarea,input:not([type=range],[type=checkbox]),select){border:0;background:var(--bg);padding:9px 10px;border-radius:9px}
+  #desk #create [data-field] textarea{background:transparent;min-height:82px;padding:4px 0;line-height:1.45}
+  #desk #create [data-field=lyrics]{order:-2}
+  #desk #create [data-kind=song] [data-field=style]{order:-1}
+  #desk #create [data-field=lyrics] textarea{height:clamp(106px,18dvh,200px)}
+  #desk #create .song-options{padding-block:2px}
+  #desk #create .song-options summary{color:var(--text)}
+  #desk #create .song-options label{padding:6px 0}
+  #desk #create [data-field=model]:has(select){display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:6px}
+  #desk #create [data-field=model] select{width:60%;margin:0}
+  #desk #create [data-id=review-suno]{border-radius:24px;min-height:48px}
+}

@@ -188,6 +188,24 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#phoneDraft");
   if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, "phone-create.png") });
   await page.fill('#create [data-id="brief"]', "Private draft");
+  await page.click(".create-pages [data-id=write]");
+  await page.fill("[data-field=lyrics] textarea", "Draft one");
+  await page.fill("[data-field=style] textarea", "House");
+  await page.click(".song-options summary");
+  await page.locator("[data-field=weirdness] input").fill("63");
+  for (const kind of ["speech", "sound", "lyria", "video", "song"]) {
+    await page.click(".create-kinds [data-kind=" + kind + "]");
+    assert.equal(await page.inputValue("[data-id=mode]"), kind);
+    assert.ok(await page.evaluate(() => document.querySelector("#workspace").scrollWidth <= document.querySelector("#workspace").clientWidth));
+  }
+  assert.equal(await page.inputValue("[data-field=lyrics] textarea"), "Draft one");
+  assert.equal(await page.inputValue("[data-field=weirdness] input"), "63");
+  await page.setViewportSize({ width:390, height:844 });
+  await page.locator("#workspace").evaluate(el => el.scrollTop = 0);
+  if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, "phone-song.png") });
+  await page.click(".create-pages [data-id=assist]");
+  assert.equal(await page.inputValue('#create [data-id="brief"]'), "Private draft");
+  await page.setViewportSize({ width:320, height:700 });
   await page.click("#create .writer summary");
   await page.fill('#create [data-id="key"]', "fixture");
   await page.click("#edit");
@@ -729,6 +747,7 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   assert.equal(await page.textContent("#play"), "Pause");
   await page.click("#play");
   await page.click("#compose");
+  await page.click(".create-pages [data-id=assist]");
   await page.click(".sampler summary");
   await page.selectOption("#sampleSource", "0,0");
   await page.click("#renderPattern");

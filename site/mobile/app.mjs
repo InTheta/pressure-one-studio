@@ -23,6 +23,7 @@ const suno = mountSuno($("suno"), api, song => {
     field("mode").value = "song";
     field("mode").dispatchEvent(new Event("change"));
   }
+  if (portraitPhone.matches) field("write").click();
   field("target").value = "song";
   if (field("context-toggle").getAttribute("aria-expanded") !== "true") field("context-toggle").click();
   context.value = next;
@@ -812,7 +813,10 @@ $("phoneProjects").onclick = () => {
   $("menu").open = true;
   ($("projects").disabled ? $("title") : $("projects")).focus();
 };
-$("phoneDraft").onclick = () => $("compose").click();
+$("phoneDraft").onclick = () => {
+  $("create").querySelector('[data-id="assist"]')?.click();
+  $("compose").click();
+};
 $("phonePattern").onclick = () => $("patterns").click();
 function view(active, focus = true) {
   const wide = studio.matches;
@@ -857,14 +861,27 @@ function view(active, focus = true) {
     }
   }
   if (focus && active === "compose") {
-    brief?.focus({preventScroll:true});
+    if (!portraitPhone.matches) brief?.focus({preventScroll:true});
     $("create").scrollTop = 0;
-    $("create").scrollIntoView({block:"nearest"});
+    if (!portraitPhone.matches) $("create").scrollIntoView({block:"nearest"});
   }
 }
 // The compact prompt offers local edits only. Model setup and requests stay in the dock,
 // next to their target, attached context and cost notes.
 function mountPrompt() {
+  const composer = $("create");
+  const status = composer.querySelector('[data-id="status"]');
+  const placeStatus = () => {
+    if (portraitPhone.matches) composer.querySelector(".phone-create").append(status);
+    else composer.querySelector('[data-id="fill"]').after(status);
+  };
+  placeStatus();
+  portraitPhone.addEventListener("change", placeStatus);
+  const dispose = releaseCreate;
+  releaseCreate = () => {
+    portraitPhone.removeEventListener("change", placeStatus);
+    dispose();
+  };
   const more = document.createElement("button");
   more.id = "agentMore";
   more.type = "button";
