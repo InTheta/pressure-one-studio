@@ -20,6 +20,7 @@ const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
 #[derive(Default)]
 pub(super) struct Editor {
     custom: bool,
+    model_chosen: bool,
     settings: Value,
     operation: String,
     source: String,
@@ -113,6 +114,19 @@ impl Editor {
             "max_mode" => create && (!self.custom || !v["style"].is_string() && (unsung || !v["lyrics"].is_string())),
             "duration_guidance" | "duration_strict" => !v["duration"].is_number(),
             _ => false,
+        }
+    }
+
+    fn prefer_song_model(&mut self, account: &Value) {
+        if self.model_chosen
+            || !self.operation.is_empty()
+            || self.settings["model"].is_string()
+            || self.settings["custom_model_id"].is_string()
+        {
+            return;
+        }
+        if account["allowed_models"].as_array().is_some_and(|models| models.iter().any(|m| m == "v6.1")) {
+            self.settings["model"] = json!("v6.1");
         }
     }
 
@@ -308,6 +322,7 @@ impl Studio {
                 if preset || previous.request() != *p {
                     self.jobs.editor = Editor {
                         custom,
+                        model_chosen: true,
                         operation: operation.into(),
                         source,
                         spoken_prompt: operation == "speech" && settings["prompt"].is_string(),

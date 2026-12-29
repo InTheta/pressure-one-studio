@@ -57,13 +57,39 @@ fn a_backup_a_crash_left_is_offered_on_start_and_opens_tied_to_its_file() {
     assert!(session.has_unsaved_changes());
     assert_eq!((session.source(), session.project().transport.tempo_bpm), (Some(file.as_path()), 97.0));
 
-    // Offered once: the next start finds nothing.
+    // After a graceful shutdown the next start finds nothing.
     assert!(harness.state_mut().finish_backups());
     let mut next = App::new();
     next.projects_mut().set_backup_folder(Some(dir.join("settings")));
     next.offer_recovery();
     let harness = window(next);
     assert!(harness.query_by_label("Open the backup").is_none());
+}
+
+#[test]
+fn failed_recovery_keeps_the_offer_for_the_next_start() {
+    let dir = crate::temp_dir::TempDir::new("ui-recovery-failed");
+    let (_, backup) = crashed_run(&dir);
+    let start = || {
+        let mut app = App::new();
+        app.projects_mut().set_backup_folder(Some(dir.join("settings")));
+        app.offer_recovery();
+        window(app)
+    };
+    {
+        let mut harness = start();
+        harness.get_by_label("Open the backup").click();
+        harness.run();
+        let offer = harness.state_mut().take_recovery_request().unwrap();
+        // Simulate a briefly unavailable backup between the dialog and the file read.
+        let away = dir.join("away.suhina");
+        std::fs::rename(&backup, &away).unwrap();
+        assert!(Session::recover(&offer.backup, offer.file.as_deref(), None).is_err());
+        std::fs::rename(&away, &backup).unwrap();
+        assert!(harness.state_mut().finish_backups());
+    }
+    let h = start();
+    assert!(h.query_by_label("Open the backup").is_some());
 }
 
 #[test]
@@ -318,14 +344,14 @@ fn help_about_shows_the_version_and_copies_it() {
     assert!(harness.query_by_label_contains(version).is_none());
     harness.get_by_label("Help").click();
     harness.run();
-    harness.get_by_label("About Suhina").click();
+    harness.get_by_label("About Pressure One").click();
     harness.run();
     // The logo heads the dialog, above the version it names.
-    let logo = harness.get_by_label("Suhina").rect();
+    let logo = harness.get_by_label("Pressure One").rect();
     assert!(logo.height() > 0.0 && logo.width() > logo.height(), "{logo:?}");
     let line = suhina_ui::app::project_dialog::version_line();
     assert!(harness.get_by_label(&format!("Copy version: {line}")).rect().top() > logo.bottom());
-    assert!(line.starts_with(&format!("Suhina {version} build ")), "{line}");
+    assert!(line.starts_with(&format!("Pressure One {version} build ")), "{line}");
     assert!(line.contains(build), "the copied line carries the build string: {line}");
     harness.get_by_label(&format!("Copy version: {line}")).click();
     harness.run();
@@ -338,17 +364,21 @@ fn help_about_shows_the_version_and_copies_it() {
 }
 
 #[test]
-fn help_check_for_updates_opens_the_dialog_and_offers_no_gh_on_the_nightly_channel() {
+fn help_check_for_updates_offers_pressure_releases_without_github_credentials() {
     let mut harness = window(demo_app());
     harness.get_by_label("Help").click();
     harness.run();
     harness.get_by_label_contains("Check for updates").click();
     harness.run();
     harness.run();
-    assert!(harness.query_by_label("Check for updates now").is_some());
-    // The GitHub CLI is only offered for test builds, and only connected on a click.
+    let action = if cfg!(target_os = "windows") && !suhina_update::version::pressure_version().is_empty() {
+        "Check for updates now"
+    } else {
+        "View Pressure One releases"
+    };
+    assert!(harness.query_by_label(action).is_some());
     assert!(harness.query_by_label("Connect Suhina to your gh").is_none());
     harness.key_press(Key::Escape);
     harness.run();
-    assert!(harness.query_by_label("Check for updates now").is_none());
+    assert!(harness.query_by_label(action).is_none());
 }

@@ -37,7 +37,7 @@ The worker uses the installed T3 command and passes the text on standard input. 
 
 ## Suno MCP
 
-For song creation, check the Suno account and open **Model** in the song editor. Choose an explicit version such as **v6.1** when the account offers it. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
+For song creation, check the Suno account and open **Model** in the song editor. New songs start with **v6.1** when the account lists it. Choose a different version to override it. Reopening a saved draft preserves its selection. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
 session. Opening the view sends nothing. A button requests account usage or recent song titles.
@@ -275,7 +275,7 @@ matching capability, the composer sends no overrides. CLI default sends a
 blank model ID. The status check reads Codex's local models_cache.json and the newest Claude
 Code model catalog. Only listed, enabled CLI model IDs appear. These cached suggestions may lag
 account changes. When unavailable, CLI default and Custom remain usable. Refresh connections
-after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
+after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with qwen/qwen3.7-flash. Its custom IDs may
 also include slashes and colons. Presets do not guarantee account access.
 Switching providers resets both options. Changes revoke approval. Task history
 shows the requested model and effort, not proof of provider fulfillment.

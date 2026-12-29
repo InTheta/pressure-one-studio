@@ -2,11 +2,13 @@
 // Unsaved work must survive interruptions, and only for the same account. Everything here is
 // local: the real account server and page, an in-memory project store and synthetic audio.
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { assertSameBytes } from "./audio-assert.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { accountServer } from "./server.mjs";
 import { port } from "./mongo-fixture.mjs";
-import { encode } from "../site/mobile/wav.mjs";
+import { encode, inspect } from "../site/mobile/wav.mjs";
 
 const skip = !process.env.PLAYWRIGHT_MODULE;
 const wav = { name: "take.wav", mimeType: "audio/wav", buffer: Buffer.from(encode({
@@ -244,4 +246,101 @@ test("a local WAV says when it leaves out active mastering", { skip }, async t =
   await menu(page, false);
   session.nativeRender = false;
   assert.equal(await exported(), "Exported without mastering.");
+});
+
+test("a saved arrangement reopens with its source, warp, slice markers and Main inserts", { skip }, async t => {
+  const { page, menu, projects } = await studio(t);
+  const samples = new Float32Array(96000);
+  for (let i = 0; i < samples.length; i++) samples[i] = .2 * Math.sin(i / 7) * Math.exp(-(i % 24000) / 6000);
+  const source = Buffer.from(encode({ length: samples.length, sampleRate: 48000, getChannelData: () => samples }));
+  await page.setInputFiles("#files", { name: "Pulse.wav", mimeType: "audio/wav", buffer: source });
+  await page.waitForSelector("#tracks article");
+  await menu(page, true);
+  await page.fill("#title", "Saved edits");
+  await page.click("#audioAnalysis > summary");
+  await page.fill("#scanBpm", "120");
+  await page.fill("#warpTarget", "150");
+  await page.click("#warpAdd");
+  await page.waitForSelector("#tracks article:nth-child(2)");
+  await menu(page, false);
+  await page.selectOption("#clipList", "1,0");
+  assert.equal(await page.textContent("#clipLength"), "1.600 s");
+  await page.fill("#clipStart", "0.25");
+  await page.press("#clipStart", "Enter");
+
+  // Slice the original, move the second boundary and embed the editable pattern in its WAV.
+  const midi = id => page.locator('#midi [data-midi="' + id + '"]');
+  await page.selectOption("#clipList", "0,0");
+  await page.click("#patterns");
+  await midi("sound").selectOption("slices");
+  await midi("source").selectOption("0");
+  await midi("cut").selectOption("equal 4");
+  await midi("lay").click();
+  await midi("slice").selectOption("1");
+  await midi("slice-start").fill("0.4");
+  await midi("slice-start").press("Tab");
+  await midi("render").click();
+  await page.waitForSelector("#tracks article:nth-child(3)", { state: "attached" });
+  await midi("close").click();
+
+  await page.click("#mainFx");
+  await page.selectOption("#effectType", "airlift");
+  await page.click("#addEffect");
+  const effect = page.locator("#inserts select").first();
+  await effect.selectOption("2");
+  await page.fill("#inserts input[type=number]", "0.62");
+  await page.selectOption("#effectType", "delay");
+  await page.click("#addEffect");
+  await page.locator("#inserts details").last().getByText("Bypass", { exact: true }).first().click();
+  await menu(page, false);
+  const exportWav = async () => {
+    const download = page.waitForEvent("download");
+    await page.click("#wav");
+    const data = await readFile(await (await download).path());
+    await page.waitForSelector("#desk:enabled");
+    return data;
+  };
+  const before = await exportWav();
+  await page.click("#save");
+  await message(page, "Saved to your cloud.");
+  const saved = projects.rows.get("alice/0");
+  assertSameBytes(saved.tracks[0].audio.value(), source);
+  const copy = saved.tracks[1];
+  assert.equal(copy.mute, true);
+  assert.equal(inspect(copy.audio.value()).frames, 76800);
+  assert.deepEqual(copy.clips, [{ start: .25, offset: 0, length: 1.6 }]);
+  assert.deepEqual(saved.master.chain, [
+    { id: "airlift", params: { effect: 2, amount: .62 }, bypass: false },
+    { id: "delay", params: {}, bypass: true },
+  ]);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.reload();
+  await page.waitForSelector("#desk:enabled");
+  await page.locator("#tabs button").getByText("Saved edits", { exact: true }).click();
+  await page.waitForSelector("#tracks article:nth-child(3)");
+  await page.selectOption("#clipList", "1,0");
+  assert.equal(await page.inputValue("#clipStart"), "0.25");
+  assert.equal(await page.textContent("#clipLength"), "1.600 s");
+  assert.equal(await page.locator("#laneLabels .mute").nth(1).getAttribute("aria-pressed"), "true");
+  assertSameBytes(await exportWav(), before, "dry browser export after reopening");
+  await page.locator("#laneLabels .mute").nth(1).click();
+  await page.locator("#laneLabels .solo").nth(1).click();
+  const solo = await exportWav();
+  const start = 44 + 12000 * 4;
+  assert.ok(!solo.subarray(44, start).some(Boolean), "the first quarter second stays silent");
+  assert.ok(solo.subarray(start, start + 4800 * 4).some(Boolean), "warped audio plays at the edited start");
+  await page.click("#mainFx");
+  await page.locator("#inserts summary").first().click();
+  assert.equal(await effect.inputValue(), "2");
+  assert.equal(await page.inputValue("#inserts input[type=number]"), "0.62");
+  assert.match(await page.locator("#inserts summary").last().textContent(), /bypassed/);
+  await menu(page, false);
+  await page.click("#patterns");
+  await midi("pattern").selectOption("2");
+  await midi("render").filter({ hasText: "Update track" }).waitFor();
+  assert.equal(await midi("source").inputValue(), "0");
+  await midi("slice").selectOption("1");
+  assert.equal(await midi("slice-start").inputValue(), "0.4");
+  assert.deepEqual(page.errors, []);
 });

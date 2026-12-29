@@ -57,11 +57,16 @@ def build(video, output, domain=None, reels=None):
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
                  "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
-    for asset in ("codex.png", "night-arrangement.png", "night-create.png", "night-agents.png",
+    for asset in ("codex.png", "native-desktop-4k.png", "switch-it-4k.png", "spaceman-4k.png",
+                  "legends-of-love-4k.png", "night-arrangement.png", "night-create.png", "night-agents.png",
                   "night-master.png", "night-wave.png", "night-artwork.png",
-                  "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
+                  "phone-stems.png", "cloud-desktop-4k.png", "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     stage_film(video, output, "sunshine")
+    for stem in ("studio-rain", "studio-flow", "studio-zoom", "studio-split"):
+        for ext in ("jpg", "vtt"):
+            shutil.copyfile(source / f"{stem}.{ext}", output / f"{stem}.{ext}")
+        stage_film(source / f"{stem}.mp4", output, stem)
     for stem, (filename, expected) in REELS.items():
         film = (reels or video.parent) / filename
         if hashlib.sha256(film.read_bytes()).hexdigest() != expected:

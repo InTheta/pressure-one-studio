@@ -262,64 +262,74 @@ fn a_denied_agent_is_disconnected_and_nothing_listens_while_agents_are_off() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// Run against the packaged CLI and worker in an isolated endpoint folder.
+/// Attestation requires the test host, worker and CLI to be actual siblings. The first call copies
+/// this test program beside the package and runs `test` there; only that copy gets the folder.
 #[cfg(windows)]
-#[test]
-#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
-fn studio_agent_controls_only_the_target_over_mcp() {
-    use std::io::{BufRead, Write};
-    use std::process::{Command, Stdio};
-    let package = PathBuf::from(std::env::var_os("PRESSURE_TEST_PACKAGE").unwrap());
-    // Attestation requires the test host, worker and CLI to be actual siblings.
+fn beside_the_package(test: &str) -> Option<PathBuf> {
     let host = std::env::current_exe().unwrap();
-    if std::env::var_os("PRESSURE_TEST_CHILD").is_none() {
-        let folder = std::env::temp_dir().join(format!("studio-agent-control-{}", std::process::id()));
-        std::fs::create_dir(&folder).unwrap();
-        for exe in ["pressure-runtime.exe", "suhina-cli.exe"] {
-            std::fs::copy(package.join(exe), folder.join(exe)).unwrap();
-        }
-        let probe = folder.join("studio-probe.exe");
-        std::fs::copy(host, &probe).unwrap();
-        let result = Command::new(probe)
-            .env("PRESSURE_TEST_CHILD", "1")
-            .args(["--ignored", "--exact", "studio_agent_controls_only_the_target_over_mcp"])
-            .status()
-            .unwrap();
-        std::fs::remove_dir_all(folder).unwrap();
-        assert!(result.success());
-        return;
+    if std::env::var_os("PRESSURE_TEST_CHILD").is_some() {
+        return Some(host.parent().unwrap().to_path_buf());
     }
-    let folder = host.parent().unwrap().to_path_buf();
-    let endpoints = start(&folder);
-    endpoints.set_enabled(true);
-    // Every refusal closes that grant. Use a fresh MCP session and private journal per case.
-    for (round, case) in ["devices", "cancel", "switch", "concurrent"].into_iter().enumerate() {
-        let request = format!("{:016x}{round:016x}", std::process::id());
+    let package = PathBuf::from(std::env::var_os("PRESSURE_TEST_PACKAGE").unwrap());
+    let folder = std::env::temp_dir().join(format!("{test}-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    for exe in ["pressure-runtime.exe", "suhina-cli.exe"] {
+        std::fs::copy(package.join(exe), folder.join(exe)).unwrap();
+    }
+    let probe = folder.join("studio-probe.exe");
+    std::fs::copy(host, &probe).unwrap();
+    let result = std::process::Command::new(probe)
+        .env("PRESSURE_TEST_CHILD", "1")
+        .args(["--ignored", "--exact", test])
+        .status()
+        .unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(result.success());
+    None
+}
+
+/// The packaged worker's session server for one task, as an agent CLI starts it. No provider runs:
+/// the test sends the tool calls a model would.
+#[cfg(windows)]
+struct Worker {
+    child: std::process::Child,
+    input: Option<std::process::ChildStdin>,
+    replies: mpsc::Receiver<Value>,
+    calls: u32,
+    request: String,
+    base: PathBuf,
+    job: PathBuf,
+}
+
+#[cfg(windows)]
+impl Worker {
+    /// `case` names its folder; `change` edits the task's scope before the worker reads it.
+    fn start(folder: &std::path::Path, case: &str, projects: &mut Projects, change: impl FnOnce(&mut Value)) -> Self {
+        use std::hash::{Hash, Hasher};
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        case.hash(&mut hash);
+        let request = format!("{:016x}{:016x}", std::process::id(), hash.finish());
         let job = std::env::temp_dir().join(format!("pressure-task-{request}"));
         std::fs::create_dir(&job).unwrap();
         let base = folder.join(case);
         std::fs::create_dir(&base).unwrap();
-        let mut projects = Projects::new();
-        let id =
-            projects.add(suhina_session::Session::new(suhina_session::blank_project()), Some("Probe".into())).unwrap();
         let info = projects.execute("project.info", &json!({})).unwrap();
-        let scope = base.join("scope.json");
-        std::fs::write(
-            &scope,
-            json!({"live":true,"task_key":"test-only","request_id":request,"job_dir":job,"provider":"Test agent",
-            "project":id.0,"editor":info["editor_instance"],"identity":info["project_id"],"source":info["source"]})
-            .to_string(),
-        )
-        .unwrap();
+        let mut scope = json!({"live":true,"task_key":"test-only","request_id":request,"job_dir":job,
+            "provider":"Test agent","project":projects.active().unwrap().0,"editor":info["editor_instance"],
+            "identity":info["project_id"],"source":info["source"]});
+        change(&mut scope);
+        std::fs::write(base.join("scope.json"), scope.to_string()).unwrap();
         let mut child = Command::new(folder.join("pressure-runtime.exe"))
-            .args(["session"])
-            .arg(scope)
+            .arg("session")
+            .arg(base.join("scope.json"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut input = child.stdin.take().unwrap();
-        let (tx, rx) = mpsc::channel();
+        let input = child.stdin.take();
+        let (tx, replies) = mpsc::channel();
         let stdout = child.stdout.take().unwrap();
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -328,94 +338,155 @@ fn studio_agent_controls_only_the_target_over_mcp() {
                 }
             }
         });
-        let mut send = |i: u32, name: &str, args: Value| {
-            writeln!(
-                input,
-                "{}",
-                json!({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":name,"arguments":args}})
-            )
-            .unwrap();
-            input.flush().unwrap();
-        };
-        send(1, "studio_context", json!({}));
-        let conn = frames(|| {
-            endpoints.take_events().into_iter().find_map(|e| match e {
-                AppEvent::Ask { connection, .. } => Some(connection),
-                _ => None,
-            })
-        });
-        assert_eq!(endpoints.run_jobs(&mut projects), 0);
+        Self { child, input, replies, calls: 0, request, base, job }
+    }
+
+    fn write(&mut self, method: &str, params: Value) {
+        use std::io::Write;
+        self.calls += 1;
+        let line = json!({"jsonrpc":"2.0","id":self.calls,"method":method,"params":params});
+        let input = self.input.as_mut().unwrap();
+        writeln!(input, "{line}").unwrap();
+        input.flush().unwrap();
+    }
+
+    fn send(&mut self, name: &str, args: Value) {
+        self.write("tools/call", json!({"name":name,"arguments":args}));
+    }
+
+    /// The next answer, while the window keeps drawing frames. The CLI reconnects once after a refusal
+    /// or a lost connection. The task's key is spent by then, so the window refuses that one too.
+    fn reply(&self, endpoints: &AppEndpoints, projects: &mut Projects) -> Value {
+        frames(|| {
+            for event in endpoints.take_events() {
+                if let AppEvent::Ask { connection, .. } = event {
+                    endpoints.answer(connection, false);
+                }
+            }
+            endpoints.run_jobs(projects);
+            self.replies.try_recv().ok()
+        })
+    }
+
+    fn command(&mut self, endpoints: &AppEndpoints, projects: &mut Projects, id: &str, params: Value) -> Value {
+        self.send("studio_command", json!({"id":id,"params":params}));
+        self.reply(endpoints, projects)
+    }
+
+    fn journal(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.base.join("actions")).unwrap_or_default();
+        text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
+    /// Why the worker closed the task, as the receipt reports it.
+    fn cause(&self) -> String {
+        let raw = std::fs::read(self.base.join("failed")).unwrap();
+        serde_json::from_slice::<Value>(&raw).unwrap()["cause"].as_str().unwrap().to_owned()
+    }
+
+    fn finish(mut self) {
+        drop(self.input.take());
+        assert!(self.child.wait().unwrap().success());
+        std::fs::remove_dir_all(&self.job).unwrap();
+    }
+}
+
+/// The connection a worker's first tool call opened. Nothing runs before the window answers it.
+#[cfg(windows)]
+fn asked(endpoints: &AppEndpoints, projects: &mut Projects) -> u64 {
+    let connection = frames(|| {
+        endpoints.take_events().into_iter().find_map(|e| match e {
+            AppEvent::Ask { connection, .. } => Some(connection),
+            AppEvent::Gone { .. } => None,
+        })
+    });
+    assert_eq!(endpoints.run_jobs(projects), 0);
+    connection
+}
+
+#[cfg(windows)]
+fn blank_projects() -> Projects {
+    let mut projects = Projects::new();
+    projects.add(suhina_session::Session::new(suhina_session::blank_project()), Some("Probe".into())).unwrap();
+    projects
+}
+
+/// Run against the packaged CLI and worker in an isolated endpoint folder.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
+fn studio_agent_controls_only_the_target_over_mcp() {
+    let Some(folder) = beside_the_package("studio_agent_controls_only_the_target_over_mcp") else { return };
+    let endpoints = start(&folder);
+    endpoints.set_enabled(true);
+    // Every refusal closes that grant. Use a fresh MCP session and private journal per case.
+    for case in ["devices", "cancel", "switch", "concurrent"] {
+        let mut projects = blank_projects();
+        let id = projects.active().unwrap();
+        let mut worker = Worker::start(&folder, case, &mut projects, |_| {});
+        worker.send("studio_context", json!({}));
+        let conn = asked(&endpoints, &mut projects);
         assert_eq!(endpoints.take_studio_key(conn).as_deref(), Some("test-only"));
         assert_eq!(endpoints.take_studio_key(conn), None);
         endpoints.answer(conn, true);
-        let response = |projects: &mut Projects| {
-            frames(|| {
-                endpoints.run_jobs(projects);
-                rx.try_recv().ok()
-            })
-        };
-        let context = response(&mut projects);
+        let context = worker.reply(&endpoints, &mut projects);
         assert!(!is_error(&context), "{context}");
         let tracks = projects.execute("project.tracks", &json!({})).unwrap();
-        assert_eq!(std::fs::read_to_string(job.join("progress")).unwrap(), "Reading");
-        send(2, "studio_command", json!({"id":"track.setMute","params":{"tracks":[1],"mute":true}}));
-        let reply = response(&mut projects);
+        let progress = |worker: &Worker| std::fs::read_to_string(worker.job.join("progress")).unwrap();
+        assert_eq!(progress(&worker), "Reading");
+        let reply = worker.command(&endpoints, &mut projects, "track.setMute", json!({"tracks":[1],"mute":true}));
         assert!(!is_error(&reply), "{reply}");
-        let journal = || {
-            std::fs::read_to_string(base.join("actions"))
-                .unwrap()
-                .lines()
-                .map(|line| serde_json::from_str::<Value>(line).unwrap())
-                .collect::<Vec<_>>()
-        };
-        let first_edit = journal();
+        let first_edit = worker.journal();
         assert_eq!(first_edit.len(), 1);
         let receipt = &first_edit[0];
-        assert_eq!(receipt["request_id"], request);
+        assert_eq!(receipt["request_id"], worker.request);
         assert_eq!(receipt["provider"], "Test agent");
         assert_eq!(receipt["project"], id.0);
         assert_eq!(receipt["outcome"], "verified");
         assert_eq!(receipt["before"][0]["name"], tracks[0]["name"]);
         assert_eq!(receipt["before"][0]["value"], false);
         assert_eq!(receipt["after"][0]["value"], true);
-        assert_eq!(std::fs::read_to_string(job.join("progress")).unwrap(), "Verifying");
-        assert!(!base.join("pending").exists());
+        assert_eq!(progress(&worker), "Verifying");
+        assert!(!worker.base.join("pending").exists());
         let mut expected = tracks.clone();
         expected[0]["mute"] = json!(true);
         assert_eq!(projects.execute("project.tracks", &json!({})).unwrap(), expected);
         if case == "devices" {
-            send(8, "studio_command", json!({"id":"track.adjustVolume","params":{"tracks":[1],"db":-1.5}}));
-            let changed = response(&mut projects);
+            let level = json!({"tracks":[1],"db":-1.5});
+            let changed = worker.command(&endpoints, &mut projects, "track.adjustVolume", level);
             assert!(!is_error(&changed), "{changed}");
-            let edits = journal();
+            let edits = worker.journal();
             assert_eq!(edits[1]["before"][0]["unit"], "dB");
             assert_eq!(edits[1]["before"][0]["value"], 0.0);
             assert_eq!(edits[1]["after"][0]["value"], -1.5);
-            send(3, "studio_command", json!({"id":"device.add","params":{"track":"main","id":"eq"}}));
-            assert!(!is_error(&response(&mut projects)));
+            let add = json!({"track":"main","id":"eq"});
+            assert!(!is_error(&worker.command(&endpoints, &mut projects, "device.add", add)));
             assert_eq!(projects.get(id).unwrap().project().main_channel().unwrap().devices.len(), 1);
-            send(6, "studio_context", json!({}));
-            let ctx = response(&mut projects);
+            worker.send("studio_context", json!({}));
+            let ctx = worker.reply(&endpoints, &mut projects);
             let data: Value = serde_json::from_str(&text(&ctx)).unwrap();
             assert_eq!(data["main"][0]["name"], "EQ");
             let first = &data["main"][0]["params"][0];
             assert!(first["id"].is_string(), "{data}");
-            send(
-                7,
-                "studio_command",
-                json!({"id":"device.setParam","params":{"track":"main","device":0,"param":first["id"],"value":first["value"]}}),
-            );
-            assert!(!is_error(&response(&mut projects)));
-            send(4, "studio_command", json!({"id":"track.delete","params":{"tracks":[1]}}));
-            assert!(is_error(&response(&mut projects)));
-            let edits = journal();
-            assert_eq!(edits.len(), 4);
+            let set = json!({"track":"main","device":0,"param":first["id"],"value":first["value"]});
+            assert!(!is_error(&worker.command(&endpoints, &mut projects, "device.setParam", set)));
+            let color = json!({"tracks":[1,2],"color":"#aa3300"});
+            let colored = worker.command(&endpoints, &mut projects, "track.setColor", color);
+            assert!(!is_error(&colored), "{colored}");
+            let now = projects.execute("project.tracks", &json!({})).unwrap();
+            assert!([0, 1].iter().all(|i| now[*i]["color"] == "#AA3300"), "{now}");
+            let delete = worker.command(&endpoints, &mut projects, "track.delete", json!({"tracks":[1]}));
+            assert!(is_error(&delete));
+            assert_eq!(worker.cause(), "blocked");
+            let edits = worker.journal();
+            assert_eq!(edits.len(), 5);
             assert!(edits.iter().all(|e| e["outcome"] == "verified"));
             assert_eq!(edits[2]["after"][0]["value"], json!(["EQ"]));
             assert_eq!(edits[3]["after"][0]["parameter"], first["id"]);
+            assert_eq!(edits[4]["after"].as_array().map(Vec::len), Some(2));
         } else {
             match case {
-                "cancel" => std::fs::write(job.join("cancel"), "").unwrap(),
+                "cancel" => std::fs::write(worker.job.join("cancel"), "").unwrap(),
                 "switch" => {
                     projects
                         .add(suhina_session::Session::new(suhina_session::blank_project()), Some("Other".into()))
@@ -427,24 +498,184 @@ fn studio_agent_controls_only_the_target_over_mcp() {
                 }
                 _ => panic!("unexpected case"),
             }
-            send(5, "studio_command", json!({"id":"track.setMute","params":{"tracks":[1],"mute":false}}));
-            assert!(is_error(&response(&mut projects)));
+            let late = worker.command(&endpoints, &mut projects, "track.setMute", json!({"tracks":[1],"mute":false}));
+            assert!(is_error(&late));
             assert_eq!(projects.execute_in(Some(id), "project.tracks", &json!({})).unwrap(), expected);
             if case == "concurrent" {
-                assert_eq!(journal()[1]["outcome"], "concurrent");
+                assert_eq!(worker.journal()[1]["outcome"], "concurrent");
             } else {
-                assert_eq!(journal(), first_edit);
+                assert_eq!(worker.journal(), first_edit);
             }
             if case == "switch" {
                 assert_eq!(projects.execute("project.tracks", &json!({})).unwrap(), tracks);
             }
         }
-        drop(input);
-        assert!(child.wait().unwrap().success());
-        std::fs::remove_dir_all(job).unwrap();
+        worker.finish();
     }
 }
 
+/// The command IDs a tool description offers: the words before each ` {`.
+#[cfg(windows)]
+fn offered(description: &str) -> std::collections::BTreeSet<String> {
+    let ids = description.split(" {").filter_map(|part| part.rsplit([' ', ',']).next());
+    ids.filter(|id| id.contains('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What an agent is offered, what the editor runs and what a receipt verifies are three lists.
+/// This holds them together: a command added to or renamed in one of them fails here until it runs
+/// and reads back in a real session.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
+fn every_offered_command_runs_and_verifies_in_the_editor() {
+    let Some(folder) = beside_the_package("every_offered_command_runs_and_verifies_in_the_editor") else { return };
+    let endpoints = start(&folder);
+    endpoints.set_enabled(true);
+    let whole = vec![
+        ("track.adjustVolume", json!({"tracks":[1],"db":-1.5})),
+        ("track.setMute", json!({"tracks":[1],"mute":true})),
+        ("track.setSolo", json!({"tracks":[2],"solo":true})),
+        ("track.setPan", json!({"tracks":[1],"pan":-0.25})),
+        ("track.rename", json!({"track":1,"name":"Kick"})),
+        ("track.setColor", json!({"tracks":[1,2],"color":"#3344cc"})),
+        ("device.add", json!({"track":1,"id":"utility"})),
+        ("device.setParam", json!({"track":1,"device":0,"param":"width","value":0.5})),
+        ("device.setEnabled", json!({"track":1,"device":0,"enabled":false})),
+        ("clip.setEnabled", json!({"clips":[{"clip":"CLIP"}],"enabled":false})),
+        // The engine starts out running.
+        ("transport.stop", json!({})),
+        ("transport.play", json!({})),
+    ];
+    let lane = vec![
+        ("automation.addPoint", json!({"track":1,"param":"volume","beat":4.0,"value":-6.0})),
+        ("automation.movePoint", json!({"track":1,"param":"volume","point":{"id":"POINT"},"value":-3.0})),
+        ("automation.deletePoint", json!({"track":1,"param":"volume","point":{"id":"POINT"}})),
+    ];
+    let base: std::collections::BTreeSet<_> = whole.iter().map(|(id, _)| (*id).to_owned()).collect();
+    for (case, focus, commands) in [
+        ("whole-project", Value::Null, whole),
+        ("lane", json!({"kind":"lane","track":1,"param":"volume","label":"Volume"}), lane),
+    ] {
+        let mut projects = blank_projects();
+        let project = projects.active().unwrap();
+        // The engine runs without a sound device, so the transport really starts and stops.
+        let session = projects.get_mut(project).unwrap();
+        let mut engine = suhina_engine::Renderer::new(session.project(), 48_000, suhina_session::devices()).unwrap();
+        session.attach_player(suhina_session::Player::new(engine.controller(), None));
+        let (stop_engine, stopped) = mpsc::channel::<()>();
+        let audio = std::thread::spawn(move || {
+            while stopped.recv_timeout(Duration::from_millis(2)) == Err(mpsc::RecvTimeoutError::Timeout) {
+                engine.process(&mut [0.0; 512]);
+            }
+        });
+        projects.execute("clip.create", &json!({"track":1,"start":0.0})).unwrap();
+        let clip = projects.execute("project.clips", &json!({})).unwrap()[0]["id"].clone();
+        let mut worker = Worker::start(&folder, case, &mut projects, |scope| scope["focus"] = focus);
+
+        // The schema agents are given, exactly. Nothing here needs the editor.
+        worker.write("tools/list", json!({}));
+        let tools = worker.reply(&endpoints, &mut projects)["result"]["tools"].clone();
+        let shape: Vec<_> = tools.as_array().unwrap().iter().map(|t| (&t["name"], &t["inputSchema"])).collect();
+        let context = json!({"type":"object","properties":{},"additionalProperties":false});
+        let command = json!({"type":"object","properties":{"id":{"type":"string"},"params":{"type":"object"}},
+            "required":["id","params"],"additionalProperties":false});
+        assert_eq!(shape, [(&json!("studio_context"), &context), (&json!("studio_command"), &command)]);
+        let mut expected: std::collections::BTreeSet<_> = commands.iter().map(|(id, _)| (*id).to_owned()).collect();
+        expected.extend(base.iter().cloned());
+        assert_eq!(offered(tools[1]["description"].as_str().unwrap()), expected, "test every offered command here");
+
+        worker.send("studio_context", json!({}));
+        let connection = asked(&endpoints, &mut projects);
+        endpoints.answer(connection, true);
+        let context = worker.reply(&endpoints, &mut projects);
+        assert!(!is_error(&context), "{context}");
+        let count = commands.len();
+        for (index, (id, mut params)) in commands.into_iter().enumerate() {
+            if id == "clip.setEnabled" {
+                params["clips"][0]["clip"] = clip.clone();
+            }
+            if params["point"].is_object() {
+                let lanes = projects.execute("automation.list", &json!({"track":1})).unwrap();
+                params["point"]["id"] = lanes["mixer"][0]["points"][0]["id"].clone();
+            }
+            let reply = worker.command(&endpoints, &mut projects, id, params.clone());
+            assert!(!is_error(&reply), "{id}: {reply}");
+            let result: Value = serde_json::from_str(&text(&reply)).unwrap();
+            assert_eq!(result["calls"], index + 1);
+            let journal = worker.journal();
+            let receipt = &journal[index];
+            assert_eq!((&receipt["id"], &receipt["outcome"]), (&json!(id), &json!("verified")), "{receipt}");
+            assert_ne!(receipt["before"], receipt["after"], "{id} changes something here");
+            assert_eq!(result["after"], receipt["after"]);
+        }
+        if count == 12 {
+            // The limit in the approval text holds whatever the agent sends.
+            let more = worker.command(&endpoints, &mut projects, "track.setMute", json!({"tracks":[1],"mute":false}));
+            assert!(is_error(&more) && text(&more).contains("limit of 12"), "{more}");
+            assert_eq!(worker.cause(), "limit");
+            assert_eq!(projects.execute("project.tracks", &json!({})).unwrap()[0]["mute"], true);
+        }
+        worker.finish();
+        drop(stop_engine);
+        audio.join().unwrap();
+    }
+}
+
+/// A task without a current grant for exactly this project reads and changes nothing.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
+fn denied_stale_and_wrong_project_tasks_change_nothing() {
+    let Some(folder) = beside_the_package("denied_stale_and_wrong_project_tasks_change_nothing") else { return };
+    let endpoints = start(&folder);
+    endpoints.set_enabled(true);
+    let refused = "permission";
+    for (case, allow, cause) in [
+        ("denied", false, refused),
+        ("used-key", false, refused),
+        ("withdrawn", true, "disconnected"),
+        ("other-tab", true, "changed"),
+        ("other-project", true, "changed"),
+        ("other-file", true, "changed"),
+        ("old-editor", true, "changed"),
+    ] {
+        let mut projects = blank_projects();
+        let before = projects.execute("project.tracks", &json!({})).unwrap();
+        let mut worker = Worker::start(&folder, case, &mut projects, |scope| match case {
+            "other-tab" => scope["project"] = json!(scope["project"].as_u64().unwrap() + 1),
+            "other-project" => scope["identity"] = json!(scope["identity"].as_u64().unwrap() ^ 1),
+            "other-file" => scope["source"] = json!("another.suhina"),
+            "old-editor" => scope["editor"] = json!("an editor that was closed"),
+            _ => {}
+        });
+        worker.send("studio_context", json!({}));
+        let connection = asked(&endpoints, &mut projects);
+        // The window keeps one key per task and takes it once, so a second use has none to match
+        // (`Engineer::consume_task`, tested in crates/ui).
+        let key = endpoints.take_studio_key(connection);
+        assert_eq!(key.as_deref(), Some("test-only"));
+        let allow = if case == "used-key" { endpoints.take_studio_key(connection) == key } else { allow };
+        endpoints.answer(connection, allow);
+        let first = worker.reply(&endpoints, &mut projects);
+        if case == "withdrawn" {
+            assert!(!is_error(&first), "{first}");
+            endpoints.disconnect(connection);
+        } else {
+            assert!(is_error(&first), "{case}: {first}");
+        }
+        for _ in 0..2 {
+            let edit = json!({"tracks":[1],"color":"#aa3300"});
+            let reply = worker.command(&endpoints, &mut projects, "track.setColor", edit);
+            assert!(is_error(&reply) && text(&reply).contains("task is closed"), "{case}: {reply}");
+        }
+        assert_eq!(worker.cause(), cause, "{case}");
+        assert!(worker.journal().is_empty(), "{case}");
+        assert_eq!(projects.execute("project.tracks", &json!({})).unwrap(), before, "{case}");
+        worker.finish();
+    }
+}
 /// No editor at handshake, followed by two desktop lifetimes and an in-place CLI swap.
 #[cfg(windows)]
 #[test]

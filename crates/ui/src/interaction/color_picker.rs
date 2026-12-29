@@ -45,6 +45,69 @@ pub fn fill(color: Rgb, muted: bool) -> Color32 {
     if muted { motion::mix(crate::kit::element::app_fill("control"), color, MUTED) } else { color }
 }
 
+/// The active project's sparse overrides. A context can switch tabs with identical track IDs.
+#[derive(Clone)]
+struct HeaderOpacities {
+    fallback: u8,
+    values: std::collections::HashMap<TrackId, u8>,
+}
+
+impl Default for HeaderOpacities {
+    fn default() -> Self {
+        Self { fallback: 65, values: Default::default() }
+    }
+}
+
+pub(crate) fn sync_headers(ctx: &egui::Context, project: Option<&suhina_engine::model::Project>, fallback: u8) {
+    ctx.data_mut(|data| {
+        let map = data.get_temp_mut_or_default::<HeaderOpacities>(Id::unique("track-header-opacities"));
+        map.fallback = fallback;
+        map.values.clear();
+        if let Some(project) = project {
+            for track in &project.tracks {
+                if let Some(value) = suhina_session::colors::header_opacity(track) {
+                    map.values.insert(track.id, value);
+                }
+            }
+        }
+    });
+}
+
+pub(crate) fn opacity(ctx: &egui::Context, track: TrackId) -> u8 {
+    let theme = crate::kit::style_class::theme_header_tint();
+    ctx.data_mut(|data| {
+        let map = data.get_temp_mut_or_default::<HeaderOpacities>(Id::unique("track-header-opacities"));
+        map.values.get(&track).copied().or(theme).unwrap_or(map.fallback)
+    })
+}
+
+/// One surface for the arrangement, launcher and mixer, including return tracks.
+pub(crate) fn header_fill(
+    ui: &Ui,
+    own: &crate::kit::element::Entered,
+    track: TrackId,
+    color: Rgb,
+    selected: bool,
+) -> Color32 {
+    let background = own
+        .style()
+        .and_then(|style| {
+            style.color_variable(if selected { "--track-headerSelectedBackground" } else { "--track-headerBackground" })
+        })
+        .unwrap_or(Color32::TRANSPARENT);
+    let surface = motion::mix(background, color32(color), f32::from(opacity(ui.ctx(), track)) / 100.0);
+    if selected { motion::mix(surface, crate::kit::element::name_ink(), 0.07) } else { surface }
+}
+
+pub(crate) fn opacity_slider(ui: &mut Ui, current: u8) -> (egui::Response, i64) {
+    let mut value = f32::from(current);
+    let response =
+        crate::kit::controls::stepped_slider(ui, "Opacity", &mut value, 0.0..=100.0, 1.0, |v| format!("{v:.0}%"))
+            .on_hover_text("Track headers in Arrange, Launcher and Mixer. Right-click to restore the default.");
+    let next = if response.secondary_clicked() { -1 } else { value as i64 };
+    (response, next)
+}
+
 /// Sets `track`'s color.
 pub fn set_color(track: TrackId, color: Rgb) -> Action {
     Action::new("track.setColor", json!({ "track": track.0, "color": hex(color) }))
@@ -403,6 +466,23 @@ pub fn track_row(ui: &mut Ui, current: Rgb, tracks: &[TrackId], actions: &mut Ve
     color_row(ui, Some(current), tracks.len() > 1, &shortcut, more, actions, |color| {
         Action::new("track.setColor", json!({ "tracks": ids, "color": hex(color) }))
     });
+    if let Some(&track) = tracks.first() {
+        ui.scope(|ui| {
+            ui.set_width(grid_width(menu_side(ui)));
+            let (response, value) = opacity_slider(ui, opacity(ui.ctx(), track));
+            let gesture = "track-header-opacity";
+            if response.changed() || response.secondary_clicked() {
+                let mut params = json!({"tracks":ids, "opacity":value});
+                if response.dragged() {
+                    params["gesture"] = json!(gesture);
+                }
+                actions.push(Action::new("track.setColor", params));
+            }
+            if response.drag_stopped() {
+                actions.push(Action::new("history.endGesture", json!({"gesture":gesture})));
+            }
+        });
+    }
 }
 
 /// The same palette for arrangement clips, `current` their color where it is one: a swatch

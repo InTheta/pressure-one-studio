@@ -282,7 +282,7 @@ export function mountSuno(root, api, onUseSong, onImport) {
         // A later page can repeat an earlier title, so earlier rows may need their ID too.
         for (const row of shown) {
           const { id, title, style, duration } = row.song;
-          const text = [duration && Math.round(duration) + " s", id && titles.get(title) > 1 && id.slice(0,8), style].filter(Boolean).join(" · ");
+          const text = [duration && Math.round(duration) + " s", row.song.bpm && row.song.bpm + " BPM", row.song.musicalKey, id && titles.get(title) > 1 && id.slice(0,8), style].filter(Boolean).join(" · ");
           if (text) row.detail ??= node("p", "", row.meta);
           if (row.detail) row.detail.textContent = text;
         }

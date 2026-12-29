@@ -107,7 +107,7 @@ fn seconds(row: &V) -> V {
 // Each verified pair gets an independent local marker, even for pending splits.
 pub(super) fn remember(root: &Path, audio: &str, group: &str) -> R<()> {
     let dir = root.join("SunoSplits").join(Uuid::parse_str(audio)?.to_string());
-    let name = Uuid::parse_str(group)?.to_string();
+    let name = stem_group_id(group)?;
     if !dir.join(&name).exists() {
         publish(&dir, &name, b"")?;
     }
@@ -120,7 +120,7 @@ fn known(root: &Path, id: &str) -> Vec<String> {
         .flatten()
         .flatten()
         .take(128)
-        .filter_map(|entry| Uuid::parse_str(entry.file_name().to_str()?).ok().map(|u| u.to_string()))
+        .filter_map(|entry| stem_group_id(entry.file_name().to_str()?).ok())
         .collect();
     ids.sort();
     ids
@@ -180,11 +180,18 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             {
                 cover::cache(dir, row, left);
             }
+            super::music::from_provider(&mut song, row);
+            if let Some(path) = local.as_deref() {
+                super::music::from_file(&mut song, path);
+            }
             song["path"] = json!(local);
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
             song["created_at"] = day(row);
             song["song_url"] = page_link(row);
+            if let Some(url) = cover::artwork(row) {
+                song["thumbnail_url"] = json!(url);
+            }
             song["duration_seconds"] = seconds(row);
             song["display_name"] = json!(take_label(&clean(title), &id, &song["duration_seconds"], false));
         }
@@ -214,9 +221,13 @@ pub(super) fn group(root: &Path, source: &str, group: &str, data: &V) -> R<V> {
                 &serde_json::to_vec(&json!({"group":group,"source_id":source,"take":n,"part":part}))?,
             )?;
         }
-        rows.push(
-                    json!({"title":format!("Take {n} / {part}"),"take":n,"id":id,"audio_id":id,"source_id":source,"group_id":group,"part":part,"status":item["status"],"path":cached(&id)}),
-                )
+        let path = cached_in(root, &id, None);
+        let mut row = json!({"title":format!("Take {n} / {part}"),"take":n,"id":id,"audio_id":id,"source_id":source,"group_id":group,"part":part,"status":item["status"],"path":path});
+        super::music::from_provider(&mut row, item);
+        if let Some(path) = path.as_deref() {
+            super::music::from_file(&mut row, path);
+        }
+        rows.push(row);
     }
     let missing = data["stems"].as_array().map_or(0, Vec::len).saturating_sub(rows.len());
     let status = match data["status"].as_str() {
@@ -229,148 +240,7 @@ pub(super) fn group(root: &Path, source: &str, group: &str, data: &V) -> R<V> {
         json!({"ok":!rows.is_empty(),"missing":missing,"status":data["status"],"message":format!("{status} - {} ready, {missing} unavailable. Retry if pending.",rows.len()),"songs":rows,"data":{"stems":rows,"status":data["status"]}}),
     )
 }
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn song_labels_keep_titles_and_follow_ids_across_pages() {
-        let d = tempfile::tempdir().unwrap();
-        let a = Uuid::from_u128(1).to_string();
-        let b = Uuid::from_u128(2).to_string();
-        let page = list(d.path(), &json!({}), |_, _| {
-            Ok(json!({"items":[{"id":b,"title":"Twin"},{"id":a,"title":"Twin","metadata":{"duration":119.9}}]}))
-        })
-        .unwrap();
-        assert_eq!(page["songs"][0]["display_name"], "Twin · #00000002");
-        assert_eq!(page["songs"][1]["display_name"], "Twin · 2:00 · #00000001");
-        assert_eq!(page["songs"][1]["title"], "Twin");
-        assert_eq!(page["songs"][1]["id"], a);
-    }
-
-    #[test]
-    fn partial_group_preserves_take_and_missing_count() {
-        let root = tempfile::tempdir().unwrap();
-        let source = Uuid::new_v4().to_string();
-        let split = Uuid::new_v4().to_string();
-        let id = Uuid::new_v4().to_string();
-        let data = json!({"status":"partial","stems":[{"audio_id":id,"take":2,"stem_type":"bass","status":"complete"},{"status":"error"}]});
-        let reply = group(root.path(), &source, &split, &data).unwrap();
-        assert_eq!(reply["missing"], 1);
-        assert_eq!(reply["songs"][0]["take"], "2");
-        assert_eq!(reply["songs"][0]["source_id"], source);
-        assert_eq!(known(root.path(), &source), vec![split]);
-    }
-    #[test]
-    fn song_facts_are_kept_only_when_well_formed() {
-        let d = tempfile::tempdir().unwrap();
-        let ids: Vec<_> = (0..3).map(|_| Uuid::new_v4().to_string()).collect();
-        let page = list(d.path(), &json!({}), |_, _| {
-            Ok(json!({"items":[
-                {"id":ids[0],"title":"Same","created_at":"2026-12-12T10:00:00Z","metadata":{"duration":61.5,"style":"dub"}},
-                {"id":ids[1],"title":"Same","created_at":"../../secret","duration":-4},
-                {"id":ids[2],"title":"Same"}]}))
-        })
-        .unwrap();
-        assert_eq!(page["songs"][0]["created_at"], "2026-12-12");
-        assert_eq!(page["songs"][0]["duration_seconds"], 61.5);
-        for (i, link) in [
-            json!("https://suno.com/song/a-1"),
-            json!("https://suno.com.example/song/a"),
-            json!("https://suno.com/song/a?token=x"),
-            V::Null,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(page_link(&json!({"song_url":link})), if i == 0 { link } else { V::Null });
-        }
-        for i in [1, 2] {
-            assert!(page["songs"][i]["created_at"].is_null() && page["songs"][i]["duration_seconds"].is_null());
-        }
-    }
-    #[test]
-    fn seventeen_pages_reach_every_song_and_an_empty_or_repeated_cursor_ends_the_list() {
-        let d = tempfile::tempdir().unwrap();
-        let mut ids = std::collections::HashSet::new();
-        let (mut cursor, mut pages) = (V::Null, 0);
-        loop {
-            let page = list(d.path(), &json!({"source":"songs","cursor":cursor}), |tool, args| {
-                assert_eq!((tool, &args["limit"]), ("library-list", &json!(50)));
-                let start: u128 = args["cursor"].as_str().map_or(0, |c| c.parse().unwrap());
-                let end = (start + 50).min(814);
-                let items: Vec<_> = (start..end).map(|n| json!({"id":Uuid::from_u128(n + 1).to_string()})).collect();
-                Ok(json!({"items":items,"next_cursor":if end < 814 { end.to_string() } else { String::new() }}))
-            })
-            .unwrap();
-            pages += 1;
-            ids.extend(page["songs"].as_array().unwrap().iter().map(|s| s["id"].to_string()));
-            cursor = page["next_cursor"].clone();
-            if cursor.is_null() {
-                break;
-            }
-        }
-        assert_eq!((pages, ids.len()), (17, 814));
-        let same = json!({"cursor":"a"});
-        let page = list(d.path(), &same, |_, _| Ok(json!({"items":[],"next_cursor":"a"}))).unwrap();
-        assert!(page["next_cursor"].is_null());
-    }
-
-    #[test]
-    fn a_failed_page_says_what_to_repair() {
-        let d = tempfile::tempdir().unwrap();
-        for (error, code) in [
-            ("login", "sign_in_required"),
-            ("Suno unavailable", "provider_missing"),
-            ("Unavailable", "tool_missing"),
-            ("access_denied", "access_denied"),
-            ("dropped", "suno_failed"),
-        ] {
-            let reply = list(d.path(), &json!({}), |_, _| Err(error.into())).unwrap();
-            assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!(code)));
-            assert_eq!(reply["needs_login"], code == "sign_in_required");
-        }
-    }
-
-    #[test]
-    fn page_and_scope() {
-        let d = tempfile::tempdir().unwrap();
-        let id = Uuid::new_v4().to_string();
-        let group = Uuid::new_v4().to_string();
-        remember(d.path(), &id, &group).unwrap();
-        let v = json!({"source":"workspace","folder_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false});
-        let page=list(d.path(),&v,|tool,args|{
-            assert_eq!(tool,"library-search");
-            assert_eq!(args,json!({"workspace_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false,"limit":50}));
-            Ok(json!({"items":[{"id":id,"title":"Same"},{"id":"../","title":"Same"}],"next_cursor":"next"}))
-        }).unwrap();
-        assert_eq!(page["next_cursor"], "next");
-        assert_eq!(page["songs"].as_array().unwrap().len(), 1);
-        assert_eq!(page["songs"][0]["group_ids"], json!([group]));
-        for (source, field) in [
-            ("playlists", "playlists"),
-            ("albums", "albums"),
-            ("workspaces", "workspaces"),
-            ("voices", "voices"),
-            ("models", "custom_models"),
-        ] {
-            let page = list(d.path(), &json!({"source":source,"query":"Same"}), |_, args| {
-                assert_eq!(args["limit"].is_null(), source == "workspaces");
-                Ok(json!({(field):[{"id":id,"name":"Same"}]}))
-            })
-            .unwrap();
-            assert_eq!(page["songs"][0]["title"], "Same");
-        }
-        for source in ["liked", "playlist", "album"] {
-            let page = list(d.path(), &json!({"source":source,"folder_id":id,"query":"missing"}), |_, args| {
-                assert!(args.get("query").is_none());
-                assert_eq!(args.get("id").is_some(), source != "liked");
-                Ok(json!({"items":[{"id":id,"title":"Same"}],"next_cursor":"next"}))
-            })
-            .unwrap();
-            assert_eq!(page["songs"], json!([]));
-            assert_eq!(page["next_cursor"], "next");
-        }
-        assert!(route(&json!({"source":"album","folder_id":"../"})).is_err());
-        assert!(route(&json!({"source":"audio-create"})).is_err());
-    }
-}
+#[path = "browser_tests.rs"]
+mod tests;

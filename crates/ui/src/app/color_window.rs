@@ -166,6 +166,8 @@ impl App {
     }
 
     pub(super) fn show_color_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        let project = self.projects.active().and_then(|id| self.projects.get(id)).map(|session| session.project());
+        crate::interaction::color_picker::sync_headers(ctx, project, self.arrangement.header_color_strength);
         // Menus show the user's binding, including an unbound or reassigned F2.
         let shortcut = self.keymap.label("selection.color").unwrap_or_default();
         ctx.data_mut(|d| d.insert_temp(Id::unique("color-picker-shortcut"), shortcut));
@@ -211,6 +213,9 @@ impl App {
             .first()
             .and_then(|id| project.tracks.iter().enumerate().find(|(_, t)| t.id == *id));
         let clips = &self.color_window.clips;
+        if let Some((_, track)) = first {
+            self.color_window.panel.opacity = crate::interaction::color_picker::opacity(ctx, track.id);
+        }
         let current = if clips.is_empty() {
             first.map(|(place, t)| suhina_session::colors::track_color(t.color, place))
         } else {
@@ -451,6 +456,13 @@ impl App {
                     actions.push(Action::new(command, params));
                 }
                 Edit::Default => actions.push(Action::new(command, json!({ key: targets, "color": "none" }))),
+                Edit::Opacity(value, dragging) => {
+                    let mut params = json!({ key: targets, "opacity":value });
+                    if dragging {
+                        params["gesture"] = json!(panel::GESTURE);
+                    }
+                    actions.push(Action::new(command, params));
+                }
                 Edit::Saved(change) => {
                     if panel::change_saved(&mut self.settings.saved_colors, change) {
                         self.settings_changed = true;

@@ -148,6 +148,90 @@ test("a stem carries its pattern through cloud validation and stays ordinary aud
   assert.notEqual(mark, await fingerprint("audio2"));
 });
 
+test("every instrument and sliced pattern survives cloud save, reopen and the desktop WAV handoff",
+  { skip: !process.env.MONGOD }, async t => {
+    const { isolatedMongo } = await import("./mongo-fixture.mjs");
+    const { accountServer } = await import("./server.mjs");
+    const { desktopStorage } = await import("./desktop.mjs");
+    const { sounds } = await import("../site/mobile/midi.mjs");
+    const { encode } = await import("../site/mobile/wav.mjs");
+    const { once } = await import("node:events");
+    const { db } = await isolatedMongo(t);
+    const owner = "midi-test", origin = "https://mobile.pressureone.app";
+    const session = async ({token}) => token === owner ? {owner,expires:Date.now()+60000} : {};
+    const server = accountServer(session, db.collection("mobileProjects"), origin, undefined, await desktopStorage(db));
+    server.listen(0,"127.0.0.1");
+    await once(server,"listening");
+    t.after(() => server.close());
+    const base = "http://127.0.0.1:" + server.address().port + "/v1/";
+    const mobile = async body => {
+      const response = await fetch(base + (body.action === "save" ? "mobile/save" : "mobile"), {
+        method:"POST", headers:{origin,"cf-connecting-ip":"192.0.2.1","content-type":"application/json",
+          "x-pressure-owner":owner,cookie:"__Host-pressure-mobile="+owner}, body:JSON.stringify({slot:0,...body})});
+      assert.equal(response.status,200,body.action);
+      return response.json();
+    };
+    // Include the actual source in this mix so the slice instrument can find it after reopening.
+    const source = pcm(Float32Array.from({length:96000},(_,i)=>.4*Math.sin(i/37)));
+    const track = (name,bytes) => ({name,gain:1,solo:false,mute:false,audio:Buffer.from(bytes).toString("base64")});
+    const tracks = [track("Slice source",encode(source))], expected = [];
+    const slices = {source:await fingerprint(tracks[0].audio),bounds:equalSlices(0,2,4)};
+    for (const sound of Object.keys(sounds)) {
+      const pattern = {...blank(),bars:1,sound,notes:[[36,0,48,110],[38,192,72,100]],
+        ...(sound==="slices"?{slices}:{})};
+      const buffer = await renderPattern(pattern,source);
+      assert.ok(peak(buffer.getChannelData(0))>.01,sound);
+      tracks.push(track(sounds[sound],encodePattern(buffer,pattern)));
+      expected.push(pattern);
+    }
+    const { effects } = await import("../site/mobile/effects.mjs");
+    // One revision per rack, within the 12-insert limit. Check the actual desktop
+    // manifest rather than assuming cloud validation implies a faithful handoff.
+    let revision = "";
+    const headers = {authorization:"Bearer "+owner,"cf-connecting-ip":"192.0.2.1"};
+    for (let i=0;i<effects.length;i+=12) {
+      const chain = effects.slice(i,i+12).map(({id,params},j)=>({
+        id, bypass:j%2===1, params:Object.fromEntries(params.map(p=>
+          [p.id,p.min===p.default ? p.max : p.min])),
+        ...(id==="match-eq" ? {reference:0} : id==="lfo" ? {modulate:"balance"} : {}),
+      }));
+      const master = {chain,sidechain:{source:0,target:1,threshold:-24}};
+      const {revision:next} = await mobile({action:"save",revision,name:"Pattern handoff",tempo:120,tracks,master});
+      assert.notEqual(next,revision);
+      revision = next;
+      const mix = await fetch(base+"desktop/mixes/0/"+revision,{headers});
+      assert.equal(mix.status,200);
+      assert.deepEqual((await mix.json()).routing.master,master);
+      assert.deepEqual((await mobile({action:"load"})).master,master);
+    }
+    const reopened = await mobile({action:"load"});
+    assert.equal(reopened.revision,revision);
+    assert.equal(reopened.tracks.length,tracks.length);
+    const path = base+"desktop/mixes/0/"+revision;
+    const desktop = async suffix => {
+      const res = await fetch(path+suffix,{headers});
+      assert.equal(res.status,200,suffix);
+      return res;
+    };
+    const manifest = await (await desktop("")).json();
+    assert.deepEqual(manifest.tracks.map(t=>t.name),tracks.map(t=>t.name));
+    for (const [index,original] of tracks.entries()) {
+      const saved = reopened.tracks[index].audio;
+      assertSameAudioString(saved,original.audio,original.name);
+      const file = await desktop("/"+index);
+      assert.equal(file.headers.get("content-type"),"audio/wav");
+      const delivered = Buffer.from(await file.arrayBuffer()).toString("base64");
+      assertSameAudioString(delivered,saved,"desktop "+original.name);
+      if (!index) continue;
+      const pattern = patternOf(delivered);
+      assert.deepEqual(pattern,expected[index-1]);
+      if (pattern.sound==="slices") assert.equal(pattern.slices.source,await fingerprint(reopened.tracks[0].audio));
+      const edited = await renderPattern({...pattern,notes:pattern.notes.slice(1)},source);
+      assert.equal(peak(edited.getChannelData(0).subarray(0,24000)),0);
+      assert.ok(peak(edited.getChannelData(0))>.01,pattern.sound);
+    }
+  });
+
 // The dialog in a browser with the studio's own style sheets. The page around it keeps
 // the same track contract as the app. No network, account or music.
 const page_html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -851,8 +851,12 @@ impl Projects {
             session.set_library_base(base.clone());
         }
         self.suspend_active()?;
+        let recovered = session.backup.recovered_from.take();
         self.tabs.open.push(Open { id, name, session });
         self.tabs.active = Some(id);
+        if let Some(backup) = recovered {
+            self.adopt_backup(id, backup);
+        }
         // Opening a project is an active-project change like a tab switch: even a reading that
         // matches the previous project's must reach the surface programs again.
         self.extensions.forget_subscription_values();

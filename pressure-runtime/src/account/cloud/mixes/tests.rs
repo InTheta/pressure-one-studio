@@ -55,6 +55,24 @@ fn desktop_to_web_to_desktop_loopback() {
     assert_eq!(track["clips"], json!([{"start":0,"offset":0,"length":track["seconds"]}]));
     let copy = Path::new(arranged["folder"].as_str().unwrap()).join(track["file"].as_str().unwrap());
     assert_eq!(digest(&fs::read(copy).unwrap()), hash);
+    let first = dir.path().join("first.mp3");
+    let second = dir.path().join("second.mp3");
+    fs::write(&first, silence(40)).unwrap();
+    fs::write(&second, silence(45)).unwrap();
+    let paths = format!("{}\n{}", first.display(), second.display());
+    let review = preview(&json!({"path":paths}));
+    let saved = call(json!({"action":"mix_save","name":"Stems","path":paths,"hash":review["hash"]}));
+    assert_eq!(saved["state"], "mix_saved");
+    let list = call(json!({"action":"mix_list"}));
+    let stems = list["mixes"].as_array().unwrap().iter().find(|m| m["name"] == "Stems").unwrap();
+    let result =
+        call(json!({"action":"mix_download","arrange":true,"revision":stems["revision"],"slot":stems["slot"]}));
+    let folder = Path::new(result["folder"].as_str().unwrap());
+    for (i, frames) in [40, 45].into_iter().enumerate() {
+        let stem = &result["mix"]["tracks"][i];
+        assert_eq!(stem["name"], format!("Stem {}", i + 1));
+        assert_eq!(fs::read(folder.join(stem["file"].as_str().unwrap())).unwrap(), silence(frames));
+    }
     server.stdin.as_mut().unwrap().write_all(b"web load\n").unwrap();
     assert_eq!(reader.next().unwrap().unwrap(), hash);
     println!(

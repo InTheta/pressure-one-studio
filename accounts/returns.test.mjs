@@ -131,6 +131,7 @@ test("save, list, reopen and cloud render keep returns, and an older client's sa
   assert.equal((await post({ action: "render", slot: 0, revision })).status, 200);
   assert.deepEqual(rendered[0][0].sends, [.25, 1]);
   assert.deepEqual(rendered[3], [reverb, delay]);
+  assert.equal(rendered[4], 92.5);
 
   assert.equal((await post({ action: "save", slot: 0, revision, ...mix, returns: [{ ...delay, gain: 9 }] })).status, 400);
   const old = await post({ action: "save", slot: 0, revision, name: "Mix", tracks: [track] });
@@ -157,11 +158,14 @@ test("the worker's request is unchanged without returns and holds only checked f
   const run = nativeRenderer(socketIn(dir));
   await run([track]);
   assertSameMix(bodies[0], { format: "wav", tracks: [{ audio, gain: 1, mute: false, solo: false }] });
-  await run([{ ...track, sends: [.5] }], undefined, "wav", [delay]);
-  assertSameMix(bodies[1], { format: "wav", returns: [delay],
+  await run([{ ...track, sends: [.5] }], undefined, "wav", [delay], 92.5);
+  assertSameMix(bodies[1], { format: "wav", tempo: 92.5, returns: [delay],
     tracks: [{ audio, gain: 1, mute: false, solo: false, sends: [.5] }] });
   await assert.rejects(run([{ ...track, sends: [.5] }]), /sends/);
   await assert.rejects(run([track], undefined, "wav", [{ ...delay, path: "x" }]), /return/);
+  for (const bad of [0, 19.9, 401, "120", null, NaN, Infinity]) {
+    await assert.rejects(run([track], undefined, "wav", undefined, bad), /tempo/);
+  }
   assert.equal(bodies.length, 2);
   await run([track]);
 });

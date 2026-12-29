@@ -39,7 +39,7 @@ impl App {
             .take(RECENT_IN_MENU)
             .enumerate()
             .map(|(index, path)| {
-                let name = path.file_stem().map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into());
+                let name = project_dialog::recent_name(path, &self.project_lists.recent).label();
                 Item::new(format!("menu.recent.{index}"), name).hint(path.display().to_string()).into()
             })
             .collect();
@@ -119,7 +119,7 @@ impl App {
             help.push(Item::new("menu.nightSignal", "Open Night Signal demo").into());
         }
         help.push(Item::new("menu.checkUpdates", "Check for updates…").into());
-        help.push(item("help.about", "About Suhina").into());
+        help.push(item("help.about", "About Pressure One").into());
         let mut options =
             vec![item("settings.open", "Settings").into(), item("menu.separationModels", "Separation models…").into()];
         if !self.agents.is_empty() {

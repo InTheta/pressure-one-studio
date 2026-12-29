@@ -316,7 +316,7 @@ pub(crate) fn panel_layout(width: i32, dpi: u32, resizable: bool) -> PanelLayout
 /// What the shortcuts button says: where the app's shortcuts pressed in the window go.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn shortcuts_label(on: bool) -> &'static str {
-    if on { "Shortcuts: Suhina" } else { "Shortcuts: plug-in" }
+    if on { "Shortcuts: Pressure One" } else { "Shortcuts: plug-in" }
 }
 
 #[cfg(any(windows, target_os = "macos"))]

@@ -173,7 +173,7 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     const format = body.format ?? "wav";
     if (!["wav","flac"].includes(format)) return reply(400);
     let wav;
-    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format,valid.returns); } catch { return reply(503); }
+    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format,valid.returns,valid.tempo); } catch { return reply(503); }
     if (!wav) return reply(429);
     if (!await authorized()) return reply(authFailure);
     if (!await render.allowed(owner)) return reply(401);

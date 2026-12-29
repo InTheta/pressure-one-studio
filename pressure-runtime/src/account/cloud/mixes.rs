@@ -56,10 +56,42 @@ fn audio(path: &Path) -> ResultOf<(Vec<u8>, usize)> {
     Ok((bare.to_owned(), seconds))
 }
 
+// Each file starts at zero in the browser. Bind the reviewed hash to
+// frame boundaries too. Never send names, local paths or embedded ID3 tags.
+fn payload(v: &V) -> ResultOf<(Vec<u8>, usize, &'static str)> {
+    let mut paths = v["path"]
+        .as_str()
+        .ok_or(INVALID)?
+        .lines()
+        .map(|s| s.trim().trim_matches('"'))
+        .filter(|s| !s.is_empty())
+        .peekable();
+    let first = paths.next().ok_or(INVALID)?;
+    if paths.peek().is_none() {
+        let (data, seconds) = audio(Path::new(first))?;
+        return Ok((data, seconds, "audio/mpeg"));
+    }
+    let mut body = Vec::new();
+    let mut total = 0;
+    for (index, path) in std::iter::once(first).chain(paths).enumerate() {
+        if index >= 8 {
+            return Err("mix_limit");
+        }
+        let (data, seconds) = audio(Path::new(path))?;
+        total += seconds;
+        if total > 360 || body.len() + 4 + data.len() > BUDGET {
+            return Err("mix_limit");
+        }
+        body.extend_from_slice(&u32::try_from(data.len()).map_err(|_| INVALID)?.to_le_bytes());
+        body.extend_from_slice(&data);
+    }
+    Ok((body, total, "application/vnd.pressure.mp3-stems"))
+}
+
 pub(crate) fn preview(v: &V) -> V {
-    let result = v["path"].as_str().ok_or(INVALID).and_then(|s| audio(Path::new(s)));
+    let result = payload(v);
     match result {
-        Ok((bytes, seconds)) => {
+        Ok((bytes, seconds, _)) => {
             json!({"state":"mix_ready","seconds":seconds,"bytes":bytes.len(),"hash":digest(&bytes)})
         }
         Err(e) => json!({"error":e}),
@@ -169,7 +201,7 @@ pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                         && !s.chars().any(char::is_control)
                 })
                 .ok_or(INVALID)?;
-            let (data, _) = audio(Path::new(v["path"].as_str().ok_or(INVALID)?))?;
+            let (data, _, content_type) = payload(v)?;
             let hash = digest(&data);
             if v["hash"] != hash {
                 return Err("mix_changed");
@@ -177,7 +209,7 @@ pub(super) fn run(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             let mut res = client
                 .post(url)
                 .header("Authorization", auth)
-                .header("Content-Type", "audio/mpeg")
+                .header("Content-Type", content_type)
                 .header("X-Project-Name", STANDARD.encode(name))
                 .header("X-Project-Sha256", &hash)
                 .send(data.as_slice())

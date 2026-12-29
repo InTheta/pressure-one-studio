@@ -8,6 +8,8 @@ use suhina_engine::model::{
     ContentLane, Extensions, LaneData, LauncherColumn, Project, Slot, Track, TrackId,
 };
 
+mod patterns;
+
 pub(super) struct Arranged {
     pub(super) path: PathBuf,
     pub(super) notes: Vec<&'static str>,
@@ -31,7 +33,8 @@ fn project(mix: &Value) -> Option<Project> {
     project.channels.retain(|c| c.role == ChannelRole::Master);
     project.arrangement.lanes.clear();
     project.launcher.columns.clear();
-    let main = project.channels.first()?.id;
+    let master = project.channels.pop()?;
+    let main = master.id;
     let scenes = project.launcher.scenes.len();
     let tracks = mix["tracks"].as_array().filter(|t| (1..=8).contains(&t.len()))?;
     for (id, track) in (1u32..).zip(tracks) {
@@ -83,6 +86,11 @@ fn project(mix: &Value) -> Option<Project> {
         let slots = vec![Slot { clip: None, has_stop: true }; scenes];
         project.launcher.columns.push(LauncherColumn { track: TrackId(id), slots });
     }
+    if let Some(routing) = mix.get("routing") {
+        pressure_mix::restore(&mut project, master, routing.clone()).ok()?;
+    } else {
+        project.channels.push(master);
+    }
     project.fill_track_colors();
     project.assign_ids().ok()?;
     Some(project)
@@ -92,6 +100,11 @@ fn project(mix: &Value) -> Option<Project> {
 fn notes(mix: &Value) -> Vec<&'static str> {
     let mut notes: Vec<&'static str> = Vec::new();
     for part in mix["unsupported"].as_array().into_iter().flatten() {
+        // Older clients still need these notices. New clients have already
+        // validated and reconstructed the supplied routing before calling notes.
+        if mix.get("routing").is_some() && matches!(part.as_str(), Some("master" | "sidechain" | "returns")) {
+            continue;
+        }
         let note = match part.as_str() {
             Some("master") => "Not included: master effects.",
             Some("sidechain") => "Not included: sidechain ducking.",
@@ -120,95 +133,18 @@ pub(super) fn write(reply: &Value) -> Option<Arranged> {
     let mix = &reply["mix"];
     let folder = reply["folder"].as_str().map(Path::new).filter(|p| p.is_absolute())?;
     let path = folder.join(file_name(mix["name"].as_str()?));
-    let project = project(mix)?;
+    let mut project = project(mix)?;
+    let mut notices = notes(mix);
+    patterns::restore(folder, &mut project, mix, &mut notices);
+    project.fill_track_colors();
+    project.assign_ids().ok()?;
     if path.exists() {
         return None;
     }
     suhina_project_file::write_file(&path, &project).ok()?;
-    Some(Arranged { path, notes: notes(mix) })
+    Some(Arranged { path, notes: notices })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A folder as the worker leaves it: 3 s of a constant level at 48 kHz.
-    fn downloaded(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("pressure-web-mix-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.join("Audio")).unwrap();
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 48_000,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut wav = hound::WavWriter::create(folder.join("Audio/Track 1.wav"), spec).unwrap();
-        (0..144_000).for_each(|_| wav.write_sample(8_192_i16).unwrap());
-        wav.finalize().unwrap();
-        folder
-    }
-
-    fn mix() -> Value {
-        json!({"name":"../CON: Song?","unsupported":[],"tempo":90,"tracks":[
-            {"name":"Drums","gain":0.5,"mute":false,"solo":true,"seconds":3.0,"file":"Audio/Track 1.wav",
-             "clips":[{"start":1.0,"offset":0.0,"length":1.0},{"start":2.0,"offset":1.5,"length":1.5}]},
-            {"name":"Bass","gain":1.5,"mute":true,"solo":false,"seconds":3.0,"file":"Audio/Track 1.wav",
-             "clips":[{"start":0.0,"offset":0.0,"length":3.0}]}]})
-    }
-
-    #[test]
-    fn a_web_mix_opens_natively_with_its_positions_and_levels() {
-        let folder = downloaded("native");
-        let reply = json!({"folder":folder,"mix":mix()});
-        let made = write(&reply).unwrap();
-        assert_eq!(made.path, folder.join("Web mix - CON Song.suhina"));
-        assert!(made.notes.is_empty());
-        assert!(write(&reply).is_none(), "an existing project is never replaced");
-
-        let (session, warnings) = Session::open(&made.path).unwrap();
-        assert!(warnings.is_empty(), "{warnings:?}");
-        let project = session.project();
-        assert_eq!(project.transport.tempo_bpm, 90.0);
-        let mixer: Vec<_> = project.tracks.iter().map(|t| project.channel(t.channel.unwrap()).unwrap()).collect();
-        assert_eq!(
-            mixer.iter().map(|c| (c.volume, c.mute, c.solo)).collect::<Vec<_>>(),
-            [(0.5, false, true), (1.5, true, false)]
-        );
-        let seconds = |beats: f64| (beats * 60.0 / 90.0 * 1e6).round() / 1e6;
-        let clips = &project.arrangement.lanes[0].clips;
-        assert_eq!(
-            clips.iter().map(|c| [c.start, c.offset, c.length].map(seconds)).collect::<Vec<_>>(),
-            [[1.0, 0.0, 1.0], [2.0, 1.5, 1.5]]
-        );
-        assert!(clips.iter().all(|c| !c.audio.warped));
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn what_is_left_out_is_named_and_damaged_replies_write_nothing() {
-        let folder = downloaded("damaged");
-        let mut full = mix();
-        full["unsupported"] = json!(["master", "sidechain", "returns", "later", "newer"]);
-        full.as_object_mut().unwrap().remove("tempo");
-        let listed = notes(&full);
-        assert_eq!(listed.len(), 5);
-        assert_eq!(listed.iter().filter(|n| n.contains("other web edits")).count(), 1);
-        assert!(listed[4].contains("120 BPM"));
-        for (field, value) in [
-            ("/tracks", json!([])),
-            ("/tracks/0/gain", json!(4)),
-            ("/tracks/0/seconds", json!(1e300)),
-            ("/tracks/0/clips/0/length", json!(-1)),
-            ("/tracks/0/clips/1/start", json!(0.5)),
-            ("/tracks/1/clips", json!(null)),
-        ] {
-            let mut mix = mix();
-            *mix.pointer_mut(field).unwrap() = value;
-            assert!(write(&json!({"folder":folder,"mix":mix})).is_none(), "{field}");
-        }
-        assert!(write(&json!({"folder":"relative","mix":mix()})).is_none());
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-}
+#[path = "arrange_tests.rs"]
+mod tests;

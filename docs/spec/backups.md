@@ -167,7 +167,10 @@ of it."), with three buttons:
 - **Ignore**: the project is not opened; the backup is left in its folder. The dialog's Close
   button and Escape do the same; Enter opens the backup.
 
-Opening or ignoring takes the entry out of the journal, so the same backup is not offered again.
+Ignoring removes the offer from the journal. Opening transfers the existing journal entry
+to the recovered tab only after that tab opens successfully. A failed open or a second crash
+before another backup therefore leaves the snapshot available on the next start. A newer
+backup replaces it, and saving or closing the recovered tab clears its journal entry.
 An entry whose backup is gone or older than its project file is taken out without asking.
 
 ## Commands

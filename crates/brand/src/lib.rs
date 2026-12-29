@@ -1,19 +1,19 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Suhina's logo (`assets/brand/suhina-logo.svg`), drawn into pixels of the size asked for, so it
+//! Pressure One's logo (`assets/brand/pressure-one-logo.svg`), drawn into pixels of the size asked for, so it
 //! stays sharp at any size: the app's windows (`ui`) and the plug-in host's editor windows draw it
 //! from here, the same picture through the same code.
 //!
 //! Only what the file uses is read: its `viewBox`, one `matrix(...)` transform for every path,
 //! and paths of absolute `M`, `L`, `C` and `Z` commands, filled even-odd with tiny-skia. A white
 //! path is the name, drawn in the color asked for (a theme's text color); any other fill (the
-//! wave) keeps its own color.
+//! equalizer) keeps its own color.
 
 use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, Transform};
 
 /// The logo file.
-pub const SVG: &str = include_str!("../../../assets/brand/suhina-logo.svg");
+pub const SVG: &str = include_str!("../../../assets/brand/pressure-one-logo.svg");
 
 /// The largest side drawn, in pixels.
 pub const MAX_SIDE: u32 = 4096;

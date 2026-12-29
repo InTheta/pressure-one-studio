@@ -1691,7 +1691,7 @@ pub(super) fn device_box(
             _ => "unsupported".into(),
         },
         kind: match &d.kind {
-            DeviceKind::Builtin(_) => "Suhina".into(),
+            DeviceKind::Builtin(_) => "Pressure One".into(),
             DeviceKind::Faust { .. } => {
                 if d.instrument {
                     "Faust instrument".into()

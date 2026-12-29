@@ -43,6 +43,20 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
 #desk.dirty #summary:after{content:" · Unsaved";color:var(--warm)}
 .sheet{position:absolute;z-index:20;top:100%;left:0;right:0;max-height:min(70dvh,620px);overflow:auto;padding:12px 14px;background:var(--panel);border:1px solid #454d50;border-radius:8px;box-shadow:0 12px 40px #000b}
 .sheet details{border-top:1px solid var(--line)}
+#firstMix>summary{color:var(--accent);font-weight:650}
+#firstMix p{margin:0 0 12px;line-height:1.45}
+#firstMix strong{color:var(--text)}
+#desk #startStudio{width:100%;min-height:44px;margin:0 0 10px;color:var(--bg);background:var(--accent)}
+#desk:has(#firstMix[open]) #phonePicker:has(#projects:disabled){display:none}
+.start-actions{display:flex;gap:6px;margin:0 0 12px}
+#desk #firstMix button{min-height:44px;height:auto;padding:6px;white-space:normal}
+#desk .start-actions button{flex:1}
+#firstMix details button{width:100%;margin-bottom:12px}
+#firstMix details summary{color:var(--text)}
+#desk:has(#compose[hidden]) #startAgentTip,#desk:has(#library[hidden]) #startSuno{display:none}
+#desk:has(#add:disabled) #startImport,#desk:has(#patterns:disabled) #startPatternTip{display:none}
+#desk:has(#masterPanel[hidden]) #startMasterTip{display:none}
+#desk #phoneHelp,#add span:last-child{display:none}
 .sheet form{border-top:1px solid var(--line);padding:12px 0}
 .sheet label{color:var(--muted);font-size:12px;font-weight:650}
 .sheet input{background:var(--bg)}
@@ -180,18 +194,84 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
 
 @media(pointer:coarse){#desk :is(input:not([type=range]),select,textarea){font-size:16px}}
 
+/* Portrait keeps a single scrolling work surface between project and playback. */
+.phone-brand,#phoneProjects,#phonePicker,#phoneStart{display:none}
 @media(orientation:portrait) and (max-width:719px){
-  #arrange{display:none!important}
-  .rotate-note{display:block;margin:6px 0 0}
-  #desk :is(#balance,#undo),#desk #tracks .row:last-child{display:none}
-  #desk #tracks{display:grid;gap:6px}
-  #desk #tracks article{max-width:none;border-left:4px solid var(--strip);padding:0 10px 8px}
-  #desk #tracks .row:first-child{margin:0;padding:0;background:none;color:var(--text)}
-  #desk #tracks .row:first-child button{color:var(--muted);min-width:44px;min-height:44px}
+  body:has(#login[hidden]){padding:0;overflow:hidden}
+  body:has(#login[hidden]) main{height:100dvh;display:flex;flex-direction:column}
+  body:has(#login[hidden]) #message:not(:empty,.compact){position:static;margin:0;max-height:16dvh;overflow:auto;padding:6px 12px;border-radius:0}
+  #desk{
+    --edge:max(12px,env(safe-area-inset-left),env(safe-area-inset-right));
+    flex:1;min-height:0;grid-template-rows:auto auto minmax(0,1fr) auto auto auto;gap:0;
+    background:var(--bg);padding-top:env(safe-area-inset-top)
+  }
+  #desk .library,#desk .session{grid-row:1;background:var(--chrome);padding:3px 0}
+  #desk .library{padding-left:var(--edge);gap:6px}
+  #desk .session{padding-right:var(--edge)}
+  .phone-brand{display:block;flex:1;font-size:16px}
+  #desk #phoneProjects,#desk #fresh{display:block;border:0;background:none;padding:0 6px}
+  #desk #fresh{color:var(--accent)}
+  #phonePicker{display:flex;margin-bottom:12px}
+  #desk .console{display:contents}
+  #desk #menu{grid-area:2/1/3/-1;position:relative;background:var(--panel);border-block:1px solid var(--line)}
+  #desk #menu>summary{padding:0 var(--edge);min-height:48px}
+  #now{flex:1;font-size:18px}
+  #desk .sheet{max-height:calc(100dvh - 130px - env(safe-area-inset-top));border-radius:0 0 14px 14px}
+  #workspace{grid-row:3;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px var(--edge) 16px;scroll-padding-block:8px}
+  #browser{border:0;background:none;margin:0;padding:0}
+  #browser>summary{color:var(--muted);min-height:44px}
+  #browser>summary:after{content:"Search workspace";float:right;font-weight:500}
+  #browser[open]>summary:after,#browser kbd{display:none}
+  #desk #seek{grid-area:4/1/5/-1;accent-color:var(--accent);margin-inline:var(--edge);width:calc(100% - 2 * var(--edge));border-radius:0}
+  #desk .transport{grid-area:5/1/6/-1;background:var(--chrome);padding:0 var(--edge) 8px;gap:5px}
+  #desk #play{border-radius:24px;min-width:82px}
+  #desk nav{grid-row:6;flex-wrap:nowrap;gap:2px;padding:5px var(--edge) max(5px,env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
+  #desk nav>button,#desk nav>#save{flex:1;flex-direction:column;gap:3px;border-radius:10px;min-height:54px;font-size:11px;padding:0}
+  #desk nav>#save span{display:inline}
+  #desk nav>#save{background:transparent;color:var(--accent)}
+  #desk.dirty nav>#save{background:var(--accent);color:var(--bg)}
+  #desk nav>button svg{width:20px;height:20px}
+  #arrange,#desk :is(#balance,#undo),#desk #tracks label{display:none!important}
+  #editor{display:flex;flex-direction:column}
+  #editor .tools{order:1;margin-top:12px}
+  #desk #add{border-radius:22px;padding-inline:15px;background:#4fe0a619;border-color:#4fe0a638}
+  #space{font-size:11px}
+  .rotate-note{display:block;order:2;margin:12px auto 0;color:var(--muted)}
+  #desk:has(#tracks:empty) #phoneStart{display:block;padding:18px 0}
+  #phoneStart svg{display:block;width:100%;margin:0 0 18px}
+  #desk:has(#tracks:empty) :is(.transport,#seek){display:none}
+  #phoneStart strong{font-size:24px;letter-spacing:-.04em}
+  #phoneStart p{max-width:38ch;line-height:1.6}
+  #editor:has(#tracks:empty) :is(.strips,#add span:first-child){display:none}
+  #desk:has(#tracks:empty) #add{flex:2;background:var(--accent);color:var(--bg);padding-inline:8px}
+  #desk:has(#tracks:empty) #phoneHelp{flex:1;display:block;border-radius:22px}
+  #editor:has(#tracks:empty) #add span:last-child{display:inline}
+  #editor:has(#tracks:empty) #space{width:100%;text-align:center;margin-top:6px}
+  #desk #tracks{display:grid;gap:7px;overflow:visible;margin:0}
+  #desk #tracks:empty{display:none}
+  #desk #tracks article{position:relative;display:grid;grid-template-columns:1fr auto;max-width:none;padding:0 8px 8px;border-radius:10px}
+  #desk #tracks article:has(.mute[aria-pressed=true]) canvas{opacity:.42}
+  #desk #tracks article.selected{border-color:var(--strip)}
+  #desk #tracks .row:first-child{display:contents}
+  #desk #tracks strong{grid-area:1/1;align-self:center;padding-left:3px;font-size:14px;color:var(--text)}
+  #desk #tracks .row:first-child button{grid-area:1/2;justify-self:end;color:var(--muted);min-width:44px;min-height:44px}
+  #desk #tracks .row:last-child{grid-area:1/2;display:flex;padding-right:44px}
+  #desk #tracks .row:last-child button{min-height:44px;min-width:44px;padding-inline:6px;font-size:12px;border:0;background:none;color:var(--muted)}
+  #desk #tracks .row:last-child button[aria-pressed=true]{color:var(--accent);background:#4fe0a619}
+  #desk #tracks canvas{grid-area:2/1/3/-1;height:44px;background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,transparent 1px 12.5%),var(--bg);border-radius:5px;cursor:crosshair}
+  #tracks article:after{content:"";position:absolute;inset:44px 8px 8px;pointer-events:none;background:linear-gradient(to right,#0b0c102e var(--at,0%),var(--text) var(--at,0%) calc(var(--at,0%) + 2px),transparent 0)}
+  #desk #create :is(.prompt-pane,.review-pane),#desk #suno{border-radius:14px}
+  #desk #create button{border-radius:12px}
 }
-@media(max-width:380px){
-  .mark{display:none}
-  #desk nav>button{padding-inline:8px}
+@media(orientation:portrait) and (max-width:359px){
+  #desk{--edge:8px}
+  #desk .library{gap:3px}
+  .phone-brand{font-size:14px}
+  #desk #phoneProjects,#desk #fresh{font-size:12px;padding:0 3px}
+  #clock{font-size:11px}
+}
+@media(orientation:portrait) and (max-height:540px){
+  #desk:focus-within:has(:is(textarea,input:not([type=range])):focus) :is(.transport,#seek,nav){display:none}
 }
 
 /* Phone landscape: transport and views first, project strip after the work. */

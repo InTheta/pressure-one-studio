@@ -12,8 +12,8 @@ use std::io::{Error, ErrorKind};
 pub fn message(what: &str, error: &Error) -> String {
     if error.kind() == ErrorKind::PermissionDenied {
         format!(
-            "could not save {what}: writing was denied. Security software may be blocking Suhina: allow \
-             it there. The change is kept until Suhina closes."
+            "could not save {what}: writing was denied. Security software may be blocking Pressure One: allow \
+             it there. The change is kept until Pressure One closes."
         )
     } else {
         format!("could not save {what}: {error}")
@@ -28,8 +28,8 @@ mod tests {
     fn a_denied_write_names_security_software_and_keeps_the_change() {
         let text = message("settings.txt", &Error::from(ErrorKind::PermissionDenied));
         assert!(text.starts_with("could not save settings.txt: writing was denied."));
-        assert!(text.contains("Security software may be blocking Suhina"));
-        assert!(text.contains("kept until Suhina closes"));
+        assert!(text.contains("Security software may be blocking Pressure One"));
+        assert!(text.contains("kept until Pressure One closes"));
     }
 
     #[test]

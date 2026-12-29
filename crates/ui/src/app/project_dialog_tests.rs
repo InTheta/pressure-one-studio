@@ -61,9 +61,12 @@ fn rows_of_the_same_name_open_their_own_project() {
     };
     let mut harness = dialog(lists);
     harness.run();
+    for folder in ["a", "b"] {
+        harness.get_by_label(&format!("Recent Song · {folder}")).click();
+        harness.run();
+        assert_eq!(harness.state().1, Some(Choice::Open(format!("{folder}/Song.suhina").into())));
+    }
     for (label, at, choice) in [
-        ("Recent Song", 0, Choice::Open("a/Song.suhina".into())),
-        ("Recent Song", 1, Choice::Open("b/Song.suhina".into())),
         ("Template Song", 0, Choice::NewFromTemplate("templates/Song.suhina".into())),
         ("Template Song", 1, Choice::NewFromTemplate("templates/Song.als".into())),
     ] {
@@ -74,6 +77,16 @@ fn rows_of_the_same_name_open_their_own_project() {
         harness.run();
         assert_eq!(harness.state().1, Some(choice));
     }
+}
+
+#[test]
+fn matching_file_names_use_the_shortest_distinct_folder_and_same_folder_uses_the_extension() {
+    let paths: Vec<PathBuf> = ["songs/A/Mixes/Set.suhina", "songs/B/Mixes/Set.suhina", "songs/B/Mixes/Set.als"]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let labels = paths.iter().map(|path| recent_name(path, &paths).label().replace('\\', "/")).collect::<Vec<_>>();
+    assert_eq!(labels, ["Set · A/Mixes", "Set.suhina · B/Mixes", "Set.als · B/Mixes"]);
 }
 
 #[test]
@@ -197,7 +210,7 @@ fn the_type_field_saves_a_dawproject() {
         (prompt, None),
     );
     harness.run();
-    harness.get_by_label("Type Suhina project (.suhina)").click();
+    harness.get_by_label("Type Pressure One project (.suhina)").click();
     harness.run();
     harness.get_by_label("DAWproject (.dawproject)").click();
     harness.run();

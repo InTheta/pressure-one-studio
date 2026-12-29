@@ -53,6 +53,7 @@ pub(crate) const GESTURE: &str = "track-color-window";
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Edit {
     Color(Rgb, bool),
+    Opacity(i64, bool),
     Saved(Saved),
     Default,
     Finish,
@@ -109,6 +110,7 @@ pub(crate) struct Panel {
     removed: Option<(usize, Rgb)>,
     /// The window colors clips, not tracks: Default gives them their tracks' color.
     pub clips: bool,
+    pub opacity: u8,
 }
 
 impl Default for Panel {
@@ -138,6 +140,7 @@ impl Default for Panel {
             moving: None,
             removed: None,
             clips: false,
+            opacity: 65,
         };
         panel.set(color);
         panel
@@ -275,6 +278,13 @@ impl Panel {
             self.choose(color, true, &mut edits);
         }
         controls::separator(ui);
+        if !self.clips {
+            let (response, value) = super::opacity_slider(ui, self.opacity);
+            if response.changed() || response.secondary_clicked() {
+                self.dragging |= response.dragged();
+                edits.push(Edit::Opacity(value, self.dragging));
+            }
+        }
         controls::heading(ui, "Saved colors");
         self.saved(ui, saved, &mut edits);
         controls::separator(ui);

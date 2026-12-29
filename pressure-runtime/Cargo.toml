@@ -13,6 +13,11 @@ hound = "3.5"
 ureq = {version = "3",default-features=false, features=["json","native-tls-no-default"]}
 keyring = {version="3", features=["windows-native","apple-native","sync-secret-service","crypto-openssl"]}
 rpassword = "7"
-symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "mp3"] } # MPL-2.0
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "mp3", "id3v2"] } # MPL-2.0
 sha2 = "0.10" # MIT OR Apache-2.0, bind approval to the selected audio bytes
 url = "2"
+
+# Plays the agent CLI and the editor itself, so it needs its own main.
+[[test]]
+name = "live_tasks"
+harness = false

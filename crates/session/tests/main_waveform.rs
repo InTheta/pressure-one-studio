@@ -193,3 +193,32 @@ fn main_key_follows_the_solo_bus() {
         assert!(job.main_key(&AtomicBool::new(true)).unwrap().is_none());
     }
 }
+
+#[test]
+fn the_main_tempo_uses_continuous_audio_and_is_independent_of_the_key() {
+    let project = ProjectBuilder::new()
+        .tempo(120.)
+        .audio_track(1, "Click")
+        .bus_track(9, "Main", ChannelRole::Master)
+        .audio(1, "Click", 36., AudioRegion::new("click.wav"))
+        .clip(1, Clip::new(ContentId(1), 0., 36.))
+        .build();
+    let mut samples = vec![0.; 18 * RATE as usize];
+    for n in 0..38 {
+        let start = 1000 + n * 22500;
+        samples[start..start + 240].fill(0.5);
+    }
+    let data = Arc::new(AudioData { sample_rate: RATE, channels: 1, samples });
+    let source = suhina_session::MusicEstimate::source(&data);
+    assert_eq!(source.bpm, Some(128.));
+    assert!(source.key.is_none());
+    let mut pool = suhina_engine::AudioPool::new();
+    pool.files.insert("click.wav".into(), data);
+    let mut session = Session::new(project);
+    session.set_audio(pool);
+    let job = session.main_waveform_job(false);
+    let main = job.main_music(&AtomicBool::new(false)).unwrap();
+    assert_eq!(main.bpm, source.bpm);
+    assert!(main.key.is_none());
+    assert!(job.main_music(&AtomicBool::new(true)).unwrap().bpm.is_none());
+}

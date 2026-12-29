@@ -73,7 +73,7 @@ usage: suhina [<project.suhina> | <project.als> | --demo] [--renderer wgpu|glow]
                      time, for a portable or test install; SUHINA_DATA=<folder> does the same
   --trace <file>     append a diagnostic log to <file>, the plug-in hosts' too (for
                      development, docs/debugging.md); SUHINA_TRACE=<file> does the same
-While this build of Suhina is running, starting it again opens the project in the running
+While this build of Pressure One is running, starting it again opens the project in the running
 window as a tab instead. Agents reach the running window with suhina-cli mcp --attach once
 Options > Settings > Agents and updates > AI agents edit projects is on.
 Without a project the window opens what Options > Settings > Projects and backups > Startup project says (the
@@ -146,7 +146,9 @@ fn endpoints(
             match running.hand_over(&files) {
                 Ok(()) => Err(()),
                 Err(e) => {
-                    eprintln!("warning: Suhina is running but did not take the project ({e}); starting another window");
+                    eprintln!(
+                        "warning: Pressure One is running but did not take the project ({e}); starting another window"
+                    );
                     Ok(None)
                 }
             }
@@ -437,7 +439,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
                 continue;
             }
             "--data-dir" => {
-                let folder = it.next().ok_or("--data-dir takes the folder to keep Suhina's data in")?;
+                let folder = it.next().ok_or("--data-dir takes the folder to keep Pressure One's data in")?;
                 let _first = DATA_DIR.set(PathBuf::from(folder));
                 continue;
             }
@@ -642,7 +644,6 @@ impl Window {
             && let Some(start_up) = self.start_up.take()
         {
             self.start(start_up);
-            // Pressure is a local fork. The upstream nightly update check is opt-in via Help.
         }
         if let Some(splash) = self.splash.as_mut()
             && !splash.started()
@@ -651,6 +652,8 @@ impl Window {
             let _shown = splash.show(ui);
             return;
         }
+        // The startup check runs once. Subsequent frames consume its asynchronous result.
+        self.app.check_updates_at_start(ui.ctx());
         self.serve_agents(ui.ctx());
         self.open_finder_files(ui.ctx());
         #[cfg(target_os = "macos")]
@@ -904,7 +907,7 @@ impl Window {
         }
         if taken.left_out > 0 {
             self.app.set_status(Status::Error(format!(
-                "{} more projects were not opened: Suhina opens up to {} at once",
+                "{} more projects were not opened: Pressure One opens up to {} at once",
                 taken.left_out,
                 suhina_mac_open::MOST
             )));

@@ -1,0 +1,110 @@
+name: Pressure MCP
+
+# The prompt inside the editor, from the agent CLI's arguments to a verified receipt, without an
+# agent: pressure-runtime is a workspace of its own, so ci.yml neither builds nor tests it. Only the
+# fork ships it, so only the fork runs this. A file of its own keeps ci.yml as upstream has it.
+#
+# Nothing here signs in, reaches a provider or spends anything. The agent CLIs are played by the
+# test program (pressure-runtime/tests/live_tasks.rs), no secret is passed to a job, and the first
+# step fails if a runner ever comes with a real one. What still needs a person and an account is in
+# pressure-runtime/README.md › Agent task checks.
+on:
+  push:
+    branches: [pressure]
+  pull_request:
+    paths:
+      - pressure-runtime/**
+      - crates/**
+      - devices/**
+      - apps/suhina-cli/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/actions/rust/**
+      - .github/workflows/pressure-mcp.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pressure-mcp-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # The worker and its session server, against stand-ins for both agent CLIs and the editor.
+  worker:
+    name: worker (${{ matrix.os }})
+    if: github.repository == 'InTheta/pressure-one-studio'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No agent CLI or provider key on this runner
+        shell: bash
+        run: |
+          for name in codex claude; do
+            if command -v "$name"; then echo "::error::$name is installed here"; exit 1; fi
+          done
+          if env | grep -qE '^(OPENROUTER|OPENAI|ANTHROPIC)_'; then echo "::error::a provider key is set"; exit 1; fi
+      - name: Install the OpenSSL and D-Bus headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev libdbus-1-dev
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: pressure-runtime
+          save-if: ${{ github.event_name == 'push' }}
+      - run: cargo fmt --manifest-path pressure-runtime/Cargo.toml --check
+      - run: cargo clippy --locked --manifest-path pressure-runtime/Cargo.toml --all-targets -- -D warnings
+      - name: Unit tests and offline agent tasks
+        run: cargo test --locked --manifest-path pressure-runtime/Cargo.toml --no-fail-fast
+      - name: Source and review protocol of the built worker
+        shell: bash
+        run: |
+          cargo build --locked --manifest-path pressure-runtime/Cargo.toml
+          suffix=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
+          export PRESSURE_WORKER="$PWD/pressure-runtime/target/debug/pressure-runtime$suffix"
+          cargo test --locked --manifest-path pressure-runtime/Cargo.toml --bin pressure-runtime -- --ignored --exact checks::source_and_mix_protocol
+
+  # The built worker and CLI attached to a real editor endpoint and session. Windows only: the
+  # editor recognizes the worker by its process there, which is what a one-use task grant rests on.
+  attached:
+    name: attached worker (windows-latest)
+    if: github.repository == 'InTheta/pressure-one-studio'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            pressure-runtime
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Build the worker and the CLI side by side
+        shell: bash
+        run: |
+          cargo build --locked -p suhina-cli
+          cargo build --locked --manifest-path pressure-runtime/Cargo.toml
+          mkdir -p "$RUNNER_TEMP/package"
+          cp target/debug/suhina-cli.exe pressure-runtime/target/debug/pressure-runtime.exe "$RUNNER_TEMP/package/"
+      # Ignored by default because they need the two programs above; run one at a time, each with an
+      # editor endpoint of its own.
+      - name: Attached worker, grants and every offered command
+        env:
+          PRESSURE_TEST_PACKAGE: ${{ runner.temp }}/package
+        run: cargo test --locked -p suhina-automation --test attach -- --include-ignored --test-threads=1

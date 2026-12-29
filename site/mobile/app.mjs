@@ -23,6 +23,7 @@ const suno = mountSuno($("suno"), api, song => {
     field("mode").value = "song";
     field("mode").dispatchEvent(new Event("change"));
   }
+  if (portraitPhone.matches) field("write").click();
   field("target").value = "song";
   if (field("context-toggle").getAttribute("aria-expanded") !== "true") field("context-toggle").click();
   context.value = next;
@@ -226,7 +227,7 @@ async function spliceAction(action) {
       $("spliceState").textContent = "Approve access in the new tab within five minutes.";
     } else {
       $("spliceState").textContent = spliceConnected
-        ? "Splice connected · " + result.tools.length + " MCP tools verified. Import licensed samples using Add audio."
+        ? "Splice connected · " + result.tools.length + " MCP tools verified. Import a licensed file from your device with + Add stems on a phone or + Audio track on a larger screen."
         : "Checks Splice MCP access for this session. No sample downloads or credit use.";
     }
   } catch {
@@ -393,7 +394,8 @@ function showIdentity(identity) {
 }
 function clearSettings() {
   accountEmail = "";
-  $("menu").open = $("settings").open = false;
+  $("menu").open = $("settings").open = $("firstMix").open = false;
+  for (const lesson of $("firstMix").querySelectorAll("details")) lesson.open = false;
   for (const id of ["profile", "address", "credentials"]) $(id).reset();
   $("resetFields").hidden = true;
   $("newPassword").required = $("resetCode").required = false;
@@ -449,7 +451,7 @@ $("signin").onsubmit = event => {
     channel.postMessage("changed");
     await enter(epoch);
     if (mode === "signup") {
-      $("menu").open = $("settings").open = true;
+      showQuickStart();
       say("Account activated. You can set a password in Manage account.");
     }
   }, false);
@@ -650,6 +652,11 @@ function connect(context, from, only, clip) {
 const returns = mountReturns($("returns"), { readTracks: () => tracks, check: () => check(generation), changed });
 let inserts = [];
 $("effectType").replaceChildren(...effects.map(d=>new Option(d.name,d.id)));
+function referenceOptions(select, index, list) {
+  select.replaceChildren(new Option("Choose a reference…",""),
+    ...list.map((t,i)=>new Option((i+1)+" · "+t.name,i)));
+  select.value = list[index] ? String(index) : "";
+}
 function drawInserts() {
   $("addEffect").disabled = inserts.length >= 12;
   $("inserts").replaceChildren(...inserts.map((item,i)=>{
@@ -671,8 +678,38 @@ function drawInserts() {
     action("Down",()=>inserts.splice(i+1,0,...inserts.splice(i,1)),i===inserts.length-1);
     action("Remove",()=>inserts.splice(i,1));
     panel.append(row);
+    if (item.id === "match-eq") {
+      const label = document.createElement("label");
+      label.textContent = "Reference track · after fader";
+      const select = document.createElement("select");
+      select.dataset.reference = i;
+      referenceOptions(select,item.reference,tracks);
+      select.onchange = () => {
+        if (select.value === "") delete item.reference;
+        else item.reference = Number(select.value);
+        changed();
+      };
+      label.append(select);
+      panel.append(label);
+    }
+    if (item.id === "lfo") {
+      const label = document.createElement("label");
+      label.textContent = "Modulate · linked Utility";
+      const target = document.createElement("select");
+      target.replaceChildren(new Option("Unmapped",""), new Option("Stereo balance","balance"),
+        new Option("Gain","gain"), new Option("Stereo width","width"));
+      target.value = item.modulate ?? "";
+      target.onchange = () => {
+        if (target.value) item.modulate = target.value;
+        else delete item.modulate;
+        changed();
+      };
+      label.append(target);
+      panel.append(label);
+    }
     panel.ontoggle=()=>{
-      if (!panel.open || panel.childElementCount>2) return;
+      if (!panel.open || panel.dataset.ready) return;
+      panel.dataset.ready = "true";
       for (const p of device.params) {
         const label=document.createElement("label");
         label.textContent=[p.group,p.name].filter(Boolean).join(" · ");
@@ -689,7 +726,8 @@ function drawInserts() {
 }
 $("addEffect").onclick=()=>{
   if(inserts.length>=12)return;
-  inserts.push({id:$("effectType").value,params:{},bypass:false});
+  const id = $("effectType").value;
+  inserts.push({id,params:{},bypass:false,...(id==="match-eq" ? {reference:0} : id==="lfo" ? {modulate:"balance"} : {})});
   drawInserts(); $("inserts").lastElementChild.open=true; changed();
 };
 function masterSettings() {
@@ -713,6 +751,8 @@ function loadMaster(m={},list=tracks){
   refreshBus(list,m.sidechain);
 }
 function refreshBus(list,sidechain){
+  for (const select of $("inserts").querySelectorAll("[data-reference]"))
+    referenceOptions(select, inserts[select.dataset.reference].reference, list);
   for(const [id,value] of [["duckKey",sidechain?.source??1],["duckTarget",sidechain?.target??0]]){
     $(id).replaceChildren(...list.map((t,i)=>new Option(t.name,i)));
     if(list[value])$(id).value=value;
@@ -732,6 +772,7 @@ function changed() {
   say(dirty ? "Unsaved changes" : "");
   playing?.forEach(({ gain }, i) => gain.gain.setTargetAtTime(level(tracks[i]), audio.currentTime, .008));
   $("save").disabled = !tracks.length || !$("title").value.trim();
+  if ($("firstMix").open) updateLessons();
 }
 const arrangement = timeline({ position, duration, level, seek,
   tempo: () => projectTempo,
@@ -769,6 +810,7 @@ const agentHint = "Try “mute 2”, “track 1 80%” or “split 4s”";
 let scope = "All", center = "edit", mixer = true, docked = false, arranged;
 function layout() {
   const wide = studio.matches;
+  placeProjects();
   if (wide !== arranged) {
     const nav = $("desk").querySelector("nav"), bar = $("desk").querySelector(".library");
     const session = $("desk").querySelector(".session"), transport = $("desk").querySelector(".transport");
@@ -788,20 +830,84 @@ function layout() {
       transport.append($("wav"));
       nav.append($("save"), $("desk").querySelector(".zoom"));
       $("stage").before($("desk").querySelector(".heads"));
-      $("open").after($("fresh"));
+      bar.append($("fresh"));
       $("editor").querySelector(".tools").append($("space"));
       $("editor").querySelector(".tools").prepend($("add"));
       $("workbench").append($("connections"));
       if (arranged) center = "arrange";
     }
     if (wide && center === "compose") docked = true;
-    $("add").textContent = wide ? "+ Audio track" : "+ Add stems";
+    $("add").firstElementChild.textContent = wide ? "+ Audio track" : "+ Add stems";
     arranged = wide;
   }
   $("browser").open = inline.matches;
   view(center, false);
   browse();
 }
+// Reuse the real project controls in the mix sheet on upright phones.
+function placeProjects() {
+  if (portraitPhone.matches) $("phonePicker").append($("projects"), $("open"));
+  else $("phoneProjects").after($("projects"), $("open"));
+}
+$("phoneProjects").onclick = () => {
+  $("menu").open = true;
+  ($("projects").disabled ? $("title") : $("projects")).focus();
+};
+function showQuickStart() {
+  $("menu").open = $("firstMix").open = true;
+  $("menu").querySelector(".sheet").scrollTop = 0;
+  $("firstMix").querySelector("summary").focus();
+}
+$("phoneHelp").onclick = showQuickStart;
+function previewExample() {
+  const brief = $("create").querySelector("[data-id=brief]");
+  return tracks.length && brief?.value === "" ? (tracks[0].mute ? "unmute 1" : "mute 1") : "";
+}
+function savedMaster() {
+  return !dirty && slot !== undefined && !!revision && !$("masterPanel").hidden;
+}
+function updateLessons() {
+  const example = previewExample();
+  $("agentLesson").textContent = example
+    ? "Try “" + example + "” in this browser. Review the change, then choose Apply edit or leave it unapplied."
+    : tracks.length ? "Your brief is still here. To try a free edit, enter “mute 1” and choose Preview locally."
+      : "Add a track first. In Agent, enter “mute 1” and choose Preview locally. Only Apply edit changes your mix.";
+  $("startCreate").dataset.preview = example;
+  $("startCreate").textContent = example ? "Preview “" + example + "” locally" : "Open Agent";
+  $("masterLesson").textContent = savedMaster()
+    ? "Listen to the saved mix with Main effects. Cloud export includes those effects. Local WAV skips them."
+    : "Add effects to Main and save your mix. Return here to hear the saved version with its effects.";
+  $("startMaster").dataset.preview = String(savedMaster());
+  $("startMaster").textContent = savedMaster() ? "Play saved master" : "Open mastering";
+}
+$("firstMix").addEventListener("toggle", updateLessons);
+$("menu").addEventListener("toggle", updateLessons);
+// Quick start shares the ordinary actions and their availability. Opening a
+// provider panel never initiates sign-in or submits a request.
+function startWith(action) {
+  $("menu").open = $("firstMix").open = false;
+  action();
+}
+$("startStudio").onclick = () => startWith(() => $("menu").querySelector("summary").focus());
+$("startImport").onclick = () => startWith(() => { view("edit"); $("add").click(); });
+$("startPattern").onclick = () => startWith(() => $("patterns").click());
+$("startCreate").onclick = () => startWith(() => {
+  view("compose");
+  $("create").querySelector('[data-id="assist"]')?.click();
+  const example = previewExample();
+  if (!example || $("startCreate").dataset.preview !== example) return;
+  const brief = $("create").querySelector("[data-id=brief]");
+  brief.value = example;
+  brief.dispatchEvent(new Event("input", { bubbles: true }));
+  $("create").querySelector("[data-id=local]").click();
+});
+$("startMaster").onclick = () => {
+  const play = savedMaster() && $("startMaster").dataset.preview === "true";
+  $("firstMix").open = false;
+  $("mainFx").click();
+  if (play) $("listenMaster").click();
+};
+$("startSuno").onclick = () => startWith(() => view("library"));
 function view(active, focus = true) {
   const wide = studio.matches;
   if (wide) {
@@ -817,6 +923,10 @@ function view(active, focus = true) {
       browse();
     }
   } else center = active === "arrange" && portraitPhone.matches ? "edit" : active;
+  if (portraitPhone.matches && focus) {
+    $("browser").open = false;
+    $("workspace").scrollTop = 0;
+  }
   $("mixView").textContent = portraitPhone.matches ? "Stems" : "Mixer";
   const shown = wide ? { edit: mixer, arrange: true, compose: docked } :
     { edit: center === "edit", arrange: center === "arrange", compose: center === "compose", library: center === "library" };
@@ -841,14 +951,27 @@ function view(active, focus = true) {
     }
   }
   if (focus && active === "compose") {
-    brief?.focus({preventScroll:true});
+    if (!portraitPhone.matches) brief?.focus({preventScroll:true});
     $("create").scrollTop = 0;
-    $("create").scrollIntoView({block:"nearest"});
+    if (!portraitPhone.matches) $("create").scrollIntoView({block:"nearest"});
   }
 }
 // The compact prompt offers local edits only. Model setup and requests stay in the dock,
 // next to their target, attached context and cost notes.
 function mountPrompt() {
+  const composer = $("create");
+  const status = composer.querySelector('[data-id="status"]');
+  const placeStatus = () => {
+    if (portraitPhone.matches) composer.querySelector(".phone-create").append(status);
+    else composer.querySelector('[data-id="fill"]').after(status);
+  };
+  placeStatus();
+  portraitPhone.addEventListener("change", placeStatus);
+  const dispose = releaseCreate;
+  releaseCreate = () => {
+    portraitPhone.removeEventListener("change", placeStatus);
+    dispose();
+  };
   const more = document.createElement("button");
   more.id = "agentMore";
   more.type = "button";
@@ -1008,7 +1131,10 @@ for (const id of ["edit", "arrange", "compose", "library"]) $(id).onclick = () =
   }
   view(id);
 };
-portraitPhone.onchange = () => { if (!studio.matches) view(center, false); };
+portraitPhone.onchange = () => {
+  placeProjects();
+  if (!studio.matches) view(center, false);
+};
 
 function setMix(mix = { name: "Untitled mix" }, next = []) {
   pause(true);
@@ -1093,6 +1219,7 @@ $("warpAdd").onclick=()=>run(async epoch=>{
 function draw() {
   scanTracks();
   refreshBus(tracks,masterSettings()?.sidechain);
+  if ($("firstMix").open) updateLessons();
   $("now").textContent = $("title").value || "Untitled mix";
   $("summary").textContent = tracks.length ? tracks.length + (tracks.length === 1 ? " stem" : " stems") :
     rows.length ? "No stems" : "Empty";
@@ -1122,7 +1249,12 @@ function draw() {
     card.setAttribute("aria-label", track.name);
     card.querySelector("input").setAttribute("aria-label", "Level for " + track.name);
     const [remove, mute, solo] = card.querySelectorAll("button");
-    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1); $("masterDuck").checked=false; changed(); draw(); });
+    remove.onclick = () => run(() => { pause(true); previousLevels = savedControls = undefined; tracks.splice(i, 1);
+      for (const item of inserts) {
+        if (item.reference === i) { delete item.reference; item.bypass = true; }
+        else if (item.reference > i) item.reference--;
+      }
+      $("masterDuck").checked=false; changed(); draw(); });
     for (const [button, key] of [[mute, "mute"], [solo, "solo"]]) {
       button.setAttribute("aria-pressed", track[key]);
       button.title = key === "mute" ? "Mute" : "Solo";
@@ -1158,7 +1290,14 @@ function draw() {
       show();
       changed();
     };
-    waveform(card.querySelector("canvas"), track, i, duration());
+    const wave = card.querySelector("canvas");
+    // The transport range provides the same seek action for keyboard users.
+    wave.onclick = event => {
+      if (!portraitPhone.matches || $("desk").disabled) return;
+      const box = wave.getBoundingClientRect();
+      seek(duration() * (event.clientX - box.left) / box.width);
+    };
+    waveform(wave, track, i, duration());
     return card;
   }));
   arrangement.reset(tracks);
@@ -1188,6 +1327,7 @@ $("open").onclick = () => {
       seconds += decoded.seconds;
     }
     setMix(mix, next);
+    if (portraitPhone.matches) $("menu").open = false;
   });
 };
 $("balance").onclick = () => run(() => {
@@ -1241,6 +1381,8 @@ function save(copy) {
     const free = () => Array.from({length: 8}, (_, i) => i).find(i => !rows.some(r => r.slot === i));
     const title = $("title").value.trim();
     const name = copy ? title.slice(0, 73) + " (copy)" : title;
+    if (inserts.some(item=>item.id==="match-eq" && !item.bypass && !tracks[item.reference]))
+      throw Error("Choose a reference track for Match EQ or bypass it before saving.");
     const master = masterSettings();
     if(master?.sidechain && master.sidechain.source===master.sidechain.target) throw Error("Choose different sidechain tracks.");
     if(master && [...$("masterPanel").querySelectorAll("input[type=number]")].some(el=>!el.value||!el.validity.valid))throw Error("Check the mastering values.");
@@ -1545,6 +1687,10 @@ function refreshClock() {
     $("peak").classList.toggle("over", mainPeak > 1);
   }
   $("seek").value = position();
+  if (portraitPhone.matches && tracks.length) {
+    const at = (100 * position() / (duration() || 1)).toFixed(3) + "%";
+    if ($("tracks").style.getPropertyValue("--at") !== at) $("tracks").style.setProperty("--at", at);
+  }
   $("desk").classList.toggle("dirty", !!dirty);
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;

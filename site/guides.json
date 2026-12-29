@@ -159,7 +159,7 @@
     "slug": "cloud",
     "title": "Cloud music editor for phone and iPad",
     "edition": "Live cloud beta",
-    "image": "cloud-timeline",
+    "image": "cloud-desktop-4k",
     "anchor": "cloud-studio",
     "summary": "Sign in to mix stems, edit clips and MIDI patterns on an integrated timeline, add shared Reverb or Delay returns and export WAV.",
     "sections": [
@@ -168,16 +168,36 @@
         "Sign in with an email code (Google sign-in is limited to designated testers; physical phone and tablet checks are pending). Choose a saved mix or add up to eight authorized WAV, FLAC or MP3 files within 10 MiB and six minutes combined."
       ],
       [
+        "Create a song on your phone",
+        "Choose Create, then Song. In Write, enter a style and optional lyrics. Leave lyrics empty for an instrumental. More options holds excluded styles, weirdness and style influence. Switch to Agent to ask for a draft. Review the selected model and cost before you generate anything."
+      ],
+      [
+        "Listen and compare",
+        "Tap any waveform in Stems to move the whole mix to that point. Mute or solo a part. Rotate for Arrange and Mixer, or use the integrated timeline and mixer on iPad. Save, then reopen the mix from Projects."
+      ],
+      [
         "Edit on the timeline and Pattern editor",
-        "Drag vertically on the bar/beat ruler to zoom and check the summed Main mix waveform. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
+        "Drag down on the ruler to zoom into a beat and up to see the whole mix. The Main waveform shows the combined tracks. To try an edit, tap a drum clip where you want the cut, choose Split, then Undo to join the two pieces again. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
       ],
       [
         "Review agent edits and Suno takes",
         "Use the floating Pressure Agent prompt to preview local edits free in the browser, connect OpenRouter, or pair your desktop Codex or Claude Code CLI. Optional Suno access starts read-only and requires opt-in for Arrange imports or stem splits."
       ],
       [
+        "Connect an agent",
+        "For a free first edit, load two tracks, type mute 2, select Preview locally and review the result before applying it. For writing, connect OpenRouter or pair a desktop running Codex or Claude Code. To use an external MCP client, open the remote MCP settings, copy the server address into your client and approve the requested project access."
+      ],
+      [
+        "Bring your own samples",
+        "Open Connections from the mix menu. Splice sign-in checks available tools. To use audio, import a licensed file from your device. Suno imports need download permission and an unlocked take. Use in Create copies details into a draft. Add to Arrange imports audio."
+      ],
+      [
+        "Continue on desktop",
+        "Sign in with the same email in the desktop source build. Refresh Web mixes and open your mix in a new tab. To send audio back, export a stereo MP3 or up to eight aligned MP3 stems. Enter one path per line and choose Upload as new web mix. Keep the desktop project to preserve instruments and automation."
+      ],
+      [
         "Hear the saved master",
-        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export the processed Cloud WAV. External plug-ins require the desktop editor."
+        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export a processed WAV or FLAC. The cloud chain supports 33 native effects. External plug-ins require the desktop editor."
       ]
     ]
   },
@@ -187,7 +207,7 @@
     "edition": "Windows beta 2 · Source tools",
     "image": "night-artwork",
     "anchor": "editor",
-    "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or BreakLab.",
+    "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or the cloud Pattern editor.",
     "sections": [
       [
         "Find the right sound",
@@ -199,7 +219,7 @@
       ],
       [
         "Build a variation",
-        "Use Sampler or a drum kit for individual hits. In a source build, try BreakLab for a 16-step edit. Keep the kick fixed, repeat the final snare, slow the last slice and audition a reverse transition with AirLift."
+        "Use Sampler or a drum kit for individual hits. In Cloud Studio, use the Pattern editor to slice a loop. Keep the kick fixed, repeat the final snare, slow the last slice and audition a reverse transition with AirLift."
       ],
       [
         "Can I browse the entire Splice catalogue?",

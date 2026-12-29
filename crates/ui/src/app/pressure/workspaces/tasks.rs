@@ -75,12 +75,15 @@ impl Task {
                             !records.is_empty() && records.iter().all(|r| r["outcome"] == "verified")
                         }) =>
                 {
-                    "Verified"
+                    if value["cause"] == "unchanged" {
+                        "No change needed"
+                    } else {
+                        "Verified"
+                    }
                 }
                 Some("complete" | "partial") => "Partial · check changes",
                 Some("cancelled") => "Cancelled",
-                Some("read_only") => "Read only",
-                Some("failed") => "Failed",
+                Some(status @ ("read_only" | "failed")) => ended(status, value["cause"].as_str()),
                 _ => "Unknown · check changes",
             };
             let message = value["message"].as_str().unwrap_or_default();
@@ -103,6 +106,21 @@ impl Task {
             ),
             verified: status == "Verified",
         }
+    }
+}
+
+/// The title of a task that made no edit. "Read only" would read as a permission.
+fn ended(status: &str, cause: Option<&str>) -> &'static str {
+    match cause {
+        Some("permission" | "disconnected") => "Not permitted",
+        Some("blocked") => "Edit not allowed",
+        Some("discovery" | "unused" | "bridge") => "Studio tools not reached",
+        Some("signin") => "Sign-in needed",
+        Some("changed") => "Project changed",
+        Some("unchanged") => "No change needed",
+        Some("unconfirmed") => "No edit confirmed",
+        _ if status == "read_only" => "No edits made",
+        _ => "Failed",
     }
 }
 

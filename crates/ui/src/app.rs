@@ -2806,7 +2806,7 @@ impl App {
                 && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dawproject")));
         if dawproject {
             if template {
-                self.status = Status::Error("a template is a Suhina project, not a DAWproject copy".into());
+                self.status = Status::Error("a template is a Pressure One project, not a DAWproject copy".into());
                 return SaveResult::Failed;
             }
             if self.save_worker.is_some() {
@@ -2917,7 +2917,7 @@ impl App {
                         project_dialog::retarget_name(&mut prompt.name, SaveFormat::Suhina);
                         prompt.replace = None;
                         self.save_prompt = Some(prompt);
-                        self.status = Status::Hint("Save the project as a Suhina project to quit.".into());
+                        self.status = Status::Hint("Save the project as a Pressure One project to quit.".into());
                     } else {
                         let collected = !prompt.collect || self.collect_into(&path);
                         let result = if collected {
@@ -3052,7 +3052,7 @@ impl App {
             let written = written.get(..16).unwrap_or(&written);
             match project_dialog::show_recovery(ui, window, &offer.name(), written, offer.file.is_some()) {
                 Some(RecoveryChoice::Open) => {
-                    self.projects.forget_backup(&offer.backup);
+                    // Leave the journal intact until the desktop has opened a recovered tab.
                     self.recovery.remove(0);
                     self.recovery_open = Some(offer);
                 }
@@ -5999,7 +5999,7 @@ pub(crate) fn clipboard_line(command: &str) -> Option<String> {
         "range.copy" | "range.cut" => "a range",
         _ => return None,
     };
-    Some(format!("Suhina: {what} copied"))
+    Some(format!("Pressure One: {what} copied"))
 }
 
 /// A bar along the top or the bottom of the window (`application-bar`, `menu-bar`,

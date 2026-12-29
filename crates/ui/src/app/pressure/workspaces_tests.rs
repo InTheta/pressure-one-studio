@@ -115,12 +115,12 @@ fn router_presets_custom_ids_and_legacy_worker() {
     );
     h.run();
     h.state_mut().consent = true;
-    h.get_by_label("Live model openai/gpt-5-mini").click();
+    h.get_by_label("Live model qwen/qwen3.7-flash").click();
     h.run();
-    h.get_by_label("anthropic/claude-sonnet-4.6").click();
+    h.get_by_label("deepseek/deepseek-v4-flash-0731").click();
     h.run();
     assert!(!h.state().consent);
-    assert_eq!(h.state().cli_options.as_ref().unwrap().model("OpenRouter"), Ok("anthropic/claude-sonnet-4.6"));
+    assert_eq!(h.state().cli_options.as_ref().unwrap().model("OpenRouter"), Ok("deepseek/deepseek-v4-flash-0731"));
     h.state_mut().consent = true;
     h.get_by_label("Live reasoning low").click();
     h.run();
@@ -129,7 +129,7 @@ fn router_presets_custom_ids_and_legacy_worker() {
     assert!(!h.state().consent);
     assert_eq!(h.state().cli_options.as_ref().unwrap().effort, 1);
     h.get_by_label("Live reasoning medium");
-    h.get_by_label("Live model anthropic/claude-sonnet-4.6").click();
+    h.get_by_label("Live model deepseek/deepseek-v4-flash-0731").click();
     h.run();
     h.get_by_label("Custom…").click();
     h.run();
@@ -145,7 +145,7 @@ fn router_presets_custom_ids_and_legacy_worker() {
     h.state_mut().access = false;
     h.run();
     assert!(h.state().cli_options.is_none());
-    h.get_by_label("openai/gpt-5-mini · default reasoning");
+    h.get_by_label("qwen/qwen3.7-flash · default reasoning");
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn pickers_open_and_choose_from_the_keyboard() {
     h.key_press(egui::Key::Enter);
     h.run();
     assert_eq!(h.state().2, ROUTER);
-    h.get_by_label("Live model openai/gpt-5-mini");
+    h.get_by_label("Live model qwen/qwen3.7-flash");
 }
 
 #[test]

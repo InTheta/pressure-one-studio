@@ -49,7 +49,7 @@ cargo test --workspace --no-fail-fast, cargo deny check and the documentation ch
 For a packaged Windows build also run the following integration tests.
 
 * In the parent workspace set PRESSURE_TEST_PACKAGE to the directory with the companion and CLI.
-  Run cargo test -p suhina-automation --test attach studio_agent_controls -- --ignored.
+  Run cargo test -p suhina-automation --test attach -- --ignored.
   The test opens a separate endpoint and approves only its own temporary project.
 * In this workspace set PRESSURE_WORKER to the companion and run cargo test source_and_mix_protocol -- --ignored.
 * Set PRESSURE_CLI and UPSTREAM_CLI to the respective CLI executables, PRESSURE_BLANK to an empty fixture,
@@ -58,6 +58,31 @@ For a packaged Windows build also run the following integration tests.
 
 Use only stock devices in projects intended for unmodified upstream builds. Keep a separate copy for fork-only devices, A/B state and external plugins.
 A passing compatibility fixture does not imply forward compatibility for every device or project.
+
+## Agent task checks
+
+`.github/workflows/pressure-mcp.yml` runs on the fork only, for pull requests that touch the worker, the CLI
+or a crate, and on `pressure`. It has no secret, no agent CLI and no sign-in, so it cannot spend anything.
+
+| Checked in CI | Where |
+|---|---|
+| Codex and Claude Code arguments: read-only sandbox, only the two Studio tools, no permission bypass | `tests/live_tasks.rs` |
+| A task from request to receipt, with colors changed on several tracks and read back | `tests/live_tasks.rs` |
+| Each way a task ends without an edit has its own cause: permission, missing tools, sign-in, refused command, nothing to change, claimed but absent edits | `tests/live_tasks.rs`, `src/agents/job.rs` |
+| The tool schemas, and every command in the tool description run and verified in a real session. An offered command without a case fails | `crates/automation/tests/attach.rs` (Windows) |
+| Denied, used and withdrawn grants, another tab, project, file or editor, the 12 edit limit, cancellation and concurrent edits | `crates/automation/tests/attach.rs` (Windows) |
+| The editor's single-use key, its 220 seconds and its project | `crates/ui` tests, in `ci.yml` |
+
+The tests play the model, so these still need a person, an account and one task per provider:
+
+* Codex and Claude Code, each signed in with a subscription, start the worker's MCP server and call both tools.
+  A new CLI version can change its arguments, its MCP discovery or its approval rules.
+* The model picks sensible commands. For "Re-color the tracks to match the sound" expect one `track.setColor`
+  per kind of sound, judged from names, content type and devices. No audio is analyzed.
+* The packaged editor shows Allow this task, the receipt and its title.
+* OpenRouter, which has no stand-in here and is billed by request.
+
+Use a copy of a project for these checks, never a session someone is working in.
 
 ## Updating Windows builds with attached clients
 

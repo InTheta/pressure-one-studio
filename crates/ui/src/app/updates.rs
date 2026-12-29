@@ -1,17 +1,13 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Updates in the window (`docs/spec/updates.md`): the check once per start, the *New nightly
-//! available* line on the start panel and in the bar over an open project, and Help › Check for
-//! updates…, which checks now, lists test builds in developer mode and connects to the GitHub CLI
-//! only when asked to.
-
-use std::path::PathBuf;
+//! Pressure One checks public releases once per startup on published Windows builds.
+//! Downloads are opt-in, and only an explicit restart uses the normal project-close flow.
 
 use egui::{Align2, Id, Key, Pos2, Rect, Ui, Vec2};
-use suhina_update::{Build, BuildKind, Channel, Phase, Updater};
+use suhina_update::{Build, Channel, Phase, Updater, version::pressure_version};
 
-use crate::app::project_dialog::{self, BUTTON, LINE, VERSION};
+use crate::app::project_dialog::{self, BUTTON, LINE};
 use crate::app::start_panel::{self, Notice, StartChoice};
 use crate::kit::dialog as dialog_box;
 use crate::kit::element::{PROGRESS, PROGRESS_FILL, error_ink, hint_ink, name_ink};
@@ -21,8 +17,13 @@ use crate::settings::update_settings::UpdateSettings;
 
 const WIDTH: f32 = 544.0;
 const WIDE_BUTTON: Vec2 = Vec2::new(150.0, 18.0);
-/// How many test builds the dialog lists.
-const LISTED: usize = 8;
+const RELEASES: &str = "https://github.com/InTheta/pressure-one-studio/releases";
+
+/// The packaging job stamps PRESSURE_ONE_VERSION (for example 0.1.0-beta.3).
+/// Unstamped builds must never replace a local development binary.
+fn supported() -> bool {
+    cfg!(target_os = "windows") && !pressure_version().is_empty()
+}
 
 /// What the window does for the updates.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,8 +41,6 @@ enum Choice {
     Check,
     Install(Build),
     Restart,
-    Connect,
-    Disconnect,
     Open(String),
 }
 
@@ -59,14 +58,9 @@ pub struct Updates {
     started: bool,
     /// Help › Check for updates… is open.
     pub open: bool,
-    /// The GitHub CLI, looked for each time the dialog opens.
-    gh: Option<PathBuf>,
-    /// The token `gh auth token` gave after *Connect Suhina to your gh*; kept in memory only.
-    token: Option<String>,
-    /// Why connecting or installing could not start.
+    /// Armed only by startup, consumed at the first result even on failure.
+    auto_pending: bool,
     note: Option<String>,
-    /// The channel the last check asked.
-    channel: Channel,
     /// The build whose offer the bar over a project was told to hide (*Later*).
     hidden: Option<String>,
     /// The installed or failed update the bar over a project was told to hide (*Later*); the bar
@@ -75,26 +69,63 @@ pub struct Updates {
 }
 
 impl Updates {
-    /// Once per start: deletes what an earlier update left, and checks when the setting says so.
+    /// Called from the desktop frame. Idle frames never poll the updater.
     pub fn at_start(&mut self, ctx: &egui::Context, settings: &UpdateSettings) {
-        if std::mem::replace(&mut self.started, true) {
-            return;
+        if !self.started {
+            self.started = true;
+            if !supported() {
+                return;
+            }
+            suhina_update::clean_up();
+            if settings.check {
+                self.auto_pending = settings.auto_install;
+                self.check(ctx);
+            }
         }
-        suhina_update::clean_up();
-        if settings.check {
-            self.check(ctx, settings);
+        if self.auto_pending
+            && let Some(build) = self.auto_offer(settings, self.updater.phase())
+        {
+            self.install(ctx, build);
+            if self.note.is_some() {
+                self.open_dialog();
+            }
         }
     }
 
-    fn check(&mut self, ctx: &egui::Context, settings: &UpdateSettings) {
-        self.channel = settings.channel();
+    fn auto_offer(&mut self, settings: &UpdateSettings, phase: Phase) -> Option<Build> {
+        if !self.auto_pending {
+            return None;
+        }
+        if !settings.check || !settings.auto_install {
+            self.auto_pending = false;
+            return None;
+        }
+        if matches!(phase, Phase::Checking) {
+            return None;
+        }
+        self.auto_pending = false;
+        match phase {
+            Phase::Checked { newer: Some(build), .. }
+                if !build.needs_sign_in
+                    && build.pr.is_none()
+                    && self.hidden.as_deref() != Some(build.version.as_str()) =>
+            {
+                Some(build)
+            }
+            _ => None,
+        }
+    }
+
+    fn check(&mut self, ctx: &egui::Context) {
+        self.note = None;
         let ctx = ctx.clone();
-        self.updater.check(self.channel, VERSION, move || ctx.request_repaint());
+        self.updater.check(Channel::Nightly, pressure_version(), move || ctx.request_repaint());
     }
 
     fn install(&mut self, ctx: &egui::Context, build: Build) {
-        if build.needs_sign_in && self.token.is_none() {
-            self.note = Some("Connect Suhina to your gh first: downloading a test build needs a sign-in".into());
+        self.auto_pending = false;
+        if !supported() || build.needs_sign_in || build.pr.is_some() {
+            self.note = Some("Only public Pressure One releases can update a published Windows installation.".into());
             return;
         }
         match suhina_update::program_folder() {
@@ -102,16 +133,15 @@ impl Updates {
                 self.note = None;
                 self.put_off = None;
                 let ctx = ctx.clone();
-                self.updater.install(build, dir, self.token.clone(), move || ctx.request_repaint());
+                self.updater.install(build, dir, None, move || ctx.request_repaint());
             }
             Err(reason) => self.note = Some(reason),
         }
     }
 
-    /// Opens Help › Check for updates…, looking for the GitHub CLI again.
+    /// Opens Help › Check for updates.
     pub fn open_dialog(&mut self) {
         self.open = true;
-        self.gh = suhina_update::net::gh();
     }
 
     /// The start panel's line: a newer build, its download, or what became of it.
@@ -168,9 +198,6 @@ impl Updates {
         match phase {
             Phase::Checked { newer: Some(build), .. } | Phase::InstallFailed { build, .. } => {
                 self.install(ctx, build);
-                // The line has no room for why the install could not start, nor for *Connect
-                // Suhina to your gh* when a sign-in is why: Help › Check for updates… has both,
-                // so the button never does nothing (#1229).
                 if self.note.is_some() {
                     self.open_dialog();
                 }
@@ -182,29 +209,23 @@ impl Updates {
     }
 
     /// Draws Help › Check for updates… over `area`.
-    pub fn show(&mut self, ui: &Ui, area: Rect, settings: &UpdateSettings) -> Option<Wanted> {
-        let choice = self.dialog(ui.ctx(), area, settings.channel(), self.updater.phase());
+    pub fn show(&mut self, ui: &Ui, area: Rect, _settings: &UpdateSettings) -> Option<Wanted> {
+        let choice = self.dialog(ui.ctx(), area, supported(), self.updater.phase());
         match choice? {
             Choice::Close => self.open = false,
-            Choice::Check => self.check(ui.ctx(), settings),
+            Choice::Check => {
+                self.auto_pending = false;
+                self.check(ui.ctx());
+            }
             Choice::Install(build) => self.install(ui.ctx(), build),
             Choice::Restart => return Some(Wanted::Restart),
-            Choice::Connect => match self.gh.as_deref().map(suhina_update::net::gh_token) {
-                Some(Ok(token)) => {
-                    self.token = Some(token);
-                    self.note = None;
-                }
-                Some(Err(reason)) => self.note = Some(reason),
-                None => self.note = Some("gh was not found".into()),
-            },
-            Choice::Disconnect => self.token = None,
             Choice::Open(url) => return Some(Wanted::Open(url)),
         }
         None
     }
 
     /// The dialog in a layer of its own over the window, the updater in `phase`.
-    fn dialog(&self, ctx: &egui::Context, area: Rect, channel: Channel, phase: Phase) -> Option<Choice> {
+    fn dialog(&self, ctx: &egui::Context, area: Rect, published: bool, phase: Phase) -> Option<Choice> {
         // A dialog: the sheet's `dialog` rules reach it, as the other dialogs.
         let style_class = dialog_box::enter("updates");
         crate::kit::floating::area(ctx, Id::unique("updates-dialog"), crate::kit::floating::Kind::Own)
@@ -214,7 +235,7 @@ impl Updates {
                 let mut styled_ui = style_class.ui(ui);
                 let ui = &mut *styled_ui;
                 ui.set_min_size(area.size());
-                self.draw(ui, &style_class, area, channel, phase)
+                self.draw(ui, &style_class, area, published, phase)
             })
             .inner
     }
@@ -224,18 +245,11 @@ impl Updates {
         ui: &mut Ui,
         dialog: &crate::kit::element::Entered,
         area: Rect,
-        channel: Channel,
+        published: bool,
         phase: Phase,
     ) -> Option<Choice> {
         let mut chosen: Option<Choice> = None;
-        let test_builds = match (&phase, channel) {
-            (Phase::Checked { builds, .. }, Channel::TestBuilds) if self.channel == Channel::TestBuilds => {
-                builds.iter().take(LISTED).cloned().collect()
-            }
-            _ => Vec::new(),
-        };
-        let gh_lines = if channel == Channel::TestBuilds { 1.0 } else { 0.0 };
-        let lines = 4.0 + gh_lines + test_builds.len() as f32 + f32::from(u8::from(self.note.is_some()));
+        let lines = 4.0 + f32::from(u8::from(self.note.is_some()));
         let height = lines * LINE + 2.0 * PAD + dialog_box::BUTTON_HEIGHT;
         let panel = project_dialog::panel(ui, dialog, area, Vec2::new(WIDTH, height), "Updates", &mut chosen);
         let painter = ui.painter_at(area);
@@ -252,37 +266,28 @@ impl Updates {
             let value_at = Rect::from_min_max(Pos2::new(rect.left() + 90.0, rect.top()), rect.max);
             widgets::text_in(&painter, value_at, Align2::LEFT_CENTER, value, font.clone(), ink);
         };
-        fact(line(&mut y), "This build", VERSION);
-        let channel_name = match channel {
-            Channel::Nightly => "Nightly (Settings › Agents and updates › Updates)",
-            Channel::TestBuilds => "Test builds (Settings › Agents and updates › Updates)",
-        };
-        fact(line(&mut y), "Channel", channel_name);
+        let version = pressure_version();
+        fact(line(&mut y), "This build", if version.is_empty() { "Local development build" } else { version });
+        fact(line(&mut y), "Channel", "Pressure One releases");
 
         // What the last check found, and the one action it leads to.
         let (status, action): (String, Option<(&str, Choice)>) = match &phase {
+            Phase::Idle if !published => ("Automatic updates require a published Windows build.".into(), None),
             Phase::Idle => ("Not checked yet".into(), None),
             Phase::Checking => ("Checking…".into(), None),
             Phase::CheckFailed(reason) => (format!("The check failed: {reason}"), None),
-            Phase::NoPackage { version } => (format!("Nightly {version} has no build for this system yet"), None),
+            Phase::NoPackage { version } => (format!("Pressure One {version} has no build for this system yet"), None),
             Phase::Checked { newer: Some(build), .. } => (
                 format!("{}: {}", available(build), build.version),
                 Some(("Download update now", Choice::Install(build.clone()))),
             ),
-            Phase::Checked { newer: None, builds } => match (builds.first(), self.channel) {
-                (Some(nightly), Channel::Nightly) if nightly.version == VERSION => {
-                    ("This is the newest nightly".into(), None)
+            Phase::Checked { newer: None, builds } => {
+                if builds.is_empty() {
+                    ("No Pressure One release found".into(), None)
+                } else {
+                    ("Pressure One is up to date".into(), None)
                 }
-                (Some(nightly), Channel::Nightly) => match BuildKind::of(VERSION) {
-                    BuildKind::TestBuild { .. } | BuildKind::Local => (
-                        format!("This is not a nightly; the newest nightly is {}", nightly.version),
-                        Some(("Install the nightly", Choice::Install(nightly.clone()))),
-                    ),
-                    _ => (format!("Up to date (the newest nightly is {})", nightly.version), None),
-                },
-                (_, Channel::TestBuilds) => (format!("{} test builds for this platform", builds.len()), None),
-                (None, Channel::Nightly) => ("No nightly found".into(), None),
-            },
+            }
             Phase::Downloading { build, done } => {
                 (format!("Downloading {}: {} of {} MB", build.version, done / 1_000_000, build.size / 1_000_000), None)
             }
@@ -315,58 +320,7 @@ impl Updates {
             y += LINE;
         }
 
-        // The GitHub CLI, for test builds: never connected without this click.
-        if channel == Channel::TestBuilds {
-            let rect = line(&mut y);
-            let (text, toggle) = match (&self.token, &self.gh) {
-                (Some(_), _) => ("Connected to your gh until Suhina quits", Some(("Disconnect", Choice::Disconnect))),
-                (None, Some(_)) => (
-                    "Downloading a test build needs a GitHub sign-in",
-                    Some(("Connect Suhina to your gh", Choice::Connect)),
-                ),
-                (None, None) => {
-                    ("Downloading a test build needs the GitHub CLI (gh), signed in with gh auth login", None)
-                }
-            };
-            widgets::text_in(&painter, rect, Align2::LEFT_CENTER, text, font.clone(), hint);
-            if let Some((text, choice)) = toggle {
-                // Wide enough for its words, never narrower than the row's two buttons (#716).
-                let width = (widgets::text_width(ui, text, font.clone()) + 24.0).max(WIDE_BUTTON.x);
-                let at = Rect::from_min_size(
-                    Pos2::new(rect.right() - width, rect.center().y - WIDE_BUTTON.y / 2.0),
-                    Vec2::new(width, WIDE_BUTTON.y),
-                );
-                if button(ui, &painter, at, text, text) {
-                    chosen = Some(choice);
-                }
-            }
-        }
         let busy = self.updater.busy();
-        for build in &test_builds {
-            let rect = line(&mut y);
-            let mine = BuildKind::of(VERSION) == BuildKind::of(&build.version);
-            let when = build.created.get(..16).unwrap_or(&build.created).replace('T', " ");
-            let text = format!(
-                "#{}  {}  {when}{}",
-                build.pr.unwrap_or_default(),
-                build.version,
-                if mine { "  (running)" } else { "" }
-            );
-            widgets::text_in(&painter, rect, Align2::LEFT_CENTER, &text, font.clone(), ink);
-            // Pull request and Install side by side at the right, the same width; without a
-            // connection only Pull request, in Install's place (#716).
-            let half = Vec2::new((WIDE_BUTTON.x - PAD) / 2.0, BUTTON.y);
-            let install = Rect::from_min_size(Pos2::new(rect.right() - half.x, rect.center().y - half.y / 2.0), half);
-            let installs = !busy && self.token.is_some();
-            let page = if installs { install.translate(Vec2::new(-(half.x + PAD), 0.0)) } else { install };
-            let pr = build.pr.unwrap_or_default();
-            if button(ui, &painter, page, "Pull request", &format!("Open pull request #{pr}")) {
-                chosen = Some(Choice::Open(build.page.clone()));
-            }
-            if installs && button(ui, &painter, install, "Install", &format!("Install the test build of #{pr}")) {
-                chosen = Some(Choice::Install(build.clone()));
-            }
-        }
         if let Some(note) = &self.note {
             widgets::text_in(&painter, line(&mut y), Align2::LEFT_CENTER, note, font.clone(), fault);
         }
@@ -375,13 +329,19 @@ impl Updates {
         // Check now at the start of the row, the step the updater offers at its end; none while
         // it is busy.
         if !busy {
-            let mut buttons =
-                vec![dialog_box::Action::new("Check now", "Check for updates now"), dialog_box::Action::space()];
+            let mut buttons = vec![
+                if published {
+                    dialog_box::Action::new("Check now", "Check for updates now")
+                } else {
+                    dialog_box::Action::new("View releases", "View Pressure One releases")
+                },
+                dialog_box::Action::space(),
+            ];
             if let Some((text, _)) = &action {
                 buttons.push(dialog_box::Action::new(text, text).wide(WIDE_BUTTON.x));
             }
             match dialog_box::actions(ui, &painter, panel, &buttons) {
-                Some(0) => chosen = Some(Choice::Check),
+                Some(0) => chosen = Some(if published { Choice::Check } else { Choice::Open(RELEASES.into()) }),
                 Some(2) => chosen = action.map(|(_, choice)| choice),
                 _ => {}
             }
@@ -436,14 +396,14 @@ fn bar_line(ui: &Ui, rect: Rect, phase: Phase) -> Option<BarChoice> {
 
 /// What a newer `build` is called in the line that offers it.
 fn available(build: &Build) -> &'static str {
-    if build.pr.is_some() { "New test build available" } else { "New nightly available" }
+    if build.pr.is_some() { "New test build available" } else { "Update available" }
 }
 
 /// The start panel's line (and the bar over an open project) for `phase`.
 fn notice_of(phase: Phase) -> Option<Notice> {
     let name = |b: &Build| match b.pr {
         Some(pr) => format!("the test build of #{pr} ({})", b.version),
-        None => format!("Suhina {}", b.version),
+        None => format!("Pressure One {}", b.version),
     };
     Some(match phase {
         Phase::Checked { newer: Some(build), .. } => Notice {
@@ -471,7 +431,7 @@ fn notice_of(phase: Phase) -> Option<Notice> {
             page: None,
         },
         Phase::Installed(build) => Notice {
-            text: installed_line(&name(&build), "restart Suhina"),
+            text: installed_line(&name(&build), "restart Pressure One"),
             button: Some("Restart now"),
             progress: None,
             error: false,

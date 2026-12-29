@@ -247,7 +247,7 @@ const WINDOW_ACTIONS: [(&str, &str, &str); 109] = [
     ("pianoRoll.splitNotes", "Split the notes at the time selection, or chop them on the grid", PIANO_ROLL),
     ("pianoRoll.rangeUp", "Raise the selected notes' velocity range by one", PIANO_ROLL),
     ("pianoRoll.rangeDown", "Lower the selected notes' velocity range by one", PIANO_ROLL),
-    ("help.about", "Show which version of Suhina this is", "Help"),
+    ("help.about", "Show which version of Pressure One this is", "Help"),
 ];
 
 /// The Shortcuts list's group for the piano roll's own actions.

@@ -2,6 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+
+#[test]
+fn new_songs_prefer_available_v61_and_respect_explicit_defaults() {
+    let mut editor = Editor::default();
+    let account = json!({"allowed_models":["v6.0","v6.1"]});
+    editor.prefer_song_model(&json!({"allowed_models":["v6.0"]}));
+    assert!(editor.request()["suno"]["model"].is_null());
+    editor.prefer_song_model(&account);
+    assert_eq!(editor.request()["suno"]["model"], "v6.1");
+    editor.settings = json!({});
+    editor.model_chosen = true;
+    editor.prefer_song_model(&account);
+    assert!(editor.request()["suno"]["model"].is_null());
+    editor.switch("sounds");
+    editor.prefer_song_model(&account);
+    assert!(editor.request()["suno"]["model"].is_null());
+}
+
 #[test]
 fn parked_audio_and_timing_do_not_require_grants_or_make_an_empty_controls_object() {
     let mut s = Studio::default();

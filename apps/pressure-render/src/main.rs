@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One request per process in an empty private directory. No project paths, plug-ins or commands.
-mod master;
-mod returns;
+use pressure_mix::{master, returns};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
@@ -32,12 +31,20 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[serde(deny_unknown_fields)]
 struct Mix {
     format: Option<String>,
+    #[serde(default = "legacy_tempo")]
+    tempo: f64,
     tracks: Vec<Stem>,
     #[serde(default)]
     master: master::Master,
     #[serde(default)]
     returns: Vec<returns::Return>,
 }
+
+/// Earlier mixes had no tempo and the renderer interpreted one second as one beat.
+fn legacy_tempo() -> f64 {
+    60.0
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stem {
@@ -100,8 +107,12 @@ fn render(mix: Mix, directory: &std::path::Path) -> Result<Vec<f32>> {
         return Err("track limit".into());
     }
     let mut project = Project::default();
-    // The mobile timeline is in seconds. At 60 BPM a beat equals a second.
-    project.transport.tempo_bpm = 60.0;
+    if !(20.0..=400.0).contains(&mix.tempo) {
+        return Err("tempo".into());
+    }
+    // The browser saves unwarped cuts in seconds. Convert only the engine's beat coordinates.
+    project.transport.tempo_bpm = mix.tempo;
+    let beats = |seconds: f64| seconds * mix.tempo / 60.0;
     let mut pool = AudioPool::new();
     let mut budget = 10 * 1024 * 1024usize;
     let mut duration = 0.0_f64;
@@ -158,7 +169,7 @@ fn render(mix: Mix, directory: &std::path::Path) -> Result<Vec<f32>> {
             linked: false,
             id: ContentId(id),
             name: String::new(),
-            length,
+            length: beats(length),
             lanes: vec![ContentLane { target: None, data: LaneData::Audio(region) }].into(),
             extensions: Extensions::default(),
             scale: None,
@@ -175,8 +186,8 @@ fn render(mix: Mix, directory: &std::path::Path) -> Result<Vec<f32>> {
                 return Err("clip range".into());
             }
             if let Some(playing) = playable(&cut, length, slack)? {
-                let mut clip = Clip::new(ContentId(id), cut.start, playing);
-                clip.offset = cut.offset;
+                let mut clip = Clip::new(ContentId(id), beats(cut.start), beats(playing));
+                clip.offset = beats(cut.offset);
                 clips.push(clip);
             }
             // The saved length stays the export's, whatever the decoder returned.

@@ -32,7 +32,8 @@ export function validateMaster(master, count) {
     if (id === "chain") {
       if (!Array.isArray(settings) || settings.length > 12) throw Error("chain");
       result.chain = settings.map(insert => {
-        if (!record(insert) || Object.keys(insert).length !== 3 || typeof insert.bypass !== "boolean" ||
+        if (!record(insert) || Object.keys(insert).some(key => !["id","params","bypass","reference","modulate"].includes(key)) ||
+            typeof insert.bypass !== "boolean" ||
             !record(insert.params)) throw Error("insert");
         const device = effects.find(d => d.id === insert.id);
         if (!device) throw Error("effect");
@@ -43,7 +44,19 @@ export function validateMaster(master, count) {
               (p.integer && !Number.isInteger(value))) throw Error("effect parameter");
           params[key] = value;
         }
-        return {id:device.id, params, bypass:insert.bypass};
+        const result = {id:device.id, params, bypass:insert.bypass};
+        if (Object.hasOwn(insert, "modulate")) {
+          if (device.id !== "lfo" || !["balance","gain","width"].includes(insert.modulate))
+            throw Error("LFO target");
+          result.modulate = insert.modulate;
+        }
+        if (Object.hasOwn(insert, "reference")) {
+          const index = insert.reference;
+          if (device.id !== "match-eq" || !Number.isInteger(index) || index < 0 || index >= count)
+            throw Error("Match EQ reference");
+          result.reference = index;
+        }
+        return result;
       });
       continue;
     }
@@ -69,13 +82,14 @@ export function validateMaster(master, count) {
 
 export function nativeRenderer(socketPath) {
   let busy = false;
-  return async (tracks, master, format = "wav", returns) => {
+  return async (tracks, master, format = "wav", returns, tempo) => {
+    if (tempo !== undefined && !(Number.isFinite(tempo) && tempo >= 20 && tempo <= 400)) throw Error("tempo");
     if (!["wav","flac"].includes(format)) throw Error("format");
     if (busy) return null;
     busy = true;
     try {
       const buses = returns === undefined ? undefined : validateReturns(returns);
-      const payload = JSON.stringify({ format, returns: buses, tracks: tracks.map(({ audio, gain, mute, solo, clips, sends }) =>
+      const payload = JSON.stringify({ format, tempo, returns: buses, tracks: tracks.map(({ audio, gain, mute, solo, clips, sends }) =>
         ({ audio, gain, mute, solo, clips, sends: sends && validateSends(sends, buses?.length) })), master: master === undefined ? undefined : validateMaster(master, tracks.length) });
       return await new Promise((resolve, reject) => {
         const req = request({ socketPath, method: "POST", path: "/render", agent: false,

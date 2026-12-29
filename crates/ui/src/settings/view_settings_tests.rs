@@ -200,7 +200,7 @@ fn color_strengths_are_bounded_and_invalid_input_does_not_change_defaults() {
     let (read, warnings) = Settings::from_text("audio_clip_color_strength = 9999\ntrack_header_color_strength = -1\n");
     assert_eq!(warnings.len(), 1);
     assert_eq!(read.view.audio_color_strength, 100);
-    assert_eq!(read.view.header_color_strength, 82);
+    assert_eq!(read.view.header_color_strength, 65);
 }
 
 #[test]

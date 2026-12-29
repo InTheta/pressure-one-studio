@@ -270,27 +270,30 @@ impl MainWaveformJob {
     }
 
     /// Estimate the arrangement's post-fader Main key, with the same routing as its waveform.
-    /// Keep at most sixteen 800 ms excerpts distributed across the song.
     pub fn main_key(&self, cancel: &AtomicBool) -> Result<Option<suhina_media::KeyEstimate>, CommandError> {
+        Ok(self.main_music(cancel)?.key)
+    }
+
+    /// Preserve adjacent beats and avoid artificial discontinuities through pitch windows.
+    /// Keep one continuous passage near the middle, capped at 24 seconds and 12M samples.
+    pub fn main_music(&self, cancel: &AtomicBool) -> Result<crate::MusicEstimate, CommandError> {
         let mut samples = Vec::new();
-        let width = u64::from(self.sample_rate) * 4 / 5;
+        let width = (u64::from(self.sample_rate) * 24).min(6_000_000);
         let waveform = self.render_with_tap(
             cancel,
             |_| {},
             |offset, total, frames| {
-                let stride = total.div_ceil(16).max(width);
-                for (i, frame) in frames.iter().enumerate() {
-                    if (offset + i as u64) % stride < width {
-                        samples.extend_from_slice(frame);
-                    }
-                }
+                let start = total.saturating_sub(width) / 2;
+                let a = start.saturating_sub(offset).min(frames.len() as u64) as usize;
+                let b = (start + width).saturating_sub(offset).min(frames.len() as u64) as usize;
+                samples.extend_from_slice(frames[a..b].as_flattened());
             },
         )?;
-        let Some(waveform) = waveform else { return Ok(None) };
+        let Some(waveform) = waveform else { return Ok(crate::MusicEstimate::default()) };
         if !waveform.notices.is_empty() {
             return Err("Main render omitted plug-ins".to_owned().into());
         }
-        Ok(suhina_media::key::detect_interleaved(&samples, self.sample_rate, 2))
+        Ok(crate::MusicEstimate::analyse(&samples, self.sample_rate, 2))
     }
 
     fn render_with_tap(

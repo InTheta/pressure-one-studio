@@ -49,7 +49,7 @@ pub fn install(folder: PathBuf) {
 /// The crash file's text.
 fn report(message: &str, location: &str, theme: &str, backtrace: &str) -> String {
     format!(
-        "Suhina {} crashed\nsystem: {} {}\ntheme: {theme}\nat: {location}\nmessage: {message}\n\nbacktrace:\n{backtrace}\n",
+        "Pressure One {} crashed\nsystem: {} {}\ntheme: {theme}\nat: {location}\nmessage: {message}\n\nbacktrace:\n{backtrace}\n",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,

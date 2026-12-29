@@ -64,3 +64,32 @@ fn live_color_gestures_merge_until_release_and_noops_add_nothing() {
     run(&mut session, "edit.undo", json!({})).unwrap();
     assert_eq!(session.project(), &before);
 }
+
+#[test]
+fn header_opacity_preserves_each_color_and_round_trips_as_one_edit() {
+    use suhina_session::colors::header_opacity;
+    let mut session = Session::new(blank_project());
+    run(&mut session, "track.setColor", json!({"track":1,"color":"#654321"})).unwrap();
+    let before = session.project().clone();
+    for value in [json!(101), json!(-2), json!(1.5), json!(null)] {
+        assert!(
+            run(&mut session, "track.setColor", json!({"tracks":[1,2],"opacity":value,"color":"#000000"})).is_err()
+        );
+        assert_eq!(session.project(), &before);
+    }
+    for value in [0, 100, 37] {
+        run(&mut session, "track.setColor", json!({"tracks":[1,2],"opacity":value,"gesture":"opacity"})).unwrap();
+    }
+    let saved = suhina_project_file::to_json(session.project());
+    let reopened = suhina_project_file::from_json(&saved).unwrap();
+    for id in [TrackId(1), TrackId(2)] {
+        let t = reopened.track(id).unwrap();
+        assert_eq!(header_opacity(t), Some(37));
+        assert_eq!(t.color, before.track(id).unwrap().color);
+    }
+    run(&mut session, "edit.undo", json!({})).unwrap();
+    assert_eq!(session.project(), &before);
+    run(&mut session, "edit.redo", json!({})).unwrap();
+    run(&mut session, "track.setColor", json!({"tracks":[1,2],"opacity":-1})).unwrap();
+    assert_eq!(session.project(), &before);
+}

@@ -43,13 +43,13 @@ fn start_panel_under_the_dialog(phase: Phase) -> Harness<'static, Chosen> {
                 &mut state,
                 &lists,
                 &audio,
-                VERSION,
+                project_dialog::VERSION,
                 notice.as_ref(),
                 SystemTime::UNIX_EPOCH,
             ) {
                 *start = Some(choice);
             }
-            if let Some(choice) = updates.dialog(ui.ctx(), area, Channel::Nightly, phase.clone()) {
+            if let Some(choice) = updates.dialog(ui.ctx(), area, true, phase.clone()) {
                 *dialog = Some(choice);
             }
         },
@@ -111,7 +111,7 @@ fn bar(phase: Phase) -> Harness<'static, Option<BarChoice>> {
 fn a_newer_nightly_is_offered_in_the_bar_over_a_project() {
     let offer = Phase::Checked { newer: Some(build()), builds: vec![build()] };
     let text = notice_of(offer.clone()).map(|n| n.text).unwrap_or_default();
-    assert_eq!(text, "New nightly available: Suhina 0.0.1-nightly.20261106+abcdef1");
+    assert_eq!(text, "Update available: Pressure One 0.0.1-nightly.20261106+abcdef1");
     let mut harness = bar(offer);
     harness.run();
     harness.get_by_label("Download update now").click();
@@ -192,9 +192,7 @@ fn later_hides_an_installed_or_failed_update_until_the_updater_moves_on() {
     assert!(updates.bar_shows_for(&Phase::Checked { newer: Some(build()), builds: vec![build()] }));
 }
 
-/// #1229 again: when the install cannot start (a test build with no gh sign-in), the bar's and the
-/// start panel's button opens Help › Check for updates…, which says why and offers *Connect
-/// Suhina to your gh*, instead of doing nothing.
+/// An incompatible package never triggers credential discovery.
 #[test]
 fn a_press_that_cannot_install_opens_the_dialog_with_the_reason() {
     let mut updates = Updates::default();
@@ -202,7 +200,7 @@ fn a_press_that_cannot_install_opens_the_dialog_with_the_reason() {
     let offer = Phase::Checked { newer: Some(test_build.clone()), builds: vec![test_build] };
     assert_eq!(updates.pressed(&egui::Context::default(), offer), None);
     assert!(updates.open);
-    assert!(updates.note.as_deref().is_some_and(|note| note.contains("gh")), "{:?}", updates.note);
+    assert!(updates.note.as_deref().is_some_and(|note| note.contains("public Pressure One")), "{:?}", updates.note);
 }
 
 /// `progress-fill` is read inside the `progress` bar it is the done part of, so a rule for
@@ -228,4 +226,48 @@ fn a_descendant_rule_reaches_the_progress_fill() {
     harness.output().shapes.iter().for_each(|shape| walk(&shape.shape, fill, &mut count));
     crate::kit::skin::configure(&crate::kit::skin::Skin::default());
     assert!(count >= 2, "the line's fill and the dialog's fill take the rule: {count}");
+}
+
+#[test]
+fn only_a_successful_opted_in_startup_can_install_once() {
+    let settings = UpdateSettings { auto_install: true, ..Default::default() };
+    let offer = Phase::Checked { newer: Some(build()), builds: vec![build()] };
+    let mut updates = Updates { auto_pending: true, ..Default::default() };
+    assert_eq!(updates.auto_offer(&settings, Phase::Checking), None);
+    assert_eq!(updates.auto_offer(&settings, offer.clone()), Some(build()));
+    assert_eq!(updates.auto_offer(&settings, offer.clone()), None);
+    for disabled in [UpdateSettings::default(), UpdateSettings { check: false, ..settings }] {
+        updates.auto_pending = true;
+        assert_eq!(updates.auto_offer(&disabled, offer.clone()), None);
+        assert!(!updates.auto_pending);
+    }
+    for no_install in [
+        Phase::CheckFailed("offline".into()),
+        Phase::Checked { newer: None, builds: vec![] },
+        Phase::Checked { newer: Some(Build { needs_sign_in: true, ..build() }), builds: vec![] },
+        Phase::Checked { newer: Some(Build { pr: Some(1), ..build() }), builds: vec![] },
+    ] {
+        updates.auto_pending = true;
+        assert_eq!(updates.auto_offer(&settings, no_install), None);
+        assert!(!updates.auto_pending);
+    }
+}
+
+#[test]
+fn local_builds_only_link_to_the_release_list() {
+    let updates = Updates::default();
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(Vec2::new(900., 650.)).build_ui_state(
+        move |ui, chosen: &mut Option<Choice>| {
+            let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+            if let Some(choice) = updates.dialog(ui.ctx(), ui.max_rect(), false, Phase::Idle) {
+                *chosen = Some(choice);
+            }
+        },
+        None,
+    );
+    h.run();
+    assert!(h.query_by_label("Check for updates now").is_none());
+    h.get_by_label("View Pressure One releases").click();
+    h.run();
+    assert_eq!(h.state(), &Some(Choice::Open(RELEASES.into())));
 }

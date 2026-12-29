@@ -12,7 +12,7 @@
       ],
       "sourceFingerprint": "f73af09be8bb328d4c6ff82c5270127a776e9b1e1aedcad84c81b7a5583c9b6b",
       "helpStatus": "reviewed",
-      "description": "Choose what happens when you open another project while one is already open. This controls whether Suhina asks you each time, keeps both projects open in separate tabs, or replaces the active project. It does not choose what opens when you start Suhina; use At start for that.",
+      "description": "Choose what happens when you open another project while one is already open. This controls whether Pressure One asks you each time, keeps both projects open in separate tabs, or replaces the active project. It does not choose what opens when you start Pressure One; use At start for that.",
       "options": [
         {
           "name": "Ask",
@@ -35,13 +35,13 @@
       "page": "Projects",
       "section": "Projects",
       "name": "Startup project",
-      "note": "Choose what opens when Suhina starts without a project file.",
+      "note": "Choose what opens when Pressure One starts without a project file.",
       "keys": [
         "at_start"
       ],
       "sourceFingerprint": "402c301640c663e14b718be02a0f4bc6de0e8d182e5162a430de4271aa7e1fcd",
       "helpStatus": "reviewed",
-      "description": "This controls the first screen when no project is supplied at launch. A template is a saved starting project that Suhina copies into a new, unsaved project. If no start template is chosen or its file is missing, Suhina shows the start panel with an explanation; if there is no last project recorded, it also leaves you on the panel.",
+      "description": "This controls the first screen when no project is supplied at launch. A template is a saved starting project that Pressure One copies into a new, unsaved project. If no start template is chosen or its file is missing, Pressure One shows the start panel with an explanation; if there is no last project recorded, it also leaves you on the panel.",
       "options": [
         {
           "name": "Panel",
@@ -88,7 +88,7 @@
       "page": "Projects",
       "section": "Projects",
       "name": "Templates folder",
-      "note": "Choose where Suhina finds and saves project templates.",
+      "note": "Choose where Pressure One finds and saves project templates.",
       "keys": [
         "templates_folder"
       ],
@@ -104,13 +104,13 @@
       "page": "Projects",
       "section": "Projects",
       "name": "Settings folder",
-      "note": "Choose the folder Suhina keeps its settings, keys, recent projects and themes in.",
+      "note": "Choose the folder Pressure One keeps its settings, keys, recent projects and themes in.",
       "keys": [],
-      "sourceFingerprint": "e9a6393566f14889a152c1a21df53eb72702cec82f708f67c835353620e43479",
+      "sourceFingerprint": "26fc852a15b358f0cb30edea9b88b22fcc38fb3859bd1a322cc82d66807aa136",
       "helpStatus": "reviewed",
-      "description": "Suhina keeps its settings, its keyboard shortcuts, the list of recent projects and the themes folder in its data folder. Choose another folder with Browse, or go back to the default (Suhina's folder of your app data) with Reset; the path is not typed, so it cannot change by accident.\n\nBefore anything changes Suhina asks whether to move these files there. If you agree, it makes a backup of them beside the current folder (named with the date and time), moves them into the new folder (files the new folder has already are kept) and uses it at once; a small file in the default folder remembers where it is for the next start.\n\nProjects, samples and plug-ins are not moved. Starting Suhina with --data-dir <folder> or the SUHINA_DATA environment variable wins over this setting.",
+      "description": "Pressure One keeps its settings, its keyboard shortcuts, the list of recent projects and the themes folder in its data folder. Choose another folder with Browse, or go back to the default (Pressure One's folder of your app data) with Reset; the path is not typed, so it cannot change by accident.\n\nBefore anything changes Pressure One asks whether to move these files there. If you agree, it makes a backup of them beside the current folder (named with the date and time), moves them into the new folder (files the new folder has already are kept) and uses it at once; a small file in the default folder remembers where it is for the next start.\n\nProjects, samples and plug-ins are not moved. Starting Pressure One with --data-dir <folder> or the SUHINA_DATA environment variable wins over this setting.",
       "options": [],
-      "whenToChange": "Change this to keep Suhina's settings and themes where another program can reach them, such as in Documents (apps installed from the Microsoft Store may only see their own copy of the app data folder), on another drive, or in a folder you back up or sync.",
+      "whenToChange": "Change this to keep Pressure One's settings and themes where another program can reach them, such as in Documents (apps installed from the Microsoft Store may only see their own copy of the app data folder), on another drive, or in a folder you back up or sync.",
       "workInProgress": false
     },
     {
@@ -122,9 +122,9 @@
       "keys": [
         "start_template"
       ],
-      "sourceFingerprint": "9c88d321d91df48e0a4226e7b000a879e36f10c405834c6548d4367c9ee0747e",
+      "sourceFingerprint": "54df85a622f2a64a4d2afea79fb27c3556cbf03e92e881b17b249e9d19be05e7",
       "helpStatus": "reviewed",
-      "description": "Enter a template file name from Templates folder, or an absolute path to a template, or use Browse to select the file. Suhina creates a new project from it at startup only when At start is Template. This control is hidden for the other startup choices. An empty or missing template leaves the start panel visible with an explanation.",
+      "description": "Enter a template file name from Templates folder, or an absolute path to a template, or use Browse to select the file. Pressure One creates a new project from it at startup only when At start is Template. This control is hidden for the other startup choices. An empty or missing template leaves the start panel visible with an explanation.",
       "options": [],
       "whenToChange": "Select your usual recording or songwriting template after setting At start to Template.",
       "workInProgress": false
@@ -138,9 +138,9 @@
       "keys": [
         "backup"
       ],
-      "sourceFingerprint": "c5bf3bef10d0e3fddf79c9e377eb2f51d70b13717d16b0f2497d97209f6500e4",
+      "sourceFingerprint": "48b8760636c6ac3fc71c0def862a7a2317ff3b43fdb02ef338e66bf5fd991799",
       "helpStatus": "reviewed",
-      "description": "A backup is a separate project copy, not a replacement for saving your project. Suhina backs up open projects only when they have unsaved changes that are newer than their last backup. Saved projects keep copies in a .backup folder alongside their project file; projects never saved use Suhina’s settings backup folder. After an interrupted session, recovery can offer these copies.",
+      "description": "A backup is a separate project copy, not a replacement for saving your project. Pressure One backs up open projects only when they have unsaved changes that are newer than their last backup. Saved projects keep copies in a .backup folder alongside their project file; projects never saved use Pressure One’s settings backup folder. After an interrupted session, recovery can offer these copies.",
       "options": [
         {
           "name": "Before critical operations",
@@ -191,7 +191,7 @@
       "keys": [
         "backup_clean_up"
       ],
-      "sourceFingerprint": "ab7163585a80d7579b304a8933475618441f0a7cbfa50b67acbb6dfe73e80f3c",
+      "sourceFingerprint": "052e154241f4b7c1e476a2916578cd4720e69e6c87ebf31cfa9760411edf5ce9",
       "helpStatus": "reviewed",
       "description": "Clean-up removes older recovery copies when backups are written, keeping the newest 20 for each project. It does not delete the main project file. It only has new backups to clean up when the Backups setting permits them.",
       "options": [
@@ -218,7 +218,7 @@
       ],
       "sourceFingerprint": "2fd74a78e850fb983ee59f67cbb04fc2c756b64a36afa5774e7541a55509f2bc",
       "helpStatus": "reviewed",
-      "description": "A frozen track plays a sound file that Suhina keeps in a cache shared by all projects. When the files take more than this, Suhina deletes the ones that have gone unused the longest. It never deletes a file a project you have open uses, so the files can take more than the limit while you work.\n\nNothing is lost when a file is deleted: the project keeps the track, its clips and its devices, and Suhina renders the file again the next time you open that project.",
+      "description": "A frozen track plays a sound file that Pressure One keeps in a cache shared by all projects. When the files take more than this, Pressure One deletes the ones that have gone unused the longest. It never deletes a file a project you have open uses, so the files can take more than the limit while you work.\n\nNothing is lost when a file is deleted: the project keeps the track, its clips and its devices, and Pressure One renders the file again the next time you open that project.",
       "options": [
         {
           "name": "2 GB",
@@ -291,7 +291,7 @@
       ],
       "sourceFingerprint": "89bba2f432d00f38810343ce6dbfc99593a66791955de9909914737b9d9d0402",
       "helpStatus": "reviewed",
-      "description": "## Driver and device\n\nDriver selects the audio system used to reach your hardware; the listed drivers depend on the platform and build. Each driver remembers its last applied device across restarts, including an explicit Default selection. Choosing Driver restores that device and applies the pair together when it is available. Default and the same host selected by name share this memory.\n\nFor a new driver or an unavailable remembered device, choose Device, including Default if wanted, before the new driver opens. Until then the current output keeps playing; closing Settings cancels the pending driver choice.\n\n## Device list\n\nInstalled ASIO devices stay listed while ASIO plays; restart Suhina after installing a new ASIO driver. Default follows the system choice; a missing chosen output can fall back to the default. The Device list follows the system: headphones connected while this page shows appear within a few seconds. Bluetooth outputs are under the driver that reaches them: WASAPI on Windows and, on Linux with a PulseAudio or PipeWire sound server running, PulseAudio; an ASIO or ALSA list leaves them out.\n\n## Sample rate, buffer and exclusive mode\n\nSample rate is the number of audio frames per second; choose a listed rate or Device’s own. Buffer size controls the device buffer where supported, including WASAPI exclusive mode; when labelled Engine block it controls Suhina’s rendering chunks, while the operating system or driver keeps its own device buffer. Smaller chunks alone do not guarantee the same reduction in the latency shown under Now. Exclusive mode applies to supported WASAPI devices and reserves the device for Suhina; other applications are then not heard on it.\n\n## Input\n\nInput independently selects Off, the default input or a named microphone/interface input on the chosen driver. Input is Off initially. Choosing an input supplies audio to tracks configured to use it; it does not itself arm or record a track. Default track input, below, gives new audio tracks one of its channels.\n\n## Plug-ins when the device changes\n\nDevice changes retain running plug-in instances. If the effective sample rate changes, Suhina stops processing while it reconfigures those instances and updates their latency; it does not reload their presets or editors. A plug-in that refuses reconfiguration prevents the new output from starting and reports an error. A plug-in still loading when the rate changes starts again at the new rate.\n\n## Changing outputs\n\nWhen changing outputs, Suhina fades the old device to silence before closing it and fades in the first audio on the new device. The shutdown drain is limited to 500 ms if a device stops responding; the change still interrupts audio and cannot prevent a pop generated inside the hardware.\n\n## ASIO control panel\n\nDevice settings, immediately below Device, opens Control panel… for the matching active ASIO driver. The button is hidden while a driver choice is pending, when another device is running, or with a non-ASIO host. The native panel configures the running instance, not an external defaults editor; opening it does not reload plug-ins. While the native panel is open, output changes and project closing are rejected until it is closed.\n\n## When a device fails to open\n\nA rejected output choice restores the displayed selection and does not replace the driver’s remembered device. If the device itself fails to open, the requested choice stays selected for retry; device history is updated only after a successful selection. Switching to another driver after a failed opening preserves the previous driver’s last working device.\n\nBuffer size requests a supported processing buffer; it does not describe every internal driver or hardware buffer. Exclusive mode is shown only for WASAPI. If opening a device fails, selecting an available device opens a new stopped audio engine; restarting the application is not required to retry.\n\n## ASIO buffer size\n\nASIO Buffer size lists every size allowed by the driver within 64 to 4096 frames, including fine-grained steps. Default uses the driver’s preferred size when supported. A driver fixed to one size shows that size as text; change it in Control panel…. Returning focus to the Audio settings window, including a detached Settings window, checks the driver again for unannounced buffer-size changes.",
+      "description": "## Driver and device\n\nDriver selects the audio system used to reach your hardware; the listed drivers depend on the platform and build. Each driver remembers its last applied device across restarts, including an explicit Default selection. Choosing Driver restores that device and applies the pair together when it is available. Default and the same host selected by name share this memory.\n\nFor a new driver or an unavailable remembered device, choose Device, including Default if wanted, before the new driver opens. Until then the current output keeps playing; closing Settings cancels the pending driver choice.\n\n## Device list\n\nInstalled ASIO devices stay listed while ASIO plays; restart Pressure One after installing a new ASIO driver. Default follows the system choice; a missing chosen output can fall back to the default. The Device list follows the system: headphones connected while this page shows appear within a few seconds. Bluetooth outputs are under the driver that reaches them: WASAPI on Windows and, on Linux with a PulseAudio or PipeWire sound server running, PulseAudio; an ASIO or ALSA list leaves them out.\n\n## Sample rate, buffer and exclusive mode\n\nSample rate is the number of audio frames per second; choose a listed rate or Device’s own. Buffer size controls the device buffer where supported, including WASAPI exclusive mode; when labelled Engine block it controls Pressure One’s rendering chunks, while the operating system or driver keeps its own device buffer. Smaller chunks alone do not guarantee the same reduction in the latency shown under Now. Exclusive mode applies to supported WASAPI devices and reserves the device for Pressure One; other applications are then not heard on it.\n\n## Input\n\nInput independently selects Off, the default input or a named microphone/interface input on the chosen driver. Input is Off initially. Choosing an input supplies audio to tracks configured to use it; it does not itself arm or record a track. Default track input, below, gives new audio tracks one of its channels.\n\n## Plug-ins when the device changes\n\nDevice changes retain running plug-in instances. If the effective sample rate changes, Pressure One stops processing while it reconfigures those instances and updates their latency; it does not reload their presets or editors. A plug-in that refuses reconfiguration prevents the new output from starting and reports an error. A plug-in still loading when the rate changes starts again at the new rate.\n\n## Changing outputs\n\nWhen changing outputs, Pressure One fades the old device to silence before closing it and fades in the first audio on the new device. The shutdown drain is limited to 500 ms if a device stops responding; the change still interrupts audio and cannot prevent a pop generated inside the hardware.\n\n## ASIO control panel\n\nDevice settings, immediately below Device, opens Control panel… for the matching active ASIO driver. The button is hidden while a driver choice is pending, when another device is running, or with a non-ASIO host. The native panel configures the running instance, not an external defaults editor; opening it does not reload plug-ins. While the native panel is open, output changes and project closing are rejected until it is closed.\n\n## When a device fails to open\n\nA rejected output choice restores the displayed selection and does not replace the driver’s remembered device. If the device itself fails to open, the requested choice stays selected for retry; device history is updated only after a successful selection. Switching to another driver after a failed opening preserves the previous driver’s last working device.\n\nBuffer size requests a supported processing buffer; it does not describe every internal driver or hardware buffer. Exclusive mode is shown only for WASAPI. If opening a device fails, selecting an available device opens a new stopped audio engine; restarting the application is not required to retry.\n\n## ASIO buffer size\n\nASIO Buffer size lists every size allowed by the driver within 64 to 4096 frames, including fine-grained steps. Default uses the driver’s preferred size when supported. A driver fixed to one size shows that size as text; change it in Control panel…. Returning focus to the Audio settings window, including a detached Settings window, checks the driver again for unannounced buffer-size changes.",
       "options": [
         {
           "name": "Driver: Default / listed driver",
@@ -395,7 +395,7 @@
       ],
       "sourceFingerprint": "b2c13126804610d9a6f0f5e0554a559f7097c5777a00272f36a325d707e642ca",
       "helpStatus": "reviewed",
-      "description": "Suhina renders sound a few blocks ahead of the audio device on one real-time thread. With Render threads above Off, more threads help it: tracks whose devices do not depend on each other render at the same time, and the render thread adds their sound together in a fixed order, so the result is the same, sample for sample, as on one thread.\n\nIn this version only tracks without plug-ins are shared out; a track with a plug-in, and the Main track, still render on the render thread. A project with fewer than four tracks that can be shared renders on one thread whatever the setting says. Changing the setting opens the audio output again, which stops the sound for a moment. When the environment variable SUHINA_RENDER_THREADS is set, it wins over this setting. Settings › Audio › Status shows how many threads render and how many blocks came back late from a helper thread, with the track that was late most often.",
+      "description": "Pressure One renders sound a few blocks ahead of the audio device on one real-time thread. With Render threads above Off, more threads help it: tracks whose devices do not depend on each other render at the same time, and the render thread adds their sound together in a fixed order, so the result is the same, sample for sample, as on one thread.\n\nIn this version only tracks without plug-ins are shared out; a track with a plug-in, and the Main track, still render on the render thread. A project with fewer than four tracks that can be shared renders on one thread whatever the setting says. Changing the setting opens the audio output again, which stops the sound for a moment. When the environment variable SUHINA_RENDER_THREADS is set, it wins over this setting. Settings › Audio › Status shows how many threads render and how many blocks came back late from a helper thread, with the track that was late most often.",
       "options": [
         {
           "name": "Off",
@@ -422,7 +422,7 @@
       "keys": [
         "midi_input_off"
       ],
-      "sourceFingerprint": "fafcce2abdc2be699a7605ca6bd38b4555a194ba1162d2301ad0a61d6ccece22",
+      "sourceFingerprint": "cba04531c9e38f09fb14d5de28b995c5609655e007dee9d6bbd28b255454f3af",
       "helpStatus": "reviewed",
       "description": "MIDI carries notes and controller messages, not microphone audio. Each listed port has its own On/Off control. Enabled ports can feed note-playing tracks according to each track’s input, monitoring and record-ready state.\n\nWith automatic monitoring, make the intended track record-ready (arm it) to hear its instrument. A port can report Opening or an opening error; On alone does not guarantee it opened successfully. Ports are enabled unless you have switched them off.",
       "options": [
@@ -549,7 +549,7 @@
       "name": "Plug-in actions",
       "note": "Scan the plug-in folders again or open the plug-in manager.",
       "keys": [],
-      "sourceFingerprint": "68a3203f8f52f9ddfbd402b133a7a05ebacd3716321fbc472ba632cd10896174",
+      "sourceFingerprint": "c6f8559c144e95192a6641c7049d3cabc683a7839f70558d21fd28920bcc4c9c",
       "helpStatus": "reviewed",
       "description": "Scan checks new or changed plug-in files in the folders that are switched on; Rescan all checks every file again. Manage plug-ins opens a searchable table of found, disabled, failed and incompatible files. The buttons sit above the folder list because they act on it. They do nothing while a scan is already running.",
       "options": [
@@ -572,7 +572,7 @@
       "name": "Plug-in folders",
       "note": "Manage the folders plug-ins are looked for in.",
       "keys": [],
-      "sourceFingerprint": "e8e12f02425270fc958514f16599fb6e0d07dea0dfa3c03b4a4c79b70c37b5df",
+      "sourceFingerprint": "225ffeb37b7ddbeb13f93297310bc23bb487b3021e4246041c3e64c73b12b509",
       "helpStatus": "reviewed",
       "description": "Plug-ins are separately installed instruments and effects. Each folder has a switch controlling whether scans include it, and a format describing which plug-in files to look for. Standard folders can be disabled; added folders can also be removed from the list without deleting files.\n\nEnter a path, choose a format and press Add. Disabling a plug-in keeps it in the catalog but removes it from the browser and prevents newly opened projects from loading it. Folder and plug-in changes wait while scanning runs.",
       "options": [
@@ -611,7 +611,7 @@
       ],
       "sourceFingerprint": "1e6893bd9f42545107fc3d748761dc4f5e345ef1fa7cd29fccff72f9ba78afc9",
       "helpStatus": "reviewed",
-      "description": "A plug-in editor is the instrument or effect’s own graphical controls. Window gives it a separate window above Suhina; Device view embeds it in the selected track’s device panel.\n\nEmbedded editors are supported on Windows and X11. On macOS a view of the plug-in host’s process cannot attach to Suhina’s window, so editors open in a window of their own instead; the note under the setting says what the current system cannot do. Selecting Device view does not add platform support.",
+      "description": "A plug-in editor is the instrument or effect’s own graphical controls. Window gives it a separate window above Pressure One; Device view embeds it in the selected track’s device panel.\n\nEmbedded editors are supported on Windows and X11. On macOS a view of the plug-in host’s process cannot attach to Pressure One’s window, so editors open in a window of their own instead; the note under the setting says what the current system cannot do. Selecting Device view does not add platform support.",
       "options": [
         {
           "name": "Window",
@@ -655,13 +655,13 @@
       "page": "Plugins",
       "section": "Editors",
       "name": "Shortcuts in plug-in windows",
-      "note": "Let Suhina's shortcuts work while a plug-in's own window is in front.",
+      "note": "Let Pressure One's shortcuts work while a plug-in's own window is in front.",
       "keys": [
         "plugin_window_shortcuts"
       ],
-      "sourceFingerprint": "d3014482e9edbf195b162d99d1e30e95127281089efb577d0c8aa24c9536575e",
+      "sourceFingerprint": "1e8c2665a6b6745acabf80f8d93b8d0c36fd88cfa49ebc1c344be1176e9173b5",
       "helpStatus": "reviewed",
-      "description": "A key pressed while a plug-in's editor is in its own window goes to that window, not to Suhina. When this is on, Suhina's shortcuts pressed there (a key with Ctrl or Alt, such as Ctrl+S to save or Ctrl+Z to undo, a function key such as F9 to record, and Tab) run in Suhina as if you had pressed them in its own window. Plain keys, such as the letters, the arrows and Delete, stay with the plug-in, and so does every key while you type in one of the plug-in's text fields.\n\nThe keyboard at the left of the title bar of each plug-in window switches this setting from there: lit while the shortcuts go to Suhina, dim and struck through while they stay with the plug-in.",
+      "description": "A key pressed while a plug-in's editor is in its own window goes to that window, not to Suhina. When this is on, Pressure One's shortcuts pressed there (a key with Ctrl or Alt, such as Ctrl+S to save or Ctrl+Z to undo, a function key such as F9 to record, and Tab) run in Pressure One as if you had pressed them in its own window. Plain keys, such as the letters, the arrows and Delete, stay with the plug-in, and so does every key while you type in one of the plug-in's text fields.\n\nThe keyboard at the left of the title bar of each plug-in window switches this setting from there: lit while the shortcuts go to Pressure One, dim and struck through while they stay with the plug-in.",
       "options": [
         {
           "name": "On",
@@ -1387,7 +1387,7 @@
       "keys": [
         "new_track_color"
       ],
-      "sourceFingerprint": "859119a0d9b41978f7979966588b77b5102b4b00728cb4fd0346e461ec8fefa5",
+      "sourceFingerprint": "aefbb1ff0d750a90e925576b041dc1f6012a98d8f9cbe601c0a48fca91269087",
       "helpStatus": "reviewed",
       "description": "Sets the initial color of newly created tracks. MIDI tracks start light blue and audio tracks orange, in every theme. Existing tracks keep their stored colors when this setting or the theme changes, and each track can be colored individually.",
       "options": [
@@ -1412,7 +1412,7 @@
       "keys": [
         "new_clip_color"
       ],
-      "sourceFingerprint": "e73f61a846bfe9d9ebee5170218286c049de7fa2a2fa723156532db84e630658",
+      "sourceFingerprint": "75f2a17e4fc9d9ee7502e68aa61a5430747078bfb9f50f2020f121ddc51cf30e",
       "helpStatus": "reviewed",
       "description": "Sets the color a newly made clip starts with: one drawn with a double-click, recorded, or made from a file. Existing clips keep their stored colors when this setting, a track's color or the theme changes, and copies and pasted clips keep the color they had. Clips can still be colored individually.",
       "options": [
@@ -1849,13 +1849,13 @@
       "page": "Arrangement",
       "section": "Tools",
       "name": "Default grid",
-      "note": "Choose the Arrangement's grid when Suhina starts and in each project you open.",
+      "note": "Choose the Arrangement's grid when Pressure One starts and in each project you open.",
       "keys": [
         "arrangement_grid"
       ],
-      "sourceFingerprint": "cf4e204d5bf10b8bf78d76727dfded8fda752be1a68795a77039fd74a18930c2",
+      "sourceFingerprint": "8ae7980e013fcd3e501770b49492aad58140be849655d2f87727908421d96f1f",
       "helpStatus": "reviewed",
-      "description": "The Arrangement has a grid of its own, apart from the control bar's Quantize box: its lines, and where clips, fades, automation points and ruler clicks snap. This sets what it starts on, when Suhina starts and in each project opened or made after.\n\nA fixed value keeps its lines that far apart (coarser when zoomed far out); an adaptive grid makes its lines finer as you zoom in. From there the grid menu (the toolbar, an empty lane's right-click menu, an automation lane's menu) and Ctrl+1 to Ctrl+4 change it; changing this setting sets the grid again.",
+      "description": "The Arrangement has a grid of its own, apart from the control bar's Quantize box: its lines, and where clips, fades, automation points and ruler clicks snap. This sets what it starts on, when Pressure One starts and in each project opened or made after.\n\nA fixed value keeps its lines that far apart (coarser when zoomed far out); an adaptive grid makes its lines finer as you zoom in. From there the grid menu (the toolbar, an empty lane's right-click menu, an automation lane's menu) and Ctrl+1 to Ctrl+4 change it; changing this setting sets the grid again.",
       "options": [
         {
           "name": "Adaptive widest",
@@ -2209,7 +2209,7 @@
       ],
       "sourceFingerprint": "d307d0f36d87c685d466649069303bdddc108805201f2a31711875d69d88e8ae",
       "helpStatus": "reviewed",
-      "description": "Time-stretching changes an audio clip’s duration while aiming to retain its pitch. With this enabled, hold Ctrl+Alt while dragging an Arrangement audio clip’s left or right edge to stretch its content to the new span. Suhina adjusts the timing markers and gives shared content a separate copy where necessary.\n\nWith it disabled, the edge uses normal trimming behavior. Alt alone allows free edge positioning; it is not the stretch gesture. On macOS use Cmd+Option. MIDI clip edges are not affected.",
+      "description": "Time-stretching changes an audio clip’s duration while aiming to retain its pitch. With this enabled, hold Ctrl+Alt while dragging an Arrangement audio clip’s left or right edge to stretch its content to the new span. Pressure One adjusts the timing markers and gives shared content a separate copy where necessary.\n\nWith it disabled, the edge uses normal trimming behavior. Alt alone allows free edge positioning; it is not the stretch gesture. On macOS use Cmd+Option. MIDI clip edges are not affected.",
       "options": [
         {
           "name": "On",
@@ -2537,7 +2537,7 @@
       ],
       "sourceFingerprint": "a7246a08821d24ad3038205a1d01e7aecbf6d02472d3e4a52741b8fe28b6ce5b",
       "helpStatus": "reviewed",
-      "description": "A black key sits between two white keys, so it has two names: the sharp of the key below it (C#) or the flat of the key above it (Db). This chooses which one Suhina uses wherever it names a note or a scale's root: the notes and the keys in the piano roll and the clip panel's figures and its Scale root list.\n\nIt only changes the names: the notes, the scale and what plays stay the same, and the project file is not changed. White keys are named the same either way.",
+      "description": "A black key sits between two white keys, so it has two names: the sharp of the key below it (C#) or the flat of the key above it (Db). This chooses which one Pressure One uses wherever it names a note or a scale's root: the notes and the keys in the piano roll and the clip panel's figures and its Scale root list.\n\nIt only changes the names: the notes, the scale and what plays stay the same, and the project file is not changed. White keys are named the same either way.",
       "options": [
         {
           "name": "Sharps (C#)",
@@ -2563,7 +2563,7 @@
       ],
       "sourceFingerprint": "15dc9bad881f3849550195e171f76b8ab2ae8be9c49a1566ecd79c3f924eb489",
       "helpStatus": "reviewed",
-      "description": "A MIDI clip's scale is set in its clip panel: a switch, the root and the mode. While a clip has no scale, the root and the mode there show this scale, and the switch, or a pick of either, turns it on for the clip. Turning a clip's scale off and on again brings back the scale it had, while Suhina is open.\n\nThis only chooses what a clip starts from: clips that have a scale keep it, and nothing is changed in the project until a clip's switch is used. The project's default scale, which new MIDI clips take and control surfaces sync to, is apart from this: the control bar's Scale field sets it.",
+      "description": "A MIDI clip's scale is set in its clip panel: a switch, the root and the mode. While a clip has no scale, the root and the mode there show this scale, and the switch, or a pick of either, turns it on for the clip. Turning a clip's scale off and on again brings back the scale it had, while Pressure One is open.\n\nThis only chooses what a clip starts from: clips that have a scale keep it, and nothing is changed in the project until a clip's switch is used. The project's default scale, which new MIDI clips take and control surfaces sync to, is apart from this: the control bar's Scale field sets it.",
       "options": [
         {
           "name": "Root",
@@ -2951,7 +2951,7 @@
       "keys": [],
       "sourceFingerprint": "c510cb5e68bbad36906a6a39533593b9394644e49563c475276022f3055ad648",
       "helpStatus": "reviewed",
-      "description": "A color tag is a named label you assign to library items for filtering and organization. This limits the total number of distinct tags, not the number of files in your library. It is stored with browser library data rather than as a key in settings.txt. Suhina refuses to lower the limit below the number of tags already present; remove unused tags first if needed.",
+      "description": "A color tag is a named label you assign to library items for filtering and organization. This limits the total number of distinct tags, not the number of files in your library. It is stored with browser library data rather than as a key in settings.txt. Pressure One refuses to lower the limit below the number of tags already present; remove unused tags first if needed.",
       "options": [
         {
           "name": "64",
@@ -3066,7 +3066,7 @@
       ],
       "sourceFingerprint": "cfd4db62efc9c6bfc64e83993c8c0e0718e0863dd7c386e0e6b1e8078d690b7e",
       "helpStatus": "reviewed",
-      "description": "This governs Suhina’s interface motion. With animations off, controls go straight to their final visual states instead of interpolating through a transition. It does not change musical timing, audio playback or the saved project. It is an application preference; it does not control animations on this website.",
+      "description": "This governs Pressure One’s interface motion. With animations off, controls go straight to their final visual states instead of interpolating through a transition. It does not change musical timing, audio playback or the saved project. It is an application preference; it does not control animations on this website.",
       "options": [
         {
           "name": "On",
@@ -3278,13 +3278,13 @@
       "page": "Appearance",
       "section": "Application bar",
       "name": "Application name position",
-      "note": "Where the name Suhina sits in the bar at the top of the window",
+      "note": "Where the name Pressure One sits in the bar at the top of the window",
       "keys": [
         "app_name_centered"
       ],
-      "sourceFingerprint": "8e110af7a171571b9f33134c82e4049a9edb1fe78eee884063b187efcaedba7b",
+      "sourceFingerprint": "67e26612b4e3cdf1f420ad5505637d9a784cd1d7b8c330062600425aad745786",
       "helpStatus": "reviewed",
-      "description": "Place the always-visible Suhina name at the left or center of the application bar. Project fields have their own position; fields sharing a position appear together. Long project names are clipped before they overlap controls. The bar shows on Windows only, where it is the window's title bar; Linux and macOS keep the system's title bar.",
+      "description": "Place the always-visible Pressure One name at the left or center of the application bar. Project fields have their own position; fields sharing a position appear together. Long project names are clipped before they overlap controls. The bar shows on Windows only, where it is the window's title bar; Linux and macOS keep the system's title bar.",
       "options": [
         {
           "name": "Left",
@@ -3309,7 +3309,7 @@
       ],
       "sourceFingerprint": "9caad74bcb6094da95732fcc4cb1ec21c0b629ef7ef686c9a5b30abf6414bb20",
       "helpStatus": "reviewed",
-      "description": "Show the active project name and its unsaved marker in the application bar. This affects only the optional project information; Suhina remains visible.",
+      "description": "Show the active project name and its unsaved marker in the application bar. This affects only the optional project information; Pressure One remains visible.",
       "options": [
         {
           "name": "Off",
@@ -3370,7 +3370,7 @@
           "description": "Show project fields in the center."
         }
       ],
-      "whenToChange": "Choose Center to separate project information from a left-aligned Suhina name.",
+      "whenToChange": "Choose Center to separate project information from a left-aligned Pressure One name.",
       "workInProgress": false
     },
     {
@@ -3378,13 +3378,13 @@
       "page": "Appearance",
       "section": "Advanced",
       "name": "Graphics renderer",
-      "note": "Choose the graphics system used to draw Suhina after its next start.",
+      "note": "Choose the graphics system used to draw Pressure One after its next start.",
       "keys": [
         "renderer"
       ],
       "sourceFingerprint": "fd60f59e91bbc9fcfdbdb97a3817152fa960b265bfb79383866d2f6135786e37",
       "helpStatus": "reviewed",
-      "description": "The renderer draws the application window and controls. GPU uses Suhina’s wgpu graphics path; OpenGL uses its OpenGL path. This preference takes effect on the next application start rather than changing the running window. It does not change the audio engine. A command-line renderer choice can override the saved preference for a launch.",
+      "description": "The renderer draws the application window and controls. GPU uses Pressure One’s wgpu graphics path; OpenGL uses its OpenGL path. This preference takes effect on the next application start rather than changing the running window. It does not change the audio engine. A command-line renderer choice can override the saved preference for a launch.",
       "options": [
         {
           "name": "GPU",
@@ -3457,7 +3457,7 @@
       ],
       "sourceFingerprint": "97029a5ae55e2fa09b1059f56800a7b0f19cb8637cd00bb0b8aae731b5def9f7",
       "helpStatus": "reviewed",
-      "description": "## Choosing a theme\n\nThe theme in use shows as a large card at the top: its name, and under it the name of the variant in use (Default for the theme's own values). Every theme, the one in use too, is in the list under All themes. Click a card to use that theme. Search themes finds a theme by its name, its folder name or the name of one of its variants.\n\nA theme with variants has a row of swatches under its card, the theme's own values first; click a swatch to use that variant. A card says whether its theme is Built-in or Custom, or Not converted for a theme from an earlier version that could not be converted (point at the card to see why). A warning badge on a card means its theme.css has notices: point at it to read them; the rest of the sheet still applies.\n\nA theme changes only the interface: existing tracks and clips keep their colors, and the color picker and new tracks and clips use Suhina's own colors in every theme. A theme draws a track's or clip's color from its color attribute.\n\n## Variants\n\nThe + box at the end of the large card's swatches opens the editor on a new variant of the theme in use, starting from the values in use: Save keeps it, Cancel leaves nothing behind. It is grayed when the theme offers no settings, since a variant of it could hold nothing.\n\nRight-click a swatch to use, edit, duplicate or delete that variant; rename it in the editor. The default variant is the theme's own values: it is renamed in Theme info… and cannot be deleted. The variants a built-in theme comes with cannot be changed: edit one and use Save as new variant. A variant you edited in an earlier version of Suhina offers Revert to built-in… instead of Delete.\n\n## Editing a variant\n\nEdit current variant opens the editor for the variant in use, and Back to themes returns to the list. It shows the variant's name and the settings the theme offers itself, written in its theme.css with @property and a label, in the groups the theme gives them. Each has a control for its type: a color, a slider for a number in its range, a choice of words, or a field whose text is checked against the type. A theme that offers none says so.\n\nChanges show at once everywhere in Suhina but are not saved until you press Save; Edited beside the name says there are unsaved changes. Save as new variant keeps the changes as a new variant and uses it, and Discard changes puts back the saved values after asking. Save is grayed for the default variant and for a built-in theme's own variants. Leaving the editor with unsaved changes (Back to themes, another page, closing Settings) asks first: Save, Don't save or Cancel. Quitting Suhina drops unsaved changes.\n\n## New themes and sharing\n\nMore, beside Edit current variant, holds New theme…, Import theme…, Export theme…, Open the themes folder, Back up themes and Delete variant….\n\nNew theme… asks what to start from (Suhina's defaults, or any theme, built-in or yours), the theme's name, author and description, and whether to include the default artwork: the built-in control images, copied into the theme's assets folder with a rule for each in its theme.css, so you can edit them. Right-clicking a card offers New theme from this…, which starts from that theme.\n\nRight-click a card of your own theme for Theme info… (its name, author, description and the default variant's name), Show in folder, Add default artwork (the control images it does not have yet) and Delete theme…. Built-in themes cannot be changed or deleted: their items are grayed and say why.\n\nExport theme… writes a theme as one .theme.suhina file to share. Back up themes writes every theme into one zip. Import theme…, or dropping a .theme.suhina file, a theme's .css or .json, or a zip of themes on the window, brings it in. When that theme is here already, Suhina asks whether to replace it or bring it in as a copy.\n\nDeleting a variant or a theme asks first, then moves its file or folder to the system's Trash, from which it can be taken out again. If it cannot be moved, the status bar says why and nothing is deleted.\n\n## Moving toolbar controls\n\nRight-click the top control bar and choose Edit toolbar to move its controls: drag the outlined controls on an 8 point grid, then Done saves the positions in the theme, Cancel or Escape discards them, and Reset positions puts the controls back.\n\n## Theme files\n\nA theme is a folder in the themes folder: theme.json holds its name, swatch and description, theme.css its look, layout and settings (variables, selectors, @media, gradients, shadows, transitions, Flex and Grid; meter style, segments and intensity on the meter element), variants/NAME.json its variants, and assets/ its artwork. Edit them in any text editor; Suhina reads them again within a second. Suhina's editors change only the rules they write, such as moved controls, and leave the rest of theme.css as it is. The theme author guide in Suhina's documentation (docs/guide/theme-authoring.md) describes the format, the elements and selectors a theme can style, and what a theme can do.",
+      "description": "## Choosing a theme\n\nThe theme in use shows as a large card at the top: its name, and under it the name of the variant in use (Default for the theme's own values). Every theme, the one in use too, is in the list under All themes. Click a card to use that theme. Search themes finds a theme by its name, its folder name or the name of one of its variants.\n\nA theme with variants has a row of swatches under its card, the theme's own values first; click a swatch to use that variant. A card says whether its theme is Built-in or Custom, or Not converted for a theme from an earlier version that could not be converted (point at the card to see why). A warning badge on a card means its theme.css has notices: point at it to read them; the rest of the sheet still applies.\n\nA theme changes only the interface: existing tracks and clips keep their colors, and the color picker and new tracks and clips use Pressure One's own colors in every theme. A theme draws a track's or clip's color from its color attribute.\n\n## Variants\n\nThe + box at the end of the large card's swatches opens the editor on a new variant of the theme in use, starting from the values in use: Save keeps it, Cancel leaves nothing behind. It is grayed when the theme offers no settings, since a variant of it could hold nothing.\n\nRight-click a swatch to use, edit, duplicate or delete that variant; rename it in the editor. The default variant is the theme's own values: it is renamed in Theme info… and cannot be deleted. The variants a built-in theme comes with cannot be changed: edit one and use Save as new variant. A variant you edited in an earlier version of Pressure One offers Revert to built-in… instead of Delete.\n\n## Editing a variant\n\nEdit current variant opens the editor for the variant in use, and Back to themes returns to the list. It shows the variant's name and the settings the theme offers itself, written in its theme.css with @property and a label, in the groups the theme gives them. Each has a control for its type: a color, a slider for a number in its range, a choice of words, or a field whose text is checked against the type. A theme that offers none says so.\n\nChanges show at once everywhere in Pressure One but are not saved until you press Save; Edited beside the name says there are unsaved changes. Save as new variant keeps the changes as a new variant and uses it, and Discard changes puts back the saved values after asking. Save is grayed for the default variant and for a built-in theme's own variants. Leaving the editor with unsaved changes (Back to themes, another page, closing Settings) asks first: Save, Don't save or Cancel. Quitting Pressure One drops unsaved changes.\n\n## New themes and sharing\n\nMore, beside Edit current variant, holds New theme…, Import theme…, Export theme…, Open the themes folder, Back up themes and Delete variant….\n\nNew theme… asks what to start from (Pressure One's defaults, or any theme, built-in or yours), the theme's name, author and description, and whether to include the default artwork: the built-in control images, copied into the theme's assets folder with a rule for each in its theme.css, so you can edit them. Right-clicking a card offers New theme from this…, which starts from that theme.\n\nRight-click a card of your own theme for Theme info… (its name, author, description and the default variant's name), Show in folder, Add default artwork (the control images it does not have yet) and Delete theme…. Built-in themes cannot be changed or deleted: their items are grayed and say why.\n\nExport theme… writes a theme as one .theme.suhina file to share. Back up themes writes every theme into one zip. Import theme…, or dropping a .theme.suhina file, a theme's .css or .json, or a zip of themes on the window, brings it in. When that theme is here already, Pressure One asks whether to replace it or bring it in as a copy.\n\nDeleting a variant or a theme asks first, then moves its file or folder to the system's Trash, from which it can be taken out again. If it cannot be moved, the status bar says why and nothing is deleted.\n\n## Moving toolbar controls\n\nRight-click the top control bar and choose Edit toolbar to move its controls: drag the outlined controls on an 8 point grid, then Done saves the positions in the theme, Cancel or Escape discards them, and Reset positions puts the controls back.\n\n## Theme files\n\nA theme is a folder in the themes folder: theme.json holds its name, swatch and description, theme.css its look, layout and settings (variables, selectors, @media, gradients, shadows, transitions, Flex and Grid; meter style, segments and intensity on the meter element), variants/NAME.json its variants, and assets/ its artwork. Edit them in any text editor; Pressure One reads them again within a second. Pressure One's editors change only the rules they write, such as moved controls, and leave the rest of theme.css as it is. The theme author guide in Pressure One's documentation (docs/guide/theme-authoring.md) describes the format, the elements and selectors a theme can style, and what a theme can do.",
       "options": [],
       "whenToChange": "Choose a comfortable theme and, when it has them, a variant. Use Edit current variant to tailor the settings the theme offers and save them in a variant of your own; make a new theme from one you like to change its theme.css.",
       "workInProgress": false
@@ -3467,13 +3467,13 @@
       "page": "Theme",
       "section": "Folder",
       "name": "Themes folder",
-      "note": "Choose the folder Suhina keeps its themes in and reads them from.",
+      "note": "Choose the folder Pressure One keeps its themes in and reads them from.",
       "keys": [
         "themes_folder"
       ],
       "sourceFingerprint": "cfe2c240c65528d29f33c244a84881ec3d5d438430dfc13b4b0ad79cec5ce3e2",
       "helpStatus": "reviewed",
-      "description": "Every theme you make, duplicate or bring in is a folder inside this one, and Suhina watches it, so a theme edited in another program changes the window within about a second. Choose another folder with Browse, or go back to the default (the themes folder in Suhina's data) with Reset; the path is not typed, so it cannot change by accident.\n\nBefore anything changes Suhina asks whether to move your themes there. If you agree, it makes a backup of the current themes folder beside it (named with the date and time), moves the themes into the new folder (files the new folder has already are kept) and reads them from there at once.\n\nInside the folder, a theme's own folder may be a link (a symbolic link, or a junction on Windows) to a folder elsewhere. The SUHINA_THEMES environment variable, when it is set, wins over this setting.",
+      "description": "Every theme you make, duplicate or bring in is a folder inside this one, and Pressure One watches it, so a theme edited in another program changes the window within about a second. Choose another folder with Browse, or go back to the default (the themes folder in Pressure One's data) with Reset; the path is not typed, so it cannot change by accident.\n\nBefore anything changes Pressure One asks whether to move your themes there. If you agree, it makes a backup of the current themes folder beside it (named with the date and time), moves the themes into the new folder (files the new folder has already are kept) and reads them from there at once.\n\nInside the folder, a theme's own folder may be a link (a symbolic link, or a junction on Windows) to a folder elsewhere. The SUHINA_THEMES environment variable, when it is set, wins over this setting.",
       "options": [],
       "whenToChange": "Change this when you want to edit themes in a folder another program can reach, such as one in Documents. Apps installed from the Microsoft Store may only see their own copy of the app data folder, so a folder outside it lets them edit your themes. It also helps when you keep themes on another drive or share one folder between test builds.",
       "workInProgress": false
@@ -3489,7 +3489,7 @@
       ],
       "sourceFingerprint": "370ce8a26f0f5ae015c2e4b71977ab779dd10395c21e858fcd24be7fad3cd388",
       "helpStatus": "reviewed",
-      "description": "An agent is an external tool that can inspect and edit a project through Suhina’s command interface. Turning this on enables attachment with suhina-cli mcp --attach. Each connection requires your approval in Suhina, and one Allow covers every edit on that connection. If you tick Remember decision when you answer it, the same Allow or Deny answer is given to connections already waiting and later ones without asking, until the last open project closes or is replaced, you disconnect an agent, turn this setting off or quit Suhina. When a remembered Allow ends with the last project, connected agents ask again before their next call. Approved changes appear in the open projects and project edits can be undone. Turning the setting off disconnects attached agents.",
+      "description": "An agent is an external tool that can inspect and edit a project through Pressure One’s command interface. Turning this on enables attachment with suhina-cli mcp --attach. Each connection requires your approval in Pressure One, and one Allow covers every edit on that connection. If you tick Remember decision when you answer it, the same Allow or Deny answer is given to connections already waiting and later ones without asking, until the last open project closes or is replaced, you disconnect an agent, turn this setting off or quit Suhina. When a remembered Allow ends with the last project, connected agents ask again before their next call. Approved changes appear in the open projects and project edits can be undone. Turning the setting off disconnects attached agents.",
       "options": [
         {
           "name": "On",
@@ -3539,7 +3539,7 @@
       ],
       "sourceFingerprint": "f0567b405b90cf59e57357e7a409bce21b085f91e11c81806e0c034e48245eec",
       "helpStatus": "reviewed",
-      "description": "An approved AI client can request samples, clips, individual tracks, groups, references or the mix in short sections. While sharing is on, Suhina keeps up to 30 seconds of the active project’s main output in memory during playback. This includes any monitored input audible in that mix. An approved client can request recent playback even after you stop. Turning sharing off clears access to that history. With a model that supports audio, you can compare two synth sounds or ask how clearly the bass comes through in the chorus.\n\nYou choose the client, configure its MCP connection and select the model. Suhina runs locally and returns audio directly to the connected client. Your client may forward it to an external AI service. Check how that service uses and stores audio.\n\nFor example, you could export a drum track as a WAV file and upload it in Firefox. With sharing enabled, your client can request the track directly through MCP. Suhina does not check sample licences or ask for confirmation for each excerpt. Check that you have permission to share the material with your chosen service. A licence to use a sample in a song may have different terms for sharing the isolated sample.",
+      "description": "An approved AI client can request samples, clips, individual tracks, groups, references or the mix in short sections. While sharing is on, Pressure One keeps up to 30 seconds of the active project’s main output in memory during playback. This includes any monitored input audible in that mix. An approved client can request recent playback even after you stop. Turning sharing off clears access to that history. With a model that supports audio, you can compare two synth sounds or ask how clearly the bass comes through in the chorus.\n\nYou choose the client, configure its MCP connection and select the model. Pressure One runs locally and returns audio directly to the connected client. Your client may forward it to an external AI service. Check how that service uses and stores audio.\n\nFor example, you could export a drum track as a WAV file and upload it in Firefox. With sharing enabled, your client can request the track directly through MCP. Pressure One does not check sample licences or ask for confirmation for each excerpt. Check that you have permission to share the material with your chosen service. A licence to use a sample in a song may have different terms for sharing the isolated sample.",
       "options": [
         {
           "name": "On",
@@ -3619,9 +3619,9 @@
       "keys": [
         "check_updates"
       ],
-      "sourceFingerprint": "ca4bc8b1b373f0e1f45e1635ee96ac7b2c2aa3dd90192aabd3b84cd1632357b9",
+      "sourceFingerprint": "53091c6d47962b72b2aa72c5e1494eb351f0b928e07a7e639ed091b7ca98bdde",
       "helpStatus": "reviewed",
-      "description": "Suhina asks GitHub about the selected update channel once after starting. A newer build can be offered for you to download; enabling the check does not install or restart anything automatically. Help → Check for updates can still check manually when this is off.",
+      "description": "On versioned Windows builds, Pressure One checks its public GitHub releases at startup. Choose Help → Check for updates to check manually. Automatic installation is a separate option.",
       "options": [
         {
           "name": "On",
@@ -3636,53 +3636,28 @@
       "workInProgress": false
     },
     {
-      "id": "Agents/Updates/update_channel",
+      "id": "Agents/Updates/pressure_auto_install",
       "page": "Agents",
       "section": "Updates",
-      "name": "Update channel",
-      "note": "Choose the builds offered by the update checker.",
+      "name": "Automatically install updates",
+      "note": "Install verified Pressure One releases automatically.",
       "keys": [
-        "update_channel"
+        "pressure_auto_install"
       ],
-      "sourceFingerprint": "2e4c8eeedef6067cd4fe65382c5106b0e723a1ac70aae2751b6e2c99b9257cbc",
+      "sourceFingerprint": "193d5597d947c6bd4f86920607f9d99418860e944ef7fd04d0c58623f41ba48d",
       "helpStatus": "reviewed",
-      "description": "An update channel chooses which Suhina builds the checker looks for. Nightly builds follow ongoing development. Test builds are produced for proposed changes and appear as a choice only in Developer mode or when Suhina itself is a test build. Without either condition, the effective channel is Nightly. Checking and installation are separate actions.",
-      "options": [
-        {
-          "name": "Nightly",
-          "description": "Look for the nightly build. This is the default channel."
-        },
-        {
-          "name": "Test builds",
-          "description": "List pull-request test builds for your platform when this channel is available. Downloading one requires signing in through the GitHub CLI."
-        }
-      ],
-      "whenToChange": "Use Test builds when testing a particular proposed change, and return to Nightly for the regular development builds.",
-      "workInProgress": false
-    },
-    {
-      "id": "Agents/Advanced/developer_mode",
-      "page": "Agents",
-      "section": "Advanced",
-      "name": "Developer mode",
-      "note": "Expose test builds in the update channel choices.",
-      "keys": [
-        "developer_mode"
-      ],
-      "sourceFingerprint": "d6002e4bdc4b36ce026406848f8d1e77308865ef8e3ec85637a6038d49f79cb3",
-      "helpStatus": "reviewed",
-      "description": "Developer mode makes the Test builds update channel available. It does not select that channel or download a build on its own. Downloading a test build requires the GitHub CLI and an explicit connection from the update dialog. A running test build already exposes Test builds even with Developer mode off.",
+      "description": "When startup checks find a newer compatible Windows build, Pressure One verifies and installs it. You choose when to restart. Save open work before restarting.",
       "options": [
         {
           "name": "On",
-          "description": "Add Test builds to the channel choices."
+          "description": "Install updates found at startup. Requires startup checks."
         },
         {
           "name": "Off",
-          "description": "Keep the usual channel choices unless the running app is itself a test build. This is the default."
+          "description": "Wait for you to choose Install. This is the default."
         }
       ],
-      "whenToChange": "Enable this when you have been asked to try a test build for a fix or feature.",
+      "whenToChange": "Enable this to keep the portable Windows app current without interrupting a session for a restart.",
       "workInProgress": false
     }
   ]

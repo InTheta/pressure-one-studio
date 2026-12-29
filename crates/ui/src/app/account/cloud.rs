@@ -81,12 +81,13 @@ impl Account {
     pub(super) fn cloud_panel(&mut self, ui: &mut egui::Ui, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
         ui.separator();
         ui.strong("Current project");
+        ui.small("Cloud copies back up a desktop project. Use Web mixes to edit audio in the browser.");
         let reviewed = self.cloud.reviewed(source);
         if let Some((id, path)) = source {
             ui.label(path.file_name().unwrap_or_default().to_string_lossy().as_ref())
                 .on_hover_text(path.display().to_string());
             if reviewed {
-                ui.label("Upload the saved project, including plug-in state and linked WAV/MP3 audio in its folder (95 MiB total). Each upload creates a separate server copy. No end-to-end encryption or deletion from this panel. Use File → Collect and save first for external audio.");
+                ui.label("Upload the saved project, including plug-in state and linked WAV, MP3 and FLAC audio in its folder (95 MiB total). Each upload creates a separate server copy. No end-to-end encryption or deletion from this panel. Use File → Collect and save first for external audio.");
                 ui.horizontal_wrapped(|ui| {
                     if button(ui, "Upload new copy").clicked() {
                         self.cloud.review = None;

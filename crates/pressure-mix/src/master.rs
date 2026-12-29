@@ -8,7 +8,7 @@ use suhina_engine::model::*;
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Master {
+pub struct Master {
     #[serde(default)]
     chain: Vec<Insert>,
     imager: Option<Imager>,
@@ -52,6 +52,8 @@ struct Insert {
     id: String,
     params: std::collections::BTreeMap<String, f64>,
     bypass: bool,
+    reference: Option<usize>,
+    modulate: Option<String>,
 }
 
 fn available(info: &DeviceInfo) -> bool {
@@ -60,7 +62,7 @@ fn available(info: &DeviceInfo) -> bool {
         && suhina_device_registry::listed_in_browser(&info.id)
 }
 
-pub(super) fn catalog() -> serde_json::Value {
+pub fn catalog() -> serde_json::Value {
     use serde_json::json;
     let devices:Vec<_>=suhina_device_registry::DEVICES.iter().filter(|d|available(d)).map(|d|{
  let params:Vec<_>=d.params.iter().map(|p|{
@@ -73,17 +75,21 @@ pub(super) fn catalog() -> serde_json::Value {
 }
 
 /// Effects that go on sounding after their input ends.
-pub(super) const TAILS: [&str; 4] = ["reverb", "delay", "dub-roll", "airlift"];
+pub const TAILS: [&str; 4] = ["reverb", "delay", "dub-roll", "airlift"];
 
-pub(super) struct Applied {
+pub struct Applied {
     /// Frames the main chain delays the mix by.
-    pub(super) latency: usize,
+    pub latency: usize,
     /// Whether an active insert rings on after the last clip.
-    pub(super) tail: bool,
+    pub tail: bool,
 }
 
 impl Master {
-    pub(super) fn apply(self, project: &mut Project) -> Result<Applied> {
+    pub fn apply(self, project: &mut Project) -> Result<Applied> {
+        self.build(project, false)
+    }
+
+    pub(crate) fn build(self, project: &mut Project, keep_bypassed: bool) -> Result<Applied> {
         let mut latency = 0;
         let mut tail = false;
         // Stem channels are in saved track order, before the optional main bus.
@@ -99,12 +105,33 @@ impl Master {
             target.devices.push(compressor);
         }
         let mut devices = Vec::new();
+        let mut mappings = Vec::new();
         if self.chain.len() > 12 {
             return Err("insert limit".into());
         }
         for insert in self.chain {
             let info = suhina_device_registry::info(&insert.id).filter(|d| available(d)).ok_or("unavailable effect")?;
+            let target = match insert.modulate.as_deref() {
+                None => None,
+                Some(param) if insert.id == "lfo" => Some((
+                    param,
+                    match param {
+                        "balance" => 0.5,
+                        "width" => 0.2,
+                        "gain" => 0.05,
+                        _ => return Err("invalid modulation target".into()),
+                    },
+                )),
+                _ => return Err("only LFO can modulate a parameter".into()),
+            };
             let mut device = builtin(&insert.id, &[]);
+            if let Some(index) = insert.reference {
+                if insert.id != "match-eq" {
+                    return Err("reference only supported on Match EQ".into());
+                }
+                let source = project.channels.get(index).ok_or("reference track")?.id;
+                device.inputs.push(DeviceInput::key(source, TapPoint::PostFader));
+            }
             let mut processor = suhina_device_registry::create(&insert.id, f64::from(super::RATE)).ok_or("effect")?;
             for (key, value) in insert.params {
                 let i = info.param_index(&key).ok_or("parameter")?;
@@ -121,6 +148,16 @@ impl Master {
                 latency += usize::try_from(processor.latency())?;
                 tail |= TAILS.contains(&insert.id.as_str());
                 devices.push(device);
+            } else if keep_bypassed {
+                device.enabled = false;
+                devices.push(device);
+            }
+            if let Some((param, span)) = target.filter(|_| !insert.bypass || keep_bypassed) {
+                // Keep each LFO and its mapped Utility together when inserts move.
+                mappings.push((devices.len() - 1, param.to_owned(), span));
+                let mut utility = builtin("utility", &[]);
+                utility.enabled = !insert.bypass;
+                devices.push(utility);
             }
         }
         if let Some(image) = self.imager {
@@ -144,6 +181,21 @@ impl Master {
         if !devices.is_empty() {
             let id = ChannelId(u32::try_from(project.channels.len() + 1)?);
             project.channels.push(Channel { role: ChannelRole::Master, devices, ..Channel::new(id, "Main") });
+        }
+        if !mappings.is_empty() {
+            project.assign_ids()?;
+            let devices = &project.channels.last().ok_or("missing Main")?.devices;
+            for (index, param, max) in mappings {
+                project.modulations.push(ModulationMapping {
+                    source: devices[index].id,
+                    target: devices[index + 1].id,
+                    param,
+                    slot: 1,
+                    min: 0.0,
+                    max,
+                    bipolar: true,
+                });
+            }
         }
         Ok(Applied { latency, tail })
     }

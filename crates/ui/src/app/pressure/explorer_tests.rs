@@ -27,7 +27,7 @@ fn local_search_text_and_selection_never_become_a_provider_query() {
 #[test]
 fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_files() {
     let mut remote = Remote::default();
-    remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"Same","group_ids":["group"]}],"next_cursor":"next"}));
+    remote.receive(&json!({"ok":true,"songs":[{"id":"a","title":"Same","group_ids":["group"],"thumbnail_url":"fixture"}],"next_cursor":"next"}));
     let page = remote.request(true);
     assert_eq!(page["cursor"], "next");
     remote.receive(&json!({"ok":true,"request":page,"songs":[{"id":"a","title":"Same"},{"id":"b","title":"Same","path":"relative.wav"}]}));
@@ -35,6 +35,8 @@ fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_f
     remote.render(&mut view);
     assert_eq!(view.songs.len(), 2);
     assert_eq!(view.groups["studio:suno:a"], "group");
+    assert_eq!(view.covers["studio:suno:a"], "fixture");
+    assert!(view.read_cover.is_some());
     assert!(!view.more);
     assert!(view.entries.iter().all(|r| r.item.path().is_none()));
 }
@@ -43,9 +45,9 @@ fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_f
 fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
     let mut remote = Remote::default();
     let page = |start: usize| {
-        let end = (start + 50).min(814);
+        let end = (start + 50).min(2114);
         let songs: Vec<_> = (start..end).map(|n| json!({"id":format!("song-{n}"),"title":"Same"})).collect();
-        (songs, if end < 814 { json!(end.to_string()) } else { json!("") })
+        (songs, if end < 2114 { json!(end.to_string()) } else { json!("") })
     };
     let mut request = remote.request(false);
     let mut pages = 0;
@@ -62,8 +64,8 @@ fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
         }
         request = remote.request(true);
     }
-    assert_eq!((pages, remote.songs.len()), (17, 814));
-    assert_eq!(remote.message, "814 songs · all loaded");
+    assert_eq!((pages, remote.songs.len()), (43, 2114));
+    assert_eq!(remote.message, "2114 songs · all loaded");
 
     // A provider that goes back to an earlier page does not keep the list open for ever.
     let mut remote = Remote::default();
@@ -178,4 +180,11 @@ fn a_late_reply_belongs_only_to_its_original_search_and_folder() {
 fn split_discovery_uses_both_identifiers_and_stays_read_only() {
     let r = Remote { audio: "song".into(), group: "group".into(), ..Default::default() };
     assert_eq!(r.request(false), json!({"action":"stems","audio_id":"song","group_id":"group"}));
+}
+
+#[test]
+fn explicit_suno_facts_are_distinct_from_the_generation_prompt() {
+    let song = json!({"bpm":127.50,"musical_key":"Dbm","style":"Trance in C at 130 BPM"});
+    assert_eq!(facts(&song), "127.5 BPM · Key Dbm · Style · Trance in C at 130 BPM");
+    assert_eq!(facts(&json!({"bpm":0,"style":"120 BPM"})), "Style · 120 BPM");
 }

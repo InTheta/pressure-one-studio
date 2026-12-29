@@ -556,7 +556,14 @@ pub fn show(
         }
     }
     if let Some(name) = parts.name {
-        name_row(ui, painter, name, column, id, state.selected == Some(column.track));
+        name_row(
+            ui,
+            painter,
+            name,
+            column,
+            id,
+            state.selected == Some(column.track) || state.selected_tracks.contains(&column.track),
+        );
     }
     if let Some(row) = parts.output {
         output_row(ui, painter, row, column, ports.groups, id, actions);
@@ -643,10 +650,17 @@ fn divider(ui: &Ui, painter: &egui::Painter, strip: Rect, rect: Rect, fader: f32
 fn name_row(ui: &Ui, painter: &egui::Painter, rect: Rect, column: &Column, id: Id, selected: bool) {
     let response = ui.interact(rect.intersect(painter.clip_rect()), id.with("strip-name"), Sense::hover());
     let track_id = format!("track-{}", column.track.0);
+    let preview = crate::kit::selection::previews_track(ui.ctx(), column.track);
+    let selected = selected && !preview;
     let name_style = crate::kit::element::TRACK_NAME.id(&track_id).response(&response).attr(Selected, selected).enter();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} strip", column.name)));
     // The name stands on the track's color, as in the column's header.
-    let native_fill = color_picker::fill(column.color, column.mute);
+    let native_fill = if column.mute && !preview {
+        color_picker::fill(column.color, true)
+    } else {
+        (selected.then(|| crate::kit::selection::fill(&name_style)).flatten())
+            .unwrap_or_else(|| color_picker::header_fill(ui, &name_style, column.track, column.color, selected))
+    };
     // An alpha material layers over the track color. An explicitly authored
     // transparent solid background can still remove that color completely.
     let fill = if name_style.style().is_some_and(|style| style.has_gradient() && style.background.a() == 0) {

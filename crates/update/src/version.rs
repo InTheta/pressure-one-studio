@@ -6,6 +6,11 @@
 
 use semver::Version;
 
+/// Only the release packaging process stamps builds eligible for in-place upgrades.
+pub fn pressure_version() -> &'static str {
+    option_env!("PRESSURE_ONE_VERSION").unwrap_or_default()
+}
+
 /// The kind of build a version string names (`docs/releasing.md` › Versions).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildKind {

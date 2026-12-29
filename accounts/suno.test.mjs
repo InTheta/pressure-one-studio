@@ -40,8 +40,8 @@ test("authenticated mobile PKCE, read-only MCP, 50-song sanitization, revocation
     assert.deepEqual(rpc.params, { name: "library-list", arguments: { limit: 50 } });
     const items = [
       { title: "Example", song_url: "https://suno.com/song/song-1", audio_url: "private",
-        metadata: { style: "  Dub  ", duration: 61.5, lyrics: "private" } },
-      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, metadata: { style: [] } },
+        metadata: { style: "  Dub  ", duration: 61.5, bpm: "128.5", key_signature: " F# minor ", lyrics: "private" } },
+      { title: "Other", song_url: "https://suno.com/song/song-2?token=secret", duration: 999999, tempo: 10000, metadata: { style: [], key: "private", bpm: "125 BPM or 140" } },
       ...Array.from({ length: 49 }, (_, i) => ({
         title: "Track " + (i + 3),
         song_url: "https://suno.com/song/song-" + (i + 3),
@@ -94,7 +94,7 @@ test("authenticated mobile PKCE, read-only MCP, 50-song sanitization, revocation
   // A newly opened callback tab can ask for the same library during cooldown.
   assert.deepEqual(await (await post("sunoLibrary")).json(),{songs});
   assert.deepEqual(songs.slice(0, 2), [
-    { title: "Example", style: "Dub", duration: 61.5, url: "https://suno.com/song/song-1" },
+    { title: "Example", style: "Dub", duration: 61.5, bpm: 128.5, musicalKey: "F# minor", url: "https://suno.com/song/song-1" },
     { title: "Other", style: null, duration: null, url: null },
   ]);
   assert.deepEqual(await (await post("sunoDisconnect")).json(), { connected: false, revoked: true });
@@ -495,7 +495,7 @@ async function syntheticActions(options = {}) {
         if (options.library) return options.library(params.arguments,success);
         return success({items:[{id:songId, title:"Fixture"}]});
       case "audio-retrieve": return success({id:songId, title:"Fixture", status:"complete",
-        duration_s:98, stem_group_ids:[groupId], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
+        duration_s:98, stem_group_ids:[groupId,"stemgrp_"+groupId,"stemgrp_../bad"], audio_url:"private", metadata:{ model:options.noReport ? undefined : "M",lyrics:"private" }});
       case "audio-stems-retrieve": return success({status:"complete", stems:[
         {take:1,stem_type:"drums",audio_id:songId,status:"complete",song_url:"https://other.invalid/private"}]});
       case "voices-list": return success({voices:[{name:"Mine",id:"owned-voice",status:"ready"},
@@ -503,13 +503,14 @@ async function syntheticActions(options = {}) {
       case "account-usage": return success({features:options.features??["generate.simple","generate.stems"],
         ...(options.models ? {allowed_models:options.models} : {}), suno_account:{credits_remaining:options.balance ?? 50}});
       case "audio-costs": return success({sound:{default_cost:options.soundCost??3,model_specific_costs:options.priceOverrides??[]},
+        ...(options.twelveCost ? {twelve_stem_split:{default_cost:options.twelveCost,model_specific_costs:[]}} : {}),
         two_stem_split:{default_cost:options.cost ?? 10,model_specific_costs:[]}});
       case "sounds-create": return success({clip_ids:[songId,groupId]});
       case "speech-create": return success({clip_id:songId});
       case "audio-create":
       case "audio-stems-create":
         if (options.lost) throw Error("private error");
-        return success(params.name === "audio-create" ? {audio_ids:[songId]} : {group_id:groupId});
+        return success(params.name === "audio-create" ? {audio_ids:[songId]} : {id:"stemgrp_"+groupId,source_audio_id:songId});
       default: throw Error("unexpected tool");
     }
   });
@@ -533,13 +534,34 @@ test("credit actions isolate grants and inspect existing groups without a paid c
   assert.equal((await call("sunoInfo",{id:songId})).issue,"unavailable");
   await call("sunoLibrary");
   const info = await call("sunoInfo",{id:songId});
-  assert.deepEqual(info.groups,[groupId]);
+  assert.deepEqual(info.groups,[groupId,"stemgrp_"+groupId]);
   assert.equal(info.model,"M");
   const stems = await call("sunoStems",{id:songId,group:groupId});
   assert.equal(stems.stems[0].part,"drums");
   assert.doesNotMatch(JSON.stringify([info,stems]), /private/);
   assert.equal((await call("sunoStems",{id:songId,group:songId})).error,"suno");
   assert.equal(writes().length,0);
+});
+
+test("a priced 12-part split needs explicit review, rights and payment approval", async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const {call,writes}=await syntheticActions({twelveCost:30});
+  await call("sunoLibrary");
+  mountSunoActions(dom.root,call,{creditAccess:true,songs:[{id:songId,title:"Fixture"}]});
+  const button=label=>dom.root.querySelectorAll("button").find(b=>b.textContent===label);
+  await button("Check available Suno tools").onclick();
+  await button("Inspect Fixture").onclick();
+  assert.ok(button("Review 2-part split · 10 credits"));
+  await button("Review 12-part split · 30 credits").onclick();
+  assert.match(dom.root.textContent,/12 parts · two takes/);
+  const send=button("Split once with Suno credits");
+  await send.onclick();
+  assert.equal(writes().length,0);
+  dom.root.querySelectorAll("input").forEach(box=>box.checked=true);
+  await send.onclick();
+  assert.equal(writes().length,1);
+  assert.equal(writes()[0].arguments.mode,"twelve");
 });
 
 test("credit actions bind a single split to session, account, reviewed price and idempotency key", async () => {
@@ -558,7 +580,8 @@ test("credit actions bind a single split to session, account, reviewed price and
   const approved=approve((await review()).ticket);
   const submit=()=>call("sunoCommit",{...approved,mode:"twelve",id:groupId});
   const results=await Promise.all([submit(),submit()]);
-  assert.equal(results[0].group,groupId);
+  assert.equal(results[0].group,"stemgrp_"+groupId);
+  assert.equal((await call("sunoStems",{id:songId,group:results[0].group})).status,"complete");
   assert.deepEqual(await submit(),results[0]);
   assert.equal(writes().length,1);
   const args=writes()[0].arguments;
@@ -826,6 +849,27 @@ test("a withdrawn model or an older ticket never generates",async()=>{
   assert.deepEqual([caps.models,caps.generate],[[],true]);
   const {call:readOnly}=await syntheticActions({readOnly:true,models:sunoModels});
   assert.deepEqual((await readOnly("sunoCapabilities")).models,[]);
+});
+
+test("automatic model preference only applies when offered and leaves explicit choices intact",async t=>{
+  const dom=domFixture();
+  t.after(()=>dom.restore());
+  const options={features:["generate.simple","generate.custom"],models:sunoModels};
+  const {call,writes}=await syntheticActions(options);
+  const review=mountSunoActions(dom.root,call,{creditAccess:true});
+  await dom.root.querySelectorAll("button").find(b=>b.textContent==="Check available Suno tools").onclick();
+  assert.equal(dom.root.querySelector("select").value,"v6.1");
+  const base={provider:"suno",mode:"custom",preferV61:true,suno:{lyrics:"Verse"}};
+  await review(base);
+  assert.match(dom.root.textContent,/Model · v6[.]1/);
+  await review({...base,suno:{lyrics:"Verse",model:"v6"}});
+  assert.match(dom.root.textContent,/Model · v6(?![.])/);
+  await review({...base,preferV61:false});
+  assert.match(dom.root.textContent,/Model · Suno default/);
+  options.models=["v6"];
+  await review(base);
+  assert.match(dom.root.textContent,/Model · Suno default/);
+  assert.equal(writes().length,0);
 });
 
 test("changing the model in review needs fresh approval and the take shows Suno's own report",async t=>{
@@ -1331,6 +1375,7 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
           if (first === 100 && !failed) { failed = true; return route.fulfill({status:400,json:{error:"suno"}}); }
           return route.fulfill({json:{downloadAccess:true,...(first+50<814 ? {next:String(first+50)} : {}),
             songs:Array.from({length:Math.min(50,814-first)},(_,i)=>({id:libraryId(first+i),title:"Song "+(first+i),
+              ...(first+i === 0 ? {bpm:128.5,musicalKey:"F# minor"} : {}),
               url:"https://suno.com/song/fixture-"+(first+i)}))}});
         }
         const data = {options:{create:true},status:{owner:"fixture",email:"fixture@example.test",expires:Date.now()+600000},list:[],
@@ -1361,6 +1406,7 @@ test("an 814-song library loads by keyboard and explains a locked import", {skip
     await p.keyboard.press("Enter");
     await panel.getByText("814 songs shown. End of your Suno library.").waitFor();
     assert.equal(await rows.count(),814);
+    assert.match(await rows.first().innerText(), /128\.5 BPM · F# minor/);
     assert.equal(await more.count(),0);
     // Focus moves to the first song of the last page, not back to the top of the document.
     assert.match(await p.evaluate(()=>document.activeElement.textContent),/Song 800/);

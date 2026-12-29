@@ -233,6 +233,9 @@ fn main() -> R<()> {
         None => {
             let v: V = serde_json::from_reader(io::stdin().take(4_000_000))?;
             let result = dispatch(&v).unwrap_or_else(|e| {
+                if v["op"] == "control" && e.to_string() == agents::NOT_ALLOWED {
+                    return json!({"ok":false,"status":"failed","cause":"permission","actions":"","receipts":[],"message":"This task was not allowed. Nothing was sent to the agent or changed.","request_id":v["request_id"],"project":v["project"],"provider":v["provider"]});
+                }
                 if v["op"] == "control" {
                     return json!({"ok":false,"status":"failed","actions":"","receipts":[],"message":"Control interrupted. Inspect the project before repeating any edits.","request_id":v["request_id"],"project":v["project"],"provider":v["provider"]});
                 }

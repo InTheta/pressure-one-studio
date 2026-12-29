@@ -28,12 +28,24 @@ fn command(program: &str) -> Command {
 
 /// `curl` with what every request has: errors as errors, redirects followed, a user agent.
 fn curl(token: Option<&str>) -> Command {
-    let mut curl = command(if cfg!(windows) { "curl.exe" } else { "curl" });
-    curl.args(["--silent", "--show-error", "--fail", "--location", "--connect-timeout", CONNECT_SECONDS])
-        .args(["--header", "Accept: application/vnd.github+json"])
-        .arg("--header")
-        .arg(format!("User-Agent: Suhina/{}", env!("CARGO_PKG_VERSION")))
-        .stderr(Stdio::piped());
+    let mut curl = command(if cfg!(windows) { r"C:\Windows\System32\curl.exe" } else { "curl" });
+    curl.args([
+        "--disable",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--location",
+        "--connect-timeout",
+        CONNECT_SECONDS,
+    ])
+    .args(["--header", "Accept: application/vnd.github+json"])
+    .arg("--header")
+    .arg(format!("User-Agent: Suhina/{}", env!("CARGO_PKG_VERSION")))
+    .stderr(Stdio::piped());
     if token.is_some() {
         // The token's header is read from standard input, so it is not on the command line.
         curl.args(["--header", "@-"]).stdin(Stdio::piped());
@@ -77,7 +89,7 @@ pub fn get(url: &str, token: Option<&str>) -> Result<Vec<u8>, String> {
 /// times a second.
 pub fn download(url: &str, token: Option<&str>, to: &Path, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
     let mut curl = curl(token);
-    curl.args(["--retry", "2", "--output"]).arg(to).arg(url);
+    curl.args(["--max-time", "600", "--max-filesize", "536870912", "--retry", "2", "--output"]).arg(to).arg(url);
     let mut child = start(curl, token)?;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|e| format!("curl: {e}"))? {

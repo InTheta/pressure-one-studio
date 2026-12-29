@@ -20,7 +20,6 @@ use crate::settings::{
     AtStart, DeviceLayout, EditorPlacement, FreezeSpace, Graphics, MixerControls, NoteSpelling, OnOpen, PianoKeyNames,
     PianoKeyStyle, PianoRollTop, PlayFrom, Side, StopReturn, ToolbarSize, WarpMode,
 };
-use suhina_update::Channel;
 
 /// The keys of `keymap.json`, where the keys and the mouse switches are saved.
 pub(crate) const KEYMAP: &[&str] = &["keymap.json"];
@@ -105,7 +104,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Projects",
         "Settings folder",
-        "The folder Suhina keeps its settings, keys, recent projects and themes in, used from the next start",
+        "The folder Pressure One keeps its settings, keys, recent projects and themes in, used from the next start",
         &[],
         |cx, r| {
             let (default, value) = (cx.about.data_default.clone(), cx.settings.data_folder.clone());
@@ -116,7 +115,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Projects",
         "Startup template",
-        "The template a new project is made from when Suhina starts with one",
+        "The template a new project is made from when Pressure One starts with one",
         &["start_template"],
         |cx, r| {
             let hint = "A template's file name, or a path";
@@ -128,7 +127,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Backups",
         "Backup interval",
-        "How often Suhina saves a spare copy of each changed project next to it",
+        "How often Pressure One saves a spare copy of each changed project next to it",
         &["backup"],
         |cx, r| {
             let options: Vec<(String, suhina_session::backup::Interval)> =
@@ -144,7 +143,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Backups",
         "Delete old backups",
-        "Suhina keeps the newest 20 spare copies of each project and deletes older ones",
+        "Pressure One keeps the newest 20 spare copies of each project and deletes older ones",
         &["backup_clean_up"],
         |cx, r| cx.on_off(r, |s| &mut s.backup_clean_up),
     ),
@@ -229,7 +228,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Midi,
         "MIDI inputs",
         "MIDI inputs",
-        "The MIDI keyboards and controllers Suhina listens to",
+        "The MIDI keyboards and controllers Pressure One listens to",
         &["midi_input_off"],
         crate::settings::settings_view::midi_inputs,
     ),
@@ -269,7 +268,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Plugins,
         "Actions",
         "Plug-in actions",
-        "Look for new plug-ins, or open the list of every plug-in Suhina found",
+        "Look for new plug-ins, or open the list of every plug-in Pressure One found",
         &[],
         crate::settings::settings_view::plugin_buttons,
     )
@@ -278,7 +277,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Plugins,
         "Folders",
         "Plug-in folders",
-        "The folders Suhina looks in for plug-ins",
+        "The folders Pressure One looks in for plug-ins",
         &[],
         crate::settings::settings_view::plugin_library,
     ),
@@ -308,7 +307,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Plugins,
         "Editors",
         "Shortcuts in plug-in windows",
-        "Suhina's shortcuts pressed in a plug-in's own window run in Suhina rather than in the plug-in",
+        "Run Pressure One shortcuts while a plug-in window has focus",
         &["plugin_window_shortcuts"],
         |cx, r| cx.on_off(r, |s| &mut s.plugin_window_shortcuts),
     ),
@@ -582,7 +581,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Arrangement,
         "Tracks",
         "New track color",
-        "Whether new tracks take Suhina's color for their kind or all take the same color",
+        "Whether new tracks take Pressure One's color for their kind or all take the same color",
         &["new_track_color"],
         |cx, r| cx.choose(r, &[("By clip type", false), ("One color", true)], |s| &mut s.view.fixed_track_color),
     ),
@@ -590,7 +589,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Arrangement,
         "Tracks",
         "New clip color",
-        "Whether a new clip takes its track's color or Suhina's color for its kind",
+        "Whether a new clip takes its track's color or Pressure One's color for its kind",
         &["new_clip_color"],
         |cx, r| cx.choose(r, &[("Track color", true), ("By clip type", false)], |s| &mut s.view.new_clip_track_color),
     ),
@@ -772,7 +771,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Arrangement,
         "Tools",
         "Default grid",
-        "The Arrangement's grid when Suhina starts, a fixed value or one that follows the zoom",
+        "The Arrangement's grid when Pressure One starts, a fixed value or one that follows the zoom",
         &["arrangement_grid"],
         |cx, r| {
             let names: Vec<String> = super::view_settings::DEFAULT_GRIDS
@@ -1283,7 +1282,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Appearance,
         "Application bar",
         "Application name position",
-        "Where the name Suhina sits in the bar at the top of the window",
+        "Where the name Pressure One sits in the bar at the top of the window",
         &["app_name_centered"],
         |cx, r| cx.choose(r, &[("Left", false), ("Center", true)], |s| &mut s.view.app_name_centered),
     ),
@@ -1319,7 +1318,7 @@ pub(crate) static ROWS: &[Entry] = &[
         &["renderer"],
         |cx, r| {
             if cx.about.graphics_now.is_some_and(|now| now != cx.settings.graphics) {
-                cx.note("Applies the next time Suhina starts");
+                cx.note("Applies the next time Pressure One starts");
             }
             cx.choose(r, &[("GPU", Graphics::Gpu), ("OpenGL", Graphics::OpenGl)], |s| &mut s.graphics);
         },
@@ -1423,25 +1422,17 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Agents,
         "Updates",
         "Check for updates",
-        "Each time Suhina starts it asks whether a newer version is out, sending nothing about you",
+        "Check for new Pressure One releases when the published Windows app starts",
         &["check_updates"],
         |cx, r| cx.on_off(r, |s| &mut s.updates.check),
     ),
-    row(Page::Agents, "Updates", "Update channel", "Which builds Suhina updates to", &["update_channel"], |cx, r| {
-        if cx.settings.updates.test_builds_listed() {
-            let options = [("Nightly", Channel::Nightly), ("Test builds", Channel::TestBuilds)];
-            cx.choose(r, &options, |s| &mut s.updates.channel);
-        } else {
-            cx.choose(r, &[("Nightly", Channel::Nightly)], |s| &mut s.updates.channel);
-        }
-    }),
     row(
         Page::Agents,
-        "Advanced",
-        "Developer mode",
-        "Test builds of changes still under review can be chosen as updates",
-        &["developer_mode"],
-        |cx, r| cx.on_off(r, |s| &mut s.updates.developer),
+        "Updates",
+        "Automatically install updates",
+        "Install Windows releases found by startup checks and let you choose when to restart",
+        &["pressure_auto_install"],
+        |cx, r| cx.on_off(r, |s| &mut s.updates.auto_install),
     ),
 ];
 

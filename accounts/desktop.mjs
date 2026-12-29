@@ -39,13 +39,15 @@ async function* verified(source, project) {
 // does not rebuild is named, including fields a later web editor adds that this service cannot read.
 const known = (value, keys) => Object.keys(value).every(key => keys.includes(key));
 function arrangement(row) {
-  const { name, tracks } = validate(row);
+  const { name, tracks, master = {}, returns = [] } = validate(row);
   const { chain = [], sidechain, ...devices } = row.master ?? {};
   const complete = known(row, ["_id", "owner", "slot", "revision", "mcpLineage", "name", "tempo", "tracks", "master", "returns"]) &&
     row.tracks.every(track => known(track, ["name", "gain", "mute", "solo", "audio", "clips", "sends"]) &&
       (track.clips ?? []).every(clip => known(clip, ["start", "offset", "length"])));
   return {
     name, ...(row.tempo >= 20 && row.tempo <= 400 ? { tempo: row.tempo } : {}),
+    // Keep the legacy notices for clients that cannot rebuild routing.
+    ...(row.master || row.returns ? { routing: { master, returns, sends: tracks.map(t => t.sends ?? null) } } : {}),
     unsupported: [
       ...(chain.length || Object.keys(devices).length ? ["master"] : []),
       ...(sidechain ? ["sidechain"] : []),
@@ -68,8 +70,9 @@ async function mixes(req, res, projects, owner, authorized) {
   if (req.method === "POST" && req.url === base) {
     const info = metadata(req.headers);
     const size = Number(req.headers["content-length"]);
+    const multi = req.headers["content-type"] === "application/vnd.pressure.mp3-stems";
     if (!info || !Number.isSafeInteger(size) || size <= 0 || req.headers["content-encoding"] ||
-        req.headers["content-type"] !== "audio/mpeg") return fail(res, 400, "invalid");
+        (!multi && req.headers["content-type"] !== "audio/mpeg")) return fail(res, 400, "invalid");
     if (size > budget) return fail(res, 413, "too_large");
     const chunks = [];
     let count = 0;
@@ -82,10 +85,22 @@ async function mixes(req, res, projects, owner, authorized) {
     let mix;
     try {
       // Only bare MP3 frames, never ID3 artwork, comments or user metadata.
-      const parsed = inspectAudio(bytes);
-      if (!parsed.mp3 || parsed.start || parsed.end !== size) throw Error();
-      mix = validate({ name: info.name, tracks: [{ name: "Stereo mix", gain: 1,
-        mute: false, solo: false, audio: bytes.toString("base64") }] }, true);
+      const tracks = [];
+      let offset = 0;
+      while (offset < size) {
+        if (tracks.length >= 8) throw Error();
+        const length = multi ? bytes.readUInt32LE(offset) : size;
+        if (multi) offset += 4;
+        if (!length || offset + length > size) throw Error();
+        const part = bytes.subarray(offset, offset + length);
+        const parsed = inspectAudio(part);
+        if (!parsed.mp3 || parsed.start || parsed.end !== length) throw Error();
+        tracks.push({name: multi ? "Stem " + (tracks.length + 1) : "Stereo mix",
+          gain:1, mute:false, solo:false, audio:part.toString("base64")});
+        offset += length;
+      }
+      if (multi && tracks.length < 2) throw Error();
+      mix = validate({ name:info.name, tracks }, true);
     } catch { return fail(res, 400, "invalid"); }
     const occupied = new Set((await projects.find({ owner }, { projection: { slot: 1 } }).toArray())
       .map(row => row.slot));

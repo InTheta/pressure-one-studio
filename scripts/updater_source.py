@@ -72,6 +72,8 @@ CRATE_NAME = re.compile(r"suhina[-_]update\b")
 # The URLs a watched file may hold, whole. A prefix of this repository is not enough: GitHub serves
 # a fork's commits under this repository's address too (`raw/<commit>/…`, `archive/<commit>.zip`).
 ALLOWED_EXACT = (
+    "https://api.github.com/repos/InTheta/pressure-one-studio/releases?per_page=100",
+    "https://github.com/InTheta/pressure-one-studio/releases",
     "https://api.github.com/repos/suhina-daw/suhina-daw/releases/tags/nightly",
     "https://github.com/suhina-daw/suhina-daw/releases/tag/nightly",
     "https://api.github.com/repos/suhina-daw/suhina-daw/actions/artifacts?per_page=100",

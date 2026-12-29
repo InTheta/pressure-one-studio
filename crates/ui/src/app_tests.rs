@@ -245,7 +245,7 @@ fn a_cut_waits_for_consent_before_changing_any_clipboard() {
     harness.run();
     assert_eq!(harness.state().0.session().unwrap().copied_tracks(), 1);
     assert_eq!(harness.state().0.copied_last, CopiedLast::Other);
-    assert_eq!(harness.state().2, ["Suhina: tracks copied"]);
+    assert_eq!(harness.state().2, ["Pressure One: tracks copied"]);
     harness.state_mut().0.run(&Action::new("edit.undo", json!({})));
     assert_eq!(harness.state().0.session().unwrap().project(), &before);
 }
@@ -2332,7 +2332,7 @@ fn copies_put_a_line_on_the_system_clipboard() {
         "range.copy",
         "range.cut",
     ] {
-        assert!(clipboard_line(command).is_some_and(|line| line.starts_with("Suhina: ")), "{command}");
+        assert!(clipboard_line(command).is_some_and(|line| line.starts_with("Pressure One: ")), "{command}");
     }
     assert_eq!(clipboard_line("automation.paste"), None);
 }

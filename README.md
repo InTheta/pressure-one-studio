@@ -11,9 +11,11 @@
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
-[![Pressure Night arrangement with four color-coded tracks, grouped transport and two returns](assets/pressure-one/night-arrangement.png)](https://www.pressureone.app/#editor)
+[![Sunshine Motel – Velvet Club arrangement and mixer in Pressure One at 4K](assets/pressure-one/native-desktop-4k.png)](assets/pressure-one/native-desktop-4k.png)
 
-**Source preview** · [Explore six native screenshots](https://www.pressureone.app/#editor). These screens use sample projects and simulated provider states. The downloadable Windows beta 2 predates this interface.
+**Four club mixes in the desktop editor** · [Sunshine Motel](assets/pressure-one/native-desktop-4k.png) · [Switch It](assets/pressure-one/switch-it-4k.png) · [Spaceman](assets/pressure-one/spaceman-4k.png) · [Legends of Love](assets/pressure-one/legends-of-love-4k.png)
+
+These 4K captures show the actual edited sessions in the source build. The downloadable Windows beta 2 predates this interface.
 
 ### Watch the original session
 
@@ -27,7 +29,13 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 ### Watch the other sessions
 
-[Play all three demos](https://www.pressureone.app/#sessions) in your browser. The two shorter films replay edits with rendered audio and a command timeline.
+[Watch all five demos](https://www.pressureone.app/#sessions). Bring It and Orbit replay desktop edits with rendered audio and a command timeline.
+
+[Hear Pocket Full of Rain in 12 parts](https://www.pressureone.app/#studio-rain). A Suno split supplies the tracks. Codex adds vocal EQ, lowers the bass and inserts a limiter on Main via MCP. The final Suno v6.1 request makes a separate variation.
+
+[Watch seven stems become a master in 63 seconds](https://www.pressureone.app/#studio-flow). Follow a local Pressure Agent command through preview and apply, split the drums, add guitar reverb and export a WAV. This recording uses isolated storage and the native Windows renderer.
+
+**Try the two Cloud Studio edits** in a copy of your mix. [Zoom into a beat](https://www.pressureone.app/#studio-zoom) by dragging down on the timeline ruler, then drag up to see the whole arrangement. [Split a drum clip](https://www.pressureone.app/#studio-split) at the playhead and choose Undo to restore it. Both 12-second recordings show the browser editor with local Sunshine Motel excerpts and the synced Velvet Club master.
 
 | Session | Length | Listen for |
 | --- | --- | --- |
@@ -41,6 +49,21 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 3. Launch clips or work directly in **Arrangement**. Zoom from whole bars to 1/32 notes and finer. Hold **Alt** for free placement. Try the compact mix engineer with **F10**.
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
+
+## Start on a phone and finish on desktop
+
+1. Sign in to [Cloud Studio](https://mobile.pressureone.app/) and choose **+ New**. Import your own audio or MIDI, or tap **Create**. In **Write**, choose Song, Speech, Sound, Lyria or Video. For a Suno song, enter a style and optional lyrics. Open **More options** for exclusions, weirdness and style influence.
+2. Switch to **Agent** for help with a draft or mix. Try *mute 2* with two tracks loaded. Preview locally and apply the change. Check the selected provider and billing before requesting model output. Reviewing a Suno draft is a separate step from approving generation.
+3. In **Stems**, tap a waveform to seek, then mute or solo a part. Rotate for **Arrange** and **Mixer**. Save, then reopen the mix through **Projects**.
+4. In the desktop source build, sign in with the same email, open **Web mixes** and refresh. Open the saved mix in a new tab. To send audio back, export one MP3 or up to eight aligned MP3 stems. Enter one path per line and choose **Upload as new web mix**. Keep your desktop project for editable instruments, plug-ins and automation.
+
+[![Sunshine Motel in Cloud Studio with five track excerpts and the mixer](assets/pressure-one/cloud-desktop-4k.png)](assets/pressure-one/cloud-desktop-4k.png)
+
+### What carries over
+
+Cloud Studio offers 33 native Main effects. Save and preview the master to hear the chain, then choose Cloud WAV or FLAC on an eligible account. Browser playback and local WAV export include returns but skip Main inserts. NAM Amp Modeler and Cab Loader need external files and remain on desktop.
+
+Warp creates a separate, initially muted copy of the whole source. Pattern slice points stay editable after reopening. **Next on the roadmap** are per-clip warp, arrangement markers, editable desktop-to-cloud transfer and physical device checks. [Cloud Studio guide](docs/guide/cloud-studio.md) · [Setup and limits](accounts/MOBILE.md)
 
 ## Pressure One and Ableton Live 12 Standard
 
@@ -147,12 +170,12 @@ You can also load compatible Ozone or FabFilter plug-ins beside the built-in eff
 The [development build](https://github.com/InTheta/pressure-one-studio/tree/pressure) includes changes made since the Windows beta 2 ZIP. Build the editor and worker from the same revision.
 
 - **Focus and floating prompt (`Ctrl+F10`).** Right-click a track, device, arrangement clip or automation lane, or use **Focus on selection** in the prompt. Press `Ctrl+F10` in Arrangement to open the floating agent prompt with the same draft, focus, model, effort and approval state as the `F10` side panel. Clips and time ranges support enabling and disabling clips. Third-party plug-ins support on/off. Choose text or icons under **Settings → Appearance → View switch**. [Focus limits](docs/spec/pressure.md).
-- **[Cloud Studio](https://mobile.pressureone.app/) (live beta).** Sign in with an email code (Google sign-in is limited to designated testers; physical phone and tablet checks are pending). [Mobile guide](accounts/MOBILE.md) · [Cloud Studio guide](docs/guide/cloud-studio.md). The integrated workspace pairs a bar/beat ruler (with vertical drag zoom) and a summed **Main** mix waveform with an 8-track mixer, up to four shared Reverb/Delay **Returns**, and a **Pattern** editor (piano roll, `.mid`/`.midi` import, and audio slicing). Import up to eight authorized files (16/24-bit PCM WAV, declared-duration FLAC, or MPEG-1 Layer III MP3 at 44.1 or 48 kHz, within 10 MiB and six minutes combined), preview local edits free in the floating **Pressure Agent** prompt, or connect OpenRouter / pair your desktop Codex or Claude Code CLI. Optional **Suno** access supports **Use in Create**, **Add to Arrange** (authorized audio only), **Get stems**, and **Download file** in MP3 or WAV when available. Browser playback and local 48 kHz WAV export include returns. For Main effects such as AirLift FX, eligible accounts can save the mix, preview the saved master and render a Cloud WAV. External plug-ins and full desktop sessions stay on desktop.
+- **[Cloud Studio](https://mobile.pressureone.app/) (live beta).** Use a phone for quick drafts and listening, or a tablet and desktop browser for arrangement and mixing. Fit eight tracks into 10 MiB and six minutes combined. Google sign-in is limited to designated testers. [Follow a project across devices](#start-on-a-phone-and-finish-on-desktop).
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
 - **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the cog in the Windows title bar or press `Ctrl+,`.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
-- **[BreakLab](devices/breaklab/README.md) and [AirLift](devices/airlift/README.md).** Load a loop, edit its slices and hold MIDI note 60 to play the 16-step pattern. Add AirLift for **Reverse** swells, **Halo** room tails, **Throw** dotted-eighth cross-channel repeats, and **Flutter** sixteenth repeats. Leave headroom for its wet signal.
+- **[AirLift FX](devices/airlift/README.md).** Use Reverse for swells, Halo for room tails, Throw for dotted-eighth repeats or Flutter for movement. [BreakLab](devices/breaklab/README.md) remains experimental and hidden from the release browser.
 - **Playback review.** After stopping, review sustained renderer load, missed plug-in deadlines and peaks. The assistant suggests next steps without changing tracks. For a recorded set, choose a marker and preview a phrase before splitting it or preparing a scoped request.
 - **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
 - **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source build has 45 built-in devices, up from 20 in beta 2. New effects include a resonant [Vintage Filter](devices/vintage-filter/src/lib.rs) and the [mastering tools above](#mix-master-and-split-stems).
@@ -163,7 +186,7 @@ The [development build](https://github.com/InTheta/pressure-one-studio/tree/pres
 
 ### Cloud Studio screenshots
 
-*Captured from offline synthetic fixture harnesses (no live accounts, private audio or provider tokens).*
+*The 4K workspace shows an five-track excerpt from Sunshine Motel. The feature examples below use test data.*
 
 <p>
   <a href="assets/pressure-one/cloud-timeline.png"><img src="assets/pressure-one/cloud-timeline.png" width="49%" alt="Cloud Studio timeline with bar/beat ruler, Main summed waveform, three tracks and mixer"></a>

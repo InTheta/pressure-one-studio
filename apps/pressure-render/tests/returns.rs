@@ -91,6 +91,28 @@ fn near(a: f32, b: f32) {
 }
 
 #[test]
+fn saved_tempo_sets_echo_spacing_without_moving_the_clips() {
+    // Source click at 0.1 s, 0.05 s into a clip placed at 0.25 s.
+    let stems = [json!({"clips":[{"start":0.25,"offset":0.05,"length":0.5}]})];
+    let master = json!({"chain":[{"id":"airlift","params":{"effect":2,"amount":1.0},"bypass":false}]});
+    for bpm in [20.0, 92.5, 120.0, 400.0] {
+        let dry = play(&stems, json!({"tempo":bpm})).unwrap();
+        assert_eq!(dry.len(), RATE * 3 / 2);
+        near(at(&dry, 0.2), 0.5);
+    }
+    let legacy = play(&stems, json!({"master":master})).unwrap();
+    let wet = play(&stems, json!({"tempo":120,"master":master})).unwrap();
+    // AirLift Throw repeats after three quarters of a beat. Old requests keep the 60 BPM default.
+    near(at(&legacy, 0.2 + 0.375), 0.0);
+    assert!(at(&legacy, 0.2 + 0.75) > 0.1);
+    near(at(&wet, 0.2), 0.5);
+    assert!(at(&wet, 0.2 + 0.375) > 0.1);
+    for bpm in [json!(19.9), json!(400.1), json!("120"), Value::Null] {
+        assert!(play(&stems, json!({"tempo":bpm})).is_none());
+    }
+}
+
+#[test]
 fn a_delay_return_repeats_post_fader_sends_at_its_level_and_rings_out() {
     let out = play(&[json!({"gain": 0.8, "sends": [0.5]})], json!({"returns": [delay(0.5, false)]})).unwrap();
     // Click 0.5 x fader 0.8, then x send 0.5 x return 0.5, halved by the feedback each time.

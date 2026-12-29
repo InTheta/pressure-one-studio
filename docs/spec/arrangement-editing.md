@@ -1443,8 +1443,8 @@ dimmed from the chosen waveform color as before. No audio or project data change
 instrument makes ([waveforms](waveforms.md#frequency-colors)).
 
 Audio clip color strength and Track header color strength are independent 0–100 percent
-sliders in Arrangement settings. Both start at 82 percent, matching the existing MIDI clip
-strength. Their fills mix their theme surface with the original clip or track RGB color;
+sliders in Arrangement settings. Audio clips start at 82 percent and headers at 65 percent.
+The [track color picker](color-picker.md) can override the header strength per track. Their fills mix their theme surface with the original clip or track RGB color;
 muting reduces that strength to 55 percent of its chosen value, preserving hue rather than
 mixing grey into the source color. Disabled clips dim the same way. With Selection color › Clip's own color, selected clips lift
 their strength by 12 percentage points (capped at 100) and selected headers retain a subtle

@@ -91,12 +91,12 @@ fn arrangement_header_surfaces_follow_custom_theme_tokens() {
     harness.run();
     let header = harness.get_by_label("Track Drums").rect();
     let color = default_drums();
-    let has_surface = filled_with(&harness, header, suhina_ui::kit::motion::mix(header_background, color, 0.82))
+    let has_surface = filled_with(&harness, header, suhina_ui::kit::motion::mix(header_background, color, 0.65))
         || filled_with(
             &harness,
             header,
             suhina_ui::kit::motion::mix(
-                suhina_ui::kit::motion::mix(header_selected, color, 0.82),
+                suhina_ui::kit::motion::mix(header_selected, color, 0.65),
                 live("text-primary"),
                 0.07,
             ),
@@ -123,7 +123,7 @@ fn with_clips_own_color_a_selected_header_keeps_its_theme_surface_and_track_colo
     harness.run();
     let header = harness.get_by_label("Track Drums").rect();
     let expected = suhina_ui::kit::motion::mix(
-        suhina_ui::kit::motion::mix(header_selected, default_drums(), 0.82),
+        suhina_ui::kit::motion::mix(header_selected, default_drums(), 0.65),
         live("text-primary"),
         0.07,
     );
@@ -213,14 +213,15 @@ fn the_arrangement_header_has_a_band_of_the_track_color_down_its_whole_height() 
 fn the_session_header_and_the_strip_show_the_track_color() {
     let harness = window();
     let header = harness.get_by_label("Track Drums").rect();
-    assert!(filled_with(&harness, header, default_drums()), "the column's header is Drums' color: {header:?}");
+    let tinted = suhina_ui::kit::motion::mix(live("track-headerBackground"), default_drums(), 0.65);
+    assert!(filled_with(&harness, header, tinted), "the column's header is Drums' color: {header:?}");
     // The strip's band runs down its whole height, and its name row stands on the color too.
     let band = harness.get_by_label("Drums color").rect();
     let strip = harness.get_by_label("Drums channel strip").rect();
     assert!((band.height() - strip.height()).abs() < 1.0 && (band.left() - strip.left()).abs() < 1.0, "{band:?}");
     assert!(filled_with(&harness, band, default_drums()));
     let name = harness.get_by_label("Drums strip").rect();
-    assert!(filled_with(&harness, name, default_drums()), "the strip's name row is Drums' color");
+    assert!(filled_with(&harness, name, tinted), "the strip's name row is Drums' color");
 }
 
 #[test]
@@ -259,7 +260,14 @@ fn the_strips_band_opens_the_same_palette_and_the_menu_offers_it_too() {
     harness.run();
     assert_eq!(drums_color(&harness), Some(pick));
     let header = harness.get_by_label("Track Drums").rect();
-    assert!(filled_with(&harness, header, color_picker::color32(pick)), "the header follows");
+    assert!(
+        filled_with(
+            &harness,
+            header,
+            suhina_ui::kit::motion::mix(live("track-headerBackground"), color_picker::color32(pick), 0.65)
+        ),
+        "the header follows"
+    );
 
     // The header's right-click menu has the same swatches.
     let back = color_picker::swatches()[0];

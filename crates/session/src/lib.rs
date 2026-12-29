@@ -39,7 +39,7 @@ mod capture;
 mod clip_ara;
 pub use ara_render::{AraCache, AraCapture, AraRender, AraRenderJob};
 mod beat_grid;
-pub use beat_grid::BeatSource;
+pub use beat_grid::{BeatSource, MusicEstimate};
 mod clip_audio;
 mod clip_color;
 mod clip_edges;
@@ -2154,6 +2154,7 @@ impl Session {
         session.history.changes = 1;
         // ...and the backup holds them, so it is not written again until something changes.
         session.backup.backed_at = 1;
+        session.backup.recovered_from = Some(backup.to_path_buf());
         Ok((session, warnings))
     }
 

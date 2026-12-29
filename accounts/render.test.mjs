@@ -150,6 +150,125 @@ test("worker independently rejects unsafe master requests", {skip:!process.env.P
   }
 });
 
+test("the shipped effect controls match the native worker catalog",
+  {skip:!process.env.PRESSURE_RENDER_BIN}, async () => {
+    const {execFileSync} = await import("node:child_process");
+    const {readFile} = await import("node:fs/promises");
+    const native = execFileSync(process.env.PRESSURE_RENDER_BIN, ["--catalog"], { timeout: 10000 });
+    const controls = await readFile(new URL("../site/mobile/effects.mjs", import.meta.url), "utf8");
+    assertSameBytes(native, Buffer.from(controls.replaceAll("\r\n", "\n")), "regenerate effects.mjs with pressure-render --catalog");
+  });
+
+async function insertRenderer(t) {
+  const dir = await mkdtemp(join(tmpdir(),"pressure-fx-"));
+  const socket = socketIn(dir), server = worker(process.env.PRESSURE_RENDER_BIN);
+  server.listen(socket);
+  await once(server,"listening");
+  t.after(async () => { server.close(); await rm(dir,{recursive:true,force:true}); });
+  return nativeRenderer(socket);
+}
+
+test("every Cloud insert renders through the native worker, honors bypass and responds to its controls",
+  {skip:!process.env.PRESSURE_RENDER_BIN}, async t => {
+    const { effects } = await import("../site/mobile/effects.mjs");
+    const run = await insertRenderer(t);
+    // Asymmetric lows, mids, sibilance and short attacks exercise stereo and dynamics processors.
+    const tone = (i, hz) => Math.sin(2*Math.PI*hz*i/48000);
+    const envelope = i => i%12000 < 6000 ? 1 : .1;
+    const tracks = [signal(i=>envelope(i)*(.35*tone(i,80)+.24*tone(i,700)+.18*tone(i,7400)),
+      i=>envelope(i)*(.23*tone(i,110)+.13*tone(i,2200)+.16*tone(i,10500)))];
+    const dry = await run(tracks);
+    // The LFO has no modulation target here and Match EQ has no reference input.
+    // Both must pass audio through unchanged until a route is supplied.
+    const edits = {
+      utility:{gain:-9}, "auto-pan":{amount:.95}, lfo:{depth:.5}, "dj-eq":{lowKill:1},
+      eq:{a1Frequency:550,a1Gain:-12}, "vinyl-distortion":{tracingDrive:.96},
+      overdrive:{drive:.95}, saturator:{drive:15}, compressor:{threshold:-36},
+      multiband:{midGain:-10}, gate:{threshold:-9}, "de-esser":{threshold:-45},
+      "bass-control":{threshold:-42}, "transient-shaper":{body:-9}, airlift:{effect:1,amount:.85},
+      imager:{midWidth:0}, "stem-eq":{mid:-9}, "six-band":{band1Gain:-9},
+      "match-eq":{tilt:2}, clarity:{threshold:-5}, "spectral-balance":{tilt:-2},
+      exciter:{drive:26}, unlimiter:{boost:10}, "vintage-compressor":{threshold:-36},
+      "vintage-eq":{lowBoost:9}, "vintage-limiter":{drive:16}, "vintage-tape":{drive:12},
+      maximizer:{threshold:-10}, "vintage-filter":{cutoff:350}, limiter:{threshold:-12},
+      delay:{mix:.9}, reverb:{mix:.85}, "dub-roll":{drive:.85,echo:.5},
+    };
+    assert.deepEqual(effects.map(d=>d.id).sort(),Object.keys(edits).sort());
+    for (const {id,params} of effects) await t.test(id,async () => {
+      const defaults = Object.fromEntries(params.map(p=>[p.id,p.default]));
+      const insert = {id,params:{...defaults,...edits[id]},bypass:false};
+      const render = changes => run(tracks,{chain:[{...insert,...changes}]});
+      assertSameBytes(await render({bypass:true}),dry,id+" bypass");
+      const wet = await render({}), initial = await render({params:defaults});
+      if (id==="lfo" || id==="match-eq") {
+        assertSameBytes(initial,dry,"unrouted "+id);
+        return assertSameBytes(wet,dry,"unrouted "+id);
+      }
+      let peak=0, delta=0, response=0;
+      for (let i=44;i<dry.length;i+=2) {
+        const sample=wet.readInt16LE(i);
+        peak=Math.max(peak,Math.abs(sample));
+        delta+=Math.abs(sample-dry.readInt16LE(i));
+        response+=Math.abs(sample-initial.readInt16LE(i));
+      }
+      assert.ok(peak>100 && delta>dry.length && response>dry.length,
+        id+" peak "+peak+", change from dry "+delta+", parameter response "+response);
+    });
+  });
+
+test("LFO routing changes balance, gain and width, with dry bypass and no stale target",
+  {skip:!process.env.PRESSURE_RENDER_BIN}, async t => {
+    const run = await insertRenderer(t);
+    const tracks = [signal(i=>.2*Math.sin(i*Math.PI/24),i=>.2*Math.sin(i*Math.PI/48))];
+    const dry = await run(tracks);
+    const insert = {id:"lfo",bypass:false,params:{rate:2,depth:1}};
+    const render = options => run(tracks,{chain:[{...insert,...options}]});
+    for (const modulate of ["balance","gain","width"]) {
+      assertSameBytes(await render({modulate,bypass:true}),dry,"bypass "+modulate);
+      const wet = await render({modulate});
+      // Whole periods in each 20 ms block. A fixed gain or constant channel
+      // imbalance cannot satisfy a time-varying modulation assertion.
+      const levels=[];
+      for (let start=4800; start<48000; start+=960) {
+        let left=0,right=0;
+        for (let i=start;i<start+960;i++) {
+          left+=wet.readInt16LE(44+4*i)**2;
+          right+=wet.readInt16LE(46+4*i)**2;
+        }
+        levels.push(modulate==="balance" ? (left-right)/(left+right) : left+right);
+      }
+      const low=Math.min(...levels),high=Math.max(...levels);
+      assert.ok(modulate==="balance" ? low<-.05 && high>.05 : high>low*1.1,
+        modulate+" min "+low+" max "+high);
+    }
+    await assert.rejects(render({modulate:"pan"}),/LFO target/);
+    await assert.rejects(render({id:"utility",params:{},modulate:"balance"}),/LFO target/);
+    assertSameBytes(await render({}),dry,"unmapped LFO");
+  });
+
+test("Match EQ follows the post-fader reference only while it is audible",
+  {skip:!process.env.PRESSURE_RENDER_BIN}, async t => {
+    const run = await insertRenderer(t);
+    const low = signal(i=>.25*Math.sin(i*Math.PI/200),()=>0);
+    const high = signal(()=>0,i=>.25*Math.sin(i*Math.PI/5));
+    const insert = {id:"match-eq",reference:0,bypass:false,params:{amount:1,range:10,response:.04}};
+    const match = (source,options={}) => run([source,high],{chain:[{...insert,...options}]});
+    const dry = await run([low,high]);
+    const leftKey = await match(low), rightKey = await match(low,{reference:1});
+    const energy = (bytes,ch) => {
+      let sum=0;
+      for (let i=24000;i<48000;i++) sum+=bytes.readInt16LE(44+4*i+2*ch)**2;
+      return sum;
+    };
+    assert.ok(energy(leftKey,1)<energy(dry,1)*.8,"low reference should attenuate high band");
+    assert.ok(energy(rightKey,0)<energy(dry,0)*.8,"high reference should attenuate low band");
+    assertSameBytes(await match(low,{bypass:true}),dry,"bypassed reference");
+    for (const source of [{...low,gain:0},{...low,mute:true}])
+      assertSameBytes(await match(source),await run([source,high]),"silent reference");
+    for (const options of [{reference:2},{reference:-1},{reference:.5},{id:"clarity"}])
+      await assert.rejects(match(low,options),/reference/);
+  });
+
 test("insert order, bypass and typed parameters survive cloud validation",()=>{
   const insert={id:"utility",params:{gain:-3},bypass:false};
   const master={chain:[insert,{...insert,bypass:true}]};

@@ -28,6 +28,7 @@ rust-version = "1.95"
 # internal
 suhina-model = { path = "crates/model" }
 suhina-fs = { path = "crates/fs" }
+pressure-mix = { path = "crates/pressure-mix" }
 suhina-engine = { path = "crates/engine" }
 suhina-als = { path = "crates/als" }
 suhina-dawproject = { path = "crates/dawproject" }

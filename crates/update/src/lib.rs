@@ -5,17 +5,13 @@
 //! update channel, and downloading it, checking it and putting it in place of the running one.
 //! The work runs on a thread of its own; [`Updater::phase`] says where it is.
 //!
-//! In detail: Updates (spec (`docs/spec/updates.md`)): asks GitHub for the nightly release or the
-//! test builds (`github`) through the system's `curl` (`net`, which also finds the GitHub CLI and
-//! asks it for its token only when the user connects it), compares versions (`version`), downloads
-//! a build on a thread of its own, checks its SHA-256 against GitHub's digest, unpacks it and moves
-//! each file in place of the running one, the old ones renamed aside on Windows and deleted on the
-//! next start (`install`). An install in a folder the user may not write to is updated through
-//! Suhina's Windows setup instead (`setup`).
+//! Pressure One uses the public release feed in `pressure` for portable Windows builds.
+//! The legacy channel enum remains for compatibility with saved preferences.
 
 pub mod github;
 pub mod install;
 pub mod net;
+mod pressure;
 pub mod setup;
 pub mod version;
 
@@ -130,7 +126,7 @@ impl Updater {
         let (updater, failed) = (self.clone(), build.clone());
         let spawned = std::thread::Builder::new().name("update install".into()).spawn(move || {
             let result = updater.download_and_replace(&build, &dir, token.as_deref(), &repaint);
-            let _removed = std::fs::remove_dir_all(install::staging_folder(&dir));
+
             updater.set(match result {
                 Ok(()) => Phase::Installed(build),
                 Err(reason) => Phase::InstallFailed { build, reason },
@@ -149,96 +145,47 @@ impl Updater {
         token: Option<&str>,
         repaint: &dyn Fn(),
     ) -> Result<(), String> {
-        if build.needs_sign_in && token.is_none() {
-            return Err("downloading a test build needs Suhina connected to your gh".to_string());
-        }
-        if setup::needed(dir) {
-            return self.download_setup(build, dir, repaint);
-        }
-        // Staged beside the program, or beside its app bundle, so moving it in place is a rename on
-        // one disk.
-        let staging = install::staging_folder(dir);
-        let _removed = std::fs::remove_dir_all(&staging);
-        std::fs::create_dir_all(&staging).map_err(|e| {
-            format!("Suhina's folder {} cannot be written to: {e}", staging.parent().unwrap_or(dir).display())
-        })?;
-        let archive = staging.join("download");
-        let unpacked = staging.join("unpacked");
-        let token = if build.needs_sign_in { token } else { None };
-        net::download(&build.url, token, &archive, &mut |done| {
-            self.shared.done.store(done, Ordering::Relaxed);
-            repaint();
-        })?;
-        self.set(Phase::Installing(build.clone()));
-        repaint();
-        if let Some(expected) = &build.sha256 {
-            let got = install::sha256(&archive)?;
-            if &got != expected {
-                return Err(format!("the download's checksum is {got}, GitHub lists {expected}: not installed"));
-            }
-        }
-        // An AppImage is one file, put in place of the one Suhina runs from.
-        if let Some(image) = appimage() {
-            return install::replace_appimage(&archive, &image);
-        }
-        std::fs::create_dir(&unpacked).map_err(|e| format!("could not unpack: {e}"))?;
-        let program = install::unpack(&archive, &unpacked)?;
-        install::put_in_place(&program, dir)
-    }
-
-    /// Downloads the nightly's setup for the install in `dir` and checks it; it runs when Suhina
-    /// restarts ([`relaunch`]). The setup runs with an administrator's rights, so it is not kept
-    /// without a checksum to hold it to, and the checked file is held open until it runs.
-    fn download_setup(&self, build: &Build, dir: &Path, repaint: &dyn Fn()) -> Result<(), String> {
         if build.pr.is_some() || build.needs_sign_in {
-            return Err(
-                "test builds come as packages, and Suhina cannot write to the folder it is installed in".to_string()
-            );
+            return Err("Pressure One does not install pull request builds through gh".into());
         }
-        let expected = build.sha256.as_ref().ok_or("GitHub lists no checksum for the setup: not installed")?;
-        let file = setup::download_path()?;
-        net::download(&build.url, None, &file, &mut |done| {
+        if token.is_some()
+            || !cfg!(all(windows, target_arch = "x86_64"))
+            || !std::env::current_exe()
+                .is_ok_and(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Pressure.exe")))
+        {
+            return Err("Only the portable Pressure One Windows release can update in place".into());
+        }
+        let Phase::Checked { newer: Some(verified), .. } = check(Channel::Nightly, version::pressure_version())? else {
+            return Err("No newer Pressure One package available".into());
+        };
+        if &verified != build {
+            return Err("The release changed. Check for updates again.".into());
+        }
+        let staging = dir.join(format!(".pressure-update-{}", std::process::id()));
+        std::fs::create_dir(&staging).map_err(|e| format!("Cannot stage update in the app folder: {e}"))?;
+        let archive = staging.join("download");
+        let result = net::download(&verified.url, None, &archive, &mut |done| {
             self.shared.done.store(done, Ordering::Relaxed);
             repaint();
-        })?;
-        self.set(Phase::Installing(build.clone()));
-        repaint();
-        let held = setup::hold(&file)?;
-        let got = install::sha256(&file)?;
-        if &got != expected {
-            drop(held);
-            setup::clean_up();
-            return Err(format!("the download's checksum is {got}, GitHub lists {expected}: not installed"));
-        }
-        setup::wait_for_restart(file, dir.to_path_buf(), held);
-        Ok(())
+        })
+        .and_then(|()| {
+            self.set(Phase::Installing(verified.clone()));
+            repaint();
+            pressure::install_zip(&verified, &archive, dir)
+        });
+        let _removed = std::fs::remove_dir_all(staging);
+        result
     }
 }
 
-/// Reads the channel's builds and picks the one newer than `current`: the phase the check ends in.
-fn check(channel: Channel, current: &str) -> Result<Phase, String> {
-    let platform = github::platform().ok_or("there are no packages for this platform")?;
-    let source = source();
-    match channel {
-        Channel::Nightly => {
-            let file = github::nightly_file(platform, source);
-            Ok(nightly_phase(current, github::nightly(&net::get(github::NIGHTLY_URL, None)?, &file)?))
-        }
-        Channel::TestBuilds if source == github::Source::AppImage => {
-            Err("test builds come as packages, not AppImages: unpack one to try test builds".to_string())
-        }
-        Channel::TestBuilds if source == github::Source::Setup => Err(
-            "test builds come as packages, and Suhina cannot write to the folder it is installed in: unpack one to try test builds"
-                .to_string(),
-        ),
-        Channel::TestBuilds => {
-            let builds =
-                github::test_builds(&net::get(github::ARTIFACTS_URL, None)?, platform, &version::core(current))?;
-            Ok(Phase::Checked { newer: newer_test_build(current, &builds), builds })
-        }
+fn check(channel: Channel, _current: &str) -> Result<Phase, String> {
+    if !cfg!(all(windows, target_arch = "x86_64")) || channel != Channel::Nightly {
+        return Err("Pressure One updates are available for Windows x64".into());
     }
+    pressure::releases(&net::get(pressure::FEED, None)?, version::pressure_version())
 }
 
+#[cfg(test)]
 /// What the nightly release means for `current`.
 fn nightly_phase(current: &str, nightly: Nightly) -> Phase {
     match nightly {
@@ -250,17 +197,7 @@ fn nightly_phase(current: &str, nightly: Nightly) -> Phase {
     }
 }
 
-/// Which of the nightly's files updates the running Suhina.
-fn source() -> github::Source {
-    if appimage().is_some() {
-        github::Source::AppImage
-    } else if program_folder().is_ok_and(|dir| setup::needed(&dir)) {
-        github::Source::Setup
-    } else {
-        github::Source::Package
-    }
-}
-
+#[cfg(test)]
 /// The newest build of the pull request the running test build is of, when it is of another
 /// commit.
 fn newer_test_build(current: &str, builds: &[Build]) -> Option<Build> {
@@ -311,12 +248,8 @@ pub fn program_folder() -> Result<PathBuf, String> {
 /// Deletes what an earlier update left beside the program; called once at start. Beside an
 /// AppImage, only the unfinished download: the AppImage's folder holds the person's own files.
 pub fn clean_up() {
-    setup::clean_up();
-    let Ok(dir) = program_folder() else { return };
-    if appimage().is_some() {
-        let _removed = std::fs::remove_dir_all(install::staging_folder(&dir));
-    } else {
-        install::clean_up(&dir);
+    if let Ok(dir) = program_folder() {
+        pressure::cleanup(&dir);
     }
 }
 
@@ -324,9 +257,6 @@ pub fn clean_up() {
 /// window closes after Restart now. From an AppImage, the AppImage, which is the new one now.
 /// When a downloaded setup waits ([`setup::waiting`]), the setup, which starts Suhina when done.
 pub fn relaunch() -> Result<(), String> {
-    if setup::start()? {
-        return Ok(());
-    }
     let exe = match appimage() {
         Some(image) => image,
         None => std::env::current_exe().map_err(|e| format!("could not find the running program: {e}"))?,

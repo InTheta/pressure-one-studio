@@ -35,9 +35,6 @@ pub(in crate::app) struct Explorer {
     adding: Option<String>,
 }
 
-/// The most songs the list holds.
-const MOST: usize = 2048;
-
 #[derive(Default)]
 struct Remote {
     location: String,
@@ -57,6 +54,12 @@ struct Remote {
     refused: HashMap<String, (String, String)>,
     /// The song whose audio is on its way.
     loading: Option<String>,
+}
+
+fn read_cover(url: &str) -> Option<Vec<u8>> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let result = super::review(json!({"op":"suno_thumbnail","url":url})).ok()?;
+    STANDARD.decode(result["image"].as_str()?).ok()
 }
 
 impl Remote {
@@ -118,14 +121,14 @@ impl Remote {
                     known["path"] = song["path"].clone();
                     self.refused.remove(id);
                 }
-            } else if self.songs.len() < MOST {
+            } else {
                 ids.insert(id.to_owned(), self.songs.len());
                 self.songs.push(song.clone());
             }
         }
         self.visited.extend(request["cursor"].as_str().map(str::to_owned));
         let next = reply["next_cursor"].as_str().filter(|c| !c.is_empty() && !self.visited.contains(*c));
-        self.cursor = if self.songs.len() < MOST { json!(next) } else { Value::Null };
+        self.cursor = json!(next);
         self.message = if self.group.is_empty() {
             self.count()
         } else {
@@ -147,7 +150,6 @@ impl Remote {
             (0, false) => "No matches so far. Load more to keep looking.".into(),
             (0, true) if self.query.trim().is_empty() => format!("No {unit}s here"),
             (0, true) => format!("No {unit}s match this search"),
-            (MOST.., _) => format!("Showing the first {MOST} {unit}s. Search to find others."),
             (_, false) => format!("{n} {unit}{s} loaded · more available"),
             (_, true) => format!("{n} {unit}{s} · all loaded"),
         }
@@ -156,6 +158,7 @@ impl Remote {
     fn render(&self, view: &mut StudioRows) {
         view.location = if self.group.is_empty() { self.location().to_owned() } else { "stems".into() };
         view.more = !self.cursor.is_null();
+        view.read_cover = Some(read_cover);
         view.message = self.message.clone();
         let folder = matches!(self.location(), "workspaces" | "playlists" | "albums");
         let mut titles: HashMap<String, usize> = HashMap::new();
@@ -221,6 +224,9 @@ impl Remote {
                 view.folders.insert(item.key.clone(), id.into());
             } else {
                 view.songs.insert(item.key.clone(), id.into());
+                if let Some(url) = song["thumbnail_url"].as_str() {
+                    view.covers.insert(item.key.clone(), url.into());
+                }
                 let twin = titles.get(&same_title(song)).is_some_and(|n| *n > 1);
                 let note = SongNote {
                     mark: if twin { id.chars().take(8).collect() } else { String::new() },
@@ -255,7 +261,7 @@ fn same_title(song: &Value) -> String {
     song["title"].as_str().unwrap_or("Untitled").trim().to_lowercase()
 }
 
-/// What the library said of a song: its date, length and style, those it gave.
+/// Show structured music facts separately from the original style prompt.
 fn facts(song: &Value) -> String {
     let mut facts = Vec::new();
     if let Some(day) = song["created_at"].as_str().and_then(|date| date.get(..10)) {
@@ -265,8 +271,15 @@ fn facts(song: &Value) -> String {
         let whole = seconds.round() as u64;
         facts.push(format!("{}:{:02}", whole / 60, whole % 60));
     }
+    if let Some(bpm) = song["bpm"].as_f64().filter(|n| (20.0..=400.0).contains(n)) {
+        let value = format!("{bpm:.2}");
+        facts.push(format!("{} BPM", value.trim_end_matches('0').trim_end_matches('.')));
+    }
+    if let Some(key) = song["musical_key"].as_str().filter(|key| !key.is_empty() && key.len() <= 16) {
+        facts.push(format!("Key {key}"));
+    }
     if let Some(style) = song["style"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        facts.push(style.chars().take(80).collect());
+        facts.push(format!("Style · {}", style.chars().take(80).collect::<String>()));
     }
     facts.join(" · ")
 }
@@ -311,6 +324,7 @@ impl Explorer {
         view.songs.clear();
         view.groups.clear();
         view.notes.clear();
+        view.covers.clear();
         view.loading = None;
         view.folders.clear();
         view.stems.clear();

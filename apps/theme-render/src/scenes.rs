@@ -71,7 +71,7 @@ pub const FIXED: &[(&str, Step)] = &[
     ("settings-agents", |h| settings_page(h, "Agents and updates")),
     ("tooltip", tooltip),
     ("export-dialog", |h| menu_item(h, "File", "Export…")),
-    ("about-dialog", |h| menu_item(h, "Help", "About Suhina")),
+    ("about-dialog", |h| menu_item(h, "Help", "About Pressure One")),
     ("project-dialog", |h| {
         settle(h)?;
         h.state_mut().open_project_dialog(false);

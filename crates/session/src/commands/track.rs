@@ -148,7 +148,8 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         params: &[
             optional("track", ParamType::Track, "the track, by id or name"),
             optional("tracks", ParamType::Tracks, "the tracks to color together, instead of track"),
-            param("color", ParamType::Text, "\"#rrggbb\", or \"none\" for each track's default"),
+            optional("color", ParamType::Text, "\"#rrggbb\", or \"none\" for each track's default"),
+            optional("opacity", ParamType::Integer, "header opacity, 0 to 100 percent or -1 to follow view settings"),
             GESTURE,
         ],
         kind: CommandKind::EDIT,
@@ -1036,13 +1037,22 @@ fn color_group(session: &mut Session, params: &Value) -> Result<Value, CommandEr
 }
 
 fn set_color(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    let text = Args::new(params).raw_str("color").ok_or("color must be \"#rrggbb\" or \"none\"")?;
-    let color = if text.eq_ignore_ascii_case("none") {
-        None
-    } else {
-        Some(crate::colors::parse_hex(text).ok_or("color must be \"#rrggbb\" or \"none\"")?)
-    };
     let args = Args::new(params);
+    let text = args.raw_str("color");
+    let color = match text {
+        Some(text) if text.eq_ignore_ascii_case("none") => None,
+        Some(text) => Some(crate::colors::parse_hex(text).ok_or("color must be \"#rrggbb\" or \"none\"")?),
+        None if !args.has("color") && args.has("opacity") => None,
+        None => return Err("provide a color or header opacity".into()),
+    };
+    let opacity = match params.get("opacity") {
+        None => None,
+        Some(value) => Some(match value.as_i64() {
+            Some(-1) => None,
+            Some(percent @ 0..=100) => Some(percent as u8),
+            _ => return Err("opacity must be a whole percentage from 0 to 100 or -1 for default".into()),
+        }),
+    };
     if args.has("track") && args.has("tracks") {
         return Err("give track or tracks, not both".into());
     }
@@ -1054,8 +1064,13 @@ fn set_color(session: &mut Session, params: &Value) -> Result<Value, CommandErro
     let mut changed = false;
     for track in &tracks {
         if let Some(t) = session.project.track_mut(*track) {
-            changed |= t.color != color;
-            t.color = color;
+            if text.is_some() {
+                changed |= t.color != color;
+                t.color = color;
+            }
+            if let Some(opacity) = opacity {
+                changed |= crate::colors::set_header_opacity(t, opacity);
+            }
         }
     }
     Ok(json!({ "color": text, "tracks": tracks.iter().map(|t| t.0).collect::<Vec<_>>(), "changed": changed }))

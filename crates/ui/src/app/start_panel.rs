@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2};
 
-use crate::app::project_dialog::{BUTTON, LINE, Lists, heading, kind, row, scrolled, stem};
+use crate::app::project_dialog::{BUTTON, LINE, Lists, heading, kind, recent_name, row, scrolled, stem};
 use crate::kit::element::{
     EDITOR_TAB, NOTICE_BAR, PROGRESS, PROGRESS_FILL, caption_ink, error_ink, hint_ink, name_ink, row_line,
 };
@@ -147,7 +147,7 @@ pub fn show(
 
     // The footer: the version.
     let footer = Rect::from_min_max(Pos2::new(content.left(), content.bottom() - LINE), content.max);
-    let version = format!("Suhina {version}");
+    let version = format!("Pressure One {version}");
     widgets::text_in(&painter, footer, Align2::LEFT_CENTER, &version, theme::ui_font(theme::TEXT_SMALL), hint_ink());
 
     // A newer build, under the actions.
@@ -261,23 +261,35 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
         x = rect.right() + PAD;
     }
     let search_width = (inner.right() - x - PAD).min(200.0);
+    let mut submit = false;
     if search_width > 60.0 {
         let field =
             Rect::from_min_size(Pos2::new(inner.right() - search_width, inner.top()), Vec2::new(search_width, LINE));
         let edit = crate::kit::widgets::text_input_at(
             ui,
             field,
-            egui::TextEdit::singleline(&mut state.search).hint_text("Search").font(theme::ui_font(theme::TEXT_SMALL)),
+            egui::TextEdit::singleline(&mut state.search)
+                .hint_text("Name or folder")
+                .font(theme::ui_font(theme::TEXT_SMALL)),
         );
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search projects"));
+        submit = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        edit.on_hover_text("Search by name, folder or extension. Press Enter to open a single match.")
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search projects"));
     }
     let top = inner.top() + LINE + PAD;
     painter.hline(inner.x_range(), top - PAD / 2.0, theme::hairline(row_line()));
     let list = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
     let small = theme::ui_font(theme::TEXT_SMALL);
     let hint = hint_ink();
-    let search = state.search.trim().to_lowercase();
-    let found = |path: &Path| search.is_empty() || stem(path).to_lowercase().contains(&search);
+    let search = state.search.trim().to_lowercase().replace('\\', "/");
+    let found = |path: &Path| {
+        if search.is_empty() {
+            return true;
+        }
+        let path = path.to_string_lossy().to_lowercase().replace('\\', "/");
+        search.split_whitespace().all(|term| path.contains(term))
+    };
+    let submit = submit && !search.is_empty();
 
     match state.tab {
         Tab::Recent => {
@@ -292,21 +304,25 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
                 let text = if lists.recent.is_empty() {
                     "No projects yet: start a new one, or drop a project here"
                 } else {
-                    "No recent project has that name"
+                    "No recent projects match"
                 };
                 let empty = Rect::from_min_size(list.min, Vec2::new(list.width(), LINE));
                 widgets::text_in(&painter, empty, Align2::LEFT_CENTER, text, small, hint);
             } else {
+                if submit && let [(path, _)] = rows.as_slice() {
+                    choice = Some(StartChoice::Open((*path).clone()));
+                }
                 scrolled(ui, list, "start-recent", |ui| {
                     for (path, saved) in rows {
                         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LINE), Sense::hover());
                         let painter = ui.painter().clone();
-                        let note = saved.map_or_else(
-                            || path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
-                            |saved| ago(now, saved),
-                        );
-                        let label = format!("Open {}", stem(path));
-                        let response = row(ui, &painter, r, path, (&stem(path), &note), (&label, hint))
+                        let entry = recent_name(path, &lists.recent);
+                        let label = format!("Open {}", entry.label());
+                        let note = match saved {
+                            Some(time) => format!("{} · {}", entry.folder, ago(now, time)),
+                            None => entry.folder,
+                        };
+                        let response = row(ui, &painter, r, path, (&entry.title, &note), (&label, hint))
                             .on_hover_text(path.display().to_string());
                         if response.clicked() {
                             choice = Some(StartChoice::Open(path.clone()));
@@ -334,11 +350,14 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
                 let text = if lists.templates.is_empty() {
                     "No templates yet: File › Save as template"
                 } else {
-                    "No template has that name"
+                    "No templates match"
                 };
                 let empty = Rect::from_min_size(list.min, Vec2::new(list.width(), LINE));
                 widgets::text_in(&painter, empty, Align2::LEFT_CENTER, text, small, hint);
             } else {
+                if submit && let [path] = rows.as_slice() {
+                    choice = Some(StartChoice::NewFromTemplate((*path).clone()));
+                }
                 scrolled(ui, list, "start-templates", |ui| {
                     for path in rows {
                         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LINE), Sense::hover());

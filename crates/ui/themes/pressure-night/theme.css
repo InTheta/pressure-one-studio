@@ -76,10 +76,6 @@ browser-fill[kind="splitter"] { background-color: transparent; }
 mixer { background-color: var(--surface); }
 mixer[selected] { background-color: color-mix(in oklab, var(--surface), var(--highlight) 10%); }
 mixer[muted] { background-color: var(--track-mutedBackground); }
-mixer track-name { background-color: var(--control-background); color: var(--text-primary); }
-mixer track-name[selected] { background-color: var(--highlight); color: var(--text-inverse); }
-mixer[muted] track-name { color: var(--text-secondary); }
-mixer[muted] track-name[selected] { color: var(--text-inverse); }
 mixer #mixer-buttons { gap: 3px; }
 mixer[narrow] #mixer-buttons { gap: 2px; }
 mixer #mixer-volume-readout { width: 36px; font-size: 10px; background-color: var(--ground); border-radius: 3px; }
@@ -116,7 +112,6 @@ menu, popup, dialog { background-color: color-mix(in oklab, var(--surface), var(
 tooltip { background-color: color-mix(in oklab, var(--surface), var(--ink) 10%); border-radius: 6px; }
 
 /* Clips read as objects on the grid. */
-arrangement { header-tint: 10; }
 clip { border-radius: 4px; }
 device-panel, device { border-radius: 6px; }
 

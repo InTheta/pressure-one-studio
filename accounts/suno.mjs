@@ -117,6 +117,17 @@ async function connect(request, token, timeout = 5500) {
 // Suno accepts at most 50 songs a page. The page count only stops a runaway list.
 const pageSize = 50, pageLimit = 200;
 // One provider page. The cursor stays here; the browser gets a random token for it.
+// Keep provider analysis separate from style prose and user project settings.
+function musicalTags(row) {
+  const fields = [row, row.metadata].filter(Boolean);
+  const bpm = fields.flatMap(item => [item.bpm, item.tempo])
+    .filter(value => typeof value === "number" || (typeof value === "string" && /^\d{1,3}(\.\d+)?$/.test(value.trim())))
+    .map(Number).find(value => value >= 20 && value <= 400);
+  const key = fields.flatMap(item => [item.musical_key, item.key_signature, item.key])
+    .find(value => typeof value === "string" && /^[a-g][#b♯♭]?(?:\x20?(?:m|maj|min|major|minor))?$/i.test(value.trim()));
+  return { ...(bpm ? { bpm } : {}), ...(key ? { musicalKey: key.trim() } : {}) };
+}
+
 async function library(request, token, { cursor, seen = [] } = {}) {
   const page = await (await connect(request, token, 12000)).call("library-list", { limit: pageSize, ...(cursor ? { cursor } : {}) });
   if (!Array.isArray(page.items)) throw Error();
@@ -126,6 +137,7 @@ async function library(request, token, { cursor, seen = [] } = {}) {
   // A repeated or malformed cursor, or a very long list, ends here instead of looping.
   const valid = typeof next === "string" && next.length <= 8192 && !visited.includes(next) && visited.length + 1 < pageLimit;
   const songs = page.items.slice(0, pageSize).map(row => ({
+    ...musicalTags(row),
     ...(uuid(row.id) ? { id: row.id, groups: groupIds(row) } : {}),
     title: typeof row.title === "string" && row.title.trim() ? row.title.slice(0, 160) : "Untitled",
     style: typeof row.metadata?.style === "string" ? row.metadata.style.trim().slice(0, 512) || null : null,
@@ -266,13 +278,14 @@ export function sunoSessions(origin, request = fetch) {
 
 const uuid = id => typeof id === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id);
 const clean = value => typeof value === "string" ? value.trim().slice(0, 160) : "";
+const stemGroupId = id => uuid(id) || (typeof id === "string" && id.startsWith("stemgrp_") && uuid(id.slice(8)));
 function groupIds(row) {
   const values = [row.stem_group_id];
   for (const key of ["stem_group_ids", "stem_groups"]) {
     if (Array.isArray(row[key])) for (const group of row[key].slice(0, 12))
       values.push(group?.group_id ?? group?.id ?? group);
   }
-  return [...new Set(values.filter(uuid))].slice(0, 12);
+  return [...new Set(values.filter(stemGroupId))].slice(0, 12);
 }
 function admit(current, key, limit) {
   current[key] = (current[key] ?? []).filter(t => t > Date.now() - 60000);
@@ -427,7 +440,7 @@ async function details(client, current, id) {
   if (!song) throw Error();
   const row = await client.call("audio-retrieve", { id });
   if (row.id !== id) throw Error();
-  const result = { id, title: clean(row.title) || song.title, status: clean(row.status),
+  const result = { ...musicalTags(row), id, title: clean(row.title) || song.title, status: clean(row.status),
     model: clean(row.metadata?.model), style: clean(row.metadata?.style), groups: groupIds(row) };
   const seconds = [row.duration_seconds,row.duration_s,row.duration,row.metadata?.duration_s,row.metadata?.duration]
     .find(s => Number.isFinite(s) && s > 0 && s <= 86400);
@@ -582,7 +595,7 @@ async function operation(request, current, body, authorized) {
     if (action === "sunoInfo" && supports(tools, "audio-retrieve", ["id"])) return await details(client, current, id);
     if (action === "sunoStems" && supports(tools, "audio-stems-retrieve", ["id", "group_id"])) {
       const row = await client.call("audio-stems-retrieve", { id, group_id: group });
-      if (row.group_id && row.group_id !== group) throw Error();
+      if ((row.group_id ?? row.id ?? group) !== group || (row.source_audio_id && row.source_audio_id !== id)) throw Error();
       const stems = (row.stems ?? []).slice(0,24).filter(s => uuid(s.audio_id)).map(s => ({
         id:s.audio_id, part: clean(s.stem_type ?? s.part ?? s.type ?? s.name), take: ["1","2"].includes(String(s.take)) ? String(s.take) : "",
         status: clean(s.status), url: typeof s.song_url === "string" &&
@@ -646,7 +659,7 @@ async function operation(request, current, body, authorized) {
     const row = await client.call(name, { ...args, idempotency_key: review.key });
     if (name === "audio-stems-create") {
       const group = row.group_id ?? row.id;
-      if (!uuid(group)) throw Error();
+      if (!stemGroupId(group) || (row.source_audio_id && row.source_audio_id !== args.id)) throw Error();
       remember(current, { id: args.id, title, groups: [group] });
       current.last.receipt = { id: args.id, group };
     } else {

@@ -161,7 +161,12 @@ pub fn serve(scope: Option<PathBuf>) -> R<()> {
                 json!({"protocolVersion":"2025-06-18","serverInfo":{"name":"Pressure One","version":"1.0"},"capabilities":{"tools":{}}})
             }
             Some("ping") => json!({}),
-            Some("tools/list") => json!({"tools":tools}),
+            Some("tools/list") => {
+                if let Some(s) = &agent {
+                    s.listed();
+                }
+                json!({"tools":tools})
+            }
             Some("tools/call") => {
                 let name = p["name"].as_str().unwrap_or_default();
                 let mut a = p["arguments"].clone();
@@ -182,7 +187,11 @@ pub fn serve(scope: Option<PathBuf>) -> R<()> {
                 match res {
                     Ok(v) => json!({"content":[{"type":"text","text":v.to_string()}]}),
                     Err(_) => {
-                        json!({"isError":true,"content":[{"type":"text","text":"Request failed or not permitted. Check project, approval and parameters. Do not retry writes automatically."}]})
+                        let text = agent.as_ref().and_then(agents::Session::refusal).map_or_else(
+                            || "Request failed or not permitted. Check project, approval and parameters. Do not retry writes automatically.".to_owned(),
+                            |why| format!("{why} This task is closed. Do not retry. Say this in note."),
+                        );
+                        json!({"isError":true,"content":[{"type":"text","text":text}]})
                     }
                 }
             }

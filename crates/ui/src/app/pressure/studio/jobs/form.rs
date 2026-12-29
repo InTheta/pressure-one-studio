@@ -78,7 +78,7 @@ impl Form {
         let mut reason = None;
         match writer {
             "OpenRouter" => {
-                let label = ui.label("Writing model · default openai/gpt-5-mini");
+                let label = ui.label("Writing model · default qwen/qwen3.7-flash");
                 text_input(ui, egui::TextEdit::singleline(&mut self.model).char_limit(96).hint_text("vendor/model"))
                     .labelled_by(label.id);
                 reason = writing::model_error(&self.model);

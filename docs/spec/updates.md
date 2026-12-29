@@ -7,6 +7,7 @@ last_verified: 2026-12-25
 covers:
   - crates/update/src/lib.rs
   - crates/update/src/version.rs
+  - crates/update/src/pressure.rs
   - crates/update/src/github.rs
   - crates/update/src/net.rs
   - crates/update/src/install.rs
@@ -19,6 +20,32 @@ covers:
 ---
 
 # Updates
+
+## Pressure One for Windows
+
+On a versioned Windows x64 build, use **Help → Check for updates**. Startup checks can
+be disabled in Settings. Automatic installation is opt-in. Choose when to restart and
+resolve any save prompts first. An existing beta without this updater needs a one-time
+manual upgrade. Unversioned builds link to the releases page.
+
+Build the editor with `PRESSURE_ONE_VERSION` set to its semantic version, for example
+`0.1.0-beta.3`. Publish the matching `pressure-one-v0.1.0-beta.3` tag on
+[Pressure One releases](https://github.com/InTheta/pressure-one-studio/releases).
+Include `Pressure-One-Windows-x64.zip` with the editor, runtime, CLI, plug-in host and
+Lua runner under `Pressure One/`. Use a fresh version for every release. A stable
+installation ignores previews. A preview can move to a newer beta, RC or stable release.
+
+The app checks the release again before installing. It verifies the exact asset address,
+size and GitHub SHA-256, stages only the five named executables and restores files if
+replacement fails. The digest is not a separate publisher signature. Local files, settings
+and projects are outside the replacement list. Test a public package without launching it
+with `cargo test -p suhina-update qualify_public_package -- --ignored` in a disposable
+environment. Run the normal suite for offline integrity and rollback tests.
+
+## Upstream reference
+
+The remaining sections describe the upstream updater. Pressure One does not use the
+nightly or pull request channels.
 
 Nightlies change twice a day (see [releasing.md › Nightly](../releasing.md#nightly)), and a
 tester who has to visit the releases page to find out is usually a few builds behind. The start

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Suhina's logo in the app's windows: `suhina-brand` draws it into a texture of the size asked
+//! Pressure One's logo in the app's windows: `suhina-brand` draws it into a texture of the size asked
 //! for, so it stays sharp at any zoom, the name in the theme's text color.
 
 use egui::{
@@ -29,7 +29,7 @@ pub fn texture(ctx: &Context, width: u32, height: u32, name: Color32) -> Option<
 }
 
 /// Paints the logo into `rect`, the name in the theme's text color, all of it `opacity` opaque; the
-/// name as text in `font` when it cannot be drawn. Screen readers read it as "Suhina".
+/// name as text in `font` when it cannot be drawn. Screen readers read it as "Pressure One".
 pub fn paint(ui: &Ui, painter: &Painter, rect: Rect, font: FontId, opacity: f32) {
     let pixels = (rect.size() * ui.ctx().pixels_per_point()).round();
     let ink = super::element::name_ink();
@@ -38,10 +38,12 @@ pub fn paint(ui: &Ui, painter: &Painter, rect: Rect, font: FontId, opacity: f32)
             let uv = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0));
             painter.image(logo.id(), rect, uv, Color32::WHITE.gamma_multiply(opacity));
         }
-        None => widgets::text_in(painter, rect, Align2::CENTER_CENTER, "Suhina", font, ink.gamma_multiply(opacity)),
+        None => {
+            widgets::text_in(painter, rect, Align2::CENTER_CENTER, "Pressure One", font, ink.gamma_multiply(opacity))
+        }
     }
     let response = ui.interact(rect, Id::unique(("suhina-logo", rect.min.x as i32, rect.min.y as i32)), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Suhina"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Pressure One"));
 }
 
 fn render(width: u32, height: u32, name: Color32) -> Option<ColorImage> {
@@ -60,7 +62,7 @@ mod tests {
         assert_eq!(image.resolution(), [400, 117]);
         let drawn: Vec<Color32> = image.pixels().iter().copied().filter(|p| p.a() == 255).collect();
         assert!(drawn.contains(&Color32::from_rgb(10, 20, 30)), "the name");
-        assert!(drawn.contains(&Color32::from_rgb(255, 217, 125)), "the wave");
+        assert!(drawn.contains(&Color32::from_rgb(255, 172, 118)), "the equalizer");
         assert!(render(0, 10, Color32::WHITE).is_none());
         assert!(texture(&Context::default(), suhina_brand::MAX_SIDE + 1, 10, Color32::WHITE).is_none());
     }

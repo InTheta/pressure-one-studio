@@ -92,9 +92,12 @@ pub(super) fn permits(focus: &V, state: &V, id: &str, p: &V) -> bool {
     };
     match focus["kind"].as_str() {
         Some("track") => {
-            let track = if p["tracks"].is_array() { &p["tracks"][0] } else { &p["track"] };
-            (id.starts_with("track.") || id.starts_with("device.")) && *track == focus["track"]
-                || clips(&|c| c["track"] == focus["track"])
+            // Every track of a command that takes several, not only the first.
+            let own = match p["tracks"].as_array() {
+                Some(tracks) => !tracks.is_empty() && tracks.iter().all(|t| *t == focus["track"]),
+                None => p["track"] == focus["track"],
+            };
+            (id.starts_with("track.") || id.starts_with("device.")) && own || clips(&|c| c["track"] == focus["track"])
         }
         Some("device") => {
             matches!(id, "device.setParam" | "device.setEnabled")
@@ -249,6 +252,8 @@ mod tests {
         let track = json!({"kind":"track","track":3});
         assert!(ok(&track, "track.setMute", json!({"tracks":[3],"mute":true})));
         assert!(!ok(&track, "track.setMute", json!({"tracks":[5],"mute":true})));
+        assert!(ok(&track, "track.setColor", json!({"tracks":[3],"color":"#112233"})));
+        assert!(!ok(&track, "track.setColor", json!({"tracks":[3,5],"color":"#112233"})), "a second track");
         assert!(ok(&track, "device.add", json!({"track":3,"id":"eq"})));
         assert!(!ok(&track, "device.add", json!({"track":"main","id":"eq"})));
         assert!(ok(&track, "clip.setEnabled", enable(&[1, 2])));
@@ -265,6 +270,7 @@ mod tests {
         assert!(!ok(&clips, "clip.setEnabled", enable(&[2, 1])));
         assert!(!ok(&clips, "clip.setEnabled", enable(&[99])));
         assert!(!ok(&clips, "track.adjustVolume", json!({"tracks":[3],"db":-1})));
+        assert!(!ok(&clips, "track.setColor", json!({"tracks":[3],"color":"none"})));
 
         let time = json!({"kind":"time","start":8.0,"end":16.0,"tracks":[3]});
         assert!(ok(&time, "clip.setEnabled", enable(&[2])));

@@ -77,11 +77,8 @@ fn rows_of_the_same_name_open_their_own_project() {
     };
     let mut harness = panel(lists, Vec2::new(900.0, 600.0));
     harness.run();
-    for (at, path) in [(0, "a/Song.suhina"), (1, "b/Song.suhina")] {
-        let mut rows: Vec<_> = harness.query_all_by_label("Open Song").collect();
-        assert_eq!(rows.len(), 2);
-        rows.sort_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
-        rows[at].click();
+    for (folder, path) in [("a", "a/Song.suhina"), ("b", "b/Song.suhina")] {
+        harness.get_by_label(&format!("Open Song · {folder}")).click();
         harness.run();
         assert_eq!(harness.state().1, Some(StartChoice::Open(path.into())));
     }
@@ -95,6 +92,30 @@ fn rows_of_the_same_name_open_their_own_project() {
         harness.run();
         assert_eq!(harness.state().1, Some(StartChoice::NewFromTemplate(path.into())));
     }
+}
+
+#[test]
+fn search_finds_a_folder_and_filename_and_enter_opens_only_a_single_match() {
+    let mut projects = lists();
+    projects.recent = vec!["Sessions/Live/Song.suhina".into(), "Sessions/Demo/Song.suhina".into()];
+    let mut h = panel(projects, Vec2::new(420., 520.));
+    h.run();
+    h.get_by_label("Search projects").click();
+    h.run();
+    h.get_by_label("Search projects").type_text("Song");
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.state().1.is_none());
+    h.get_by_label("Search projects").click();
+    h.run();
+    h.get_by_label("Search projects").type_text(" DEMO .suhina");
+    h.run();
+    assert!(h.query_by_label("Open Song · Live").is_none());
+    assert!(h.query_by_label("Open Song · Demo").is_some());
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, Some(StartChoice::Open("Sessions/Demo/Song.suhina".into())));
 }
 
 #[test]

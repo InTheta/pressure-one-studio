@@ -124,6 +124,7 @@ fn color_tool_previews_selected_headers_and_restores_the_selection_appearance_on
         let mut settings = app.settings().clone();
         let selection = SelectionLook { mode: SelectionColor::Custom, custom: egui::Color32::from_rgb(139, 107, 231) };
         settings.view.selection = selection;
+        settings.view.header_color_strength = 100;
         app.set_settings(&egui::Context::default(), settings);
         let mut h = window(app);
         if arrangement {
@@ -144,8 +145,7 @@ fn color_tool_previews_selected_headers_and_restores_the_selection_appearance_on
                 egui::Shape::Rect(rect) if rect.fill == fill && rect.rect.expand(0.5).contains_rect(header)
             )
         };
-        // The header is drawn as an unselected one: the Launcher's in the color itself, the
-        // Arrangement's in its header shading of it with the color's band down its edge.
+        // At full strength, both headers preview the chosen color directly.
         assert!(!h.output().shapes.iter().any(|shape| covers(shape, selection.custom)), "no selection fill");
         let shows = h.output().shapes.iter().any(|shape| {
             if arrangement {
@@ -168,6 +168,64 @@ fn color_tool_previews_selected_headers_and_restores_the_selection_appearance_on
         assert!(h.output().shapes.iter().any(|shape| covers(shape, selection.custom)), "selection fill returns");
         assert_eq!(h.state().settings().view.selection, selection);
         assert_eq!(h.state().session().unwrap().project(), &project);
+    }
+}
+
+#[test]
+fn track_opacity_adjusts_the_same_header_in_launcher_arrange_and_mixer() {
+    let mut h = window(demo_app());
+    let ctx = h.ctx.clone();
+    let (id, night) = theme::built_in_themes().into_iter().find(|(id, _)| *id == "pressure-night").unwrap();
+    let background = night.color("track-headerBackground");
+    h.state_mut().put_theme(&ctx, suhina_ui::settings::themes::ThemeEntry { id: id.into(), theme: night });
+    h.state_mut().use_theme(&ctx, id);
+    h.run();
+    h.get_by_label("Track Drums").click();
+    h.run();
+    h.key_press(Key::F2);
+    h.run();
+    h.get_by_label("Opacity").focus();
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    let track = h.state().session().unwrap().project().tracks.iter().find(|t| t.name == "Drums").unwrap();
+    assert_eq!(suhina_session::colors::header_opacity(track), Some(66));
+    let surface = |h: &Harness<'static, App>, label: &str| {
+        let area = h.get_by_label(label).rect();
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill.a() > 0
+                        && rect.rect.center().distance(area.center()) < 3.0
+                        && (rect.rect.width() - area.width()).abs() < 5.0
+                        && (rect.rect.height() - area.height()).abs() < 5.0 =>
+                {
+                    Some(rect.fill)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing header {label}"))
+    };
+    for percent in [0, 50, 65, 100] {
+        h.state_mut().run(&Action::new("track.setColor", json!({"track":1,"color":"#ff9939","opacity":percent})));
+        h.run();
+        let launcher = surface(&h, "Track Drums");
+        let expected =
+            suhina_ui::kit::motion::mix(background, egui::Color32::from_rgb(255, 153, 57), percent as f32 / 100.0);
+        assert_eq!(launcher, expected, "launcher at {percent}%");
+        assert!(theme::text_contrast(theme::text_on(launcher), launcher) >= 4.5);
+        h.get_by_label("Arrangement view").click();
+        h.run();
+        assert_eq!(surface(&h, "Track Drums"), launcher, "Arrange at {percent}%");
+        if h.query_by_label("Drums strip").is_none() {
+            h.get_by_label("Toggle mixer").click();
+            h.run();
+        }
+        assert_eq!(surface(&h, "Drums strip"), launcher, "mixer at {percent}%");
+        h.get_by_label("Launcher view").click();
+        h.run();
     }
 }
 
