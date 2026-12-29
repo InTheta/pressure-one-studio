@@ -843,7 +843,7 @@ fn every_page_scrolls_to_its_last_setting_in_a_short_window() {
         ("Keys", Some("Change keys of file.new")),
         ("Appearance", Some("Show advanced settings")),
         ("Themes", Some("Browse for Themes folder")),
-        ("Agents and updates", Some("Show advanced settings")),
+        ("Agents and updates", Some("Automatically install updates")),
     ];
     let names: Vec<&str> = Page::ALL.iter().map(|(_, name)| *name).collect();
     assert_eq!(pages.map(|(page, _)| page).to_vec(), names, "every page is checked");
