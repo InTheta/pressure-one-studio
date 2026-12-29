@@ -267,7 +267,8 @@ impl Workspace {
 }
 
 impl crate::app::App {
-    /// Opens the prompt on what `params` name, beside the project unless Agents is already open.
+    /// Opens the prompt on what `params` name, beside the project unless Agents or the floating
+    /// prompt is already open.
     pub(in crate::app) fn focus_agent(&mut self, params: &Value) {
         let Some(session) = self.session() else { return };
         match Focus::from_params(params, session.project()) {
@@ -278,7 +279,7 @@ impl crate::app::App {
                 w.external = false;
                 w.beside = true;
                 w.grab_keys = true;
-                if w.view != View::Agents {
+                if w.view != View::Agents && !w.floating() {
                     w.view = View::Arrangement;
                     if let Some(ctx) = self.frame_ctx.clone().filter(|ctx| !visible(ctx)) {
                         toggle(&ctx);

@@ -387,6 +387,13 @@ fn main() -> ExitCode {
             {
                 suhina_ui::kit::liquid::install(&cc.egui_ctx, std::sync::Arc::new(liquid::Liquid::new(gpu)));
             }
+            // A device panel's `Strands` on the GPU; without it the panel draws a lighter version.
+            if let Some(gpu) = cc.wgpu_render_state.clone() {
+                suhina_ui::kit::strands::install(
+                    &cc.egui_ctx,
+                    std::sync::Arc::new(suhina_ui_gpu::strands::Strands::new(gpu)),
+                );
+            }
             let folder = window.themes.folder_text();
             window.app.set_themes(&cc.egui_ctx, theme_list, folder);
             window.app.set_keymap(keymap);
@@ -702,6 +709,22 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if let Some(save) = self.app.take_video_picker() {
+            let dialog = rfd::FileDialog::new().set_parent(frame);
+            let path = if save {
+                dialog
+                    .set_title("Save trimmed copy")
+                    .add_filter("MP4", &["mp4"])
+                    .set_file_name("trimmed.mp4")
+                    .save_file()
+            } else {
+                dialog.set_title("Open video").add_filter("Video", &["mp4", "mov", "mkv", "webm"]).pick_file()
+            };
+            if let Some(path) = path {
+                self.app.video_file(path, save);
+            }
+            ui.ctx().request_repaint();
+        }
         if self.app.take_create_json_picker() {
             if let Some(path) = rfd::FileDialog::new()
                 .set_title("Load Create draft JSON")
@@ -710,6 +733,29 @@ impl Window {
                 .pick_file()
             {
                 self.app.stage_create_json(&path);
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some((id, title, unlock)) = self.app.take_suno_audio_choice() {
+            if unlock {
+                let decision = rfd::MessageDialog::new()
+                    .set_parent(frame)
+                    .set_title("Spend up to 1 Suno download credit?")
+                    .set_description(format!(
+                        "Unlock and save an MP3 for this song and play it here?\n\n{title}\nSong ID: {id}\n\nPressure One checks this computer and Suno again before spending. The unlock also covers this song’s stems."
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show();
+                if decision == rfd::MessageDialogResult::Yes {
+                    self.app.accept_suno_audio_choice(&id, None);
+                }
+            } else if let Some(path) = rfd::FileDialog::new()
+                .set_title(format!("Copy a local export for {title} ({id}) and play"))
+                .set_parent(frame)
+                .add_filter("WAV or MP3", &["wav", "mp3"])
+                .pick_file()
+            {
+                self.app.accept_suno_audio_choice(&id, Some(&path));
             }
             ui.ctx().request_repaint();
         }

@@ -410,7 +410,7 @@ impl Editor {
         if action(ui, "Find existing stems", None) {
             f.browse = true;
         }
-        ui.small("Splitting separates a finished song. Making one new stem to fit a project is part of Suno Studio and is not available here.");
+        ui.small("Splitting separates a finished song. To write a new part instead, open New stem brief above and copy the text to Suno Studio.");
     }
 
     /// What the song says: a description, or lyrics.

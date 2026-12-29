@@ -288,6 +288,20 @@ impl Workspace {
         self.task = None;
     }
 
+    /// The task running for `target`, else the newest receipt of its open thread: a title, and
+    /// what happened unless it was verified.
+    pub(super) fn outcome(&self, target: Option<Target>) -> Option<(String, Option<&str>)> {
+        if let Some(task) = self.task.as_ref().filter(|task| Some(task.target) == target) {
+            return Some((format!("{} · {}", task.provider, task.phase), None));
+        }
+        let thread = self.threads.active(target);
+        let receipt = self.receipts.iter().find(|r| Some(r.target) == target && r.thread == thread)?;
+        // What was asked for comes first in a receipt, and is known here.
+        let mut lines = receipt.detail.lines().filter(|l| !l.starts_with("Requested: ") && !l.trim().is_empty());
+        let detail = lines.next().filter(|_| !receipt.verified);
+        Some((receipt.title.clone(), detail))
+    }
+
     pub(super) fn task_button(&mut self, ui: &mut Ui) {
         if let Some(task) = &self.task {
             ui.label(format!("{} · Tab {}", task.phase, task.target.0));

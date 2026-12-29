@@ -11,6 +11,7 @@ mod form;
 mod insight;
 mod panel;
 mod play;
+mod stem_brief;
 #[cfg(test)]
 mod suno_qa;
 mod writing;
@@ -23,6 +24,8 @@ type Worker = (String, Receiver<Result<Value, String>>);
 #[derive(Default)]
 pub(super) struct Jobs {
     current: Option<Value>,
+    stem_part: String,
+    pub(super) brief_start: Option<f64>,
     history: Vec<Value>,
     suno: bool,
     editor: editor::Editor,
@@ -80,12 +83,18 @@ impl Jobs {
         self.request.is_some()
     }
     fn worker(payload: Value) -> Result<Worker, String> {
+        Self::worker_with(payload, review)
+    }
+    fn worker_with(
+        payload: Value,
+        run: impl FnOnce(Value) -> Result<Value, String> + Send + 'static,
+    ) -> Result<Worker, String> {
         let op = payload["op"].as_str().ok_or("Missing operation")?.to_owned();
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("studio-generation".into())
             .spawn(move || {
-                let _ = tx.send(review(payload));
+                let _ = tx.send(run(payload));
             })
             .map_err(|_| "Could not start Studio worker")?;
         Ok((op, rx))
@@ -385,7 +394,8 @@ impl Studio {
                     if self.jobs.browse.is_some() {
                         return Err("Wait for the current library page".into());
                     }
-                    self.jobs.browse = Some(Jobs::worker(request)?);
+                    let run = self.jobs.play.runner();
+                    self.jobs.browse = Some(Jobs::worker_with(request, move |payload| run(payload))?);
                     self.jobs.library_request = Some(p.clone());
                     self.jobs.error = None;
                     self.jobs.result = Value::Null;

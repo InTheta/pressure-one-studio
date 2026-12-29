@@ -1,0 +1,262 @@
+[
+  {
+    "slug": "open-source-daw",
+    "title": "Free open-source DAW for Windows",
+    "edition": "Windows beta 2",
+    "image": "night-arrangement",
+    "anchor": "editor",
+    "summary": "Record, arrange and mix in a native Rust digital audio workstation. Export locally without a subscription or a Pressure One account.",
+    "sections": [
+      [
+        "Start with a short session",
+        "Extract the x64 ZIP into its own folder. Run the editor and select a Windows audio output. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
+      ],
+      [
+        "Record a better take",
+        "Keep recording as the loop repeats. Use take lanes to choose the best phrase from each pass. Listen across each join and shorten any overlap that doubles a consonant or drum hit."
+      ],
+      [
+        "Keep an editable copy",
+        "Save the project before rendering. Export the Main output for listening and separate tracks for collaborators. Reopen the render and check the first downbeat and the decay after the last note."
+      ],
+      [
+        "Can I use it offline?",
+        "Yes. Desktop editing and export work locally. The source is GPLv3 or later. Online agents, third-party plug-ins and sample libraries can have their own fees and licences."
+      ]
+    ]
+  },
+  {
+    "slug": "agentic-music-production",
+    "title": "Agentic music production with MCP",
+    "edition": "Desktop · MCP",
+    "image": "night-agents",
+    "anchor": "session",
+    "summary": "Connect an AI assistant such as Codex or Claude to Pressure One. Give it a specific section to edit, then audition and revise the result in the DAW.",
+    "sections": [
+      [
+        "Define what can change",
+        "Save a copy. Identify the track, bar range and any automation that must stay. Connect an MCP client to the running editor, review the access request and ask it to confirm the active project and tempo before editing."
+      ],
+      [
+        "Try a dub breakdown",
+        "“On the vocal track, use only bars 33–40. Copy the last word to a new track. Add a tempo-synced delay, open the filter over four bars and pull feedback down before bar 41. Leave the original vocal and Main unchanged. Show me the plan first.”"
+      ],
+      [
+        "Check the return to the chorus",
+        "Solo the new track to check the cut. Then listen with the drums from two bars before the transition. If the echo covers the first kick, automate the return down earlier. Undo or revise just that change."
+      ],
+      [
+        "What does MCP do?",
+        "Model Context Protocol connects an assistant to tools in the editor. It lets the assistant inspect the session and request edits. The project still contains ordinary tracks, devices and automation you can change yourself."
+      ]
+    ]
+  },
+  {
+    "slug": "create-ai-music",
+    "title": "Create AI music with Suno and a DAW",
+    "edition": "Cloud beta · Desktop source",
+    "image": "night-create",
+    "anchor": "sessions",
+    "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and Pressure One fit into the process.",
+    "sections": [
+      [
+        "Start with the musical idea",
+        "In Create, choose Suno song. Try “132 BPM, swung bassline house, short vocal phrases, dry kick, two bars of space before the drop.” Put performance and production cues in Style. Use Exclude styles for textures to leave out."
+      ],
+      [
+        "Keep the draft editable",
+        "Write lyrics or leave them empty for an instrumental. Change one control at a time. Compare the same brief with different Style Influence and Weirdness settings. Review the text before sending it to a writing model. OpenRouter requests can cost money."
+      ],
+      [
+        "Move from a take to an edit",
+        "In the mobile beta, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop or import an authorized MP3 or WAV into the mixer to cut, balance and export."
+      ],
+      [
+        "Does the free DAW include Suno credits?",
+        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop source builds can preview an eligible unlocked download after caching it."
+      ]
+    ]
+  },
+  {
+    "slug": "ai-mastering",
+    "title": "AI-assisted mastering and loudness checks",
+    "edition": "Windows beta 2 · Source tools",
+    "image": "night-master",
+    "anchor": "tools",
+    "summary": "Compare a mix and master at matched loudness. Use native EQ, dynamics and metering to test an agent’s recommendations before exporting.",
+    "sections": [
+      [
+        "Choose a fair comparison",
+        "Loop the same four bars in both renders. Include a loud transient and a sustained note. Match playback loudness, switch between versions and listen for a change in tone, punch or stereo position. Leave the export gain alone."
+      ],
+      [
+        "Ask for a diagnosis first",
+        "“Compare the chorus with the reference at matched loudness. Report integrated LUFS and true peak separately. Suggest one change to the Main chain, explain what I should listen for and wait before applying it.”"
+      ],
+      [
+        "Build a short chain",
+        "Beta 2 has dynamic EQ, three-band dynamics and a sample-peak limiter. Source builds add six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
+      ],
+      [
+        "How do I check the ceiling?",
+        "Measure the exported file with an independent true-peak meter. Peaks between samples can exceed a limiter setting. If necessary, lower the ceiling and export again. Check the encoded version too."
+      ]
+    ]
+  },
+  {
+    "slug": "stem-splitter",
+    "title": "Local AI stem splitter with HTDemucs",
+    "edition": "Desktop source",
+    "image": "night-wave",
+    "anchor": "stems",
+    "summary": "Separate vocals, drums, bass and other instruments into four editable tracks with a compatible local ONNX model in Pressure One.",
+    "sections": [
+      [
+        "Install the model once",
+        "Use the supported 166 MB HTDemucs graph linked in the stem setup guide. Check the model terms, then open Options → Separation models and select the file. The native worker verifies it before use. The Windows beta 2 ZIP supports importing existing stems."
+      ],
+      [
+        "Split a short passage",
+        "Stop playback. Right-click an arrangement audio clip and choose Separate stems. Choose the four-source model. Start with a section where vocals and drums overlap so you can hear leakage. The band splitter instead separates frequency ranges."
+      ],
+      [
+        "Rebalance without doubling",
+        "Keep the original muted while the four tracks play. Try reducing the bass stem slightly or adjusting the vocal with Stem EQ. Check cymbals and reverb tails in the full mix. Undo the split if artifacts outweigh the improvement."
+      ],
+      [
+        "Does my audio leave the computer?",
+        "Local separation runs on your computer after model setup. A cloud music provider’s own stem generation is a separate service with separate terms and credit rules."
+      ]
+    ]
+  },
+  {
+    "slug": "ableton-alternative",
+    "title": "An open-source alternative to Ableton Live",
+    "edition": "Desktop workflow",
+    "image": "night-arrangement",
+    "anchor": "compare",
+    "summary": "Compare clip launching, arrangement editing, plug-in hosting and stem exchange before moving an Ableton Live project into Pressure One.",
+    "sections": [
+      [
+        "Decide what needs to stay editable",
+        "Keep the original Live Set. Export MIDI for parts you plan to revoice and render audio for sounds that depend on Live instruments, racks or automation. Include effect tails and give every file a common start."
+      ],
+      [
+        "Rebuild the arrangement",
+        "Set the session tempo, line up the renders on separate tracks and compare against a stereo reference. If the opening transient lines up but the last one drifts, inspect the beat grid and warp settings before moving clips."
+      ],
+      [
+        "Test plug-ins separately",
+        "Pressure One hosts compatible CLAP, VST3 and VST2 plug-ins. Check the actual plug-in version, licence and preset on the destination machine. Print a safety copy of any sound you cannot reproduce."
+      ],
+      [
+        "Is this an open-source edition of Ableton?",
+        "No. Pressure One is an independent DAW built on Suhina. It does not include Live devices or guarantee that every Live Set, Max for Live patch or routing choice will translate."
+      ]
+    ]
+  },
+  {
+    "slug": "cloud",
+    "title": "Cloud music editor for phone and iPad",
+    "edition": "Live cloud beta",
+    "image": "cloud-timeline",
+    "anchor": "cloud-studio",
+    "summary": "Sign in to mix stems, edit clips and MIDI patterns on an integrated timeline, add shared Reverb or Delay returns and export WAV.",
+    "sections": [
+      [
+        "Open a cloud mix",
+        "Sign in with an email code (Google sign-in is limited to designated testers; physical phone and tablet checks are pending). Choose a saved mix or add up to eight authorized WAV, FLAC or MP3 files within 10 MiB and six minutes combined."
+      ],
+      [
+        "Edit on the timeline and Pattern editor",
+        "Drag vertically on the bar/beat ruler to zoom and check the summed Main mix waveform. Split, move, trim or duplicate clips, add up to four shared Reverb or Delay returns, or open Pattern to edit a piano roll, import MIDI or slice audio."
+      ],
+      [
+        "Review agent edits and Suno takes",
+        "Use the floating Pressure Agent prompt to preview local edits free in the browser, connect OpenRouter, or pair your desktop Codex or Claude Code CLI. Optional Suno access starts read-only and requires opt-in for Arrange imports or stem splits."
+      ],
+      [
+        "Hear the saved master",
+        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export the processed Cloud WAV. External plug-ins require the desktop editor."
+      ]
+    ]
+  },
+  {
+    "slug": "sample-browser",
+    "title": "Splice samples, drum slicing and breakbeats",
+    "edition": "Windows beta 2 · Source tools",
+    "image": "night-artwork",
+    "anchor": "editor",
+    "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or BreakLab.",
+    "sections": [
+      [
+        "Find the right sound",
+        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In source builds, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+      ],
+      [
+        "Align the first hit",
+        "Check the detected tempo against the session. Keep the pickup ahead of beat one and put a warp marker on the first strong kick. Check the next downbeat before making slices. A wrong half-time estimate can double the loop length."
+      ],
+      [
+        "Build a variation",
+        "Use Sampler or a drum kit for individual hits. In a source build, try BreakLab for a 16-step edit. Keep the kick fixed, repeat the final snare, slow the last slice and audition a reverse transition with AirLift."
+      ],
+      [
+        "Can I browse the entire Splice catalogue?",
+        "The integration uses synced local files. Acquire samples through your own Splice account. Check licensing before sharing a project that includes raw samples."
+      ]
+    ]
+  },
+  {
+    "slug": "music-production",
+    "title": "Music production with MIDI, loops and automation",
+    "edition": "Desktop · Beta and source",
+    "image": "night-arrangement",
+    "anchor": "engine",
+    "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
+    "sections": [
+      [
+        "Build the groove",
+        "Choose a drum kit and place a kick on the downbeats. Start a bass pattern on a MIDI track. Shorten the bass notes where they obscure the kick. Audition the loop in the launcher before laying out sections."
+      ],
+      [
+        "Move into the arrangement",
+        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 2 supports tempo detection and warping. For source builds with key detection, check the suggested key against the bass line by ear."
+      ],
+      [
+        "Draw the transition",
+        "Add a filter to the backing track and automate the cutoff through the last two bars. Raise the resonance slightly, then return both controls at the chorus. Listen from the previous section to catch sudden jumps. Save a copy before experimenting further."
+      ],
+      [
+        "How can I check a busy arrangement?",
+        "In the source build, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
+      ]
+    ]
+  },
+  {
+    "slug": "audio-plugins",
+    "title": "Using VST3, CLAP and native audio effects",
+    "edition": "Windows desktop",
+    "image": "night-master",
+    "anchor": "tools",
+    "summary": "Choose between native Rust effects and compatible third-party plug-ins. Build a vocal chain and check that it survives a project reopen.",
+    "sections": [
+      [
+        "Choose a processor",
+        "Start with native EQ. Sweep a narrow bell to find a resonance, then reduce the boost and use a small cut. A dynamic band can tame a note only when it gets loud. Compare the level with the effect bypassed."
+      ],
+      [
+        "Add a plug-in",
+        "Install the Windows version of a plug-in you own, scan for devices and add the effect after EQ. The desktop host supports compatible VST3, VST2 and CLAP plug-ins. Check the vendor’s licence and activation on the machine doing the render."
+      ],
+      [
+        "Verify the recall",
+        "Save a copy, reopen it and check the preset, automation and routing. Render a short phrase with the effect bypassed and enabled. If another machine lacks the plug-in, share the processed stem and a dry version."
+      ],
+      [
+        "Are Ozone and FabFilter included?",
+        "No. Pressure One has its own processors for overlapping tasks such as dynamic EQ, multiband compression and limiting. The comparison table distinguishes the native controls and remaining gaps. Individual third-party plug-ins require separate testing."
+      ]
+    ]
+  }
+]

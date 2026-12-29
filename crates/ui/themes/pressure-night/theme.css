@@ -85,11 +85,14 @@ mixer[narrow] #mixer-buttons { gap: 2px; }
 mixer #mixer-volume-readout { width: 36px; font-size: 10px; background-color: var(--ground); border-radius: 3px; }
 mixer fader-scale { color: var(--text-secondary); }
 mixer fader-rail { width: 4px; color: var(--ground); }
-mixer fader-cap { width: 18px; color: color-mix(in oklab, var(--surface), var(--ink) 57%); }
-mixer fader-cap:hover { color: var(--tint); }
-mixer fader-cap:active { color: var(--highlight); }
-mixer fader:hover #mixer-volume-readout { color: var(--tint); }
-mixer fader:active #mixer-volume-readout { color: var(--highlight); }
+/* A fader's thumb is a flat mint pill, as the lit buttons under it: quieter on a muted channel, a
+   halo under the pointer, brighter with a stronger halo while held, a ring while it has the keys. */
+fader-cap { image: url("assets/fader.cap.svg"); width: 18px; height: 22px; border-radius: 5px; color: var(--tint); }
+mixer[muted] fader-cap { color: color-mix(in oklab, var(--surface), var(--ink) 48%); }
+fader-cap:hover, mixer[muted] fader-cap:hover { color: color-mix(in oklab, var(--tint), var(--ink) 25%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint), transparent 70%); }
+fader-cap:focus, mixer[muted] fader-cap:focus { box-shadow: 0 0 0 1px var(--ground), 0 0 0 3px var(--ink); }
+fader-cap:active, mixer[muted] fader-cap:active { color: color-mix(in oklab, var(--tint), var(--ink) 55%); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tint), transparent 50%); }
+mixer fader:hover #mixer-volume-readout, mixer fader:active #mixer-volume-readout { color: var(--tint); }
 mixer value-fill, arrangement track-header value-fill { background-color: color-mix(in oklab, var(--surface), var(--mint) 28%); }
 arrangement track-header[selected] { border-color: var(--highlight); }
 

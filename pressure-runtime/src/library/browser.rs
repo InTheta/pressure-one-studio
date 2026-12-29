@@ -24,7 +24,7 @@ fn route(v: &V) -> R<(&'static str, &'static str, V)> {
     };
     let mut args = json!({});
     if source != "workspaces" {
-        let limit = v["limit"].as_u64().unwrap_or(24);
+        let limit = v["limit"].as_u64().unwrap_or(50);
         if !(1..=50).contains(&limit) {
             return Err("Invalid limit".into());
         }
@@ -80,7 +80,7 @@ fn day(row: &V) -> V {
 }
 
 // Only a plain suno.com page. The editor opens it in the person's own browser.
-fn page_link(row: &V) -> V {
+pub(super) fn page_link(row: &V) -> V {
     let link = row["song_url"].as_str().filter(|s| {
         s.len() <= 256
             && s.strip_prefix("https://suno.com/").is_some_and(|path| {
@@ -142,12 +142,23 @@ pub(super) fn take_label(title: &str, id: &str, duration: &V, estimated: bool) -
 }
 
 pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<V> {
+    if v["source"] == "local" {
+        return super::play::on_disk(root, v);
+    }
     let (tool, field, args) = route(v)?;
     let q =
         if args["query"].is_null() { v["query"].as_str().unwrap_or("").trim().to_lowercase() } else { String::new() };
-    let data = read(tool, args)?;
+    let asked = args["cursor"].clone();
+    let data = match read(tool, args) {
+        Ok(data) => data,
+        Err(err) => return Ok(play::explain(&err.to_string(), "Could not read this Suno page. Try again.")),
+    };
+    // An empty or repeated cursor would start the list over instead of ending it.
+    let next = data["next_cursor"].as_str().filter(|c| !c.is_empty() && c.len() <= 8192 && asked != **c);
     let rows = data[field].as_array().ok_or("Missing list")?;
     let mut songs = vec![];
+    // Bound the whole page, even if several older downloads lack covers.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
     for row in rows.iter().take(512) {
         let id = if matches!(field, "voices" | "custom_models") {
             let Some(id) = create::provider_id(&row["id"]) else { continue };
@@ -163,7 +174,13 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
         }
         let mut song = json!({"id":id,"title":clean(title),"status":row["status"],"can_use":row["can_use"].as_bool().unwrap_or(true),"group_ids":[],"path":null});
         if field == "items" {
-            song["path"] = json!(cached(&id));
+            let local = cached_in(root, &id, None);
+            if let Some(dir) = local.as_deref().and_then(Path::parent)
+                && let Some(left) = deadline.checked_duration_since(std::time::Instant::now())
+            {
+                cover::cache(dir, row, left);
+            }
+            song["path"] = json!(local);
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
             song["created_at"] = day(row);
@@ -173,7 +190,7 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
         }
         songs.push(song);
     }
-    Ok(json!({"ok":true,"message":format!("{} results",songs.len()),"songs":songs,"next_cursor":data["next_cursor"]}))
+    Ok(json!({"ok":true,"message":format!("{} results",songs.len()),"songs":songs,"next_cursor":next}))
 }
 
 pub(super) fn group(root: &Path, source: &str, group: &str, data: &V) -> R<V> {
@@ -272,6 +289,49 @@ mod tests {
         }
     }
     #[test]
+    fn seventeen_pages_reach_every_song_and_an_empty_or_repeated_cursor_ends_the_list() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ids = std::collections::HashSet::new();
+        let (mut cursor, mut pages) = (V::Null, 0);
+        loop {
+            let page = list(d.path(), &json!({"source":"songs","cursor":cursor}), |tool, args| {
+                assert_eq!((tool, &args["limit"]), ("library-list", &json!(50)));
+                let start: u128 = args["cursor"].as_str().map_or(0, |c| c.parse().unwrap());
+                let end = (start + 50).min(814);
+                let items: Vec<_> = (start..end).map(|n| json!({"id":Uuid::from_u128(n + 1).to_string()})).collect();
+                Ok(json!({"items":items,"next_cursor":if end < 814 { end.to_string() } else { String::new() }}))
+            })
+            .unwrap();
+            pages += 1;
+            ids.extend(page["songs"].as_array().unwrap().iter().map(|s| s["id"].to_string()));
+            cursor = page["next_cursor"].clone();
+            if cursor.is_null() {
+                break;
+            }
+        }
+        assert_eq!((pages, ids.len()), (17, 814));
+        let same = json!({"cursor":"a"});
+        let page = list(d.path(), &same, |_, _| Ok(json!({"items":[],"next_cursor":"a"}))).unwrap();
+        assert!(page["next_cursor"].is_null());
+    }
+
+    #[test]
+    fn a_failed_page_says_what_to_repair() {
+        let d = tempfile::tempdir().unwrap();
+        for (error, code) in [
+            ("login", "sign_in_required"),
+            ("Suno unavailable", "provider_missing"),
+            ("Unavailable", "tool_missing"),
+            ("access_denied", "access_denied"),
+            ("dropped", "suno_failed"),
+        ] {
+            let reply = list(d.path(), &json!({}), |_, _| Err(error.into())).unwrap();
+            assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!(code)));
+            assert_eq!(reply["needs_login"], code == "sign_in_required");
+        }
+    }
+
+    #[test]
     fn page_and_scope() {
         let d = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4().to_string();
@@ -280,7 +340,7 @@ mod tests {
         let v = json!({"source":"workspace","folder_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false});
         let page=list(d.path(),&v,|tool,args|{
             assert_eq!(tool,"library-search");
-            assert_eq!(args,json!({"workspace_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false,"limit":24}));
+            assert_eq!(args,json!({"workspace_id":id,"query":"beat","cursor":"a/b","origin":"cover","liked":true,"visibility":"private","downloaded":false,"limit":50}));
             Ok(json!({"items":[{"id":id,"title":"Same"},{"id":"../","title":"Same"}],"next_cursor":"next"}))
         }).unwrap();
         assert_eq!(page["next_cursor"], "next");

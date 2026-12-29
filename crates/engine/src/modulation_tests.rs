@@ -8,8 +8,11 @@
 use suhina_model::*;
 
 use crate::chain_tests::{SR, device, max_diff, note, peak, project};
-use crate::{RenderOptions, Renderer, render_offline};
+use crate::{AudioPool, LaunchCommand, LiveEvent, RenderOptions, Renderer, render_offline};
 use suhina_dsp::lfo::DEFAULT_LFO_TIME;
+
+/// The parameter events a probe plug-in recorded: (frame, parameter id, value).
+type ProbeSeen = std::sync::Arc<std::sync::Mutex<Vec<(usize, u32, f64)>>>;
 
 fn modulated(devices: Vec<Device>, param: &str) -> (Project, DeviceId, DeviceId, usize) {
     let mut project = project(vec![note(0.0, 4.0, 60)], 4.0, devices);
@@ -249,6 +252,90 @@ fn a_mapping_adds_to_automation_without_mutating_the_base_or_lane() {
         live.push(monitor.modulation_value(TrackId(1), target, param_index).expect("live value"));
     }
     assert!(live.iter().any(|&v| (v + 20.0).abs() > 1.0), "effective values move around the automated base: {live:?}");
+}
+
+#[test]
+fn a_sine_lfo_mapped_to_device_pan_alternates_left_and_right() {
+    for (id, param) in [("utility", "balance"), ("violin", "pan"), ("fm-synth", "pan")] {
+        let mut project = project(
+            vec![note(0.0, 4.0, 60)],
+            4.0,
+            vec![
+                lfo(&[("wave", 0.0), ("sync", 1.0), ("time", DEFAULT_LFO_TIME as f64), ("depth", 1.0)]),
+                device(id, &[(param, 0.0)]),
+            ],
+        );
+        project.assign_ids().unwrap();
+        let source = project.channels[0].devices[0].id;
+        let target = project.channels[0].devices[1].id;
+        project.modulations.push(ModulationMapping {
+            source,
+            target,
+            slot: 1,
+            param: param.into(),
+            min: 0.0,
+            max: 1.0,
+            bipolar: true,
+        });
+        let rendered = render_offline(&project, SR, 512, suhina_device_registry::factory()).unwrap();
+        let mut left_wins = 0;
+        let mut right_wins = 0;
+        for chunk in rendered.as_chunks::<2>().0.chunks(12_000) {
+            let left: f32 = chunk.iter().map(|[l, _]| l * l).sum();
+            let right: f32 = chunk.iter().map(|[_, r]| r * r).sum();
+            if left > right * 2.0 {
+                left_wins += 1;
+            } else if right > left * 2.0 {
+                right_wins += 1;
+            }
+        }
+        assert!(left_wins > 0 && right_wins > 0, "{id} {param}: left wins {left_wins}, right wins {right_wins}");
+    }
+}
+
+#[test]
+fn an_lfo_mapped_to_pan_modulates_notes_played_live_with_the_transport_stopped() {
+    let mut project = project(
+        Vec::new(),
+        4.0,
+        vec![lfo(&[("wave", 0.0), ("sync", 0.0), ("rate", 1.0), ("depth", 1.0)]), device("violin", &[("pan", 0.0)])],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "pan".into(),
+        min: 0.0,
+        max: 1.0,
+        bipolar: true,
+    });
+    let mut renderer =
+        Renderer::stopped(&project, &AudioPool::default(), SR, suhina_device_registry::factory()).unwrap();
+    let mut controller = renderer.controller();
+    let mut live = controller.take_live_input().unwrap();
+    controller.send(LaunchCommand::SetArmed { track: TrackId(1), armed: true, input: Default::default() }).unwrap();
+    live.send(LiveEvent::NoteOn { key: 60, velocity: 1.0 });
+    let mut rendered = Vec::new();
+    let mut block = vec![0.0f32; 2_400 * 2];
+    for _ in 0..30 {
+        renderer.process(&mut block);
+        rendered.extend_from_slice(&block);
+    }
+    let mut left_wins = 0;
+    let mut right_wins = 0;
+    for chunk in rendered.as_chunks::<2>().0.chunks(6_000) {
+        let left: f32 = chunk.iter().map(|[l, _]| l * l).sum();
+        let right: f32 = chunk.iter().map(|[_, r]| r * r).sum();
+        if left > right * 2.0 {
+            left_wins += 1;
+        } else if right > left * 2.0 {
+            right_wins += 1;
+        }
+    }
+    assert!(left_wins > 0 && right_wins > 0, "live notes panned left {left_wins}, right {right_wins}");
 }
 
 #[test]
@@ -1378,6 +1465,75 @@ fn stopped_graph_swap_keeps_an_automated_targets_held_base() {
     assert!((after - before).abs() < 0.02, "a stopped graph swap keeps the held base: before {before}, after {after}");
 }
 
+/// A hosted plug-in target keeps its last applied modulation delta across a stopped graph swap,
+/// even when the held output at the block edge differs from the last grid sample the mapping sent.
+#[test]
+fn stopped_graph_swap_keeps_a_plugin_targets_applied_delta() {
+    use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
+    use std::sync::{Arc, Mutex};
+
+    let mut project = project(
+        vec![note(0.0, 4.0, 60)],
+        4.0,
+        vec![
+            lfo(&[("wave", 2.0), ("sync", 0.0), ("rate", 20.0), ("depth", 1.0), ("phase", 0.485), ("hold", 1.0)]),
+            Device {
+                params: vec![DeviceParam::new("7", 2.0)],
+                ..Device::new("Plug", DeviceKind::Clap { id: "org.suhina.test.probe".into() })
+            },
+        ],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "7".into(),
+        min: 0.0,
+        max: 0.1,
+        bipolar: false,
+    });
+    let found = crate::plugin_devices(&project)[0].key;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut plugins = Plugins::new();
+    plugins
+        .set_param_info(found, Arc::from([PluginParamInfo { id: 7, min: 0.0, max: 10.0, default: 4.0, value: 2.0 }]));
+    plugins.insert(
+        found,
+        PluginSlotInfo::default(),
+        Box::new(Probe { seen: Arc::clone(&seen), pending: Vec::new(), frames: 0 }),
+    );
+    let mut renderer = Renderer::build(
+        &project,
+        crate::RenderInputs::new(suhina_device_registry::factory()).with_plugins(plugins),
+        SR,
+        RenderOptions::PLAYING,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let mut short = vec![0.0f32; 40 * 2];
+    renderer.process(&mut short);
+    renderer.handle(crate::LaunchCommand::Stop);
+    let mut block = vec![0.0f32; 480 * 2];
+    renderer.process(&mut block);
+    let values = |seen: &ProbeSeen| -> Vec<f64> {
+        seen.lock().unwrap().iter().filter(|&&(_, id, _)| id == 7).map(|&(_, _, value)| value).collect()
+    };
+    let before = values(&seen);
+    assert!(before.last().is_some_and(|&value| (value - 3.0).abs() < 1e-3), "base 2 plus delta 0.1: {before:?}");
+    let mut edited = project.clone();
+    edited.channels[0].devices.push(device("utility", &[]));
+    controller.update(&edited).unwrap();
+    renderer.process(&mut block);
+    let after = values(&seen);
+    assert!(
+        after.iter().all(|&value| (value - 3.0).abs() < 1e-3),
+        "the stopped plug-in target kept its applied delta: {after:?}"
+    );
+}
+
 /// Whole-number targets cut the modulation fraction toward zero instead of rounding it.
 #[test]
 fn integer_target_modulation_truncates_toward_zero() {
@@ -1447,7 +1603,8 @@ fn stopped_modulation_feedback_follows_phase_and_retrigger_edits() {
     let mut block = vec![0.0f32; 512 * 2];
     renderer.process(&mut block);
     let start = monitor.modulation_value(TrackId(1), target, index).expect("live value");
-    assert!((start - 0.5).abs() < 1e-3, "sine at phase zero is centered: {start}");
+    let expected_start = 0.5 + 0.5 * (std::f64::consts::TAU * 480.0 / 48_000.0).sin();
+    assert!((f64::from(start) - expected_start).abs() < 1e-3, "the stopped display advances with the block: {start}");
     let lfo_info = suhina_device_registry::info("lfo").unwrap();
     let phase = lfo_info.param_index("phase").unwrap();
     let retrigger = lfo_info.param_index("retrigger").unwrap();
@@ -1518,6 +1675,85 @@ fn stopped_hold_keeps_the_cached_modulation_value_through_phase_and_retrigger_ed
     controller.set_device_param(TrackId(1), 0, retrigger, 1.0).unwrap();
     renderer.process(&mut block);
     assert!((monitor.modulation_value(TrackId(1), target, index).unwrap() - held).abs() < 1e-4, "retrigger keeps Hold");
+}
+
+/// Enabling Hold on a stopped square LFO whose display phase crossed an edge applies the cached
+/// level to the target and feedback, matching the scope instead of keeping the old edge's level.
+#[test]
+fn stopped_hold_applies_the_cached_square_edge_to_target_feedback_and_scope() {
+    use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
+    use std::sync::{Arc, Mutex};
+
+    type Seen = Arc<Mutex<Vec<(usize, u32, f64)>>>;
+    let mut project = project(
+        vec![note(0.0, 4.0, 60)],
+        4.0,
+        vec![
+            lfo(&[("wave", 2.0), ("sync", 0.0), ("rate", 20.0), ("depth", 1.0), ("phase", 0.49)]),
+            Device {
+                params: vec![DeviceParam::new("7", 2.0)],
+                ..Device::new("Plug", DeviceKind::Clap { id: "org.suhina.test.probe".into() })
+            },
+        ],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "7".into(),
+        min: 0.0,
+        max: 0.1,
+        bipolar: false,
+    });
+    let found = crate::plugin_devices(&project)[0].key;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut plugins = Plugins::new();
+    plugins
+        .set_param_info(found, Arc::from([PluginParamInfo { id: 7, min: 0.0, max: 10.0, default: 4.0, value: 2.0 }]));
+    plugins.insert(
+        found,
+        PluginSlotInfo::default(),
+        Box::new(Probe { seen: Arc::clone(&seen), pending: Vec::new(), frames: 0 }),
+    );
+    let mut renderer = Renderer::build(
+        &project,
+        crate::RenderInputs::new(suhina_device_registry::factory()).with_plugins(plugins),
+        SR,
+        RenderOptions::STOPPED,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let monitor = renderer.meter_monitor().clone();
+    let scope_key = crate::spectrum::device_key(&[0]);
+    monitor.scope().watch(TrackId(1), source, scope_key);
+    let values = |seen: &Seen| -> Vec<f64> {
+        seen.lock().unwrap().iter().filter(|&&(_, id, _)| id == 7).map(|&(_, _, value)| value).collect()
+    };
+    let mut edge = vec![0.0f32; 32 * 2];
+    renderer.process(&mut edge);
+    let before = values(&seen);
+    assert!(
+        before.last().is_some_and(|&value| (value - 3.0).abs() < 1e-3),
+        "the high square level drove the target: {before:?}"
+    );
+    let hold = suhina_device_registry::info("lfo").unwrap().param_index("hold").unwrap();
+    controller.set_device_param(TrackId(1), 0, hold, 1.0).unwrap();
+    let mut block = vec![0.0f32; 480 * 2];
+    renderer.process(&mut block);
+    let held = *values(&seen).last().expect("held target value");
+    assert!((held - 2.0).abs() < 1e-3, "Hold applies the cached low square level: {held}");
+    let feedback = monitor.modulation_value(TrackId(1), target, 7).expect("live feedback");
+    assert!((f64::from(feedback) - held).abs() < 1e-3, "the feedback matches the held target: {feedback} vs {held}");
+    let (samples, count) = monitor.scope().samples(TrackId(1), scope_key).expect("scope samples");
+    let scope = samples[count - 1];
+    assert!((scope - 0.0).abs() < 1e-3, "the scope is at the cached low level: {count} samples, newest {scope}");
+    assert!(
+        (f64::from(scope) + 2.0 - held).abs() < 1e-3,
+        "the target matches the scope through the mapping: scope {scope}, target {held}"
+    );
 }
 
 /// A latency-split transport stop gives a playing target tail the continuous pre-stop LFO value,
@@ -2163,6 +2399,218 @@ fn a_plugin_mapping_loaded_while_stopped_sends_its_effective_value() {
     );
 }
 
+/// While stopped, a drag preview on a mapped plug-in parameter overrides its committed
+/// automation lane, even with zero modulation depth.
+#[test]
+fn a_stopped_mapped_plugin_follows_its_automation_preview() {
+    use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
+    use std::sync::{Arc, Mutex};
+
+    let mut project = project(
+        vec![note(0.0, 4.0, 60)],
+        4.0,
+        vec![
+            lfo(&[("wave", 0.0), ("sync", 0.0), ("rate", 0.01), ("depth", 0.0), ("phase", 0.25)]),
+            Device {
+                params: vec![DeviceParam::new("7", 4.0)],
+                automation: vec![AutomationLane {
+                    param: "7".into(),
+                    points: vec![AutomationPoint::new(0.0, 1.0)].into(),
+                    enabled: true,
+                }],
+                ..Device::new("Plug", DeviceKind::Clap { id: "org.suhina.test.probe".into() })
+            },
+        ],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "7".into(),
+        min: 0.0,
+        max: 0.1,
+        bipolar: true,
+    });
+    let found = crate::plugin_devices(&project)[0].key;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut plugins = Plugins::new();
+    plugins
+        .set_param_info(found, Arc::from([PluginParamInfo { id: 7, min: 0.0, max: 10.0, default: 4.0, value: 4.0 }]));
+    plugins.insert(
+        found,
+        PluginSlotInfo::default(),
+        Box::new(Probe { seen: Arc::clone(&seen), pending: Vec::new(), frames: 0 }),
+    );
+    let mut renderer = Renderer::build(
+        &project,
+        crate::RenderInputs::new(suhina_device_registry::factory()).with_plugins(plugins),
+        SR,
+        RenderOptions::STOPPED,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let mut block = vec![0.0f32; 512 * 2];
+    renderer.process(&mut block);
+    let values = |seen: &ProbeSeen| -> Vec<f64> {
+        seen.lock().unwrap().iter().filter(|&&(_, id, _)| id == 7).map(|&(_, _, value)| value).collect()
+    };
+    assert!(
+        values(&seen).last().is_some_and(|&value| (value - 1.0).abs() < 1e-3),
+        "the lane is sent: {:?}",
+        values(&seen)
+    );
+    controller.set_device_param(TrackId(1), 1, 7, 7.5).unwrap();
+    renderer.process(&mut block);
+    assert!(
+        values(&seen).last().is_some_and(|&value| (value - 7.5).abs() < 1e-3),
+        "the preview reached the plug-in: {:?}",
+        values(&seen)
+    );
+    renderer.process(&mut block);
+    assert!(
+        values(&seen).last().is_some_and(|&value| (value - 7.5).abs() < 1e-3),
+        "the preview held while the drag rested: {:?}",
+        values(&seen)
+    );
+}
+
+/// A lane-less mapped plug-in base edit is not a stopped preview: when an undo restores the
+/// project base, the next block sends the restored value to the plug-in.
+#[test]
+fn undo_of_a_lane_less_mapped_plugin_edit_sends_the_restored_base() {
+    use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
+    use std::sync::{Arc, Mutex};
+
+    let mut project = project(
+        vec![note(0.0, 4.0, 60)],
+        4.0,
+        vec![
+            lfo(&[("wave", 0.0), ("sync", 0.0), ("rate", 0.01), ("depth", 0.0), ("phase", 0.25)]),
+            Device {
+                params: vec![DeviceParam::new("7", 2.0)],
+                ..Device::new("Plug", DeviceKind::Clap { id: "org.suhina.test.probe".into() })
+            },
+        ],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "7".into(),
+        min: 0.0,
+        max: 0.1,
+        bipolar: true,
+    });
+    let found = crate::plugin_devices(&project)[0].key;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut plugins = Plugins::new();
+    plugins
+        .set_param_info(found, Arc::from([PluginParamInfo { id: 7, min: 0.0, max: 10.0, default: 4.0, value: 2.0 }]));
+    plugins.insert(
+        found,
+        PluginSlotInfo::default(),
+        Box::new(Probe { seen: Arc::clone(&seen), pending: Vec::new(), frames: 0 }),
+    );
+    let mut renderer = Renderer::build(
+        &project,
+        crate::RenderInputs::new(suhina_device_registry::factory()).with_plugins(plugins),
+        SR,
+        RenderOptions::STOPPED,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let mut block = vec![0.0f32; 512 * 2];
+    renderer.process(&mut block);
+    controller.set_device_param(TrackId(1), 1, 7, 8.0).unwrap();
+    renderer.process(&mut block);
+    let values = |seen: &ProbeSeen| -> Vec<f64> {
+        seen.lock().unwrap().iter().filter(|&&(_, id, _)| id == 7).map(|&(_, _, value)| value).collect()
+    };
+    assert!(values(&seen).last().is_some_and(|&value| (value - 8.0).abs() < 1e-3));
+    controller.update(&project).unwrap();
+    renderer.process(&mut block);
+    assert!(
+        values(&seen).last().is_some_and(|&value| (value - 2.0).abs() < 1e-3),
+        "undo restores the audible base: {:?}",
+        values(&seen)
+    );
+}
+
+/// A stopped target's old sent values expire from the echo history after bounded time without
+/// any new modulation activity.
+#[test]
+fn stopped_modulation_history_expires_without_new_values() {
+    use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
+    use std::sync::{Arc, Mutex};
+
+    let mut project = project(
+        vec![note(0.0, 4.0, 60)],
+        4.0,
+        vec![
+            lfo(&[("wave", 0.0), ("sync", 0.0), ("rate", 20.0), ("depth", 1.0)]),
+            Device {
+                params: vec![DeviceParam::new("7", 2.0)],
+                ..Device::new("Plug", DeviceKind::Clap { id: "org.suhina.test.probe".into() })
+            },
+        ],
+    );
+    project.assign_ids().unwrap();
+    let source = project.channels[0].devices[0].id;
+    let target = project.channels[0].devices[1].id;
+    project.modulations.push(ModulationMapping {
+        source,
+        target,
+        slot: 1,
+        param: "7".into(),
+        min: 0.0,
+        max: 0.1,
+        bipolar: false,
+    });
+    let found = crate::plugin_devices(&project)[0].key;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut plugins = Plugins::new();
+    plugins
+        .set_param_info(found, Arc::from([PluginParamInfo { id: 7, min: 0.0, max: 10.0, default: 4.0, value: 2.0 }]));
+    plugins.insert(
+        found,
+        PluginSlotInfo::default(),
+        Box::new(Probe { seen: Arc::clone(&seen), pending: Vec::new(), frames: 0 }),
+    );
+    let mut renderer = Renderer::build(
+        &project,
+        crate::RenderInputs::new(suhina_device_registry::factory()).with_plugins(plugins),
+        SR,
+        RenderOptions::PLAYING,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let monitor = renderer.meter_monitor().clone();
+    let mut block = vec![0.0f32; 256 * 2];
+    for _ in 0..12 {
+        renderer.process(&mut block);
+    }
+    let (_, count) = monitor.modulation_recent_values(TrackId(1), target, 7).expect("sent history");
+    assert!(count > 1, "the moving LFO filled the sent history: {count}");
+    let hold = suhina_device_registry::info("lfo").unwrap().param_index("hold").unwrap();
+    controller.set_device_param(TrackId(1), 0, hold, 1.0).unwrap();
+    renderer.process(&mut block);
+    renderer.handle(crate::LaunchCommand::Stop);
+    let mut stopped = vec![0.0f32; 480 * 2];
+    renderer.process(&mut stopped);
+    // 30 stopped blocks at 48 kHz: more than the bounded history lifetime.
+    for _ in 0..30 {
+        renderer.process(&mut stopped);
+    }
+    let (values, count) = monitor.modulation_recent_values(TrackId(1), target, 7).expect("current sent value");
+    assert_eq!(count, 1, "old sent values expired while stopped: {:?}", &values[..count]);
+}
+
 /// Two hosted plug-in parameter ids that differ only by bit 31 are distinct targets and distinct
 /// monitor keys: both mappings drive their parameter and publish separate feedback.
 #[test]
@@ -2238,10 +2686,10 @@ fn hosted_plugin_parameter_ids_keep_their_high_bit() {
     assert!(seen.iter().any(|&(_, id, _)| id == high), "the high-bit id reached the plug-in");
 }
 
-/// A stopped target keeps the LFO's last running output (delay and attack included) while the
-/// monitor's live feedback keeps sweeping the display-only stopped waveform.
+/// While the transport is stopped, a target follows the same live display waveform as its
+/// feedback and sent echo history, so notes played live from a controller hear the modulation.
 #[test]
-fn a_stopped_target_keeps_the_lfos_last_output_while_feedback_sweeps() {
+fn a_stopped_target_follows_the_live_display_waveform() {
     use crate::{PluginParamInfo, PluginSlotInfo, Plugins};
     use std::sync::{Arc, Mutex};
 
@@ -2302,30 +2750,31 @@ fn a_stopped_target_keeps_the_lfos_last_output_while_feedback_sweeps() {
     };
     let first = values_for(&seen);
     assert!(
-        first.last().is_some_and(|&value| (value - 2.5).abs() < 1e-3),
-        "delay and attack gate the stopped target's held output: {first:?}"
+        first.last().is_some_and(|&value| value > 2.9),
+        "the stopped display waveform drives the target despite delay and attack: {first:?}"
     );
-    let count_after_first = seen.lock().unwrap().len();
     let mut feedback = Vec::new();
     for _ in 0..20 {
         renderer.process(&mut block);
         feedback.push(monitor.modulation_value(TrackId(1), target, 7).expect("live feedback"));
     }
-    assert_eq!(seen.lock().unwrap().len(), count_after_first, "the stopped display sends no target events");
-    let values = values_for(&seen);
-    assert!(
-        values.iter().all(|&value| (value - 2.5).abs() < 1e-3),
-        "the stopped display waveform does not drive the real target: {values:?}"
-    );
     let lo = feedback.iter().copied().fold(f32::INFINITY, f32::min);
     let hi = feedback.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    assert!(hi - lo > 0.2, "the display-only feedback still sweeps: {feedback:?}");
+    assert!(hi - lo > 0.2, "the stopped feedback sweeps: {feedback:?}");
+    let values = values_for(&seen);
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert!(high - low > 0.5, "the stopped target actually moves with the waveform: {values:?}");
+    assert!(values.iter().all(|&value| (2.0..=3.0 + 1e-9).contains(&value)), "{values:?}");
+    assert!(
+        (values.last().copied().unwrap() - f64::from(feedback.last().copied().unwrap())).abs() < 1e-3,
+        "the feedback matches the last value sent to the target"
+    );
     let (sent, sent_count) = monitor.modulation_recent_values(TrackId(1), target, 7).expect("recent sent values");
     assert!(sent_count >= 1);
     assert!(
-        sent[..sent_count].iter().all(|&value| (value - 2.5).abs() < 1e-3),
-        "the display-only sweep never enters the sent echo history: {:?}",
-        &sent[..sent_count]
+        (sent[0] - values.last().copied().unwrap()).abs() < 1e-3,
+        "the sent echo history matches the target's last value"
     );
 }
 

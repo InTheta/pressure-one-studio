@@ -55,6 +55,8 @@ const LIST_LEAST: f32 = 160.0;
 pub struct About {
     /// What the active project plays on now, read every frame (`audio.info`).
     pub audio_live: Option<suhina_session::OutputInfo>,
+    /// Reopening the stream would interrupt the transport, recording or sample preview.
+    pub audio_busy: bool,
     /// The name of the track whose chain came back late from the render workers most often
     /// (ADR 0038 › 3), when one did.
     pub audio_late_track: Option<String>,
@@ -90,6 +92,7 @@ impl Default for About {
     fn default() -> Self {
         Self {
             audio_live: None,
+            audio_busy: false,
             audio_late_track: None,
             audio_hosts: Vec::new(),
             midi_inputs: Ok(Vec::new()),
@@ -610,7 +613,10 @@ impl Entry {
     }
 
     fn matches(&self, words: &[String]) -> bool {
-        let text = format!("{} {} {} {}", self.name, self.note, self.section, self.page.name()).to_lowercase();
+        let mut text = format!("{} {} {} {}", self.name, self.note, self.section, self.page.name()).to_lowercase();
+        if self.keys.contains(&"audio_buffer") {
+            text.push_str(" smart buffer engine block");
+        }
         words.iter().all(|word| text.contains(word.as_str()))
             || (self.page == Page::Keys
                 && actions().iter().any(|a| action_matches(&a.label, &a.id, a.group, "", words)))
@@ -3208,6 +3214,16 @@ fn output_rows(
             }
         }
     }
+    if !pending
+        && let (Some(host), Some(device)) = (host, device)
+        && let Some(info) = about
+            .audio_live
+            .as_ref()
+            .filter(|info| !info.failed && !info.fallback && info.host == host.name && info.device == device.name)
+        && let Some(next) = smart_buffer_row(ui, painter, row(y), &choice, &sizes, about.audio_busy, info)
+    {
+        picked = Some(next);
+    }
     // Exclusive mode belongs to WASAPI, not to the ASIO driver panel.
     if wasapi {
         let r = row(y);
@@ -3248,6 +3264,65 @@ fn output_rows(
     }
 
     picked.map(OutputPick::Setting)
+}
+
+/// One deliberate step for audible crackles, even when the driver reports no misses.
+/// On shared WASAPI this changes the render queue lead, not the hardware period.
+/// With measured starvation, aim for at least 20 ms per block (10 ms when armed).
+/// Never shrink a manual choice or request a value outside the driver's list.
+fn smart_buffer(sizes: &[u32], info: &suhina_session::OutputInfo) -> Option<u32> {
+    let current = info.engine_block.max(info.requested_buffer_frames.unwrap_or_default());
+    let late = info.underruns > 0 || info.render_misses > 0 || info.callback_deadline_misses > 0;
+    let floor = if late { info.sample_rate.div_ceil(if info.live { 100 } else { 50 }) } else { 0 };
+    let mut larger = sizes.iter().copied().filter(|&size| size > current);
+    let largest = larger.clone().max()?;
+    Some(larger.find(|&size| size >= floor).unwrap_or(largest))
+}
+
+fn smart_buffer_row(
+    ui: &Ui,
+    painter: &egui::Painter,
+    r: Rect,
+    choice: &suhina_session::OutputChoice,
+    sizes: &[u32],
+    busy: bool,
+    info: &suhina_session::OutputInfo,
+) -> Option<suhina_session::OutputChoice> {
+    let Some(frames) = smart_buffer(sizes, info) else {
+        label(painter, r, "Smart Buffer", "No larger size available. Check effects and the audio driver.");
+        return None;
+    };
+    let note = if busy {
+        "Stop playback, preview and recording to apply".to_string()
+    } else {
+        format!(
+            "{} underruns · {} late renders · {} missed callbacks",
+            info.underruns, info.render_misses, info.callback_deadline_misses
+        )
+    };
+    label(painter, r, "Smart Buffer", &note);
+    let rect = Rect::from_min_size(Pos2::new(r.right() - 150.0, r.top() + 1.0), Vec2::new(150.0, SEGMENT));
+    let action = format!("Auto · {frames} frames");
+    if busy {
+        widgets::text_in(
+            painter,
+            rect,
+            Align2::CENTER_CENTER,
+            &action,
+            theme::ui_font(theme::TEXT_SMALL),
+            ink().caption,
+        );
+        return None;
+    }
+    let title = format!("Smart Buffer: apply {frames} frames");
+    let response = widgets::button_area(ui, rect, Id::unique("smart-buffer"), title).on_hover_text(
+        "Try a larger block once for smoother playback. This increases latency. Use the selector above to change it back.",
+    );
+    widgets::push_face(ui, painter, rect, &response, (&action, widgets::Push::Plain), None);
+    if response.clicked() {
+        return choice.with_params(&serde_json::json!({"bufferFrames":frames})).ok();
+    }
+    None
 }
 
 /// How the Buffer size row shows: a dropdown to choose from, or the one size the driver takes,
@@ -3666,6 +3741,15 @@ const MAX_BUTTONS: usize = 5;
 /// The width of a switch.
 const SWITCH_WIDTH: f32 = 34.0;
 
+/// Keep the thumb concentric with a pill track and square on square themes.
+fn switch_thumb(track: Rect, radius: f32, lit: f32) -> (Rect, f32) {
+    let inset = 2.0;
+    let inner = track.shrink(inset);
+    let x = inner.left() + lit * (inner.width() - inner.height());
+    let thumb = Rect::from_min_size(Pos2::new(x, inner.top()), Vec2::splat(inner.height()));
+    (thumb, (radius - inset).clamp(0.0, inner.height() / 2.0))
+}
+
 /// A switch on the right of `row` for a yes/no setting: one control, labelled with the setting's
 /// name. Returns the new value when it is clicked.
 fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> Option<bool> {
@@ -3684,16 +3768,15 @@ fn switch(ui: &Ui, painter: &egui::Painter, row: Rect, name: &str, on: bool) -> 
     let (fill, _) = lit.colors();
     lit.el.paint_over(painter, track, crate::kit::element::Native { radius: 0.0, fill }, lit.toggle.image(lit.lit));
     let widgets::Lit { el, lit, .. } = lit;
-    let focus = response.has_focus().then(|| (el.radius_or(0.), if on { el.color() } else { el.accent() }));
+    let radius = el.radius_or(0.);
+    let focus = response.has_focus().then(|| if on { el.color() } else { el.accent() });
     drop(el);
-    let knob_width = SEGMENT - 4.0;
-    let x = track.left() + 2.0 + lit * (track.width() - 4.0 - knob_width);
-    let knob = Rect::from_min_size(Pos2::new(x, track.top() + 2.0), Vec2::new(knob_width, SEGMENT - 4.0));
+    let (knob, knob_radius) = switch_thumb(track, radius, lit);
     // The knob's lit color contrasts with the lit track: an opaque ground, else the inverse text.
     let ground = crate::kit::style_class::opaque_surface_or(crate::kit::element::app_fill("window"));
     let ground = if ground.a() == u8::MAX { ground } else { crate::kit::element::app_fill("knob") };
-    painter.rect_filled(knob, 0.0, motion::mix(ink().caption, ground, lit));
-    if let Some((radius, color)) = focus {
+    painter.rect_filled(knob, knob_radius, motion::mix(ink().caption, ground, lit));
+    if let Some(color) = focus {
         painter.rect_stroke(track, radius, theme::hairline(color), egui::StrokeKind::Inside);
     }
     response.clicked().then_some(!on)
@@ -3823,6 +3906,20 @@ mod compact_control_tests {
         Harness,
         kittest::{NodeT, Queryable},
     };
+
+    #[test]
+    fn switch_thumb_matches_the_track_throughout_the_animation() {
+        let track = Rect::from_min_size(Pos2::new(20., 40.), Vec2::new(SWITCH_WIDTH, SEGMENT));
+        for lit in [0., 0.5, 1.] {
+            let (thumb, radius) = switch_thumb(track, 9., lit);
+            assert_eq!(thumb.size(), Vec2::splat(SEGMENT - 4.));
+            assert_eq!(radius, thumb.height() / 2.);
+            assert_eq!(thumb.center().y, track.center().y);
+            assert_eq!(thumb.center().x, track.left() + SEGMENT / 2. + lit * (SWITCH_WIDTH - SEGMENT));
+            assert_eq!(switch_thumb(track, 0., lit), (thumb, 0.));
+            assert_eq!(switch_thumb(track, 5., lit), (thumb, 3.));
+        }
+    }
 
     #[test]
     fn cue_volume_fits_the_minimum_page_and_keeps_the_wide_buttons() {

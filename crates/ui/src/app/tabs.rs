@@ -6,7 +6,58 @@
 use super::*;
 use crate::kit::floating_list;
 
+/// A snapshot of the requested tabs. Never add a project opened after the menu click.
+pub(super) struct TabCloses {
+    remaining: Vec<ProjectId>,
+    waiting: Option<ProjectId>,
+}
+
 impl App {
+    /// Feed one ID at a time through the normal plug-in check and save prompt. Once those
+    /// have settled, a still-open tab means Cancel or a failed save/close. Stop there.
+    pub(super) fn next_tab_close(&mut self) {
+        if self.tab_closes.is_none()
+            || self.dialog_holds_actions()
+            || self.unsaved_prompt_open()
+            || self.checked_close.is_some()
+            || !self.leave_checks.is_empty()
+        {
+            return;
+        }
+        let Some(mut batch) = self.tab_closes.take() else { return };
+        if batch.waiting.is_some_and(|id| self.projects.get(id).is_some()) {
+            return;
+        }
+        while let Some(project) = batch.remaining.pop() {
+            if self.projects.get(project).is_none() {
+                continue;
+            }
+            let action = Action::new("project.close", json!({ "project": project.0 }));
+            self.leave_checks.push_back(LeaveCheck { project, then: LeaveThen::Close(action) });
+            batch.waiting = Some(project);
+            self.tab_closes = Some(batch);
+            break;
+        }
+    }
+
+    fn tab_menu(&mut self, ui: &mut Ui, id: ProjectId) {
+        let ids = self.projects.ids();
+        let Some(index) = ids.iter().position(|p| *p == id) else { return };
+        let ready = self.tab_closes.is_none() && self.leave_checks.is_empty() && !self.dialog_holds_actions();
+        let mut item = |ui: &mut Ui, name: &str, targets: Vec<ProjectId>| {
+            if crate::kit::menu::entry(ui, name, None, ready && !targets.is_empty()).clicked() {
+                self.tab_closes = Some(TabCloses { remaining: targets, waiting: None });
+                ui.close();
+                ui.ctx().request_repaint();
+            }
+        };
+        item(ui, "Close tab", vec![id]);
+        item(ui, "Close other tabs", ids.iter().copied().filter(|p| *p != id).collect());
+        item(ui, "Close tabs to the left", ids[..index].to_vec());
+        item(ui, "Close tabs to the right", ids[index + 1..].to_vec());
+        item(ui, "Close all tabs", ids);
+    }
+
     /// Window state only. Project content and plug-in state stay in the project files.
     pub fn tab_snapshot(&self) -> Value {
         if let Some(saved) = &self.tabs_before_quit {
@@ -382,6 +433,20 @@ impl App {
             let response = widgets::button_area(ui, tab, Id::unique(("tab", id.0)), format!("Tab {name}"));
             let close_response =
                 widgets::button_area(ui, close, Id::unique(("close-tab", id.0)), format!("Close {name}"));
+            let trigger = response.union(close_response.clone());
+            let menu_key = Some(id) == active
+                && !self.dialog_holds_actions()
+                && !ui.ctx().egui_wants_keyboard_input()
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Menu));
+            let open = if trigger.secondary_clicked() || menu_key {
+                Some(egui::SetOpenCommand::Bool(true))
+            } else if trigger.clicked() {
+                Some(egui::SetOpenCommand::Bool(false))
+            } else {
+                None
+            };
+            egui::Popup::menu(&trigger).open_memory(open).show(|ui| self.tab_menu(ui, id));
             if close_response.clicked() || response.middle_clicked() {
                 actions.push(Action::new("project.close", json!({ "project": id.0 })));
             } else if response.clicked() && Some(id) != active {

@@ -15,6 +15,20 @@ fn native_panel_only_targets_the_shown_active_asio_device() {
 use super::*;
 
 #[test]
+fn switch_thumb_matches_the_track_throughout_the_animation() {
+    let track = Rect::from_min_size(Pos2::new(20., 40.), Vec2::new(SWITCH_WIDTH, SEGMENT));
+    for lit in [0., 0.5, 1.] {
+        let (thumb, radius) = switch_thumb(track, 9., lit);
+        assert_eq!(thumb.size(), Vec2::splat(SEGMENT - 4.));
+        assert_eq!(radius, thumb.height() / 2.);
+        assert_eq!(thumb.center().y, track.center().y);
+        assert_eq!(thumb.center().x, track.left() + SEGMENT / 2. + lit * (SWITCH_WIDTH - SEGMENT));
+        assert_eq!(switch_thumb(track, 0., lit), (thumb, 0.));
+        assert_eq!(switch_thumb(track, 5., lit), (thumb, 3.));
+    }
+}
+
+#[test]
 fn driver_memory_survives_restart_and_applies_only_an_available_pair() {
     use suhina_session::audio::{DeviceInfo, HostInfo};
     let about = About {
@@ -321,4 +335,90 @@ fn an_audio_unit_folder_shows_its_format_in_the_scan_locations() {
         texts.iter().any(|text| text.contains("Library/Audio/Plug-Ins/Components")),
         "the Component folder is drawn: {texts:?}"
     );
+}
+
+#[test]
+fn smart_buffer_uses_available_sizes_and_actual_render_block() {
+    let sizes = [128, 256, 512, 1024, 2048, 4096];
+    let mut info =
+        suhina_session::OutputInfo { sample_rate: 48000, buffer_frames: 480, engine_block: 1024, ..Default::default() };
+    assert_eq!(smart_buffer(&sizes, &info), Some(2048));
+    assert_eq!(smart_buffer(&[1024], &info), None);
+    assert_eq!(smart_buffer(&[], &info), None);
+    info.engine_block = 128;
+    assert_eq!(smart_buffer(&sizes, &info), Some(256));
+    info.underruns = 1;
+    assert_eq!(smart_buffer(&sizes, &info), Some(1024));
+    assert_eq!(smart_buffer(&[128, 192, 384], &info), Some(384));
+    info.live = true;
+    assert_eq!(smart_buffer(&sizes, &info), Some(512));
+    info.requested_buffer_frames = Some(4096);
+    assert_eq!(smart_buffer(&sizes, &info), None);
+}
+
+#[test]
+fn smart_buffer_keeps_manual_settings_and_waits_for_idle() {
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
+    use suhina_session::{
+        OutputChoice, OutputInfo,
+        audio::{DeviceInfo, HostInfo},
+    };
+    let about = About {
+        audio_live: Some(OutputInfo {
+            host: "WASAPI".into(),
+            device: "Speakers".into(),
+            engine_block: 1024,
+            buffer_frames: 480,
+            sample_rate: 48000,
+            ..Default::default()
+        }),
+        audio_hosts: vec![HostInfo {
+            name: "WASAPI".into(),
+            default: true,
+            devices: vec![DeviceInfo {
+                name: "Speakers".into(),
+                default: true,
+                buffer_sizes: vec![512, 1024, 2048],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let choice =
+        OutputChoice { sample_rate: Some(48000), buffer_frames: Some(1024), cue_gain: 0.5, ..Default::default() };
+    let mut h = Harness::builder().allow_missing_glyphs().with_size((526., 360.)).build_ui_state(
+        |ui, (about, choice): &mut (About, OutputChoice)| {
+            let page = ui.max_rect();
+            if let Some(OutputPick::Setting(next)) =
+                output_rows(ui, ui.painter(), page, &mut page.top(), choice, about, false)
+            {
+                *choice = next;
+            }
+        },
+        (about, choice.clone()),
+    );
+    assert!(
+        entries()
+            .iter()
+            .any(|e| e.keys.contains(&"audio_buffer") && e.matches_words(&["smart".into(), "buffer".into()]))
+    );
+    let label = "Smart Buffer: apply 2048 frames";
+    h.run();
+    assert!(!h.get_by_label(label).accesskit_node().is_disabled());
+    assert!(h.get_by_label(label).rect().right() <= 526.0);
+    h.get_by_label(label).focus();
+    h.run();
+    h.state_mut().0.audio_busy = true;
+    h.run();
+    assert!(h.query_by_label(label).is_none());
+    assert_eq!(h.state().1, choice);
+    h.state_mut().0.audio_busy = false;
+    h.run();
+    h.get_by_label(label).click();
+    h.run();
+    assert_eq!(h.state().1, OutputChoice { buffer_frames: Some(2048), ..choice });
 }

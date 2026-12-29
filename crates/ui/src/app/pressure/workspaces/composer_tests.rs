@@ -11,7 +11,7 @@ fn harness(goal: &str, width: f32) -> Harness<'static, State> {
         "cli_task_options":1,"router_task_options":1,"focus_options":1});
     let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 420.)).build_ui_state(
         move |ui, (w, s, provider): &mut State| {
-            w.control(ui, s, Some(1), &mut Agent { provider, locked: false, status: Some(&status) });
+            w.control(ui, s, Some(1), &mut Agent { provider, locked: false, status: Some(&status), compact: false });
         },
         (
             Workspace {

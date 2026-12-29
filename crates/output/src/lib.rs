@@ -1008,11 +1008,12 @@ impl Output {
         match &self.backend {
             Backend::Cpal { device, config, format } => {
                 let (device, config, cue) = (device, *config, self.cue);
+                let promote = callback_needs_realtime(&self.host);
                 let stream = match format {
-                    cpal::SampleFormat::F32 => build::<f32>(device, config, cue, ring, progress),
-                    cpal::SampleFormat::I16 => build::<i16>(device, config, cue, ring, progress),
-                    cpal::SampleFormat::I32 => build::<i32>(device, config, cue, ring, progress),
-                    cpal::SampleFormat::U16 => build::<u16>(device, config, cue, ring, progress),
+                    cpal::SampleFormat::F32 => build::<f32>(device, config, cue, ring, progress, promote),
+                    cpal::SampleFormat::I16 => build::<i16>(device, config, cue, ring, progress, promote),
+                    cpal::SampleFormat::I32 => build::<i32>(device, config, cue, ring, progress, promote),
+                    cpal::SampleFormat::U16 => build::<u16>(device, config, cue, ring, progress, promote),
                     other => {
                         return Err(format!(
                             "audio output {device} uses sample format {other}, which is not supported yet"
@@ -1851,6 +1852,23 @@ impl AudioSystem for DeviceOutput {
     }
 }
 
+/// Our shared-mode WASAPI build omits CPAL's realtime feature. ASIO drivers
+/// manage their own callback priority.
+pub(crate) fn callback_needs_realtime(host: &str) -> bool {
+    cfg!(windows) && devices::same_name(host, "WASAPI")
+}
+
+// WASAPI owns one thread per stream. Keep its non-Send priority guard there for the
+// lifetime of that thread, even when the stream itself moves between control threads.
+fn promote_callback(frames: usize, rate: u32) {
+    thread_local! {
+        static GUARD: std::cell::OnceCell<RealTime> = const { std::cell::OnceCell::new() };
+    }
+    GUARD.with(|guard| {
+        guard.get_or_init(|| RealTime::join(frames.max(1), rate));
+    });
+}
+
 /// The device's stream: its callback takes what the render thread put in the ring, and
 /// silence (counted as an underrun) for what is not there yet, and measures the latency.
 fn build<T>(
@@ -1859,6 +1877,7 @@ fn build<T>(
     cue: Option<usize>,
     mut ring: Ring,
     progress: &Arc<Progress>,
+    promote: bool,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -1874,11 +1893,14 @@ where
         .build_output_stream(
             config,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let callback_frames = data.len() / channels.max(1);
+                if promote {
+                    crate::promote_callback(callback_frames, sample_rate);
+                }
                 let timing = on_data.callbacks.start();
                 let timestamp = info.timestamp();
                 let device_delay = timestamp.playback.duration_since(timestamp.callback);
                 let queued = ring.slots() / RING_CHANNELS;
-                let callback_frames = data.len() / channels.max(1);
                 on_data.set_callback_frames(callback_frames);
                 on_data.set_latency(measure_latency(queued, device_delay, sample_rate));
                 for block in data.chunks_mut(MAX_DEVICE_FRAMES * channels) {
@@ -1914,7 +1936,8 @@ fn write_frames<T: SizedSample + FromSample<f32>>(out: &mut [T], channels: usize
     }
     for (frame, ring_frame) in out.chunks_mut(channels).zip(ringed.as_chunks::<RING_CHANNELS>().0) {
         for (channel, sample) in frame.iter_mut().enumerate() {
-            *sample = T::from_sample(channel_sample(ring_frame, channels, channel, cue));
+            let value = channel_sample(ring_frame, channels, channel, cue);
+            *sample = T::from_sample(if value.is_finite() { value } else { 0.0 });
         }
     }
 }

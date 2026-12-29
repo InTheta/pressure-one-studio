@@ -311,7 +311,11 @@ impl Journal {
                     let path = file.path.clone();
                     let seconds = file.seconds;
                     if file.publish().is_ok() {
-                        set(&mut job, "complete", "Verified local audio. Preview before adding.");
+                        // The receipt names the type that was saved, also when none was asked for.
+                        let format = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+                        let kind = format.to_ascii_uppercase();
+                        set(&mut job, "complete", &format!("Verified local {kind}. Preview before adding."));
+                        job["format"] = json!(format);
                         job["path"] = json!(path);
                         job["duration_seconds"] = json!(seconds);
                     } else {
@@ -370,4 +374,4 @@ mod media_tests;
 
 #[cfg(test)]
 #[path = "jobs_tests.rs"]
-mod tests;
+pub(super) mod tests;

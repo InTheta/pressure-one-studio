@@ -20,17 +20,30 @@ pub(super) fn mcp_config(cli: Option<&str>) -> String {
 }
 
 impl Workspace {
+    pub(super) fn switch_mode(&mut self, external: bool, t3: bool) {
+        self.handoff.clear_approval();
+        if t3 {
+            self.handoff.prepare(&self.goal);
+        }
+        self.external = external;
+        self.t3_mode = t3;
+        self.consent = false;
+    }
+
     pub(super) fn mode_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             section_mark(ui, "Agent");
             ui.add_space(8.);
-            for (face, label, external) in [("In-app", "In-app prompt", false), ("MCP", "External MCP", true)] {
-                let choice = choice_word(ui, face, label, self.external == external).on_hover_text(label);
+            for (face, label, external, t3) in [
+                ("In-app", "In-app prompt", false, false),
+                ("T3 Code", "T3 Code prompt", true, true),
+                ("MCP", "External MCP", true, false),
+            ] {
+                let active = self.external == external && (!external || self.t3_mode == t3);
+                let choice = choice_word(ui, face, label, active).on_hover_text(label);
                 show_focus(ui, &choice);
-                if choice.clicked() && self.external != external {
-                    self.handoff.clear_approval();
-                    self.external = external;
-                    self.consent = false;
+                if choice.clicked() && !active {
+                    self.switch_mode(external, t3);
                 }
             }
         });

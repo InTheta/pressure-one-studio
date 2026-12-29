@@ -9,7 +9,7 @@ pub(super) fn journal(root: &Path) -> Journal {
 fn paid() -> V {
     json!({"provider":"lyria","prompt":"test prompt","confirmed":true})
 }
-pub(super) fn wav() -> Vec<u8> {
+pub(in crate::library) fn wav() -> Vec<u8> {
     let mut bytes = io::Cursor::new(Vec::new());
     let spec = hound::WavSpec {
         channels: 1,
@@ -67,6 +67,7 @@ fn suno_creation_and_unlocked_download_are_separate() {
     assert_eq!(result["state"], "complete", "{result}");
     assert_eq!(result["paid"], false);
     assert_eq!(result["duration_seconds"], 0.1);
+    assert_eq!(result["format"], "wav", "the receipt names what was saved when no format was asked for");
     assert!(path.is_file());
 }
 #[test]

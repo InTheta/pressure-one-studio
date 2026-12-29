@@ -25,13 +25,19 @@ channels are protected. One deliberate apply runs one undoable mixer command. Ex
 requires explicit consent and sends the typed request, protection flags, role labels, levels and numeric track identifiers.
 No browser, network or model is required to edit or review locally.
 
+## Floating agent prompt
+
+In Arrangement, select **Agent prompt** or press **Ctrl+F10**. The card shares the draft, focus, model, effort and task permission with the side panel. Escape dismisses a focused menu before the card. The prompt uses the side panel in Launcher and when the timeline is too small. You can still use an external MCP client with the prompt closed.
+
 ## Handoff to T3 Code
 
-With agent access enabled, choose **Agents → MCP**. Enter the ID of an idle local T3 Code thread and a text prompt. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
+With agent access enabled, choose **T3 Code** in the prompt's provider picker or the Agents mode bar. The picker copies your unsent text to the review box. The MCP tab remains available for server configuration. Enter the ID of an idle local T3 Code thread and a text prompt. Use **Check T3 thread** to read the provider and model without sending anything. Check the destination, approve the exact prompt and select **Send to T3 Code**. Editing either field clears approval. The bundled demo does not allow sends.
 
 The worker uses the installed T3 command and passes the text on standard input. No project data, media or credentials are attached automatically. A successful handoff means the command accepted the message. Read the response in T3 Code and check the thread before repeating an uncertain send. The thread retains its own tools, permissions, model and billing. Editor focus does not restrict those tools. Avoid threads waiting for user input because a message can answer a pending question.
 
 ## Suno MCP
+
+For song creation, check the Suno account and open **Model** in the song editor. Choose an explicit version such as **v6.1** when the account offers it. **Suno default** leaves model selection to the provider. A custom model replaces the version choice. The worker checks access before submission. The writing model and the Suno generation model are independent.
 
 The Suno MCP view in the F10 panel uses the launcher's helper and the existing Codex OAuth
 session. Opening the view sends nothing. A button requests account usage or recent song titles.
@@ -266,7 +272,10 @@ The live task composer offers presets and custom IDs with low, medium or high
 reasoning effort. Workers advertise cli_task_options version 1 for Codex and
 Claude Code and router_task_options version 1 for OpenRouter. Without the
 matching capability, the composer sends no overrides. CLI default sends a
-blank model ID. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
+blank model ID. The status check reads Codex's local models_cache.json and the newest Claude
+Code model catalog. Only listed, enabled CLI model IDs appear. These cached suggestions may lag
+account changes. When unavailable, CLI default and Custom remain usable. Refresh connections
+after updating the CLI catalog. No inference request is needed for model discovery. OpenRouter starts with openai/gpt-5-mini. Its custom IDs may
 also include slashes and colons. Presets do not guarantee account access.
 Switching providers resets both options. Changes revoke approval. Task history
 shows the requested model and effort, not proof of provider fulfillment.
@@ -306,6 +315,13 @@ move focus through the full workspace controls. Page Down and Page Up reveal
 the lower rows. With multiple projects open, use the second row or Ctrl+Tab
 to change projects without changing workspace. Changing projects cancels a
 pending task and clears the previous draft and approval.
+
+Right-click a project tab or press the Menu key on the active tab to open its
+menu. Choose to close that tab, the other tabs, tabs to its left or
+right, or all tabs. Opening the menu keeps the active project. Closing runs
+from right to left and checks each project for unsaved changes. Cancel or a
+failed save stops the remaining closes. Already closed projects stay closed.
+Closing the final tab returns to the start panel.
 
 The record control needs a running output and an armed track. During recording
 the transport shows Recording and keeps Stop available. Disabled controls
@@ -376,6 +392,11 @@ Browse songs, liked items, workspaces, playlists and albums. Only ready local
 files can be dragged. Use the song menu to prepare an unlocked
 WAV or MP3, inspect known stem splits, or set up a new Create request.
 
+The list loads 50 songs at a time. While Suno has more, **Load more** stays under the list and
+the footer says how many are loaded, then that all are. Down on the last row loads more too. Songs, selection and scroll stay when a
+page arrives. Search looks through the whole library in My songs and workspaces. In Liked,
+playlists and albums it filters each page, so a page can be empty with more to load.
+
 A song is a card in the Detail, Wave and Image views, with or without local audio.
 Only workspaces, playlists and albums have the folder icon. A song with no local file
 shows a note for its picture and says why there is no waveform: it is on Suno only, still
@@ -387,8 +408,15 @@ when the library reports them.
 the worker (`suno_play`) for its audio. A local copy plays at once. Otherwise the worker
 fetches an MP3 the account has already unlocked, decodes all of it, keeps it in the local
 Suno cache and the browser's preview voice plays it. The row then is that local file. It
-never confirms a download credit. A song that needs one shows **Locked** and why, and
-**Play on Suno** opens its own page. Selecting a song fetches nothing, with Auto on or off.
+never confirms a download credit. **Add to arrangement · MP3** and **Add to arrangement · WAV**
+(**Add MP3** and **Add WAV** under the list) put a song or an existing stem on a new track in that
+file type. A local copy of the type is used at once. Otherwise the worker asks for it the same
+free way, also when the other type is already here, and keeps both in the song's cache folder.
+A type Suno does not offer shows **No WAV** or **No MP3** and adds nothing: the other type is
+never used in its place. Only a song Suno itself says needs a credit shows **Needs credit**. It
+offers **Use local file…** first, then **Unlock**, which has its own confirmation. Other
+refusals say what they are: **No access**, **Sign in**, **Not connected**, **Limit reached** or
+**Unavailable**. **Play on Suno** opens the song's own page. Selecting a song fetches nothing, with Auto on or off.
 Selecting another song, or **Stop loading**, keeps audio that arrives late silent. One
 request runs at a time, and only the last song asked for follows it.
 
@@ -480,8 +508,16 @@ sings, or an answer to one question. It never hears the project and makes no lyr
 
 **Sounds** makes two short sounds or loops from text and needs Suno Pro or Premier. **Split
 stems** is a paid split of a finished song. **Find existing stems** opens the browser for a
-split that was made before. One new stem written to fit a project is a Suno Studio feature
-without an interface here.
+split that was made before. **New stem brief** prepares a part for the selected time or clips. The preview uses the tempo
+and meter at the start, the selected key where known and the selection length through tempo changes.
+Review any track names before copying text to Suno Studio. No audio or project is uploaded. A Studio
+subscription alone does not expose single-part generation through the connected tools.
+
+**Use in Suno Sounds** stages a short loop when the account offers sounds-create. **Use in Lyria**
+stages a text prompt for one isolated part. Neither model hears the session. Review the editable
+draft and its cost separately. For a returned file, use **Brief start** in the import controls to
+restore the original position even after changing the selection. Check timing by ear before import.
+Changing projects clears the remembered beat.
 
 ## Mastering measurements and matched playback
 

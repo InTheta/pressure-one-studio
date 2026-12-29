@@ -17,6 +17,25 @@ function Assert-Wav([byte[]]$bytes, $expected) {
 }
 try {
     Assert-Wav $pcm header_ok
+    # A 16-byte format can be followed by a two-byte extension length.
+    # A pad byte cannot supply a missing byte of that length.
+    [byte[]]$extended = $pcm[0..35] + @(0,0) + $pcm[36..45]
+    $extended[4] = 40
+    $extended[16] = 18
+    Assert-Wav $extended header_ok
+    $extended[16] = 17
+    Assert-Wav $extended malformed
+    $extended[16] = 18
+    $extended[36] = 2
+    Assert-Wav $extended malformed
+
+    # Odd-sized metadata is valid with padding. A second data chunk is not.
+    [byte[]]$metadata = $pcm[0..35] + @(74,85,78,75,1,0,0,0,7,0) + $pcm[36..45]
+    $metadata[4] = 48
+    Assert-Wav $metadata header_ok
+    [byte[]]$duplicate = $pcm + $pcm[36..45]
+    $duplicate[4] = 48
+    Assert-Wav $duplicate malformed
     Assert-Wav @() malformed
     Assert-Wav $pcm[0..44] malformed
     foreach ($offset in 0,8,32,36,40) {
@@ -34,4 +53,4 @@ try {
     Remove-Item -LiteralPath $temp.FullName
 }
 if ((Test-WavHandoff $temp.FullName) -ne 'missing') { throw 'Missing file accepted' }
-'11 offline WAV checks passed'
+'16 offline WAV checks passed'

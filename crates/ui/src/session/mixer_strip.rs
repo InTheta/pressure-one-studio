@@ -525,15 +525,17 @@ pub fn show(
     // strip's box tree is laid out in its whole box, which holds that border and padding.
     let whole = rect;
     let rect = style_class.paint_border(painter, rect);
-    // The strip's own background, under its controls: a double-click shows the track's devices.
+    // The strip's own background, under its controls: a double-click shows the track's devices, or
+    // lets go of a channel that was highlighted already.
     strip
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, format!("{} channel strip", column.name)));
-    if strip.double_clicked() {
+    let deselected = super::session_view::double_click_deselects(ui, &strip, state, column.track);
+    if strip.double_clicked() && !deselected {
         state.open_devices = Some(column.track);
     }
     // A click on the strip selects its track, a return's too; a slot selected on that track stays.
     // With Ctrl or Shift the column does it, as on its header.
-    if strip.clicked() && !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
+    if strip.clicked() && !deselected && !ui.input(|i| i.modifiers.command || i.modifiers.shift) {
         state.selected = Some(column.track);
         state.selected_tracks = vec![column.track];
         state.devices_clicked = true;

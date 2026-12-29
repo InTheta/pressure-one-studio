@@ -74,6 +74,13 @@ impl Studio {
             {
                 self.insert_beat = beat;
             }
+            if let Some(beat) = self.jobs.brief_start
+                && button_if(ui, "Brief start", self.insert_beat != beat)
+                    .on_hover_text(format!("Use beat {beat} from the last stem brief in this project"))
+                    .clicked()
+            {
+                self.insert_beat = beat;
+            }
             if button_if(ui, "Reset", self.insert_beat != 0.).clicked() {
                 self.insert_beat = 0.;
             }
@@ -189,6 +196,12 @@ mod tests {
         harness.get_by_label("Reset").click();
         harness.run();
         assert_eq!(harness.state().0.insert_beat, 0.);
+        harness.state_mut().0.jobs.brief_start = Some(5.25);
+        harness.run();
+        harness.get_by_label("Brief start").click();
+        harness.run();
+        assert_eq!(harness.state().0.insert_beat, 5.25);
+        assert!(harness.state().0.take_import.is_none());
     }
 
     #[test]

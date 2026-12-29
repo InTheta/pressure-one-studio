@@ -106,6 +106,7 @@ pub(crate) fn open(
     // a size it declared — the stream builds again without one, as the output's open does.
     let block = block_frames.clamp(64, MAX_DEVICE_FRAMES);
     let pin = if wakes { None } else { Some(u32::try_from(block).unwrap_or(u32::MAX)) };
+    let promote = crate::callback_needs_realtime(host_name);
     let build_ring = |buffer_frames: Option<u32>| -> Result<(cpal::Stream, rtrb::Consumer<f32>), String> {
         let mut config = config;
         if let Some(frames) = buffer_frames {
@@ -113,10 +114,10 @@ pub(crate) fn open(
         }
         let (producer, consumer) = rtrb::RingBuffer::new(MAX_DEVICE_FRAMES * RING_BUFFERS * channels);
         let stream = match format {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, producer, Arc::clone(&progress), wakes),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, producer, Arc::clone(&progress), wakes),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, producer, Arc::clone(&progress), wakes),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, producer, Arc::clone(&progress), wakes),
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, producer, Arc::clone(&progress), wakes, promote),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, producer, Arc::clone(&progress), wakes, promote),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, producer, Arc::clone(&progress), wakes, promote),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, producer, Arc::clone(&progress), wakes, promote),
             other => Err(format!("audio input {name} uses sample format {other}, which is not supported yet")),
         }?;
         Ok((stream, consumer))
@@ -133,6 +134,7 @@ fn build<T>(
     mut ring: rtrb::Producer<f32>,
     progress: Arc<Progress>,
     wakes: bool,
+    promote: bool,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample,
@@ -145,9 +147,13 @@ where
         .build_input_stream(
             *config,
             move |data: &[T], info: &cpal::InputCallbackInfo| {
+                let frames = data.len() / device_channels;
+                if promote {
+                    crate::promote_callback(frames, sample_rate);
+                }
                 let stamp = info.timestamp();
                 let since_capture = stamp.callback.duration_since(stamp.capture);
-                progress.set_input_latency(input_latency(since_capture, data.len() / device_channels, sample_rate));
+                progress.set_input_latency(input_latency(since_capture, frames, sample_rate));
                 write_frames(data, device_channels, &mut ring);
                 if wakes {
                     progress.input_written();

@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Bar and time ruler, and the Main lane. Loaded by arrange.mjs after arrange.css. */
+#desk{--main-lane:34px}
+#desk :is(.laneHead,#ruler){height:var(--ruler,34px)}
+#ruler{touch-action:none;cursor:ns-resize;-webkit-user-select:none}
+#stage.zooming,#stage.zooming *{cursor:ns-resize}
+#ruler :is(b,span){position:absolute;height:50%;line-height:calc(var(--ruler,34px)/2 - 1px);padding-left:5px;white-space:nowrap;pointer-events:none}
+#ruler b{top:0;height:100%;font-weight:400;border-left:1px solid #3b4145}
+#ruler b.bar{font-weight:600;color:var(--text);border-color:#6b757a}
+#ruler span{top:50%;border:0;font-size:10px}
+
+#masterLane{height:var(--main-lane);border-bottom:1px solid var(--line-strong);background:color-mix(in oklab,var(--bg),var(--accent) 5%)}
+#masterLane canvas{display:block;width:100%;height:100%}
+#masterHead{height:var(--main-lane);display:flex;align-items:center;gap:6px;padding:0 6px 0 10px;border-bottom:1px solid var(--line-strong);background:var(--raised);font-size:12px}
+#masterHead strong{font-weight:600}
+#masterPeak{flex:1;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+#masterPeak.over{color:#ff8f99}
+#masterHead label{display:flex;align-items:center;gap:4px;margin:0;font-size:11px;color:var(--muted)}
+#desk #projectTempo{width:58px;height:calc(var(--main-lane) - 6px);min-height:0;margin:0;padding:0 5px;text-align:right;background:var(--bg);font-variant-numeric:tabular-nums;appearance:textfield}
+#projectTempo::-webkit-inner-spin-button{display:none}
+
+@media not all and (min-width:720px) and (min-height:541px){
+  #masterPeak{visibility:hidden}
+}
+@media(min-width:720px) and (min-height:541px){
+  /* Both halves stay under the ruler while the tracks scroll. */
+  :is(#masterLane,#masterHead){position:sticky;top:var(--ruler);z-index:2}
+  #masterHead{z-index:3;border-left:var(--band) solid var(--accent);padding:0 5px 0 8px}
+  #desk .laneHead .zoom button{height:var(--toggle)}
+  /* The key list opens below the Main lane. */
+  #arrangement:has(#stage:focus-visible) #clipKeys{top:calc(var(--ruler) + var(--main-lane) + 6px)}
+}
+@media(min-width:720px) and (min-height:541px) and (pointer:fine){#desk{--ruler:34px;--main-lane:32px}}
+@media(min-width:720px) and (min-height:541px) and (pointer:coarse){#desk{--ruler:40px;--main-lane:40px}}

@@ -1237,6 +1237,58 @@ fn midi_effects_have_their_own_heading_and_go_before_the_instrument() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[cfg(windows)]
+#[test]
+fn f4_hands_a_browser_sample_to_windows_once_and_rejection_leaves_the_lane_unchanged() {
+    let (settings, folder) = (temp("native-settings"), temp("native-drag"));
+    pack(&folder);
+    let mut harness = window(&settings, &folder);
+    let mut keys = harness.state().keymap().clone();
+    keys.set("view.browser", vec![suhina_ui::settings::keymap::Shortcut::parse("F4").unwrap()]);
+    harness.state_mut().set_keymap(keys);
+    harness.state_mut().browser.search = "loop".into();
+    harness.run();
+    let before = harness.state().session().unwrap().project().clone();
+    let from = harness.get_by_label(&row("Loop 120bpm.wav")).rect().center();
+    let to = harness.get_by_label("+ Audio track").rect().center() + egui::vec2(0.0, 40.0);
+    harness.hover_at(from);
+    harness.step();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::F4,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::F4,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    let files = harness.state_mut().take_drag_out().unwrap();
+    assert!(harness.state().settings().browser_open);
+    assert_eq!(files, [folder.join("Loop 120bpm.wav")]);
+    harness.state_mut().drag_out_ended(Ok(false));
+    harness.drop_at(to);
+    harness.step();
+    harness.state_mut().finish_drop();
+    assert!(harness.state_mut().take_drag_out().is_none());
+    assert_eq!(harness.state().session().unwrap().project(), &before);
+    assert!(files[0].is_file());
+    harness.key_press(Key::F4);
+    harness.run();
+    assert!(!harness.state().settings().browser_open);
+    let _ = std::fs::remove_dir_all(&settings);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn escape_cancels_a_drag_and_a_project_opens_with_a_double_click() {
     let (settings, folder) = (temp("cancel-settings"), temp("cancel"));
@@ -4096,4 +4148,58 @@ fn the_sidebar_reads_its_inks_once_for_all_its_rows() {
     // Each row adds its own elements (3 nodes); reading the inks in each
     // row added the four labels to every one of them (7).
     assert!(four - one <= 3 * 3, "each folder row adds only its own elements: {one} and {four}");
+}
+
+#[test]
+fn airlift_is_discoverable_under_plugins_and_effects_while_breaklab_is_hidden() {
+    let (settings, folder) = (temp("airlift-plugins-settings"), temp("airlift-plugins"));
+    let mut harness = window_with_plugins(&settings, &folder);
+
+    // BreakLab is hidden from the Instruments tree and from search.
+    harness.get_by_label(&row("Instruments")).click();
+    harness.run();
+    assert!(harness.query_by_label(&row("BreakLab")).is_none(), "BreakLab hidden from Instruments");
+    harness.state_mut().browser.search = "breaklab".into();
+    harness.run();
+    assert!(harness.query_by_label(&row("BreakLab")).is_none(), "BreakLab hidden from search");
+
+    // AirLift FX is discoverable by alias search in Effects.
+    harness.get_by_label("Show Effects").click();
+    harness.state_mut().browser.search = "halo".into();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_some(), "AirLift FX found by alias in Effects");
+
+    // Clear search and check Plug-ins category: absent from Instruments, present in Effects with built-in format.
+    harness.state_mut().browser.search.clear();
+    harness.get_by_label("Show Plug-ins").click();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_none(), "not in Plug-ins > Instruments");
+    harness.get_by_label("Show plug-in effects").click();
+    harness.run();
+    assert!(harness.query_by_label(&row("AirLift FX")).is_some(), "listed in Plug-ins > Effects");
+    let airlift_row = harness
+        .state()
+        .browser
+        .rows()
+        .iter()
+        .find(|r| r.item.key == "device:airlift")
+        .expect("AirLift FX row in Plug-ins > Effects");
+    assert!(!airlift_row.item.plugin);
+    assert_eq!(airlift_row.columns.as_ref().map(|c| c.format), Some("built-in"));
+
+    // Double-clicking AirLift FX in Plug-ins > Effects adds the built-in device to the selected track.
+    double_click(&mut harness, &row("AirLift FX"));
+    let has_airlift = |app: &App| {
+        app.session().is_some_and(|s| {
+            s.project()
+                .channels
+                .iter()
+                .flat_map(|c| &c.devices)
+                .any(|d| matches!(&d.kind, suhina_engine::model::DeviceKind::Builtin(id) if id == "airlift"))
+        })
+    };
+    assert!(until(&mut harness, has_airlift), "AirLift FX added as built-in device");
+
+    let _ = std::fs::remove_dir_all(&settings);
+    let _ = std::fs::remove_dir_all(&folder);
 }

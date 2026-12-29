@@ -25,6 +25,8 @@ pub(super) struct Agent<'a> {
     pub provider: &'a mut usize,
     pub locked: bool,
     pub status: Option<&'a Value>,
+    /// Over the timeline: one row for an empty request, and no suggestions.
+    pub compact: bool,
 }
 
 impl Agent<'_> {
@@ -260,14 +262,18 @@ impl Workspace {
                     ("Provider", name, name),
                     width,
                     &format!("Provider · {name}"),
-                    &PROVIDERS,
+                    &[PROVIDERS[0], PROVIDERS[1], PROVIDERS[2], "T3 Code"],
                     Some(*agent.provider),
                 )
             })
             .inner;
         if let Some(index) = picked {
-            *agent.provider = index;
-            self.reset_cli_options();
+            if index == PROVIDERS.len() {
+                self.switch_mode(true, true);
+            } else {
+                *agent.provider = index;
+                self.reset_cli_options();
+            }
         }
     }
 
@@ -288,17 +294,17 @@ impl Workspace {
         }
     }
 
-    fn pick_model(&mut self, ui: &mut Ui, name: &str, width: f32) {
+    fn pick_model(&mut self, ui: &mut Ui, agent: &Agent, width: f32) {
         let Some(options) = &mut self.cli_options else { return };
-        let choices: Vec<_> = presets(name).iter().copied().map(Some).chain([None]).collect();
+        let choices: Vec<_> = presets(agent.name(), agent.status).into_iter().map(Some).chain([None]).collect();
         let labels: Vec<_> = choices.iter().map(|preset| model_label(*preset)).collect();
-        let shown = model_label(options.preset);
+        let shown = model_label(options.preset.as_deref());
         let tip = format!("{shown} · Availability and cost depend on your account.");
-        let current = choices.iter().position(|preset| *preset == options.preset);
+        let current = choices.iter().position(|preset| *preset == options.preset.as_deref());
         if let Some(preset) =
             picker(ui, ("Live model", shown, shown), width, &tip, &labels, current).and_then(|index| choices.get(index))
         {
-            options.preset = *preset;
+            options.preset = preset.map(str::to_owned);
             self.consent = false;
         }
     }
@@ -311,8 +317,10 @@ impl Workspace {
         }
         if supported && self.cli_options.is_none() {
             self.consent = false;
-            self.cli_options =
-                Some(TaskOptions { preset: presets(agent.name()).first().copied(), ..Default::default() });
+            self.cli_options = Some(TaskOptions {
+                preset: Some(if agent.name() == "OpenRouter" { ROUTER_DEFAULT.into() } else { String::new() }),
+                ..Default::default()
+            });
         }
         let width = ui.available_width();
         let gap = ui.spacing().item_spacing.x;
@@ -326,7 +334,7 @@ impl Workspace {
         if width >= ONE_ROW {
             ui.horizontal(|ui| {
                 self.pick_provider(ui, agent, 104.);
-                self.pick_model(ui, agent.name(), width - 104. - 112. - 2. * gap);
+                self.pick_model(ui, agent, width - 104. - 112. - 2. * gap);
                 self.pick_effort(ui, 112.);
             });
         } else {
@@ -335,7 +343,7 @@ impl Workspace {
                 self.pick_provider(ui, agent, half);
                 self.pick_effort(ui, half);
             });
-            ui.horizontal(|ui| self.pick_model(ui, agent.name(), width));
+            ui.horizontal(|ui| self.pick_model(ui, agent, width));
         }
         // A provider picked in this frame has no options until the next one.
         let Some(options) = &mut self.cli_options else { return };
@@ -409,7 +417,9 @@ impl Workspace {
 
     /// Why the request cannot be sent, `None` when it can.
     fn blocked(&self, s: &Session, id: Option<u32>, agent: &Agent, stale: bool) -> Option<&'static str> {
-        if self.task.is_some() || self.probe.is_some() {
+        if self.external {
+            Some("Review this prompt in T3 Code mode")
+        } else if self.task.is_some() || self.probe.is_some() {
             Some("Wait for the current check or task to finish")
         } else if !self.access {
             Some("Enable AI agents in Settings")
@@ -435,7 +445,10 @@ impl Workspace {
     }
 
     pub(super) fn control(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, agent: &mut Agent) {
-        self.suggestions(ui, s);
+        if !agent.compact {
+            self.suggestions(ui, s);
+        }
+        let rows = if agent.compact { 1 } else { 2 };
         let request_id = ui.scope_id().with("live-request");
         let focused = ui.memory(|m| m.has_focus(request_id));
         // Taken before the text area draws, so the shortcut never types a line break.
@@ -456,7 +469,7 @@ impl Workspace {
                 egui::TextEdit::multiline(&mut self.goal)
                     .id(request_id)
                     .desired_width(ui.available_width())
-                    .desired_rows(2)
+                    .desired_rows(rows)
                     .char_limit(REQUEST_LIMIT)
                     .hint_text("Lower Bass by 1 dB and leave other tracks unchanged"),
             );

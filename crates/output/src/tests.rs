@@ -1069,3 +1069,19 @@ fn suspended_graph_edits_are_settled_without_rendering_audio() {
     renderer.process(&mut [0.0; 128]);
     assert!(controller.monitor().running());
 }
+
+#[test]
+fn wasapi_shared_callbacks_request_realtime_promotion_on_windows() {
+    assert_eq!(callback_needs_realtime("WASAPI"), cfg!(windows));
+    assert_eq!(callback_needs_realtime("wasapi"), cfg!(windows));
+    assert!(!callback_needs_realtime("ASIO"));
+    assert!(!callback_needs_realtime("CoreAudio"));
+}
+
+#[test]
+fn write_frames_sanitizes_non_finite_samples() {
+    let ringed = [f32::NAN, 0.25, f32::INFINITY, f32::NEG_INFINITY, -0.5, 0.75, 0.0, 0.0];
+    let mut out = [0.0f32; 4];
+    write_frames(&mut out, 2, &ringed, None);
+    assert_eq!(out, [0.0, 0.25, -0.5, 0.75]);
+}

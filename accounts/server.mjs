@@ -6,8 +6,14 @@ import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { spliceSessions } from "./splice.mjs";
+import { nativeRenderer } from "./render.mjs";
 import { mobile, googleCallback } from "./mobile.mjs";
+import { clientMetadata, sunoSessions } from "./suno.mjs";
+import { desktopStorage } from "./desktop.mjs";
 import { accounts } from "./auth.mjs";
+import { createMcpOAuth } from "./mcp-oauth.mjs";
+import { serveMcp } from "./mcp-tools.mjs";
 
 const read = async name => (await readFile("/run/secrets/" + name, "utf8")).trim();
 async function post(url, headers, body) {
@@ -76,21 +82,48 @@ async function start() {
       });
     },
   });
-  // Two loopback ports allow a new release to be checked before switching traffic.
+  // Dedicated loopback ports allow a new release to be checked before switching traffic.
   const port = process.env.PRESSURE_ACCOUNT_PORT || "8789";
-  if (!["8789", "8790"].includes(port)) throw Error("Invalid account port");
-  accountServer(handle, db.collection("mobileProjects")).listen(Number(port), "127.0.0.1");
+  if (!["8789", "8790", "8791", "8792", "8793"].includes(port)) throw Error("Invalid account port");
+  const origin = "https://mobile.pressureone.app";
+  const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
+  const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
+  const render = process.env.PRESSURE_NATIVE_RENDER === "1" ? {
+    run: nativeRenderer("/ipc/render.sock"),
+    allowed: async owner => !!await db.collection("renderAccess").findOne({
+      _id: owner, expiresAt: { $gt: new Date() },
+    }, { projection: { _id: 1 } }),
+  } : undefined;
+  accountServer(handle, db.collection("mobileProjects"), origin, suno, desktop, render, spliceSessions(origin),
+    { mcp: process.env.PRESSURE_MCP_ENABLED === "1" }).listen(Number(port), "127.0.0.1");
 }
 
 const assets = new Map([
+  ["/connect-callback.mjs", ["connect-callback.mjs","text/javascript"]],
+  ["/assistant.mjs", ["assistant.mjs", "text/javascript"]],
+  ["/arrange.css", ["arrange.css", "text/css"]],
+  ["/timeline.mjs", ["timeline.mjs", "text/javascript"]],
+  ["/timeline.css", ["timeline.css", "text/css"]],
+  ["/returns.mjs", ["returns.mjs", "text/javascript"]],
+  ["/returns.css", ["returns.css", "text/css"]],
+  ["/midi.mjs", ["midi.mjs", "text/javascript"]],
+  ["/midi-editor.mjs", ["midi-editor.mjs", "text/javascript"]],
+  ["/midi.css", ["midi.css", "text/css"]],
+  ["/suno.mjs", ["suno.mjs", "text/javascript"]],
+  ["/suno-callback.mjs", ["suno-callback.mjs", "text/javascript"]],
   ["/brand.css", ["brand.css", "text/css"]],
   ["/manrope.woff2", ["../manrope.woff2", "font/woff2"]],
   ["/Manrope-LICENSE.txt", ["../Manrope-LICENSE.txt", "text/plain; charset=utf-8"]],
   ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/agent-handoff.mjs", ["agent-handoff.mjs","text/javascript"]],
+  ["/suno-actions.mjs", ["suno-actions.mjs","text/javascript"]],
+  ["/analysis.mjs", ["analysis.mjs","text/javascript"]],
+  ["/video.mjs", ["video.mjs","text/javascript"]],
   ["/create.mjs", ["create.mjs", "text/javascript"]],
   ["/create.css", ["create.css", "text/css"]],
   ["/arrange.mjs", ["arrange.mjs", "text/javascript"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
+  ["/effects.mjs", ["effects.mjs", "text/javascript"]],
   ["/wav.mjs", ["wav.mjs", "text/javascript"]],
   ["/sw.js", ["sw.js", "text/javascript"]],
   ["/mobile.css", ["mobile.css", "text/css"]],
@@ -99,7 +132,18 @@ const assets = new Map([
   ["/icon-512.png", ["icon-512.png", "image/png"]],
 ]);
 
-export function accountServer(handle, projects, origin = "https://mobile.pressureone.app") {
+export function accountServer(handle, projects, origin = "https://mobile.pressureone.app", suno, desktop, render, splice, { mcp = false } = {}) {
+  const oauth = mcp === true && projects ? createMcpOAuth({ origin, projects, handle }) : null;
+  const registrationBudget = new Map();
+  function admitRegistration(ip) {
+    const now = Date.now();
+    for (const [key, bucket] of registrationBudget) if (now >= bucket.until) registrationBudget.delete(key);
+    if (!registrationBudget.has(ip)) {
+      if (registrationBudget.size >= 4096) return false;
+      registrationBudget.set(ip, { count: 0, until: now + 300000 });
+    }
+    return ++registrationBudget.get(ip).count <= 30;
+  }
   const createAvailable = ["create.mjs", "create.css"].every(file =>
     existsSync(new URL("../site/mobile/" + file, import.meta.url)));
   return createServer({ requestTimeout: 60000 }, async (req, res) => {
@@ -107,8 +151,27 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     const route = ["/?login=google", "/?login=failed"].includes(req.url) ? "/" : req.url;
-    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
+    res.setHeader("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'" +
       (route === "/" ? "; connect-src 'self' https://openrouter.ai" : ""));
+    if (suno && req.method === "GET" && ["/suno-import-client.json","/suno-studio-client.json"].includes(route))
+      return res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify(clientMetadata(origin,route==="/suno-studio-client.json",true)));
+    if (suno && req.method === "GET" && route === "/suno-actions-client.json")
+      return res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify(clientMetadata(origin,true)));
+    if (suno && req.method === "GET" && route === "/suno-client.json")
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(clientMetadata(origin)));
+    if (suno && req.method === "GET" && route.startsWith("/api/auth/callback/suno?")) {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(
+        '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Pressure One &middot; Suno</title><p role="status">Checking Suno connection...</p>' +
+        '<script type="module" src="/suno-callback.mjs"></script></html>');
+    }
+    if (projects && req.method === "GET" && /^\/api\/auth\/callback\/(splice|openrouter)\?/.test(route)) {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      return res.writeHead(200, {"content-type":"text/html; charset=utf-8"}).end(
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Pressure One</title><p role="status">Checking connection…</p><script type="module" src="/connect-callback.mjs"></script></html>');
+    }
     const asset = assets.get(route);
     if (projects && asset && (req.method === "GET" || req.method === "HEAD")) {
       try {
@@ -118,14 +181,52 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     }
     res.setHeader("content-type", "application/json");
     const ip = req.headers["cf-connecting-ip"];
+    // Keep the MCP bearer boundary separate from browser cookies and desktop accounts.
+    // The reverse proxy only forwards these exact paths to the loopback listener.
+    if (route === "/mcp" || route.startsWith("/mcp?") || route.startsWith("/oauth/") || route.startsWith("/.well-known/")) {
+      if (!oauth || !isIP(ip)) return res.writeHead(404).end("{}");
+      if (route.length > 8192) return res.writeHead(414).end("{}");
+      if (["authorization","origin","content-type","cf-connecting-ip"].some(k => req.headersDistinct[k]?.length > 1))
+        return res.writeHead(400).end("{}");
+      try {
+        if (route === "/oauth/connect.css" && ["GET", "HEAD"].includes(req.method)) {
+          const css = await readFile(new URL("./mcp-connect.css", import.meta.url));
+          return res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(css);
+        }
+        if (route === "/oauth/register" && req.method === "POST" && !admitRegistration(ip))
+          return res.writeHead(429, { "Retry-After": "300" }).end('{"error":"temporarily_unavailable"}');
+        if (route === "/mcp") {
+          if (req.headers.origin !== undefined && req.headers.origin !== origin)
+            return res.writeHead(403).end("{}");
+          return await serveMcp(req, res, { origin, projects, authorize: oauth.authorize });
+        }
+        if (route.startsWith("/oauth/")) {
+          res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+          res.setHeader("X-Frame-Options", "DENY");
+        }
+        if (await oauth.route(req, res, ip)) return;
+        return res.writeHead(404).end("{}");
+      } catch {
+        if (res.headersSent || res.destroyed) return res.destroy();
+        return res.writeHead(503).end('{"error":"temporarily_unavailable"}');
+      }
+    }
     if (projects && isIP(ip) && req.method === "GET" && req.url.startsWith("/api/auth/callback/google?")) {
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
     if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
-      return mobile(req, res, handle, projects, origin, ip, createAvailable).catch(() => res.writeHead(503).end("{}"));
+      return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice, !!oauth).catch(() => res.writeHead(503).end("{}"));
+    }
+    if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
+      try {
+        return await desktop(req, res, handle, ip);
+      } catch {
+        if (res.headersSent || res.destroyed) return res.destroy();
+        return res.writeHead(503).end('{"error":"offline"}');
+      }
     }
     if (req.url !== "/v1/account" || req.method !== "POST" || !isIP(ip) ||
-        req.headers.origin || req.headers["content-type"]?.split(";")[0] !== "application/json") {
+        "origin" in req.headers || "cookie" in req.headers || req.headers["content-type"]?.split(";")[0] !== "application/json") {
       return res.writeHead(400).end("{}");
     }
     try {

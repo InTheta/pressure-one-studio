@@ -3,6 +3,7 @@
 //! Optional first-run invitation. Only explicit buttons can start a worker.
 use super::*;
 use crate::app::App;
+mod pairing;
 
 const STEPS: [&str; 5] =
     ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples", "Review your first draft"];
@@ -21,6 +22,7 @@ pub(super) struct Guide {
     open: bool,
     step: usize,
     pending: Option<(&'static str, Receiver<Result<Value, String>>)>,
+    pairing: pairing::Pairing,
     writers: Option<Value>,
     suno: Option<Value>,
     copied: Option<bool>,
@@ -69,7 +71,7 @@ impl Guide {
         if self.pending.is_some() {
             return;
         }
-        if op == "status" {
+        if matches!(op, "status" | "codex_login" | "claude_login") {
             self.writers = None;
         } else {
             self.suno = None;
@@ -90,7 +92,7 @@ impl Guide {
     }
 
     fn receive(&mut self, op: &str, reply: Value) {
-        if op == "status" {
+        if matches!(op, "status" | "codex_login" | "claude_login") {
             self.writers = Some(reply);
         } else {
             self.suno = Some(reply);
@@ -152,6 +154,12 @@ impl Guide {
             } else {
                 ui.label(setup);
                 link(ui, get, url);
+                if name == "Codex" && click(ui, "Sign in with ChatGPT", self.pending.is_none()) {
+                    self.start(ui, "codex_login");
+                }
+                if name == "Claude Code" && click(ui, "Sign in with Claude", self.pending.is_none()) {
+                    self.start(ui, "claude_login");
+                }
                 if name == "OpenRouter" {
                     self.command(ui, "Copy key command", &key_command());
                 }
@@ -166,6 +174,7 @@ impl Guide {
         if click(ui, "Check writer status", self.pending.is_none()) {
             self.start(ui, "status");
         }
+        self.pairing.show(ui);
     }
 
     fn body(&mut self, ui: &mut Ui, access: bool, splice: &[BrowserItem]) {
@@ -250,6 +259,9 @@ impl Guide {
         }
         if let Some((op, _)) = &self.pending {
             ui.small(match *op {
+                "codex_login" | "claude_login" => {
+                    "Finish sign-in in your browser. If it does not open, use the CLI instructions above."
+                }
                 "status" => "Checking writer sign-ins…",
                 "suno_login" => "Complete Suno sign-in in the browser…",
                 _ => "Checking Suno plan…",
@@ -304,6 +316,8 @@ impl App {
                     ui.add(egui::ProgressBar::new((g.step + 1) as f32 / STEPS.len() as f32).desired_height(3.));
                     egui::ScrollArea::vertical()
                         .id_salt(("setup-step", g.step))
+                        // Keep navigation still while a provider check or Splice scan fills in.
+                        .auto_shrink([true, false])
                         .max_height((room.height() - 185.).clamp(52., 340.))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
@@ -418,6 +432,22 @@ mod tests {
         assert!(state.settings.studio_guide_seen && !state.settings.agents);
         assert!(state.engineer.workspace.guide.pending.is_none());
         assert!(state.engineer.workspace.view == View::Generation && state.engineer.studio.reveal_brief);
+    }
+
+    #[test]
+    fn a_check_result_does_not_move_next_under_the_pointer() {
+        let mut h = app(290.);
+        let guide = &mut h.state_mut().engineer.workspace.guide;
+        guide.open = true;
+        guide.step = 2;
+        h.run();
+        let next = h.get_by_label("Next").rect();
+        h.state_mut().engineer.workspace.guide.suno = Some(json!({"message": "Account details ".repeat(60)}));
+        h.run();
+        assert_eq!(h.get_by_label("Next").rect(), next);
+        h.get_by_label("Next").click();
+        h.run();
+        h.get_by_label("Add Splice samples");
     }
 
     #[test]

@@ -264,7 +264,40 @@ impl MainWaveformJob {
     pub fn render_in_parts(
         &self,
         cancel: &AtomicBool,
+        part: impl FnMut(MainWaveform),
+    ) -> Result<Option<MainWaveform>, CommandError> {
+        self.render_with_tap(cancel, part, |_, _, _| {})
+    }
+
+    /// Estimate the arrangement's post-fader Main key, with the same routing as its waveform.
+    /// Keep at most sixteen 800 ms excerpts distributed across the song.
+    pub fn main_key(&self, cancel: &AtomicBool) -> Result<Option<suhina_media::KeyEstimate>, CommandError> {
+        let mut samples = Vec::new();
+        let width = u64::from(self.sample_rate) * 4 / 5;
+        let waveform = self.render_with_tap(
+            cancel,
+            |_| {},
+            |offset, total, frames| {
+                let stride = total.div_ceil(16).max(width);
+                for (i, frame) in frames.iter().enumerate() {
+                    if (offset + i as u64) % stride < width {
+                        samples.extend_from_slice(frame);
+                    }
+                }
+            },
+        )?;
+        let Some(waveform) = waveform else { return Ok(None) };
+        if !waveform.notices.is_empty() {
+            return Err("Main render omitted plug-ins".to_owned().into());
+        }
+        Ok(suhina_media::key::detect_interleaved(&samples, self.sample_rate, 2))
+    }
+
+    fn render_with_tap(
+        &self,
+        cancel: &AtomicBool,
         mut part: impl FnMut(MainWaveform),
+        mut tap: impl FnMut(u64, u64, &[[f32; 2]]),
     ) -> Result<Option<MainWaveform>, CommandError> {
         let stopped = || cancel.load(Ordering::Relaxed);
         if stopped() {
@@ -292,7 +325,8 @@ impl MainWaveformJob {
 
         // Everything comes out this much later than its beat.
         let mut skip = renderer.latency() as usize;
-        let mut left = renderer.length();
+        let total = renderer.length();
+        let mut left = total;
         let empty = Summary::new(data.project.transport.tempo_map(f64::from(rate)), rate, left);
         let mut summary = empty.clone();
         // The tracks with clips, each with how many of its frames come before the first beat.
@@ -315,7 +349,9 @@ impl MainWaveformJob {
             renderer.process(&mut block);
             let heard = block.as_chunks::<2>().0.get(skip.min(BLOCK_FRAMES)..).unwrap_or_default();
             skip = skip.saturating_sub(BLOCK_FRAMES);
-            summary.add(heard.get(..usize::try_from(left).unwrap_or(usize::MAX)).unwrap_or(heard));
+            let heard = heard.get(..usize::try_from(left).unwrap_or(usize::MAX)).unwrap_or(heard);
+            tap(total - left, total, heard);
+            summary.add(heard);
             for (track, late, sound) in renderer.track_sounds(BLOCK_FRAMES) {
                 let Some((skip, summary)) = tracks.get_mut(&track) else { continue };
                 let skip = skip.get_or_insert(late as usize);

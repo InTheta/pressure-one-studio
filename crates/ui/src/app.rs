@@ -37,6 +37,7 @@ mod pad_controller;
 mod plugin_configure_dialog;
 mod plugin_host;
 mod pressure;
+mod video;
 pub(crate) use pressure::{FOCUS as FOCUS_COMMAND, FOCUS_ENTRY};
 pub mod project_dialog;
 mod quick_add;
@@ -522,6 +523,7 @@ pub struct App {
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
+    video: video::Panel,
     background: background::Background,
     /// When the level meters last showed something new (`ui.input` time).
     meters_moved_at: f64,
@@ -538,6 +540,7 @@ pub struct App {
     /// A project with unsaved changes waiting for Save, Don't save or Cancel before it is closed,
     /// replaced or the app quits.
     unsaved_prompt: Option<Leaving>,
+    tab_closes: Option<tabs::TabCloses>,
     /// Projects being left while their plug-ins are read for edits ([`LeaveCheck`]), one after
     /// another in the order asked: a second close while a read goes on waits its turn.
     leave_checks: std::collections::VecDeque<LeaveCheck>,
@@ -876,6 +879,9 @@ pub struct App {
     map_window: MapWindow,
     /// Samples Copy to folder… copies once the system's dialog has picked the folder (#865).
     copy_to: Vec<PathBuf>,
+    /// The Instrument (track and device) Fit folder… fits once the system's dialog has picked
+    /// the folder.
+    fit_folder_target: Option<serde_json::Value>,
     /// Samples a drag carried out of every Suhina window, for the desktop app to hand the
     /// system as a drag of files the file manager copies (#865).
     drag_out: Option<Vec<PathBuf>>,
@@ -1000,6 +1006,7 @@ impl App {
         Self {
             projects,
             color_window: Default::default(),
+            video: Default::default(),
             background: background::Background::default(),
             shown_project: None,
             stashes: HashMap::new(),
@@ -1007,6 +1014,7 @@ impl App {
             open_prompt: None,
             zip_prompt: None,
             unsaved_prompt: None,
+            tab_closes: None,
             leave_checks: std::collections::VecDeque::new(),
             leave_checks_paused: false,
             checked_close: None,
@@ -1161,6 +1169,7 @@ impl App {
             sample_map: crate::browser::sample_map_panel::Panel::default(),
             map_window: MapWindow::default(),
             copy_to: Vec::new(),
+            fit_folder_target: None,
             drag_out: None,
             system_separate: None,
             pending_drop: None,
@@ -2546,6 +2555,7 @@ impl App {
             PickField::BrowserFolder
             | PickField::McpWriteFolder
             | PickField::CopyToFolder
+            | PickField::InstrumentFitFolder
             | PickField::PluginFolder
             | PickField::BackgroundImage
             | PickField::ThemePackage => None,
@@ -2662,6 +2672,13 @@ impl App {
                     self.status = copied_status(
                         self.projects.execute("library.copyTo", &json!({ "items": items, "folder": text })),
                     );
+                }
+                return;
+            }
+            PickField::InstrumentFitFolder => {
+                if let Some(mut params) = self.fit_folder_target.take() {
+                    params["path"] = json!(text);
+                    self.run(&Action::new("instrument.fitFolder", params));
                 }
                 return;
             }
@@ -3733,6 +3750,12 @@ impl App {
             self.carry = None;
             self.color_history_changed();
         }
+        // Fit folder… asks for the folder first; the pick runs instrument.fitFolder.
+        if action.id == "ui.instrumentFitFolder" {
+            self.fit_folder_target = Some(action.params.clone());
+            self.ask_pick(PickField::InstrumentFitFolder);
+            return;
+        }
         if action.id == "ui.addFaust" {
             let track =
                 action.params.get("track").and_then(serde_json::Value::as_u64).map(|track| TrackId(track as u32));
@@ -4139,6 +4162,7 @@ impl App {
     /// Draws the window into `ui` and runs what the user asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
         let frame_start = self.engineer.studio_enabled.then(std::time::Instant::now);
+        self.float_prompt_keys(ui.ctx());
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F10)) {
             self.engineer.show_arrangement();
             pressure::toggle(ui.ctx());
@@ -4287,6 +4311,7 @@ impl App {
         {
             self.leave_checks.push_front(LeaveCheck { project, then: LeaveThen::Close(action) });
         }
+        self.next_tab_close();
         self.poll_leave_check(ui.ctx());
         // A close whose plug-ins were read goes on now.
         let checked_close = self.checked_close.take();
@@ -4316,6 +4341,11 @@ impl App {
         self.arrangement.grid_in_clips = self.settings.view.grid_in_clips;
         self.arrangement.header_buttons = self.settings.view.track_buttons;
         let take_crossfade = f64::from(self.settings.view.take_crossfade_ms());
+        crate::detail::instrument_analysis::publish(
+            ui.ctx(),
+            self.projects.active(),
+            self.projects.session_mut(None).ok(),
+        );
         if let Ok(session) = self.projects.session_mut(None) {
             session.set_take_crossfade_ms(take_crossfade);
         }
@@ -4387,6 +4417,7 @@ impl App {
         suhina_plugins::trace::timed("sample map analysis poll", || self.projects.poll_sound_map());
         self.frame_trace.mark("sample map analysis");
         let dropped = self.dropped_files(ui);
+        let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
         if !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
@@ -4409,6 +4440,7 @@ impl App {
         }
         // The floating color tool owns Escape while a text draft or drag is active.
         self.show_color_window(ui.ctx(), &mut actions);
+        self.video.draw(ui.ctx());
         self.preview_color_targets(ui.ctx());
         self.follow_plugin_windows(suhina_plugins::take_shortcuts_toggled());
         // A shortcut pressed in a plug-in's editor window runs as if pressed here.
@@ -4709,7 +4741,7 @@ impl App {
             });
         }
         self.frame_trace.mark("menu bar");
-        self.account.draw(ui.ctx());
+        self.draw_account(ui.ctx());
         if let Some(rect) = region(Region::Tabs) {
             let bar = crate::kit::element::PROJECT_TABS.enter();
             in_region(ui, rect, |ui| self.tab_row(ui, &bar, &mut actions));
@@ -4744,6 +4776,7 @@ impl App {
             (false, false) => Some((dropped, true)),
             (false, true) => Some((self.hovered_files(ui), false)).filter(|(items, _)| !items.is_empty()),
         };
+        let over_editor;
         // No files from the system over the window: the next drag starts with the keys as they are.
         if system.is_none() {
             self.system_separate = None;
@@ -4782,6 +4815,24 @@ impl App {
                 });
             }
             self.frame_trace.mark("browser");
+            // Include a drag begun this frame. Suppress lane probes as well as dispatch.
+            over_editor = (self.browser.drag.is_some() || system.is_some())
+                && self.window.is_some()
+                && if self.browser.drag.is_some() {
+                    drops::browser_over_editor(
+                        ui,
+                        self.map_window.drag,
+                        suhina_plugins::over_plugin_editor,
+                        suhina_plugins::plugin_editor_at,
+                    )
+                } else {
+                    drops::system_over_editor(
+                        ui,
+                        system.as_ref().is_some_and(|(_, dropped)| *dropped),
+                        suhina_plugins::over_plugin_editor,
+                        suhina_plugins::plugin_editor_at,
+                    )
+                };
             self.detail_drop = None;
             self.sample_drops.clear();
             self.pad_drops.clear();
@@ -4905,7 +4956,7 @@ impl App {
                 && let Some((track, clip)) = self.arrangement.dragged_clip()
                 && ui.input(|i| i.pointer.primary_down() || i.pointer.primary_released())
                 && ui.input(|i| i.viewport().inner_rect.is_some())
-                && (suhina_plugins::over_break_lab()
+                && (suhina_plugins::over_plugin_editor()
                     || (cfg!(any(windows, target_os = "macos"))
                         && ui
                             .input(|i| i.pointer.primary_down() && i.modifiers.is_none() && i.key_down(egui::Key::F4))))
@@ -4924,7 +4975,11 @@ impl App {
             self.begin_clip_carry(ui.ctx());
             // A drag from the browser, or files from the system: the views say what is under the
             // pointer.
-            let dragged = self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()));
+            let dragged = if over_editor {
+                None
+            } else {
+                self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()))
+            };
             let dropped = dragged.as_deref().map(|items| self.carried_files(items)).unwrap_or_default();
             // The tracks a drop turns to its first file's kind, for the files to be drawn there.
             let empty_tracks = if dropped.is_empty() {
@@ -5301,13 +5356,19 @@ impl App {
             // A device's expanded panel, over the views (and the large sample map); not while a
             // dialog is open, which it would cover.
             let escape_blocked = self.escape_modal_open(ui.ctx());
+            let expanded = self.expanded_panel.is_some();
             if let Some((track, device)) = self.expanded_panel.take()
                 && !self.settings_open
                 && !self.dialog_holds_actions()
             {
+                // It floats over the whole workspace: the browser and the detail area too.
+                let workspace = [Region::Browser, Region::Detail]
+                    .into_iter()
+                    .filter_map(|r| layout.rect(r))
+                    .fold(main, |all, r| all.union(r));
                 // A press on it picks its device as a press on its panel in the chain does: the
                 // edit keys and the mute key then act on the device, not on the clip shown.
-                if detail_view::show_expanded(ui, inner, track, &device, &mut actions, escape_blocked) {
+                if detail_view::show_expanded(ui, inner, workspace, track, &device, &mut actions, escape_blocked) {
                     let picks = self.device_picks();
                     let modifiers = ui.input(|i| i.modifiers.command || i.modifiers.shift);
                     self.press_device(track, device.at.clone(), &picks, modifiers);
@@ -5338,12 +5399,16 @@ impl App {
                 })
                 .unwrap_or_default();
             drop_overlay(ui, view_area);
+            // Never over a dialog or a device's own panel, nor over where something carried can land.
+            let carrying =
+                system.is_some() || self.browser.drag.is_some() || self.carry.is_some() || self.device_carry.is_some();
+            self.float_prompt(ui.ctx(), carrying || expanded || escape_blocked);
         }
-        self.browser_drag(ui);
+        self.browser_drag(ui, over_editor, manual);
         self.tag_drag(ui);
         self.device_drag(ui);
         if let Some((items, dropped)) = system {
-            self.system_drag(ui, items, dropped);
+            self.system_drag(ui, items, dropped, over_editor);
         }
         self.frame_trace.mark("views");
         self.sync_pad_controller(ui.ctx(), true);
@@ -6032,6 +6097,8 @@ enum CopiedLast {
     Other,
 }
 
+#[cfg(test)]
+mod instrument_analysis_tests;
 #[cfg(test)]
 #[path = "app/instrument_editor_tests.rs"]
 mod instrument_editor_tests;

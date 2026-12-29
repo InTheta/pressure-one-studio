@@ -389,6 +389,18 @@ mod tests {
     }
 
     #[test]
+    fn explicit_suno_song_versions_survive_simple_and_custom_mcp_payloads() {
+        for model in ["v6", "v6.1", "v6.1-wild"] {
+            for (mode, field) in [("simple", "description"), ("custom", "lyrics")] {
+                let request = json!({"provider":"suno","mode":mode,"suno":{(field):"fixture","model":model}});
+                let (tool, args) = payload(&request, "fixture").unwrap();
+                assert_eq!(tool, "audio-create");
+                assert_eq!(args["model"], model);
+            }
+        }
+    }
+
+    #[test]
     fn generation_routes_and_idempotency() {
         let id = Uuid::new_v4().to_string();
         let job = Uuid::new_v4().to_string();

@@ -60,8 +60,10 @@ impl Form {
         context: Option<&Context>,
         current: &Value,
         analysis: Option<String>,
+        key_known: Option<bool>,
     ) -> Option<Value> {
         let mut request = None;
+        ui.small("1. Add project or form context · 2. Choose writer · 3. Review & apply draft");
         ui.horizontal_wrapped(|ui| {
             for (i, (_, name)) in TARGETS.iter().enumerate() {
                 ui.selectable_value(&mut self.target, i, *name);
@@ -80,6 +82,12 @@ impl Form {
                 text_input(ui, egui::TextEdit::singleline(&mut self.model).char_limit(96).hint_text("vendor/model"))
                     .labelled_by(label.id);
                 reason = writing::model_error(&self.model);
+                if key_known == Some(false) {
+                    ui.colored_label(
+                        crate::kit::element::warning_ink(),
+                        "Local OpenRouter key missing. Run pressure-runtime key in the Studio folder, then check Connections.",
+                    );
+                }
                 ui.small("One paid OpenRouter text request. Actual cost shown when reported.");
             }
             "T3 Code" => {
@@ -188,9 +196,11 @@ impl Studio {
 
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {
         let open = std::mem::take(&mut self.reveal_brief).then_some(true);
+        // Keep the editor in view until the user opens the brief or an action requests it.
         let header = egui::CollapsingHeader::new("Draft from one brief").open(open);
         header.show(ui, |ui| {
             let current = self.editor_request();
+            let key_known = self.jobs.connections.key_status();
             let f = &mut self.jobs.form;
             if let Some(reply) = &f.proposal {
                 ui.strong("Review replacement draft");
@@ -217,7 +227,7 @@ impl Studio {
                 return;
             }
             if let Some(request) =
-                f.controls(ui, self.context.as_ref(), &current, self.jobs.insight.brief_notes(&current))
+                f.controls(ui, self.context.as_ref(), &current, self.jobs.insight.brief_notes(&current), key_known)
             {
                 f.reviewed = None;
                 f.pending = Some(current);
@@ -274,11 +284,27 @@ mod tests {
     }
 
     #[test]
+    fn brief_starts_compact_and_the_guide_can_open_it() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(296., 960.))
+            .build_ui_state(|ui, studio: &mut Studio| studio.form_panel(ui), Studio::default());
+        h.run();
+        h.get_by_label("Draft from one brief");
+        assert!(h.query_by_label("Review text request").is_none());
+        h.state_mut().reveal_brief = true;
+        h.run();
+        h.get_by_label("Review text request");
+        assert!(!h.state().reveal_brief);
+    }
+
+    #[test]
     fn changing_writer_invalidates_review_and_t3_is_never_automatic() {
         use egui_kittest::{Harness, kittest::Queryable};
         let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(296., 960.)).build_ui_state(
             |ui, f: &mut Form| {
-                assert!(f.controls(ui, None, &Value::Null, None).is_none());
+                assert!(f.controls(ui, None, &Value::Null, None, None).is_none());
             },
             Form { brief: "quiet piano".into(), ..Form::default() },
         );

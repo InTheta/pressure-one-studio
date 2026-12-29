@@ -6,6 +6,26 @@
 use super::*;
 use crate::kit::time_axis::{ARRANGEMENT_BEAT_WIDTHS, clamp_beat_width};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum RowClick {
+    // Includes signature handles. Only a stopped click saves a start marker to restore.
+    Ruler(Option<f64>),
+    Brace,
+}
+
+impl ArrangementViewState {
+    pub(super) fn take_row_click(&mut self, ui: &Ui) -> Option<RowClick> {
+        let (clicked, at, now) = ui.input(|i| (i.pointer.any_click(), i.pointer.interact_pos(), i.time));
+        if !clicked {
+            return None;
+        }
+        let (target, pos, then) = self.row_click.take()?;
+        let (delay, reach) =
+            ui.ctx().options(|o| (o.input_options.max_double_click_delay, o.input_options.max_click_dist));
+        (now - then < delay && pos.distance(at?) < reach).then_some(target)
+    }
+}
+
 /// What a drag in the loop brace row changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum LoopGrab {
@@ -156,6 +176,9 @@ pub struct ArrangementViewState {
     /// The timeline's width in points as it was drawn, for a surface zoom that has no pointer.
     /// Zero until the first frame.
     pub(super) viewport_width: f32,
+    /// The track lanes' part of the timeline, set as the view is drawn: no header, ruler, return
+    /// or Main row is in it.
+    pub lanes_room: Option<Rect>,
     /// The beat width that shows the project whole, as the wheel's zoom allows: a long project
     /// may be drawn below one point a beat.
     pub(super) fit_beat_width: f32,
@@ -378,9 +401,7 @@ pub struct ArrangementViewState {
     pub automation: LanesState,
     /// The beat a right-click on the ruler or the marker row would add a marker at.
     pub(super) marker_menu_beat: f64,
-    /// During playback allow a second click to fit the song before issuing the seek.
-    pub(super) ruler_jump: Option<(f64, f64)>,
-    pub(super) ruler_previous_start: Option<f64>,
+    pub(super) row_click: Option<(RowClick, Pos2, f64)>,
     pub(super) zoom_history: Vec<(f32, f32, f64)>,
     pub(super) wheel_at: Option<f64>,
     /// The beat of that right-click as it was, not snapped to the grid: the bar line nearest it
@@ -413,6 +434,7 @@ impl Default for ArrangementViewState {
             scroll: Vec2::ZERO,
             zoom_reach: 0.0,
             viewport_width: 0.0,
+            lanes_room: None,
             fit_beat_width: 0.0,
             return_tracks: HashSet::new(),
             beat_width: DEFAULT_BEAT_WIDTH,
@@ -501,8 +523,7 @@ impl Default for ArrangementViewState {
             open_devices: None,
             automation: LanesState::default(),
             marker_menu_beat: 0.0,
-            ruler_jump: None,
-            ruler_previous_start: None,
+            row_click: None,
             zoom_history: Vec::new(),
             tab_beat: None,
             wheel_at: None,

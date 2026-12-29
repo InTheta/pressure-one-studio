@@ -44,13 +44,7 @@ pub(super) fn show(
         let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&prefs).enter();
         let ink = widgets::hover_face(ui, &painter, settings_rect, &face, &prefs, false, 6.);
         drop(face);
-        let pen = egui::Stroke::new(1.45, ink);
-        let center = settings_rect.center();
-        for (y, x) in [(-5., -3.), (0., 3.), (5., -1.)] {
-            let row = center + egui::vec2(0., y);
-            painter.line_segment([row - egui::vec2(7., 0.), row + egui::vec2(7., 0.)], pen);
-            painter.circle_filled(row + egui::vec2(x, 0.), 2., ink);
-        }
+        widgets::settings_icon(&painter, Rect::from_center_size(settings_rect.center(), egui::Vec2::splat(17.)), ink);
         prefs.clicked()
     } else {
         false
@@ -70,14 +64,19 @@ pub(super) fn show(
             .enter();
         let ink = widgets::hover_face(ui, &painter, button, &face, &response, on, 8.0);
         drop(face);
-        let at = button.center() - egui::vec2(18., 0.);
+        // The spark and its key, centered together in the button.
+        let font = theme::mono_font(theme::TEXT);
+        let (spark_width, gap) = (14., 6.);
+        let width = spark_width + gap + widgets::text_width(ui, "F10", font.clone());
+        let left = button.center().x - width / 2.;
+        let at = egui::pos2(left + spark_width / 2., button.center().y);
         let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
         painter.add(egui::Shape::closed_line(
             spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(),
             egui::Stroke::new(1.3, ink),
         ));
-        let shortcut = Rect::from_min_max(button.min + egui::vec2(19., 0.), button.max);
-        widgets::text_in(&painter, shortcut, Align2::CENTER_CENTER, "F10", theme::mono_font(theme::TEXT), ink);
+        let shortcut = Rect::from_min_max(egui::pos2(left + spark_width + gap, button.top()), button.max);
+        widgets::text_in(&painter, shortcut, Align2::LEFT_CENTER, "F10", font, ink);
         if response.clicked() {
             super::pressure::toggle(ui.ctx());
         }
@@ -171,7 +170,6 @@ pub(super) fn show(
             egui::vec2(CONTROL_WIDTH, controls.height()),
         )
         .intersect(style_class.input_clip(whole));
-        let glyph = ["−", "□", "×"].get(index).copied().unwrap_or("");
         let kind = ["minimize", "maximize", "close"].get(index).copied().unwrap_or("");
         let id = egui::Id::unique(("window-control", label));
         let response = widgets::button_area(ui, rect, id, format!("Window {label}")).on_hover_text(label);
@@ -185,7 +183,21 @@ pub(super) fn show(
             el.hover_fade(hovered, crate::kit::element::Look::background),
         );
         let ink = el.hover_fade(hovered, crate::kit::element::Look::color);
-        widgets::text_in(ui.painter(), rect, Align2::CENTER_CENTER, glyph, theme::ui_font(theme::TEXT), ink);
+        // Drawn, not typed: a font's box breaks up at some scales.
+        let pen = egui::Stroke::new(1., ink);
+        let mark = Rect::from_center_size(rect.center().round(), egui::Vec2::splat(9.));
+        match kind {
+            "minimize" => {
+                ui.painter().hline(mark.x_range(), mark.center().y, pen);
+            }
+            "maximize" => {
+                ui.painter().rect_stroke(mark, 1., pen, egui::StrokeKind::Inside);
+            }
+            _ => {
+                ui.painter().line_segment([mark.left_top(), mark.right_bottom()], pen);
+                ui.painter().line_segment([mark.right_top(), mark.left_bottom()], pen);
+            }
+        }
         if response.clicked() {
             ui.ctx().send_viewport_cmd(command);
         }
@@ -244,145 +256,5 @@ pub(super) fn resize_edges(ui: &Ui) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    #[test]
-    fn title_actions_share_vertical_bounds_and_respect_the_clip() {
-        for scale in [1., 1.25, 1.5] {
-            for clipped in [false, true] {
-                let mut h = Harness::builder()
-                    .allow_missing_glyphs()
-                    .with_pixels_per_point(scale)
-                    .with_size((360., 48.))
-                    .build_ui(move |ui| {
-                        if clipped {
-                            let mut rect = ui.max_rect();
-                            rect.max.x = rect.left() + 24.;
-                            ui.set_clip_rect(rect);
-                        }
-                        let bar = crate::kit::element::APPLICATION_BAR.enter();
-                        show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", None);
-                    });
-                h.run();
-                if clipped {
-                    assert!(h.query_by_label("Open Settings").is_none());
-                    assert!(h.query_by_label("Toggle Pressure AI").is_none());
-                } else {
-                    let prefs = h.get_by_label("Open Settings").rect();
-                    let ai = h.get_by_label("Toggle Pressure AI").rect();
-                    assert_eq!(prefs.y_range(), ai.y_range());
-                    assert!(prefs.right() < ai.left());
-                }
-            }
-        }
-    }
-
-    /// The window's buttons are in the bar only where Suhina draws the title bar (Windows); where
-    /// the system draws one, they are the system's.
-    #[test]
-    fn native_decorations_do_not_duplicate_window_buttons() {
-        use crate::kit::platform::{self, Platform};
-        for system in [Platform::Windows, Platform::MacOs, Platform::Linux] {
-            platform::with(system, || {
-                let mut harness = Harness::builder().allow_missing_glyphs().with_size((640.0, 28.0)).build_ui(|ui| {
-                    let bar = crate::kit::element::APPLICATION_BAR.enter();
-                    show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", None);
-                });
-                harness.run();
-                assert!(harness.query_by_label("Open Settings").is_some());
-                assert!(harness.query_by_label("Toggle Pressure AI").is_some());
-                for label in ["Window Minimize", "Window Maximize", "Window Close"] {
-                    assert_eq!(
-                        harness.query_by_label(label).is_some(),
-                        system == Platform::Windows,
-                        "{label} on {system:?}"
-                    );
-                }
-            });
-        }
-    }
-
-    /// The bar's items lie in one CSS row (#1372): its padding moves them, `display: none` takes
-    /// one away, and the window's buttons stay whatever the sheet says.
-    #[test]
-    fn the_bar_s_items_follow_the_sheet() {
-        let painted = |css: &str| {
-            crate::kit::native_css::set_user_sheet(Some(css.into()));
-            let mut harness = Harness::builder().allow_missing_glyphs().with_size((640.0, 28.0)).build_ui(|ui| {
-                let _frame = crate::kit::native_css::frame(ui);
-                let bar = crate::kit::element::APPLICATION_BAR.enter();
-                let settings = ViewSettings {
-                    app_name_centered: false,
-                    bar_project_centered: false,
-                    bar_project_name: true,
-                    bar_project_timing: true,
-                    ..ViewSettings::default()
-                };
-                show(ui, &bar, settings, "Project", "120 BPM", None);
-            });
-            harness.run();
-            harness.run();
-            let texts: Vec<_> = harness
-                .output()
-                .shapes
-                .iter()
-                .filter_map(|shape| match &shape.shape {
-                    egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos.x)),
-                    _ => None,
-                })
-                .collect();
-            let close = harness.query_by_label("Window Close").is_some();
-            crate::kit::native_css::set_user_sheet(None);
-            (texts, close)
-        };
-        let x = |texts: &[(String, f32)], text: &str| texts.iter().find(|(t, _)| t.contains(text)).map(|(_, x)| *x);
-        let (plain, _) = painted("");
-        let (padded, _) = painted("application-bar { padding-left: 30px; }");
-        assert_eq!(x(&padded, "Pressure").zip(x(&plain, "Pressure")).map(|(a, b)| a - b), Some(22.0));
-        let (spaced, _) = painted("application-bar group { gap: 14px; }");
-        // Each item after the first of a group: the project's name, then its timing.
-        let gap = |texts: &[(String, f32)]| x(texts, "120 BPM").zip(x(texts, "Project")).map(|(a, b)| a - b);
-        assert_eq!(gap(&spaced).zip(gap(&plain)).map(|(a, b)| a - b), Some(10.0));
-        let (hidden, close) = painted("#project-name { display: none; } bar-item { display: none; }");
-        assert!(x(&plain, "Project").is_some() && x(&hidden, "Project").is_none());
-        assert_eq!(
-            close,
-            crate::kit::platform::current().draws_own_title_bar(),
-            "the window's buttons are not the sheet's"
-        );
-    }
-
-    /// The color the bar's text containing `text` is painted in, under `css`.
-    fn ink_of(css: &str, text: &str) -> Option<egui::Color32> {
-        crate::kit::native_css::set_user_sheet(Some(css.into()));
-        let mut harness = Harness::builder().allow_missing_glyphs().with_size((640.0, 28.0)).build_ui(|ui| {
-            let _frame = crate::kit::native_css::frame(ui);
-            let bar = crate::kit::element::APPLICATION_BAR.enter();
-            let settings = ViewSettings { app_name_centered: false, ..ViewSettings::default() };
-            show(ui, &bar, settings, "Project", "120 BPM", None);
-        });
-        harness.run();
-        harness.run();
-        let ink = harness.output().shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
-                shape.galley.job.sections.first().map(|section| section.format.color)
-            }
-            _ => None,
-        });
-        crate::kit::native_css::set_user_sheet(None);
-        ink
-    }
-
-    /// The items are painted in their group's scope: a rule through the group reaches them, and an
-    /// item's own `color` wins even when a rule gives the bar the same one.
-    #[test]
-    fn a_rule_through_a_group_reaches_its_items() {
-        let red = egui::Color32::from_rgb(255, 0, 0);
-        let plain = ink_of("", "Pressure").unwrap();
-        assert_ne!(plain, red);
-        assert_eq!(ink_of("#app-bar-start > bar-item { color: #ff0000; }", "Pressure"), Some(red));
-        assert_eq!(ink_of("application-bar, #app-name { color: #ff0000; }", "Pressure"), Some(red));
-    }
-}
+#[path = "application_bar_tests.rs"]
+mod tests;

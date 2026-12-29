@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { validateMaster } from "./render.mjs";
+import { Binary } from "mongodb";
 import { randomUUID } from "node:crypto";
-import { inspectAudio, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
+import { inspectAudio, validateClips, secondsLimit, budget, trackLimit } from "../site/mobile/wav.mjs";
+import { validateReturns, validateSends } from "../site/mobile/returns.mjs";
 
 const cookie = "__Host-pressure-mobile";
 const validName = s => typeof s === "string" && s.trim() && s.length <= 80;
 const validSlot = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
 
-export function validate({ name, tracks }) {
+export function validate({ name, tracks, master, returns, tempo }, forStorage = false) {
   if (!validName(name) || !Array.isArray(tracks) || !tracks.length || tracks.length > trackLimit) throw Error();
+  if (tempo !== undefined && !(Number.isFinite(tempo) && tempo >= 20 && tempo <= 400)) throw Error();
+  const buses = returns === undefined ? undefined : validateReturns(returns);
   let remaining = budget, seconds = 0;
-  return { name, tracks: tracks.map(({ name, gain, mute, solo, audio }) => {
+  return { name, ...(tempo === undefined ? {} : { tempo }), ...(buses ? { returns: buses } : {}),
+    ...(master===undefined?{}:{master:validateMaster(master,tracks.length)}), tracks: tracks.map(({ name, gain, mute, solo, audio, clips, sends }) => {
+    // Only Mongo returns Binary. An HTTP JSON object cannot supply a BSON instance.
+    if (audio instanceof Binary) audio = audio.toString("base64");
     if (!validName(name) || !Number.isFinite(gain) || gain < 0 || gain > 1.5 ||
         typeof mute !== "boolean" || typeof solo !== "boolean" || typeof audio !== "string") throw Error();
     const bytes = Buffer.from(audio, "base64");
@@ -18,7 +26,10 @@ export function validate({ name, tracks }) {
     const { frames, rate } = inspectAudio(bytes);
     seconds += frames / rate;
     if (seconds > secondsLimit) throw Error();
-    return { name, gain, mute, solo, audio };
+    const track = { name, gain, mute, solo, audio: forStorage ? new Binary(bytes) : audio };
+    if (clips !== undefined) track.clips = validateClips(clips, frames / rate);
+    if (sends !== undefined) track.sends = validateSends(sends, buses?.length);
+    return track;
   }) };
 }
 
@@ -45,7 +56,9 @@ export async function googleCallback(req, res, handle) {
   return res.writeHead(303, { location: "/?login=failed" }).end();
 }
 
-export async function mobile(req, res, handle, projects, origin, ip, createAvailable) {
+import { browserAgent, desktopAgent } from "./paired.mjs";
+
+export async function mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice, mcp = false) {
   const reply = (status, data = {}) => res.writeHead(status).end(JSON.stringify(data));
   const save = req.url === "/v1/mobile/save";
   if ((!save && req.url !== "/v1/mobile") || req.method !== "POST" ||
@@ -58,23 +71,30 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const signingOut = cookies.includes("__Host-pressure-logout=1");
   const set = value => res.setHeader("Set-Cookie", sessionCookies(value));
   const session = () => signingOut ? {} : handle({ action: "status", token }, ip, true);
+  // A failed identity refresh must withhold data, without misreporting a revoked login.
+  let authFailure = 401;
   const authorized = async () => {
     const result = await session();
+    authFailure = result.error === "limit" ? 429 : result.error === "offline" ? 503 : 401;
     return result.owner && result.owner === req.headers["x-pressure-owner"] && result.expires > Date.now();
   };
-  if (save && !await authorized()) return reply(401);
+  if (save && !await authorized()) return reply(authFailure);
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > (save ? 14 * 1024 * 1024 : 2048)) return reply(413);
+    if (size > (save ? 14 * 1024 * 1024 : 64 * 1024)) return reply(413);
     chunks.push(chunk);
   }
   let body;
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
   if (!body || typeof body !== "object") return reply(400);
   const { action, email, code, slot, revision } = body;
-  if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable });
+  // Only text drafts and paired agent envelopes can exceed 2 KiB.
+  if (!save && !["agentSubmit","agentComplete","agentPair","sunoReview"].includes(action) && size > 2048) return reply(413);
+  if (!save && ["agentPair","agentPoll","agentLeave","agentClaim","agentComplete","agentDecline"].includes(action))
+    return reply(200, desktopAgent(body));
+  if (!save && action === "options") return reply(200, { google: !!handle.googleStart, create: createAvailable, ...(mcp ? { mcp: true } : {}) });
   if (!save && action === "google" && handle.googleStart) {
     const result = await handle.googleStart(ip);
     if (!result) return reply(429);
@@ -85,16 +105,41 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
     return reply(200, { url });
   }
   if (!save && ["request", "verify", "logout", "password", "forgot", "reset"].includes(action)) {
-    if (action === "logout") set("");
+    if (action === "logout") {
+      browserAgent(token, 0, {action:"agentDisconnect"});
+      set("");
+      if (splice) await splice(token, null, 0, { action });
+      if (suno) await suno(token, null, 0, { action });
+    }
     const result = await handle({ action, email, code, token, password: body.password }, ip, true);
     if (result.token) set(result.token);
     return result.error ? reply(result.error === "limit" ? 429 : 400, { error: result.error }) : reply(200);
   }
   const identity = await session();
+  if (identity.error === "limit") return reply(429);
+  if (identity.error === "offline") return reply(503);
   const { owner, expires } = identity;
   if (!owner || !(expires > Date.now())) return reply(401);
-  if (!save && action === "status") return reply(200, identity);
+  if (!save && action === "status") return reply(200, render && await render.allowed(owner) ? { ...identity, nativeRender: true } : identity);
   if (owner !== req.headers["x-pressure-owner"]) return reply(401);
+  if (!save && typeof action === "string" && action.startsWith("agent"))
+    return reply(200, browserAgent(token, expires, body));
+  if (!save && ["spliceStart", "spliceFinish", "spliceStatus", "spliceDisconnect"].includes(action)) {
+    if (!splice) return action === "spliceStatus" ? reply(200, { available: false }) : reply(404);
+    const result = await splice(token, owner, expires, body);
+    if (!await authorized()) {
+      if (authFailure === 401) await splice(token, null, 0, { action: "logout" });
+      return reply(authFailure);
+    }
+    return reply(result.error ? 400 : 200, result);
+  }
+  if (!save && ["sunoStatus", "sunoStart", "sunoFinish", "sunoLibrary", "sunoDisconnect",
+    "sunoImport", "sunoCapabilities", "sunoInfo", "sunoStems", "sunoReview", "sunoCommit"].includes(action)) {
+    if (!suno) return action === "sunoStatus" ? reply(200, { available: false }) : reply(404);
+    const result = await suno(token, owner, expires, body, authorized);
+    if (!await authorized()) return reply(authFailure);
+    return reply(result.error ? 400 : 200, result);
+  }
   if (!save && ["profile", "confirmAddress", "newAddress", "replaceAddress"].includes(action)) {
     const result = await handle({ action, token, code, name: body.name,
       email: action === "confirmAddress" ? identity.email : email }, ip, true);
@@ -104,23 +149,45 @@ export async function mobile(req, res, handle, projects, origin, ip, createAvail
   const id = slot => owner + "/" + slot;
   if (!save && action === "list") {
     const rows = await projects.find({ owner, _id: { $in: Array.from({length: 8}, (_, i) => id(i)) } },
-      { projection: { _id: 0, name: 1, slot: 1, revision: 1 } }).sort({ slot: 1 }).toArray();
+      { projection: { _id: 0, name: 1, slot: 1, revision: 1, tempo: 1 } }).sort({ slot: 1 }).toArray();
     return reply(200, rows);
   }
   if (!validSlot(slot)) return reply(400);
   const key = { _id: id(slot), owner };
   if (!save && action === "load") {
-    const row = await projects.findOne(key, { projection: { _id: 0, owner: 0 } });
-    return row ? reply(200, row) : reply(404);
+    const row = await projects.findOne(key, { projection: { _id: 0, owner: 0, mcpLineage: 0 } });
+    if (!row) return reply(404);
+    // Previous versions stored base64. Preserve the browser wire format for both.
+    for (const track of row.tracks) {
+      if (track.audio instanceof Binary) track.audio = track.audio.toString("base64");
+    }
+    return reply(200, row);
   }
   if (typeof revision !== "string" || revision.length > 36) return reply(400);
+  if (!save && action === "render") {
+    if (!render || !await render.allowed(owner)) return reply(404);
+    if (!revision) return reply(400);
+    const snapshot = { ...key, revision };
+    const row = await projects.findOne(snapshot);
+    if (!row) return reply(409);
+    const format = body.format ?? "wav";
+    if (!["wav","flac"].includes(format)) return reply(400);
+    let wav;
+    try { const valid=validate(row); wav = await render.run(valid.tracks,valid.master,format,valid.returns); } catch { return reply(503); }
+    if (!wav) return reply(429);
+    if (!await authorized()) return reply(authFailure);
+    if (!await render.allowed(owner)) return reply(401);
+    if (!await projects.findOne(snapshot, { projection: { _id: 1 } })) return reply(409);
+    return res.writeHead(200, { "content-type": "audio/"+format, "content-length": wav.length,
+      "content-disposition": `attachment; filename="Pressure One.${format}"` }).end(wav);
+  }
   if (!save && action === "delete") {
     const result = await projects.deleteOne({ ...key, revision });
     return reply(result.deletedCount ? 200 : 409);
   }
   if (!save || action !== "save") return reply(400);
   let project;
-  try { project = validate(body); } catch { return reply(400); }
+  try { project = validate(body, true); } catch { return reply(400); }
   const next = randomUUID();
   const row = { ...key, ...project, slot, revision: next };
   if (!revision) {

@@ -12,6 +12,7 @@ mod beats;
 mod bridge;
 mod calibration;
 pub(super) mod composer;
+mod float;
 pub(crate) mod focus;
 mod guide;
 mod latency;
@@ -40,19 +41,31 @@ enum View {
 
 #[derive(Default, Clone)]
 struct TaskOptions {
-    preset: Option<&'static str>,
+    preset: Option<String>,
     custom: String,
     effort: usize,
 }
 
 const ROUTER_DEFAULT: &str = "openai/gpt-5-mini";
 
-fn presets(provider: &str) -> &'static [&'static str] {
-    match provider {
-        "OpenRouter" => &[ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"],
-        "Claude Code" => &["", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"],
-        _ => &["", "gpt-5.4", "gpt-5.4-mini", "o3-mini"],
+fn presets<'a>(provider: &str, status: Option<&'a Value>) -> Vec<&'a str> {
+    if provider == "OpenRouter" {
+        return vec![ROUTER_DEFAULT, "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"];
     }
+    let mut ids = vec![""];
+    if let Some(models) = status.and_then(|s| s["models"][provider].as_array()) {
+        for id in models.iter().filter_map(Value::as_str).take(32) {
+            if !id.is_empty()
+                && id.len() <= 96
+                && !id.starts_with('-')
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+    }
+    ids
 }
 
 fn model_label(model: Option<&str>) -> &str {
@@ -65,7 +78,7 @@ fn model_label(model: Option<&str>) -> &str {
 
 impl TaskOptions {
     fn model(&self, provider: &str) -> Result<&str, &'static str> {
-        let model = self.preset.unwrap_or(&self.custom);
+        let model = self.preset.as_deref().unwrap_or(&self.custom);
         let router = provider == "OpenRouter";
         if model.is_empty() && (router || self.preset.is_none()) {
             return Err("Enter a model ID.");
@@ -106,6 +119,7 @@ pub(in crate::app) struct Workspace {
     goal: String,
     threads: Threads,
     external: bool,
+    t3_mode: bool,
     handoff: t3::Handoff,
     details: bool,
     pub(super) scope: bool,
@@ -117,6 +131,7 @@ pub(in crate::app) struct Workspace {
     /// The F10 panel shows the prompt instead of the mix review.
     pub(super) beside: bool,
     grab_keys: bool,
+    float: float::Float,
     /// The control in the panel beside the project that has the keys.
     pub(super) beside_keys: Option<egui::Id>,
     /// The workspace switch is drawn as icons (Settings › Appearance › View switch).
@@ -203,11 +218,14 @@ impl Workspace {
             ui.small(&state);
         }
         if self.external {
-            self.copy_config(ui);
-            if self.access && self.preview_peak.is_none() {
-                self.handoff.draw(ui);
+            if self.t3_mode {
+                if self.access && self.preview_peak.is_none() {
+                    self.handoff.draw(ui);
+                } else {
+                    self.handoff.clear_approval();
+                }
             } else {
-                self.handoff.clear_approval();
+                self.copy_config(ui);
             }
         }
         if probe.clicked()
@@ -418,6 +436,9 @@ impl crate::app::App {
         self.engineer.navigation(ui, project, timing);
         self.setup_guide(ui);
         self.show_beat_grid(ui);
+        if self.engineer.workspace.take_float_click() {
+            self.toggle_float_prompt(ui.ctx());
+        }
         if std::mem::take(&mut self.engineer.workspace.open_create) {
             self.open_studio_create(ui.ctx(), None);
         }
@@ -600,6 +621,7 @@ impl Engineer {
                             }
                         }
                         if self.workspace.view == View::Arrangement {
+                            self.workspace.float_launcher(ui);
                             let grid = choice_word(ui, "Beat grid", "Beat grid", self.workspace.beats.open)
                                 .on_hover_text("Review attacks before splitting stems");
                             show_focus(ui, &grid);
@@ -643,21 +665,27 @@ impl Engineer {
             return;
         }
         self.thread_bar(ui);
+        let name = self.prompt_card(ui, s, id, false);
+        self.status_row(ui, true);
+        self.workspace.scope_note(ui, name);
+        self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+    }
+    /// The request and what sends it, wherever it is drawn. The provider it goes to.
+    fn prompt_card(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>, compact: bool) -> &'static str {
         self.poll_status(ui);
         let provider = self.provider;
         let mut agent = composer::Agent {
             provider: &mut self.provider,
             locked: self.waiting.is_some(),
             status: self.status.as_ref(),
+            compact,
         };
         self.workspace.control(ui, s, id, &mut agent);
         let name = agent.name();
         if self.provider != provider {
             self.consent = false;
         }
-        self.status_row(ui, true);
-        self.workspace.scope_note(ui, name);
-        self.workspace.task_panel(ui, id.map(|tab| (tab, s.studio_identity())));
+        name
     }
     pub(super) fn full_page(&mut self, ui: &mut Ui, s: &mut Session, id: Option<u32>) -> bool {
         if self.workspace.owner != id {

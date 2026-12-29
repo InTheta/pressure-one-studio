@@ -56,6 +56,7 @@ fn add(ui: &mut DeviceUi, page: u8, index: Option<usize>, bounds: [f32; 4], capt
         x,
         y,
         drawing: vec![],
+        active_when: None,
         visible_when: (page < 5).then(|| {
             UiValue::Expression(Box::new(UiExpression::Equal {
                 a: UiValue::parameter("page", false),

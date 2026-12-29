@@ -3,6 +3,7 @@
 mod audio;
 mod browser;
 mod collect;
+mod cover;
 pub(super) mod create;
 mod insight;
 mod inventory;
@@ -39,6 +40,7 @@ fn cached_in(root: &Path, id: &str, format: Option<&str>) -> Option<PathBuf> {
             && p.is_file()
             && p.metadata().is_ok_and(|m| m.len() > 44)
             && matches!(p.extension().and_then(|x| x.to_str()), Some("wav" | "mp3"))
+            && audio::inspect(&mut json!({}), p, p.extension().and_then(|x| x.to_str())).is_ok()
     });
     // An MP3 fetched to listen never hides the WAV beside it.
     files.max_by_key(|p| p.extension().is_some_and(|e| e == "wav"))
@@ -233,7 +235,14 @@ fn prepare(
         match data["reason"].as_str() {
             Some("plan_required" | "format_unsupported") if format.is_none() && fmt == "wav" => continue,
             Some("plan_required" | "format_unsupported") => {
-                return Ok(ResultData::Blocked("format_unavailable", "Format unavailable on this plan."));
+                return Ok(ResultData::Blocked(
+                    "format_unavailable",
+                    if fmt == "wav" {
+                        "Suno does not offer this song as WAV on this plan. No MP3 was used instead."
+                    } else {
+                        "Suno does not offer this song as MP3 on this plan. No WAV was used instead."
+                    },
+                ));
             }
             Some("no_permission") => {
                 return Ok(ResultData::Blocked("access_denied", "This account cannot download the song."));
@@ -265,6 +274,7 @@ fn prepare(
         if dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
             return Err("Bad folder".into());
         }
+        cover::cache(&dir, &song, Duration::from_secs(2));
         return Ok(ResultData::Audio(dir.join(format!("Suno - {title}.{fmt}")), raw));
     }
     Err("No format".into())
@@ -353,6 +363,8 @@ pub fn dispatch(v: &V) -> R<V> {
         "suno_catalog" => manage::catalog(v, fetch),
         "suno_review_change" | "suno_apply_change" => manage::change(&root, v, fetch),
         "suno_library" => browser::list(&root, v, fetch),
+        "suno_unlock_mp3" => play::unlock(&root, v, fetch, transfer),
+        "suno_local_copy" => play::local_copy(&root, v),
         "suno_play" => play::play(&root, v, fetch, transfer),
         "suno_import" => {
             let audio_id = uid(&v["audio_id"])?;

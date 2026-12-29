@@ -90,7 +90,11 @@ fn source_tools() -> V {
         ("studio_load_draft", "Read the latest local draft or one by ID.", ""),
         ("studio_load_preset", "Read the latest local preset or one by ID.", ""),
         ("generation_validate", "Check Create parameters locally. Never submits.", "provider"),
-        ("suno_import", "Prepare an unlocked clip without confirming credits.", "audio_id"),
+        (
+            "suno_import",
+            "Prepare an unlocked song or existing stem without confirming credits. An explicit format is never replaced by the other. The result names the saved format.",
+            "audio_id",
+        ),
         ("suno_analysis", "Get song analysis.", "audio_id"),
         ("suno_alignment", "Read word timings on an existing Suno song.", "audio_id"),
         (

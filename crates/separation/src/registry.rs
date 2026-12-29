@@ -123,6 +123,11 @@ impl ModelRegistry {
         &self.root
     }
 
+    /// Metadata for the exact four-stem graph accepted by direct import.
+    pub fn htdemucs_preset() -> Result<ModelManifest, RegistryError> {
+        Ok(ModelManifest::parse(include_bytes!("htdemucs-4.json"))?)
+    }
+
     /// Accepts a manifest or the pinned HTDemucs waveform graph. Copies it into the
     /// registry. A model that fails any check writes nothing. The copy is made in a folder the
     /// list does not show and renamed into place, so a failure half way leaves no model.

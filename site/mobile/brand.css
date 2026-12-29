@@ -68,3 +68,25 @@ body:has(#login:not([hidden])) #message:not(:empty){
   #login .cover{display:none}
   #login .entry{padding:0;border:0;background:transparent}
 }
+
+#suno{padding:clamp(14px,3vw,24px);background:var(--panel);border:1px solid var(--line);border-radius:16px}
+#suno h3{font-size:20px;letter-spacing:-.04em;margin:0}
+#suno p{font-size:14px;line-height:1.5;color:var(--muted);max-width:60ch}
+#suno a,#suno li{overflow-wrap:anywhere;color:var(--text)}
+#suno a{display:inline-flex;align-items:center;min-height:44px;color:#68e2bc;text-underline-offset:4px}
+#suno .suno-actions{flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+#suno button,#suno>a{margin:4px 8px 4px 0}
+#suno .suno-actions button{margin:0}
+#suno ol{padding-left:20px;margin:10px 0 0}
+#suno li{border-top:1px solid var(--line);padding:10px 4px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#suno .suno-meta{min-width:0;flex:1 1 180px}
+#suno .suno-meta p{margin:2px 0 0;font-size:13px}
+#suno .suno-use{margin:0;flex:none}
+#suno li::marker{font-size:12px;color:var(--muted)}
+
+.provider-symbols{position:absolute;pointer-events:none}
+#providerConnections summary svg{vertical-align:middle;margin-right:4px}
+button.connect-provider:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;max-width:100%;border-radius:8px;padding-inline:10px}
+button.connect-provider svg{flex:none}
+button.connect-provider svg:last-child{opacity:.68}
+button.connect-provider.linked svg:last-child{color:#55dfaf;opacity:1}

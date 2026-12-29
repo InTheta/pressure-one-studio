@@ -191,16 +191,27 @@ fn protected(s: &mut Session, id: u64) -> bool {
         })
     })
 }
+// Finder starts the bundle without a shell. Discovery and launch must agree on the sibling binary.
+fn studio_worker() -> std::io::Result<std::path::PathBuf> {
+    let name = format!("pressure-runtime{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe().map(|exe| exe.with_file_name(name))
+}
+
+#[cfg(test)]
+#[test]
+fn studio_worker_uses_the_platform_executable_name() {
+    let worker = studio_worker().expect("test executable");
+    assert_eq!(worker.parent(), std::env::current_exe().expect("test executable").parent());
+    let name = if cfg!(windows) { "pressure-runtime.exe" } else { "pressure-runtime" };
+    assert_eq!(worker.file_name(), Some(std::ffi::OsStr::new(name)));
+}
+
 pub(super) fn review(payload: Value) -> Result<Value, String> {
     use std::{
         io::Write,
         process::{Command, Stdio},
     };
-    let exe = std::env::current_exe().map_err(|_| "Could not locate Studio")?.with_file_name(if cfg!(windows) {
-        "pressure-runtime.exe"
-    } else {
-        "pressure-runtime"
-    });
+    let exe = studio_worker().map_err(|_| "Could not locate Studio")?;
     let mut cmd = Command::new(exe);
     #[cfg(windows)]
     {
@@ -247,6 +258,11 @@ fn song_file(raw: &str) -> Option<BrowserItem> {
         return None;
     }
     drop::system_file(path)
+}
+
+/// Whether the file at `path` is named as `format`.
+fn is_format(path: impl AsRef<std::path::Path>, format: &str) -> bool {
+    path.as_ref().extension().is_some_and(|e| e.eq_ignore_ascii_case(format))
 }
 
 #[derive(Default)]
@@ -452,8 +468,7 @@ impl Suno {
 
 impl Engineer {
     pub(super) fn for_desktop() -> Self {
-        let enabled = std::env::var_os("PRESSURE_STUDIO").is_some()
-            || std::env::current_exe().is_ok_and(|p| p.with_file_name("pressure-runtime.exe").is_file());
+        let enabled = std::env::var_os("PRESSURE_STUDIO").is_some() || studio_worker().is_ok_and(|p| p.is_file());
         Self {
             studio_enabled: enabled,
             benchmark: enabled.then(playback::Benchmark::from_env).flatten(),
@@ -888,11 +903,7 @@ impl Engineer {
                         self.agent_column(ui, s, id);
                     });
                     // Enter and Space belong to a button here, not to the project's shortcuts.
-                    let focused = ui.memory(|m| m.focused());
-                    self.workspace.beside_keys = focused.filter(|id| {
-                        let rect = ui.ctx().read_response(*id).map(|r| r.rect);
-                        rect.is_some_and(|r| ui.min_rect().contains(r.center())) || composer::list_holds(ui.ctx(), *id)
-                    });
+                    self.workspace.hold_keys(ui);
                     return;
                 }
                 {

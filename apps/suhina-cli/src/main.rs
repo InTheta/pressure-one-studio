@@ -26,6 +26,7 @@ usage: suhina-cli render (<project.als> | --demo) -o <out.wav> [--cue <cue.wav>]
        suhina-cli play (<project.als> | --demo) [--scene <n> | --launcher] [<fm>] [<output>]
        suhina-cli fm-synth voices <file.syx>
        suhina-cli theme (pack <theme-folder> [-o <out.theme.suhina>] | validate (<file.theme.suhina> | <folder>))
+       suhina-cli --install-stems    Download and verify HTDemucs 4 from Hugging Face (166 MB)
        suhina-cli commands [--markdown]
        suhina-cli mcp [--read-root <dir>] [--write-root <dir>] [--audio]
        suhina-cli mcp --attach
@@ -222,6 +223,7 @@ type Subcommand = fn(&[String]) -> Result<(), String>;
 /// The subcommands that take their arguments as given, by name.
 fn subcommand(name: &str) -> Option<Subcommand> {
     Some(match name {
+        "--install-stems" => install_stems,
         "fm-synth" => fm_synth,
         "theme" => theme,
         "plugin" => plugin,
@@ -231,6 +233,25 @@ fn subcommand(name: &str) -> Option<Subcommand> {
         "mcp" => mcp,
         _ => return None,
     })
+}
+
+fn install_stems(args: &[String]) -> Result<(), String> {
+    if !args.is_empty() {
+        return Err("usage: suhina-cli --install-stems".into());
+    }
+    eprintln!("Checking HTDemucs 4. If missing, downloading 166 MB from Hugging Face.");
+    let mut last = 0;
+    suhina_session::Session::new(Default::default()).install_stem_model(
+        &std::sync::atomic::AtomicBool::new(false),
+        |percent| {
+            if percent >= last + 10 {
+                eprintln!("{percent}% downloaded");
+                last = percent;
+            }
+        },
+    )?;
+    println!("HTDemucs 4 is installed and verified.");
+    Ok(())
 }
 
 /// `suhina-cli commands [--markdown]`.

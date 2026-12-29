@@ -13,6 +13,12 @@ pub(super) struct Connections {
     key: Option<bool>,
 }
 
+impl Connections {
+    pub(super) fn key_status(&self) -> Option<bool> {
+        self.key
+    }
+}
+
 fn row(code: &str, message: impl Into<String>) -> Value {
     json!({"code":code,"message":message.into()})
 }
@@ -24,7 +30,9 @@ fn repair(code: &str) -> &'static str {
         "sign_in_required" => "Sign in to Suno, then check the account again.",
         "provider_missing" => "Connect Suno in Codex, then check the account.",
         "access_denied" => "Check Suno account permissions and access to the selected song.",
-        "audio_locked" => "Locked audio. Choose an unlocked song in the Suno browser. No credit used.",
+        "audio_locked" => {
+            "Suno asks a download credit for this song. No credit used. In the Suno browser, use a local file or review the unlock."
+        }
         "format_unavailable" => "Choose an available format in the Suno browser.",
         "quota_exhausted" => "Check usage in Suno and wait for the limit to reset.",
         "key_missing" => "Run pressure-runtime key in the Studio folder, then check the key.",

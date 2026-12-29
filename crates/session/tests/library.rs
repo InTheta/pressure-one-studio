@@ -405,29 +405,41 @@ fn search_finds_built_in_devices_by_category() {
     assert_eq!(
         names(&instruments),
         [
-            "Cello",
-            "Viola",
-            "Violin",
             "Sampler",
-            "BreakLab",
             "Drum Kit",
             "FM Synth",
-            "Double Bass",
             "Subtractive",
-            "Instrument (experimental)"
+            "Cello (experimental)",
+            "Viola (experimental)",
+            "Violin (experimental)",
+            "Instrument (experimental)",
+            "Double Bass (experimental)"
         ]
     );
-    assert_eq!(instruments["items"][0]["item"], "device:cello");
-    assert_eq!(instruments["items"][1]["item"], "device:viola");
-    assert_eq!(instruments["items"][2]["item"], "device:violin");
-    assert_eq!(instruments["items"][4]["item"], "device:breaklab");
+    assert_eq!(instruments["items"][4]["item"], "device:cello");
+    assert_eq!(instruments["items"][5]["item"], "device:viola");
+    assert_eq!(instruments["items"][6]["item"], "device:violin");
+    assert!(
+        run(&mut p, "library.search", json!({ "text": "breaklab" })).unwrap()["items"].as_array().unwrap().is_empty(),
+        "BreakLab is hidden from release discovery"
+    );
     let kits = run(&mut p, "library.search", json!({ "text": "Drum Kit" })).unwrap();
     assert!(kits["items"].as_array().unwrap().iter().any(|item| item["item"] == "device:drum-kit"), "{kits}");
     let info = run(&mut p, "library.info", json!({ "item": "device:drum-kit" })).unwrap();
     assert_eq!((info["kind"].as_str(), info["name"].as_str()), (Some("instrument"), Some("Drum Kit")));
     let effects = run(&mut p, "library.search", json!({ "category": "effects", "text": "drive" })).unwrap();
     assert_eq!(names(&effects), ["Overdrive"]);
-    assert!(names(&run(&mut p, "library.search", json!({ "category": "plugins" })).unwrap()).is_empty());
+    for term in ["airlift", "reverse", "halo", "throw", "flutter"] {
+        let found = run(&mut p, "library.search", json!({ "category": "effects", "text": term })).unwrap();
+        assert!(
+            found["items"].as_array().unwrap().iter().any(|item| item["item"] == "device:airlift"),
+            "{term:?}: {found}"
+        );
+    }
+    let plugins = run(&mut p, "library.search", json!({ "category": "plugins" })).unwrap();
+    assert_eq!(names(&plugins), ["AirLift FX"]);
+    assert_eq!(plugins["items"][0]["item"], "device:airlift");
+    assert_eq!(plugins["items"][0]["plugin"], false);
     let info = run(&mut p, "library.info", json!({ "item": "device:dj-eq" })).unwrap();
     assert_eq!(info["kind"], "effect");
     let _ = std::fs::remove_dir_all(&settings);
@@ -704,9 +716,13 @@ fn a_plugins_view_is_kept_and_plug_ins_are_pinned_and_tagged_like_files() {
     let all = run(&mut again, "library.search", json!({ "category": "plugins" })).unwrap();
     let mut all_names = names(&all);
     all_names.sort();
-    assert_eq!(all_names, ["Alpha Delay", "Alpha Verb", "Zeta Synth"]);
-    assert_eq!(all["items"][0]["detail"], json!("vst3 Alpha"));
-    assert_eq!(all["items"][0]["kind"], json!("effect"));
+    assert_eq!(all_names, ["AirLift FX", "Alpha Delay", "Alpha Verb", "Zeta Synth"]);
+    let alpha_delay = all["items"].as_array().unwrap().iter().find(|i| i["name"] == "Alpha Delay").unwrap();
+    assert_eq!(alpha_delay["detail"], json!("vst3 Alpha"));
+    assert_eq!(alpha_delay["kind"], json!("effect"));
+    let airlift = all["items"].as_array().unwrap().iter().find(|i| i["name"] == "AirLift FX").unwrap();
+    assert_eq!(airlift["item"], json!("device:airlift"));
+    assert_eq!(airlift["plugin"], json!(false));
     let _ = std::fs::remove_dir_all(&settings);
 }
 

@@ -6,6 +6,8 @@ mod account;
 mod agents;
 mod benchmark;
 mod library;
+mod models;
+mod paired;
 mod platform;
 mod recover;
 mod rpc;
@@ -122,18 +124,19 @@ fn status(name: &str) -> R<&'static str> {
     let mut c = command(&binary(name)?);
     c.current_dir(dir.path());
     if name == "Codex" {
-        c.args(["login", "status"]).stderr(Stdio::null());
-        run(c, "", 15)?;
-        return Ok("Connected · Codex");
+        return paired::signed_in(name).then_some("Connected · Codex").ok_or_else(|| "Sign in with ChatGPT".into());
     }
     c.args(["auth", "status", "--json"]);
     let v: V = serde_json::from_str(&run(c, "", 15)?)?;
-    if v["loggedIn"] == true && v["authMethod"] == "claude.ai" {
+    if paired::claude_subscription(&v) {
         return Ok("Connected · Claude");
     }
     Err("Sign in".into())
 }
 fn http() -> ureq::Agent {
+    http_with_timeout(Duration::from_secs(360))
+}
+fn http_with_timeout(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()
@@ -142,7 +145,7 @@ fn http() -> ureq::Agent {
                 .build(),
         )
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(360)))
+        .timeout_global(Some(timeout))
         .build()
         .into()
 }
@@ -158,10 +161,27 @@ fn router(body: V) -> R<ureq::Body> {
 }
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
+        "codex_login" | "claude_login" => {
+            let name = if v["op"] == "codex_login" { "Codex" } else { "Claude Code" };
+            if !paired::signed_in(name) {
+                let dir = tempfile::tempdir()?;
+                let mut c = command(&binary(name)?);
+                c.current_dir(dir.path());
+                if name == "Codex" {
+                    c.arg("login");
+                } else {
+                    c.args(["auth", "login", "--claudeai"]);
+                }
+                let _ = run(c, "", 180);
+            }
+            dispatch(&json!({"op":"status"}))
+        }
+        "agentPair" | "agentPoll" | "agentRun" | "agentDecline" | "agentLeave" => paired::exchange(v),
         "status" => Ok(
-            json!({"writing":writing::capabilities(),"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
+            json!({"models":models::discover(),"writing":writing::capabilities(),"cli_task_options":1,"router_task_options":1,"focus_options":1,"Codex":status("Codex").unwrap_or("Check Codex login"),"Claude Code":status("Claude Code").unwrap_or("Check Claude login"),"OpenRouter":status("OpenRouter").unwrap_or("Set OpenRouter key")}),
         ),
         "account" => Ok(account::dispatch(v)),
+        "t3_check" => Ok(t3::check(v)),
         "t3_send" => Ok(t3::submit(v)),
         "connection_probe" => recover::probe(v),
         "control" => agents::ask(v, true),

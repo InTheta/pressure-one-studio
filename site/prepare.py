@@ -9,7 +9,10 @@ import shutil
 import subprocess
 
 
-PAGES_IMAGE = "https://intheta.github.io/suhina-daw/night-arrangement.png"
+if __package__:
+    from .guides import HOST, build_guides
+else:
+    from guides import HOST, build_guides
 
 
 def domain_name(value):
@@ -24,9 +27,7 @@ def set_domain(output, domain):
     """Point the staged copy at a custom domain. The source page stays unchanged."""
     page = output / "index.html"
     html = page.read_bytes()
-    if html.count(PAGES_IMAGE.encode()) != 1:
-        raise ValueError("Expected one GitHub Pages og:image in index.html")
-    page.write_bytes(html.replace(PAGES_IMAGE.encode(), f"https://{domain}/night-arrangement.png".encode()))
+    page.write_bytes(html.replace(f"https://{HOST}/".encode(), f"https://{domain}/".encode()))
     (output / "CNAME").write_bytes(f"{domain}\n".encode())
 
 
@@ -57,7 +58,8 @@ def build(video, output, domain=None, reels=None):
                  "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
     for asset in ("codex.png", "night-arrangement.png", "night-create.png", "night-agents.png",
-                  "night-master.png", "night-wave.png", "night-artwork.png"):
+                  "night-master.png", "night-wave.png", "night-artwork.png",
+                  "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     stage_film(video, output, "sunshine")
     for stem, (filename, expected) in REELS.items():
@@ -73,6 +75,7 @@ def build(video, output, domain=None, reels=None):
                         "-af", f"atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS,afade=t=in:ns=96,afade=t=out:ss={end-start-96}:ns=96",
                         "-c:a", "pcm_s16le", str(output / (name + ".wav"))], check=True)
     (output / ".nojekyll").touch()
+    build_guides(output, domain or HOST)
     if domain:
         set_domain(output, domain)
 

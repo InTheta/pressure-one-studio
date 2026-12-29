@@ -63,15 +63,34 @@ pub fn pointer_on_screen() -> Option<(i32, i32)> {
 /// Hit-test the actual editor, including a floating editor over the arrangement.
 /// The editor is a child of the sandbox host, not part of the main egui viewport.
 pub fn over_break_lab() -> bool {
+    pointer_on_screen().is_some_and(|point| editor_window_at(point, |_| false))
+}
+
+/// Also recognize native windows created by the plug-in itself, including popups with
+/// no parent and a class name chosen by the vendor. Only query the process at the hit.
+pub fn editor_window_at(point: (i32, i32), is_host: impl FnOnce(u32) -> bool) -> bool {
+    #[cfg(not(windows))]
+    let _ = (point, is_host);
     #[cfg(windows)]
-    if let Some((x, y)) = pointer_on_screen() {
+    {
+        let (x, y) = point;
         use windows_sys::Win32::{
             Foundation::POINT,
-            UI::WindowsAndMessaging::{GA_PARENT, GetAncestor, GetClassNameW, WindowFromPoint},
+            UI::WindowsAndMessaging::{
+                GA_PARENT, GetAncestor, GetClassNameW, GetWindowThreadProcessId, WindowFromPoint,
+            },
         };
         // SAFETY: a point passed by value. The opaque handle is used only by window queries.
         // Follow child controls to the host editor, stopping at its top-level window.
         let mut window = unsafe { WindowFromPoint(POINT { x, y }) };
+        if !window.is_null() {
+            let mut pid = 0;
+            // SAFETY: the handle is opaque and the PID output is a writable local.
+            unsafe { GetWindowThreadProcessId(window, &mut pid) };
+            if pid != 0 && pid != std::process::id() && is_host(pid) {
+                return true;
+            }
+        }
         for _ in 0..32 {
             if window.is_null() {
                 break;

@@ -348,6 +348,11 @@ impl App {
         };
         let tag_limit = self.projects.file_library_mut().tag_limit();
         self.about.audio_live = self.session().and_then(Session::player).and_then(suhina_session::Player::output_info);
+        self.about.audio_busy = self.session().is_some_and(|s| {
+            s.is_recording()
+                || s.records_arrangement()
+                || s.player().is_some_and(|p| p.monitor().running() || p.preview_monitor().playing())
+        });
         self.about.audio_late_track = self
             .about
             .audio_live

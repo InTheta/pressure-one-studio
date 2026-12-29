@@ -10,7 +10,8 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use suhina_mp3::{Mp3Encoder, Mp3Rate, Mp3Settings, Mp3Tags, assemble_mp3_file};
+pub use suhina_mp3::Mp3Rate;
+use suhina_mp3::{Mp3Encoder, Mp3Settings, Mp3Tags, assemble_mp3_file};
 
 /// The file formats an export writes, by the names the `project.export` command and the
 /// dialog use.

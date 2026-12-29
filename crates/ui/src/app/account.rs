@@ -2,10 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Optional identity is local to the app window and never part of a project.
-use crate::kit::controls::button;
+use super::{App, OpenAs, ProjectId, Session};
+use crate::kit::{controls::button, widgets::text_input};
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+mod cloud;
+
+impl App {
+    pub(super) fn draw_account(&mut self, ctx: &egui::Context) {
+        if !self.account.open {
+            return;
+        }
+        let source = self.projects.active().and_then(|id| {
+            let session = self.projects.get(id)?;
+            cloud::saved_project(id, session)
+        });
+        if let Some(path) = self.account.draw(ctx, source) {
+            self.open_as(path, OpenAs::NewTab);
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Account {
     pub(super) open: bool,
@@ -13,12 +31,24 @@ pub(super) struct Account {
     code: String,
     sent: bool,
     session: bool,
+    cloud: cloud::Cloud,
+    last_mp3: Option<PathBuf>,
     message: &'static str,
     pending: Option<Receiver<Value>>,
 }
 
 impl Account {
+    pub(super) fn note_export(&mut self, path: &str) {
+        let path = Path::new(path);
+        if path.is_absolute() && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("mp3")) {
+            self.last_mp3 = Some(path.to_owned());
+        }
+    }
+
     pub(super) fn show(&mut self) {
+        if self.open {
+            return;
+        }
         self.open = true;
         if self.pending.is_none() {
             self.session = false;
@@ -34,23 +64,32 @@ impl Account {
         if action == "verify" {
             request["code"] = json!(std::mem::take(&mut self.code));
         }
+        self.send(request, "Connecting…");
+    }
+
+    fn send(&mut self, request: Value, message: &'static str) {
         let (tx, rx) = channel();
         self.pending = Some(rx);
-        self.message = "Connecting…";
+        self.message = message;
         let _ = std::thread::Builder::new().name("pressure-account".into()).spawn(move || {
             let _ = tx.send(super::pressure::review(request).unwrap_or_default());
         });
     }
 
     fn apply(&mut self, reply: Value) {
+        if self.cloud.apply(&reply, &mut self.message) {
+            return;
+        }
         self.message = match reply["state"].as_str() {
             Some("signed_in") => {
+                self.cloud = Default::default();
                 self.session = true;
                 self.sent = false;
                 self.email = reply["email"].as_str().unwrap_or_default().to_owned();
                 "Signed in"
             }
             Some("guest" | "local_logout") => {
+                self.cloud = Default::default();
                 self.session = false;
                 self.sent = false;
                 self.email.clear();
@@ -65,6 +104,13 @@ impl Account {
                 "Check your inbox. The code expires in five minutes."
             }
             _ => match reply["error"].as_str() {
+                Some("expired" | "changed_account") => {
+                    self.cloud = Default::default();
+                    self.session = false;
+                    self.sent = false;
+                    self.email.clear();
+                    "Session changed or expired. Sign in again."
+                }
                 Some("code") => "Invalid or expired code. Try again or request a new one.",
                 Some("email") => "Enter a valid email address.",
                 Some("limit") => "Too many attempts. Try again later.",
@@ -78,66 +124,87 @@ impl Account {
         };
     }
 
-    pub(super) fn draw(&mut self, ctx: &egui::Context) {
-        if !self.open {
-            return;
-        }
+    fn draw(&mut self, ctx: &egui::Context, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
+        let mut open_project = None;
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
                 result => {
                     self.pending = None;
-                    self.apply(result.unwrap_or_default());
+                    let reply = result.unwrap_or_default();
+                    let signed_in = reply["state"] == "signed_in";
+                    self.apply(reply);
+                    if signed_in && !self.email.is_empty() {
+                        self.list();
+                    }
                 }
             }
         }
         let mut open = !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        egui::Window::new("Pressure One account").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.set_max_width(330.0);
-            ui.label("Sign-in is optional. Save and export free, even offline.");
-            ui.separator();
-            if !self.message.is_empty() {
-                ui.label(self.message);
-            }
-            if self.pending.is_some() {
-                ui.spinner();
-            } else if self.session {
-                ui.label(&self.email);
-                if button(ui, "Sign out").clicked() {
-                    self.start("logout");
+        let size = ctx.content_rect().size();
+        let width = (size.x - 42.).clamp(230., 390.);
+        egui::Window::new("Pressure One · Cloud projects")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(width)
+            .max_height((size.y - 76.).max(100.))
+            .vscroll(true)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.label("Local saves and exports are free, even offline. Sign in only if you want cloud copies.");
+                ui.separator();
+                if !self.message.is_empty() {
+                    ui.label(self.message);
                 }
-            } else if self.sent {
-                ui.label(&self.email);
-                let label = ui.label("8-digit email code");
-                ui.add(egui::TextEdit::singleline(&mut self.code).password(true).char_limit(8)).labelled_by(label.id);
-                ui.horizontal(|ui| {
-                    if button(ui, "Verify").clicked() {
-                        self.start("verify");
-                    } else if button(ui, "Change email or resend").clicked() {
-                        self.code.clear();
-                        self.sent = false;
-                        self.message = "";
+                if self.pending.is_some() {
+                    ui.spinner();
+                } else if self.session {
+                    if !self.email.is_empty() {
+                        ui.label(&self.email);
+                        open_project = self.cloud_panel(ui, source);
+                        ui.separator();
                     }
-                });
-            } else {
-                let label = ui.label("Email address");
-                ui.add(egui::TextEdit::singleline(&mut self.email).char_limit(254)).labelled_by(label.id);
-                ui.label("Verifying your email creates an account if you’re new.");
-                if button(ui, "Sign in or sign up by email").clicked() {
-                    self.start("request");
+                    if button(ui, "Sign out").clicked() {
+                        self.start("logout");
+                    }
+                } else if self.sent {
+                    ui.label(&self.email);
+                    let label = ui.label("8-digit email code");
+                    text_input(ui, egui::TextEdit::singleline(&mut self.code).password(true).char_limit(8))
+                        .labelled_by(label.id);
+                    ui.horizontal_wrapped(|ui| {
+                        if button(ui, "Verify").clicked() {
+                            self.start("verify");
+                        } else if button(ui, "Change email or resend").clicked() {
+                            self.code.clear();
+                            self.sent = false;
+                            self.message = "";
+                        }
+                    });
+                } else {
+                    let label = ui.label("Email address");
+                    text_input(ui, egui::TextEdit::singleline(&mut self.email).char_limit(254)).labelled_by(label.id);
+                    ui.label("Verifying your email creates an account if you’re new.");
+                    if button(ui, "Sign in or sign up by email").clicked() {
+                        self.start("request");
+                    }
                 }
-            }
-            if button(ui, if self.session || self.pending.is_some() { "Close" } else { "Continue offline" }).clicked() {
-                self.open = false;
-            }
-        });
-        self.open &= open;
+                if button(ui, if self.session || self.pending.is_some() { "Close" } else { "Continue offline" })
+                    .clicked()
+                {
+                    self.open = false;
+                }
+            });
+        self.open &= open && open_project.is_none();
         if !self.open {
-            self.code.clear();
-            self.email.clear();
-            self.sent = false;
-            self.pending = None;
+            // Closing a dialog cannot cancel a running worker. Keep its receiver so
+            // another operation cannot start before the first has finished.
+            if self.pending.is_none() {
+                *self = Self { last_mp3: self.last_mp3.take(), ..Self::default() };
+            }
         }
+        open_project
     }
 }
 

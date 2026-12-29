@@ -385,6 +385,27 @@ pub(super) fn writing_cli(name: &str, prompt: &str) -> R<String> {
     cli_provider(name, dir.path(), &[], prompt, TaskOptions::DEFAULT, || false)
 }
 
+pub(super) fn paired_text(name: &str, job: &V) -> R<V> {
+    if !matches!(name, "Codex" | "Claude Code") {
+        return Err("Invalid provider".into());
+    }
+    let options = TaskOptions::parse(name, job)?;
+    let dir = tempfile::tempdir()?;
+    let prompt = format!(
+        "Respond only with JSON. {}\n{}",
+        job["instruction"].as_str().ok_or("Missing instructions")?,
+        job["input"].as_str().ok_or("Missing input")?
+    );
+    let raw = cli_provider(name, dir.path(), &[], &prompt, options, || false)?;
+    let text = raw.trim();
+    let text = text.strip_prefix("```json").and_then(|s| s.strip_suffix("```")).unwrap_or(text);
+    let value: V = serde_json::from_str(text)?;
+    if !value.is_object() || value.to_string().len() > 32000 {
+        return Err("Invalid response".into());
+    }
+    Ok(value)
+}
+
 fn cli_provider(
     name: &str,
     dir: &Path,
@@ -393,6 +414,9 @@ fn cli_provider(
     options: TaskOptions<'_>,
     cancelled: impl Fn() -> bool,
 ) -> R<String> {
+    if cancelled() || !paired::signed_in(name) {
+        return Err("Sign in with ChatGPT or Claude Code before running a subscription task".into());
+    }
     let c = cli_command(&binary(name)?, name, dir, tools, options)?;
     let raw = run_until(c, prompt, 220, cancelled)?;
     if name == "Codex" {

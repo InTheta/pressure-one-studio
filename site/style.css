@@ -233,3 +233,30 @@ h3{font-size:clamp(26px,2.4vw,38px);margin:0 0 10px;letter-spacing:-.05em}
 @media(max-width:767px){.links a[href^="https"]{display:none}}
 @media(max-width:930px){.links a[href="#session"],.links a[href="#sessions"],.links a[href="#editor"]{display:none}.splitter{grid-template-columns:1fr}}
 @media(max-width:660px){.splitter{padding:26px 18px}.versus,.more{margin-top:40px}}
+
+/* Static production guides */
+#guides,.guide aside{padding:clamp(40px,6vw,84px) 0;border-block:1px solid var(--line)}
+.guide-links{margin-top:36px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 5%}
+.guide-links a{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 2px;border-top:1px solid var(--line);font-weight:750;letter-spacing:-.03em;text-decoration:none}
+.guide-links a:hover{text-decoration:underline}
+.guide-links span{color:var(--green);font-size:22px}
+.guide .intro{display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center;padding:clamp(36px,6vw,88px) 0}
+.guide h1{font-size:clamp(39px,5.1vw,82px);letter-spacing:-.065em;margin:18px 0 24px;overflow-wrap:anywhere;text-wrap:balance}
+.guide h2{font-size:clamp(27px,2.6vw,42px);letter-spacing:-.05em;line-height:1.15}
+.guide .go{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:26px;font-weight:750;font-size:15px}
+.guide .go a:first-child{background:var(--deck);color:var(--mint);padding:14px 18px;border-radius:12px;text-decoration:none}
+.guide .go a:first-child:hover{background:var(--green);color:white}
+.guide figure{margin:0;min-width:0}
+.guide figure img{display:block;width:100%;aspect-ratio:1.5;object-fit:contain;background:#101415;border-radius:14px}
+.guide figcaption{margin-top:10px;color:#52625c;font-size:13px}
+.guide .recipe{counter-reset:guide-step}
+.guide .recipe section{display:grid;grid-template-columns:48px 1fr 1.5fr;gap:4%;border-top:1px solid var(--line);padding:38px 0}
+.guide .recipe section:before{counter-increment:guide-step;content:counter(guide-step,decimal-leading-zero);font:700 17px/2 Manrope,sans-serif;color:var(--green)}
+.guide .recipe p{max-width:65ch;line-height:1.75}
+.guide .recipe section:last-child:before{content:"?"}
+.guide aside .guide-links{grid-template-columns:1fr}
+@media(max-width:1260px){.links{gap:18px}nav{gap:22px}}
+@media(max-width:1050px){.links a[href="#editor"]{display:none}}
+@media(max-width:840px){.guide .intro,.guide-links{grid-template-columns:1fr;gap:0}.guide figure{margin-top:28px}.guide .recipe section{grid-template-columns:1fr;gap:12px;padding:24px 0}.guide .recipe p{font-size:16px}}
+@media(max-width:520px){.guide nav{gap:8px;font-size:13px}.guide .brand{font-size:20px;gap:6px}.guide .brand img{width:28px;height:28px}}
+@media(max-width:820px){.links a[href^="https"]{display:none}}

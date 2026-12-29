@@ -178,3 +178,27 @@ fn stem_mix_is_optional_and_follows_model_order() {
     h.run();
     assert!(h.state().mix.is_none());
 }
+
+#[test]
+fn separation_download_requires_a_click_and_is_hidden_after_install() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(340., 460.)).build_ui_state(
+        |ui, (manager, requested): &mut (Manager, bool)| {
+            crate::kit::theme::install(ui.ctx());
+            if matches!(manager.draw(ui, ui.max_rect()), Some(Choice::Download)) {
+                *requested = true;
+            }
+        },
+        (Manager::default(), false),
+    );
+    h.run();
+    assert!(!h.state().1);
+    h.get_by_label("Download & install (166 MB)").click();
+    h.run();
+    assert!(h.state().1);
+    h.state_mut()
+        .0
+        .set_models(vec![json!({"id":"htdemucs-4","installed":true,"usable":true})], Some("htdemucs-4".into()));
+    h.run();
+    assert!(h.query_by_label("Download & install (166 MB)").is_none());
+}

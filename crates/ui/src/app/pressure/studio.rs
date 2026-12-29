@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Staging and Main inserts for the Pressure workspace.
-use super::{BrowserItem, Duration, Receiver, Session, Ui, Value, channel, json, review, song_file};
+use super::{BrowserItem, Duration, Receiver, Session, Ui, Value, channel, is_format, json, review, song_file};
 use crate::kit::{
     controls::{HEIGHT, button, button_if, check_box, choice, choice_word},
     element::{BUTTON, Checked, LABEL},
@@ -55,6 +55,10 @@ pub(super) enum Action {
     Measure,
     Focus,
     ClearFocus,
+    /// Moves the floating prompt to the side panel.
+    Dock,
+    /// Closes the floating prompt.
+    Dismiss,
 }
 
 impl Action {
@@ -83,6 +87,10 @@ impl Action {
             Self::Scope => ("Task scope and data", "Show or hide what is shared and what a task may change"),
             Self::Focus => ("Focus on selection", "Limit the next task to what is selected"),
             Self::ClearFocus => ("Remove focus", "Remove the focus and work on the whole project"),
+            Self::Dock => {
+                ("Open in side panel", "Continue this draft in the side panel, with threads and task history")
+            }
+            Self::Dismiss => ("Close agent prompt", "Close the floating prompt (Esc). The draft stays."),
             Self::Measure => ("Measure again", "Discard these readings and measure again"),
         }
     }
@@ -135,7 +143,7 @@ impl Action {
                 line(1., 3., 8., 3.);
                 line(4.5, -0.5, 4.5, 6.5);
             }
-            Self::ClearDraft | Self::ClearFocus => {
+            Self::ClearDraft | Self::ClearFocus | Self::Dismiss => {
                 line(-5., -5., 5., 5.);
                 line(-5., 5., 5., -5.);
             }
@@ -200,6 +208,11 @@ impl Action {
                 for (x, y) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
                     line(3. * x, 3. * y, 7.5 * x, 7.5 * y);
                 }
+            }
+            Self::Dock => {
+                let window = egui::Rect::from_center_size(rect.center(), egui::vec2(14., 11.));
+                painter.rect_stroke(window, 1.5, stroke, egui::StrokeKind::Middle);
+                line(2., -5.5, 2., 5.5);
             }
             Self::Connection => widgets::chevron(painter, rect.center(), open, ink),
             Self::Scope => {

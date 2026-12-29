@@ -4170,7 +4170,6 @@ fn a_clicked_header_s_outline_does_not_flicker() {
     assert_eq!(first, settled, "the frame of the click outlines it as the frames after do");
 }
 
-/// The loop brace's right-click menu, drawn with the kit's rows, turns looping off and on (#1688).
 #[test]
 fn double_clicking_the_brace_disables_the_loop_and_keeps_the_range() {
     let mut h = window_with_step(demo_app(), 1.0 / 60.0);
@@ -4205,10 +4204,100 @@ fn ruler_zoom_to_selection_and_back_restores_the_previous_view() {
     }
 }
 
+/// Short frames expose seeks that accidentally wait for the double-click interval.
+#[allow(clippy::unwrap_used)]
+fn ruler_with_player() -> (Harness<'static, App>, suhina_engine::Renderer) {
+    let project = demo_project();
+    let mut renderer =
+        suhina_engine::Renderer::stopped(&project, &suhina_engine::AudioPool::new(), 48_000, suhina_session::devices())
+            .unwrap();
+    let mut session = Session::new(project);
+    session.attach_player(suhina_session::Player::new(renderer.controller(), None));
+    let mut app = App::new();
+    app.set_browser_open(false);
+    app.set_session(session, &[]);
+    let mut h = window_with_step(app, 1.0 / 60.0);
+    h.get_by_label("Arrangement view").click();
+    h.run();
+    (h, renderer)
+}
+
+fn click_ruler_at_bar_five(h: &mut Harness<'static, App>) {
+    let ruler = h.get_by_label("Ruler").rect();
+    let at = egui::pos2(ruler.left() + 130.0, ruler.center().y);
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.drop_at(at);
+    h.step();
+}
+
+#[test]
+fn ruler_seek_without_quantization_is_immediate_and_does_not_repeat_on_return() {
+    let (mut h, mut renderer) = ruler_with_player();
+    let monitor = renderer.monitor();
+    h.state_mut().projects_mut().execute("launcher.setQuantization", &json!({"value": "none"})).unwrap();
+    h.state_mut().projects_mut().execute("transport.play", &json!({})).unwrap();
+    render_a_block(&mut renderer);
+    click_ruler_at_bar_five(&mut h);
+    render_a_block(&mut renderer);
+    assert!((16.0..16.01).contains(&monitor.beat()), "{}", monitor.beat());
+    h.get_by_label("Launcher view").click();
+    h.run_steps(25);
+    for _ in 0..100 {
+        render_a_block(&mut renderer);
+    }
+    let before = monitor.beat();
+    h.get_by_label("Arrangement view").click();
+    h.run_steps(3);
+    render_a_block(&mut renderer);
+    assert!(monitor.beat() > before);
+    assert_eq!(monitor.pending_jump(), None);
+}
+
+#[test]
+fn ruler_seek_just_before_the_bar_lands_on_that_boundary() {
+    let (mut h, mut renderer) = ruler_with_player();
+    let monitor = renderer.monitor();
+    // At 120 BPM the next bar is 100 ms away, inside the double-click interval.
+    h.state_mut().projects_mut().execute("transport.setStart", &json!({"beats": 3.8})).unwrap();
+    h.state_mut().projects_mut().execute("transport.play", &json!({})).unwrap();
+    render_a_block(&mut renderer);
+    assert!((3.8..3.81).contains(&monitor.beat()));
+    click_ruler_at_bar_five(&mut h);
+    render_a_block(&mut renderer);
+    assert_eq!(monitor.pending_jump(), Some(16.0));
+    for _ in 0..75 {
+        render_a_block(&mut renderer);
+    }
+    assert!((16.0..16.01).contains(&monitor.beat()), "{}", monitor.beat());
+    assert_eq!(monitor.pending_jump(), None);
+}
+
+#[test]
+fn ruler_menu_fits_during_playback_without_scheduling_a_jump() {
+    let (mut h, mut renderer) = ruler_with_player();
+    let monitor = renderer.monitor();
+    h.state_mut().projects_mut().execute("transport.play", &json!({})).unwrap();
+    render_a_block(&mut renderer);
+    h.run_steps(2);
+    let clip = "Clip Beat A on Drums at bar 1";
+    let before = h.get_by_label(clip).rect().width();
+    h.get_by_label("Ruler").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Show all clips").click();
+    h.run_steps(3);
+    render_a_block(&mut renderer);
+    assert_ne!(h.get_by_label(clip).rect().width(), before);
+    assert!(monitor.running() && monitor.beat() < 0.01);
+    assert_eq!(monitor.pending_jump(), None);
+}
+
 #[test]
 fn double_click_and_ruler_menu_fit_the_same_song() {
-    let mut h = window_with_step(demo_app(), 1.0 / 60.0);
-    h.get_by_label("Arrangement view").click();
+    let (mut h, mut renderer) = ruler_with_player();
+    h.state_mut().projects_mut().execute("transport.setStart", &json!({"beats": 8.0})).unwrap();
+    render_a_block(&mut renderer);
     h.run();
     let ruler = h.get_by_label("Ruler").rect();
     let label = "Clip Beat A on Drums at bar 1";
@@ -4216,18 +4305,59 @@ fn double_click_and_ruler_menu_fit_the_same_song() {
     let at = ruler.center();
     double_click_at(&mut h, at);
     h.run();
+    render_a_block(&mut renderer);
+    assert_eq!(renderer.monitor().start_beat(), 8.0);
     let fitted = h.get_by_label(label).rect();
     assert_ne!(initial.width(), fitted.width());
-    h.drag_at(at);
-    h.hover_at(at + egui::vec2(0.0, 65.0));
-    h.run();
-    h.drop_at(at + egui::vec2(0.0, 65.0));
-    h.run();
+    let mut h = arrangement_app();
+    assert_eq!(h.get_by_label(label).rect().x_range(), initial.x_range());
     h.get_by_label("Ruler").click_secondary();
     h.run();
     h.get_by_label("Show all clips").click();
     h.run();
     assert_eq!(h.get_by_label(label).rect().x_range(), fitted.x_range());
+}
+
+#[test]
+fn double_clicking_a_time_signature_fits_and_restores_the_start_marker() {
+    let (mut h, mut renderer) = ruler_with_player();
+    h.state_mut().run(&Action::new("timeSignature.add", json!({"bar": 5, "numerator": 3, "denominator": 4})));
+    h.state_mut().run(&Action::new("transport.setStart", json!({"beats": 8.0})));
+    render_a_block(&mut renderer);
+    h.run();
+    let clip = "Clip Beat A on Drums at bar 1";
+    let before = h.get_by_label(clip).rect().width();
+    let at = h.get_by_label("Time-signature change at bar 5").rect().center();
+    double_click_at(&mut h, at);
+    render_a_block(&mut renderer);
+    assert_ne!(h.get_by_label(clip).rect().width(), before);
+    assert_eq!(renderer.monitor().start_beat(), 8.0);
+}
+
+#[test]
+fn clicks_on_adjoining_rows_are_independent_in_either_order() {
+    for brace_first in [false, true] {
+        for gap in [2., 9.] {
+            let (mut h, mut renderer) = ruler_with_player();
+            h.state_mut().run(&Action::new("transport.setLoop", json!({"start":4.0,"end":12.0,"enabled":true})));
+            render_a_block(&mut renderer);
+            h.run_steps(8);
+            let r = h.get_by_label("Ruler").rect();
+            let b = h.get_by_label("Loop brace").rect();
+            let ruler = egui::pos2(r.left() + 64., r.bottom() - gap);
+            let brace = egui::pos2(ruler.x, b.top() + gap);
+            for at in if brace_first { [brace, ruler] } else { [ruler, brace] } {
+                h.hover_at(at);
+                h.step();
+                h.drag_at(at);
+                h.drop_at(at);
+                h.step();
+                render_a_block(&mut renderer);
+            }
+            assert!(h.state().session().unwrap().project().transport.loop_enabled);
+            assert_eq!(renderer.monitor().start_beat(), if brace_first { 8. } else { 4. });
+        }
+    }
 }
 
 #[test]
@@ -4242,6 +4372,29 @@ fn elapsed_time_is_below_the_tracks_and_shows_clock_labels() {
     }));
 }
 
+#[test]
+fn clicking_elapsed_time_keeps_the_picked_take_as_the_delete_target() {
+    let mut h = window_with_drums_takes(8.0);
+    h.get_by_label("Drums Take 2").click();
+    h.run();
+    let picked = h.state().arrangement().take_lanes_picked.clone();
+    assert_eq!(picked.len(), 1);
+    let at = h.get_by_label("Elapsed time").rect().center();
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    h.drop_at(at);
+    h.run();
+    assert_eq!(h.state().arrangement().take_lanes_picked, picked);
+    h.key_press(Key::Delete);
+    h.run();
+    let takes = &h.state().session().unwrap().project().arrangement.takes;
+    assert_eq!(takes.len(), 1);
+    assert_eq!(takes[0].name, "Take 1");
+}
+
+/// The loop brace's right-click menu, drawn with the kit's rows, turns looping off and on (#1688).
 #[test]
 fn the_loop_braces_menu_turns_looping_off_and_on() {
     let mut harness = arrangement_with_a_clicked_loop_brace();

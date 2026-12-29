@@ -139,7 +139,7 @@ fn a_device_preset_file_is_read_and_a_bad_one_refused() {
         file(r#""params": { "volume": "loud" }"#),
         file(r#""nothing": 1"#),
         good.replace("suhina-preset", "other"),
-        good.replace(r#""version": 1"#, r#""version": 3"#),
+        good.replace(r#""version": 1"#, r#""version": 4"#),
         good.replace(r#""version": 1"#, r#""version": 0"#),
         good.replace(r#""fm-synth""#, r#""nothing""#),
         good.replace(r#""instrument""#, r#""effect""#),
@@ -174,6 +174,26 @@ fn an_eq_preset_of_version_1_takes_the_cut_slopes() {
     assert_eq!(value(&new, "a2Type"), Some(3.0), "a notch");
     let written = write_preset_file("eq", "New", None, &[("a1Type", 0.0)]).unwrap();
     assert!(String::from_utf8_lossy(&written).contains(&format!(r#""version": {PRESET_VERSION}"#)));
+}
+
+/// A bowed-string preset before version 3 holds the old articulation and harmonic choices:
+/// they move onto the compact controls, and a version 3 preset is read as it is.
+#[test]
+fn strings_presets_before_version_3_take_the_compact_controls() {
+    let file = |version: u32, params: &str| {
+        format!(
+            r#"{{ "format": "suhina-preset", "version": {version}, "device": "violin", "role": "instrument", "name": "Old", "params": {{ {params} }} }}"#
+        )
+    };
+    let read = preset(file(2, r#""articulation": 2, "harmonic": 5, "volume": -3.0"#).as_bytes(), 1).unwrap();
+    let value = |id: &str| read.params.iter().find(|(p, _)| *p == id).map(|p| p.1);
+    assert_eq!(value("articulation"), Some(1.0), "Martele");
+    assert_eq!(value("harmonic"), Some(1.0), "any old harmonic interval is on");
+    assert_eq!(value("volume"), Some(-3.0), "other parameters are unchanged");
+    let current = preset(file(3, r#""articulation": 2, "harmonic": 1"#).as_bytes(), 1).unwrap();
+    assert_eq!(current.params.iter().find(|(p, _)| *p == "articulation").map(|p| p.1), Some(2.0), "Spiccato");
+    assert!(preset(file(2, r#""harmonic": 7"#).as_bytes(), 1).is_err(), "an old value past its range is refused");
+    assert!(preset(file(2, r#""articulation": -1"#).as_bytes(), 1).is_err());
 }
 
 /// An EQ preset that holds the audition is read with none: no band is heard alone once it loads.
@@ -453,10 +473,10 @@ fn the_instrument_editor_covers_sound_controls_without_exposing_metadata_or_navi
     }
     assert!(bound.contains(suhina_device_sdk::ui::PAGE_ID));
     assert!(panel.parameters.iter().all(|p| !p.id.starts_with('#')));
-    for (page, name) in ["Play", "Model", "Sample"].into_iter().enumerate() {
-        assert!(expanded.controls.iter().any(
-            |c| c.name == format!("{name} page") && c.gesture == suhina_device_sdk::ui::UiGesture::Set(page as u16)
-        ));
+    // The layers' names show the body layer (page 0) and the sample layer (page 1).
+    for (page, layer) in ["body", "sample"].into_iter().enumerate() {
+        assert!(expanded.controls.iter().any(|c| c.name == format!("Show the {layer} layer")
+            && c.gesture == suhina_device_sdk::ui::UiGesture::Set(page as u16)));
     }
 }
 
@@ -965,5 +985,19 @@ fn the_bowed_string_devices_start_with_smart_spectral_defaults() {
             assert!((*value - expected_values[index]).abs() < 1e-12, "{id} {param}: {value}");
         }
         assert!(values.iter().find(|(param, _)| *param == "engine").is_none());
+    }
+}
+
+#[test]
+fn browser_discovery_hides_breaklab_while_preserving_registry_and_airlift_aliases() {
+    assert!(!listed_in_browser("breaklab"));
+    assert!(info("breaklab").is_some());
+    assert!(create("breaklab", 48_000.0).is_some());
+    assert!(panel("breaklab").is_some());
+
+    assert!(listed_in_browser("airlift"));
+    let aliases = search_aliases("airlift");
+    for term in ["reverse", "halo", "throw", "flutter", "reverb", "delay"] {
+        assert!(aliases.contains(term), "airlift aliases missing {term:?}");
     }
 }

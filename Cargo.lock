@@ -5387,6 +5387,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
+name = "pressure-render"
+version = "0.0.1"
+dependencies = [
+ "base64",
+ "hound",
+ "serde",
+ "serde_json",
+ "suhina-device-api",
+ "suhina-device-registry",
+ "suhina-engine",
+ "suhina-media",
+]
+
+[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6755,6 +6769,7 @@ dependencies = [
  "suhina-device-api",
  "suhina-device-sdk",
  "suhina-dsp",
+ "suhina-test-support",
 ]
 
 [[package]]
@@ -7053,6 +7068,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-instrument-analysis"
+version = "0.0.1"
+dependencies = [
+ "rustfft",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-ipc"
 version = "0.0.1"
 dependencies = [
@@ -7102,8 +7125,10 @@ dependencies = [
  "hound",
  "memory-stats",
  "serde_json",
+ "sha2 0.11.3",
  "suhina-device-compressor",
  "suhina-device-limiter",
+ "suhina-fs",
  "suhina-model",
  "suhina-mp3",
  "symphonia",
@@ -7259,6 +7284,7 @@ dependencies = [
  "suhina-engine",
  "suhina-flp",
  "suhina-fs",
+ "suhina-instrument-analysis",
  "suhina-library",
  "suhina-media",
  "suhina-model",
@@ -7281,6 +7307,7 @@ dependencies = [
  "hound",
  "rayon",
  "realfft",
+ "suhina-dsp",
  "suhina-fs",
  "suhina-media",
 ]

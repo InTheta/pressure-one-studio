@@ -169,6 +169,10 @@ pub struct SessionViewState {
     /// A column's name or channel strip was double-clicked: the window shows that track's devices
     /// (`docs/spec/ui-clip-editor.md` › Where it opens).
     pub open_devices: Option<TrackId>,
+    /// This frame's click left no track selected: the window clears the session's selection too.
+    pub deselected: bool,
+    /// The mixer is docked under the Arrangement, so the Launcher's slots are not on screen.
+    pub docked: bool,
     /// A double-click on an empty slot does nothing (Settings › Arrangement › Double-click makes a
     /// clip is off); by default it makes an empty clip of the track's kind.
     pub double_click_does_nothing: bool,
@@ -433,6 +437,7 @@ pub(crate) fn show_layout(
     layout: MixerLayout,
 ) {
     let docked = matches!(layout, MixerLayout::Dock { .. });
+    state.docked = docked;
     let style_class = crate::kit::element::SESSION.enter();
     let mut styled_ui = style_class.ui(ui);
     let ui = &mut *styled_ui;
@@ -847,12 +852,17 @@ pub(crate) fn show_layout(
     // Main: a click on its header or its strip selects it, so the detail area shows its devices,
     // and devices dropped there go onto it (#687); a double-click also opens a hidden detail area
     // on them, as a column's does (#1800). Under the strip's own controls, which keep their clicks.
-    for (rect, id) in [(header_rect, "session-main-header"), (main_mixer, "session-main-strip")] {
+    // Its channel lets go of a highlighted Main on a double-click, as a track's does.
+    for (rect, id, channel) in [(header_rect, "session-main-header", docked), (main_mixer, "session-main-strip", true)]
+    {
         if !rect.is_positive() {
             continue;
         }
         let response = ui.interact(rect, Id::unique(id), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Select Main"));
+        if channel && double_click_deselects(ui, &response, state, TrackId::MAIN) {
+            continue;
+        }
         if response.clicked() {
             state.selected = Some(TrackId::MAIN);
             state.selected_tracks = vec![TrackId::MAIN];
@@ -1300,6 +1310,7 @@ fn select_header(state: &mut SessionViewState, order: &[TrackId], track: TrackId
         if let Some(index) = state.selected_tracks.iter().position(|t| *t == track) {
             state.selected_tracks.remove(index);
             state.selected = state.selected_tracks.first().copied();
+            state.deselected = state.selected.is_none();
         } else {
             state.selected_tracks.push(track);
             state.selected = Some(track);
@@ -1308,6 +1319,38 @@ fn select_header(state: &mut SessionViewState, order: &[TrackId], track: TrackId
     }
     state.selected_tracks = vec![track];
     state.selected = Some(track);
+}
+
+/// Whether this frame's click on `response`, the background or name of `track`'s mixer channel, is
+/// the second of a double-click on a channel that was highlighted before it: that lets the channel
+/// go. A double-click on another channel shows its devices, as one on a track header does, and so
+/// does one on a channel highlighted for its selected Launcher slot, which keeps the slot. With
+/// Ctrl or Shift the clicks only change the track selection.
+pub(super) fn double_click_deselects(
+    ui: &Ui,
+    response: &Response,
+    state: &mut SessionViewState,
+    track: TrackId,
+) -> bool {
+    let key = response.id.with("highlighted-before-click");
+    if !response.clicked() || ui.input(|i| i.modifiers.command || i.modifiers.shift) {
+        return false;
+    }
+    if !response.double_clicked() {
+        let for_slot = !state.docked && state.selected_slot.is_some_and(|(slot_track, _)| slot_track == track);
+        let highlighted = (state.selected == Some(track) || state.selected_tracks.contains(&track)) && !for_slot;
+        ui.data_mut(|d| d.insert_temp(key, highlighted));
+        return false;
+    }
+    if !ui.data_mut(|d| d.remove_temp::<bool>(key)).unwrap_or(false) {
+        return false;
+    }
+    state.selected = None;
+    state.selected_tracks.clear();
+    state.selected_slot = None;
+    state.track_focus = false;
+    state.deselected = true;
+    true
 }
 
 /// The track's right-click menu on `response`: its header, its strip, a return's column.
@@ -1382,11 +1425,14 @@ fn column_header(
     let prefix = if bands.docked { "Mixer track" } else { "Track" };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{prefix} {}", column.name)));
     track_menu_on(&response, column, bands, actions);
-    if response.clicked() {
+    // The docked mixer's names are its channels'; a double-click on a group's folds it.
+    let deselected =
+        bands.docked && column.kind != ColumnKind::Group && double_click_deselects(ui, &response, state, column.track);
+    if response.clicked() && !deselected {
         let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
         select_header(state, &bands.order, column.track, command, shift);
     }
-    if response.double_clicked() {
+    if response.double_clicked() && !deselected {
         if column.kind == ColumnKind::Group {
             if !state.folded.remove(&column.track) {
                 state.folded.insert(column.track);

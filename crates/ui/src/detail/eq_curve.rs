@@ -1824,12 +1824,7 @@ fn icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Gear => {
-            painter.circle_stroke(c, 2.2, stroke);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
-                let d = Vec2::new(a.cos(), a.sin());
-                painter.line_segment([c + d * 3.6, c + d * 5.4], stroke);
-            }
+            crate::kit::widgets::settings_icon(painter, Rect::from_center_size(c, Vec2::splat(13.0)), color);
         }
         Icon::Analyser => {
             for (dx, h) in [(-5.0, 3.0), (-2.0, 6.0), (1.0, 4.0), (4.0, 7.0)] {

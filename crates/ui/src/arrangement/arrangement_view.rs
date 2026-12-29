@@ -560,14 +560,6 @@ fn show_lanes(
         inside
     };
     let mut area = area;
-    let elapsed_strip = if area.height() > 180.0 && timeline.tempo.is_some() {
-        let bottom = area.bottom();
-        area.max.y -= elapsed::HEIGHT;
-        Some(Rect::from_x_y_ranges(area.x_range(), egui::Rangef::new(area.bottom(), bottom)))
-    } else {
-        None
-    };
-    let painter = ui.painter_at(area);
     // The playhead's look, `playhead { color; width }`, taken before anything else in the view:
     // the style tree holds a bounded number of elements a frame (ADR 0031), and zoomed far out
     // the clips of a large project fill it, so the playhead, drawn last over them, got no style
@@ -592,7 +584,7 @@ fn show_lanes(
         let headers = egui::Rangef::new(area.right() - state.header_width, area.right());
         (headers, egui::Rangef::new(area.left(), headers.min - 1.0))
     };
-    let time = Rect::from_x_y_ranges(time_x, area.y_range());
+    let mut time = Rect::from_x_y_ranges(time_x, area.y_range());
     let ruler = Rect::from_min_size(time.min, Vec2::new(time.width(), RULER));
     let loop_row =
         Rect::from_min_size(Pos2::new(time.left(), ruler.bottom() + 1.0), Vec2::new(time.width(), loop_row_height()));
@@ -636,10 +628,26 @@ fn show_lanes(
             } else {
                 0.0
             };
-    // They take at most half the room under the rulers, so the track lanes never vanish under
-    // them in a short view.
+    // Leave the focused lane intact and keep the fixed rows inside their half of the view.
+    let room = area.bottom() - marker_row.bottom() - 1.0;
+    let elapsed_strip = if focus.is_none()
+        && timeline.tempo.is_some()
+        && area.height() > 180.0
+        && room - elapsed::HEIGHT >= 2.0 * fixed_height
+    {
+        let bottom = area.bottom();
+        area.max.y -= elapsed::HEIGHT;
+        time.max.y = area.max.y;
+        Some(Rect::from_x_y_ranges(area.x_range(), egui::Rangef::new(area.bottom(), bottom)))
+    } else {
+        None
+    };
+    let painter = ui.painter_at(area);
+    // A short view may need more than half the space for returns and Main.
+    // Give them their full height if at least one minimum-height track still fits.
     let room = (area.bottom() - marker_row.bottom() - 1.0).max(0.0);
-    let fixed_top = (area.bottom() - fixed_height.min(room / 2.0)).max(marker_row.bottom() + 1.0);
+    let reserved = if room >= fixed_height + MIN_LANE + 1.0 { fixed_height } else { room / 2.0 };
+    let fixed_top = (area.bottom() - reserved).max(marker_row.bottom() + 1.0);
     let fixed = Rect::from_min_max(Pos2::new(area.left(), fixed_top), area.max);
     let lanes_area =
         Rect::from_min_max(Pos2::new(area.left(), marker_row.bottom() + 1.0), Pos2::new(area.right(), fixed_top - 1.0));
@@ -647,6 +655,7 @@ fn show_lanes(
     // What a surface's Transport zoom needs: the view's real width and the width that shows the
     // project whole, neither of which the scroll and the last zoom can stand in for.
     state.viewport_width = time.width();
+    state.lanes_room = Some(Rect::from_x_y_ranges(time.x_range(), lanes_area.y_range()));
     let whole = (timeline.end + TAIL_BARS * bar_beats).max(1.0);
     state.fit_beat_width = (time.width() / whole as f32).max(0.001);
     state.return_tracks =
@@ -1033,39 +1042,7 @@ fn show_lanes(
     // global launch quantisation, and shows where it goes until then (#657).
     let mut zoom_selection = None;
     let mut previous_zoom = false;
-    let mut fit_song = ruler_response.double_clicked();
-    let now = ui.input(|i| i.time);
-    if fit_song {
-        if !timeline.running
-            && let Some(start) = state.ruler_previous_start.take()
-        {
-            actions.push(Action::new("transport.setStart", json!({ "beats": start })));
-        }
-        state.ruler_jump = None;
-    } else if ruler_response.clicked()
-        && let Some(pointer) = ruler_response.interact_pointer_pos()
-    {
-        let free = ui.input(|i| i.modifiers.alt);
-        let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
-        let beat = ruler::position(meter, raw, state.beat_width, state.grid, free).0;
-        state.ruler_previous_start = (!timeline.running).then_some(timeline.start_beat);
-        if timeline.running {
-            let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-            state.ruler_jump = Some((now + delay, beat));
-        } else {
-            actions.push(Action::new("transport.jump", json!({ "beats": beat })));
-        }
-    }
-    if let Some((deadline, beat)) = state.ruler_jump {
-        if !timeline.running {
-            state.ruler_jump = None;
-        } else if now >= deadline {
-            state.ruler_jump = None;
-            actions.push(Action::new("transport.jump", json!({ "beats": beat })));
-        } else {
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((deadline - now).min(1.0)));
-        }
-    }
+    let mut fit_song = false;
     if let Some(pending) = timeline.pending_jump {
         let x = time.left() + pending as f32 * state.beat_width - state.scroll.x;
         if time.x_range().contains(x) {
@@ -1126,16 +1103,6 @@ fn show_lanes(
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("Time-signature change at bar {shown}"))
         });
-        if response.clicked()
-            && let Some(pointer) = response.interact_pointer_pos()
-        {
-            let free = ui.input(|i| i.modifiers.alt);
-            let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
-            actions.push(Action::new(
-                "transport.jump",
-                json!({ "beats": ruler::position(meter, raw, state.beat_width, state.grid, free).0 }),
-            ));
-        }
         handles.push(response.clone());
         // Only the primary button: a middle-button pan that reaches the ruler moves nothing.
         let primary = egui::PointerButton::Primary;
@@ -1171,7 +1138,30 @@ fn show_lanes(
         state.marker_added = Some(beat);
         actions.push(Action::new("marker.add", json!({ "beat": beat })));
     }
+    // A primary click elsewhere breaks the pair, even when the two rows are only a pixel apart.
+    let previous = state.take_row_click(ui);
     for response in [&ruler_response].into_iter().chain(row_response.iter()).chain(handles.iter()) {
+        let on_ruler = response.id == ruler_response.id || handles.iter().any(|h| h.id == response.id);
+        if on_ruler
+            && response.clicked()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            if let Some(RowClick::Ruler(start)) = previous {
+                if !timeline.running
+                    && let Some(start) = start
+                {
+                    fit_song = true;
+                    actions.push(Action::new("transport.setStart", json!({ "beats": start })));
+                }
+            } else {
+                // Seek immediately so the engine can still meet the next launch boundary.
+                let start = (!timeline.running).then_some(timeline.start_beat);
+                state.row_click = Some((RowClick::Ruler(start), pointer, ui.input(|i| i.time)));
+                let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
+                let beat = ruler::position(meter, raw, state.beat_width, state.grid, ui.input(|i| i.modifiers.alt)).0;
+                actions.push(Action::new("transport.jump", json!({ "beats": beat })));
+            }
+        }
         if response.secondary_clicked()
             && let Some(pointer) = response.interact_pointer_pos()
         {
@@ -1180,7 +1170,7 @@ fn show_lanes(
             state.signature_menu_beat = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
         }
         response.context_menu(|ui| {
-            if response.id == ruler_response.id {
+            if on_ruler {
                 if menu::entry(ui, "Show all clips", None, true).clicked() {
                     fit_song = true;
                     ui.close();
@@ -1245,7 +1235,7 @@ fn show_lanes(
             }
         });
     }
-    loop_brace(ui, timeline, state, actions, loop_row, &x_of);
+    loop_brace(ui, timeline, state, actions, loop_row, &x_of, previous);
     let lane_markers =
         if state.markers_hidden || !state.main_waveform.open { Vec::new() } else { shown_markers(ui, timeline, state) };
     if !state.markers_hidden {
@@ -1587,7 +1577,11 @@ fn show_lanes(
     state.landing = None;
     // A press anywhere but on a take lane's header lets go of the lanes picked there.
     let (take_press, press_at) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.latest_pos()));
-    if take_press && !press_at.is_some_and(|p| state.take_headers.iter().any(|h| h.contains(p))) {
+    if take_press
+        && !press_at.is_some_and(|p| {
+            elapsed_strip.is_some_and(|strip| strip.contains(p)) || state.take_headers.iter().any(|h| h.contains(p))
+        })
+    {
         state.take_lanes_picked.clear();
     }
     state.take_headers.clear();

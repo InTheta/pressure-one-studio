@@ -95,7 +95,70 @@ fn source_picker(ui: &mut Ui, app: &App) -> Option<Arc<AudioData>> {
     chosen
 }
 
-pub(super) fn suggestion(ui: &mut Ui, app: &App) -> Option<Scale> {
+#[derive(Clone)]
+struct MainScan {
+    project: suhina_session::ProjectId,
+    stamp: suhina_session::MainWaveformStamp,
+    result: Arc<OnceLock<Result<Option<suhina_media::KeyEstimate>, String>>>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+
+fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
+    let project = app.projects.active()?;
+    let session = app.projects.get_mut(project)?;
+    let id = egui::Id::unique("main-key-scan");
+    let mut current = ui.data(|d| d.get_temp::<MainScan>(id));
+    if let Some(scan) = &current
+        && (scan.project != project || scan.stamp != session.main_waveform_stamp())
+    {
+        scan.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        ui.data_mut(|d| d.remove::<MainScan>(id));
+        current = None;
+    }
+    let available = session.project().arrangement.lanes.iter().any(|l| !l.clips.is_empty());
+    let busy = current.as_ref().is_some_and(|scan| scan.result.get().is_none());
+    let label = if busy { "Analyzing Main..." } else { "Detect from Main" };
+    if menu::entry(ui, label, None, available && !busy)
+        .on_hover_text("Analyze the arrangement through the master channel, including solos, mutes and effects.")
+        .clicked()
+    {
+        let job = session.main_waveform_job(false);
+        let scan =
+            MainScan { project, stamp: session.main_waveform_stamp(), result: Arc::default(), cancel: Arc::default() };
+        let worker = scan.clone();
+        let ctx = ui.ctx().clone();
+        if std::thread::Builder::new()
+            .name("main-key".into())
+            .spawn(move || {
+                let _ = worker.result.set(job.main_key(&worker.cancel).map_err(String::from));
+                ctx.request_repaint();
+            })
+            .is_err()
+        {
+            let _ = scan.result.set(Err("Could not start worker".into()));
+        }
+        ui.data_mut(|d| d.insert_temp(id, scan));
+        ui.ctx().request_repaint();
+        return None;
+    }
+    match current.as_ref()?.result.get()? {
+        Ok(Some(key)) => offer(ui, key, "Main"),
+        Ok(None) => {
+            menu::entry(ui, "No clear Main key", None, false)
+                .on_hover_text("Try soloing a sustained bass or chord track.");
+            None
+        }
+        Err(reason) => {
+            menu::entry(ui, "Main unavailable", None, false).on_hover_text(reason);
+            None
+        }
+    }
+}
+
+pub(super) fn suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
+    if let Some(scale) = main_suggestion(ui, app) {
+        return Some(scale);
+    }
     let audio = source_picker(ui, app)?;
     let id = egui::Id::unique("source-key");
     let previous = ui.ctx().data(|d| d.get_temp::<Scan>(id));
@@ -136,20 +199,22 @@ pub(super) fn suggestion(ui: &mut Ui, app: &App) -> Option<Scale> {
         return None;
     };
     let Some(key) = estimate else {
-        menu::entry(ui, "No clear source key", None, false);
+        menu::entry(ui, "No clear source key", None, false)
+            .on_hover_text("Try Detect from Main or select a more melodic clip.");
         return None;
     };
+    offer(ui, key, "Source file before pitch edits")
+}
+
+fn offer(ui: &mut Ui, key: &suhina_media::KeyEstimate, source: &str) -> Option<Scale> {
     let mode = match key.mode {
         suhina_media::Mode::Major => ScaleMode::Major,
         suhina_media::Mode::Minor => ScaleMode::Minor,
     };
     let scale = Scale::new(key.root as u8, mode)?;
-    let label = format!("Use detected {}", key.name);
+    let label = if source == "Main" { format!("Use Main {}", key.name) } else { format!("Use detected {}", key.name) };
     menu::entry(ui, &label, None, true)
-        .on_hover_text(format!(
-            "Source file before pitch edits. Fit {:.2} of 1. Sets the project scale.",
-            key.confidence
-        ))
+        .on_hover_text(format!("{source}. Fit {:.2} of 1. Sets the project scale.", key.confidence))
         .clicked()
         .then_some(scale)
 }
