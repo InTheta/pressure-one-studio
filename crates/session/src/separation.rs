@@ -115,6 +115,39 @@ impl Drop for SeparationResult {
 }
 
 impl Session {
+    fn separation_source(
+        &self,
+        params: &Value,
+    ) -> Result<(suhina_model::TrackId, &ClipContent, &AudioRegion), CommandError> {
+        let p = self.project();
+        let (track, lane, index) = named_arrangement_clip(p, params)?.ok_or("give an arrangement clip")?;
+        freeze_lock::refuse(p, track, "clips")?;
+        let clip = clip_at(p, ClipAt::Arrangement(lane, index)).ok_or("the clip is missing")?;
+        let content = p.content(clip.content).ok_or("the clip's content is missing")?;
+        let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
+            return Err("separation needs a single audio lane".into());
+        };
+        Ok((track, content, region))
+    }
+
+    /// Decode only the selected source when a headless session opened without playback.
+    /// Resolve the file under the same trust rules as project playback and offline export.
+    pub fn load_separation_source(&mut self, params: &Value) -> Result<(), CommandError> {
+        let (_, content, region) = self.separation_source(params)?;
+        let key = region.pool_key();
+        if self.audio().files.contains_key(key.as_ref()) {
+            return Ok(());
+        }
+        let folder = self.audio_folder().or_else(|| self.source().and_then(Path::parent)).ok_or("no audio folder")?;
+        let request = suhina_model::Project { contents: vec![content.clone()], ..Default::default() };
+        let mut decoded = suhina_media::decode_project_audio_found(&request, folder, self.trusted());
+        let data = decoded.pool.files.remove(key.as_ref()).ok_or("the clip's audio file is missing")?;
+        let mut audio = self.audio().clone();
+        audio.files.insert(key.into_owned(), data);
+        self.set_audio_found(audio, decoded.found);
+        Ok(())
+    }
+
     /// Snapshot the target before handing work to a thread.
     pub fn prepare_separation(&self, params: &Value) -> Result<SeparationJob, CommandError> {
         let session = self;
@@ -125,14 +158,7 @@ impl Session {
             return Err("stop playback and recording before separating audio".into());
         }
         let p = session.project();
-        let (track, lane, index) = named_arrangement_clip(p, params)?.ok_or("give an arrangement clip")?;
-        freeze_lock::refuse(p, track, "clips")?;
-        let at = ClipAt::Arrangement(lane, index);
-        let clip = clip_at(p, at).cloned().ok_or("the clip is missing")?;
-        let content = p.content(clip.content).ok_or("the clip's content is missing")?;
-        let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
-            return Err("separation needs a single audio lane".into());
-        };
+        let (track, content, region) = session.separation_source(params)?;
         let name = if content.name.trim().is_empty() { p.shown_track_name(track) } else { content.name.clone() };
 
         let data = session.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;

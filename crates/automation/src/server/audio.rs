@@ -102,3 +102,51 @@ pub(super) fn play_active(projects: &mut Projects, id: &str, output: bool) -> Op
     let started = start_audio(projects, active, &mut warnings);
     Some(json!({ "device": started, "warnings": warnings }))
 }
+
+#[cfg(test)]
+#[test]
+fn standalone_separation_loads_only_the_requested_clip() {
+    let dir = std::env::temp_dir().join(format!("suhina-mcp-separation-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let paths = [dir.join("lead.wav"), dir.join("other.wav")];
+    for path in &paths {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(path, spec).unwrap();
+        for _ in 0..4800 {
+            writer.write_sample(1234_i16).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+    let mut session = Session::new(suhina_session::blank_project());
+    let added = session
+        .execute("clip.addFiles", &json!({"paths": paths, "start": 0, "warp": "off", "requireAll": true}))
+        .unwrap();
+    let clip = &added["clips"][0]["clip"];
+    session.save(&dir.join("song.suhina"), false).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let run = |write| {
+        let server = SuhinaMcp::new(Workspace::new(Some(&dir), write).unwrap());
+        let opened = runtime.block_on(server.project_open(Parameters(OpenParams { path: "song.suhina".into() })));
+        assert_ne!(opened.unwrap().is_error, Some(true));
+        let result = runtime.block_on(server.run_command(RunParams {
+            expected_target: None,
+            project: None,
+            id: "separation.separate".into(),
+            params: Some(json!({"clip": clip, "model": "band-splitter"})),
+        }));
+        let Host::Own(projects) = &server.host else { unreachable!() };
+        let mut projects = projects.lock().unwrap();
+        let session = projects.session_mut(None).unwrap();
+        assert_eq!(session.audio().files.len(), if write.is_some() { 4 } else { 0 });
+        result
+    };
+    assert!(run(None).is_err());
+    assert!(!dir.join("Separated").exists());
+    assert_eq!(run(Some(&dir)).unwrap()["clips"].as_array().unwrap().len(), 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}

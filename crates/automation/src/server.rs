@@ -812,6 +812,16 @@ fn run_step(
     if let Some(why) = history_disk_refusal(projects, target, id) {
         return Err(why);
     }
+    if matches!(id, "separation.separate" | "separation.splitBands") {
+        let session = projects.session_mut(target).map_err(String::from)?;
+        // Stem files go beside the project, even when no path was supplied by the caller.
+        let folder = session.source().and_then(Path::parent).ok_or("save the project before separating audio")?;
+        workspace.writable_folder(folder)?;
+        workspace.writable_new_folder(&folder.join("Separated").display().to_string())?;
+        if matches!(files, Files::Fixed(_)) && !output {
+            session.load_separation_source(&params).map_err(String::from)?;
+        }
+    }
     let mut value = projects.execute_in(target, id, &params).map_err(String::from)?;
     if let Some(audio_output) = play_active(projects, id, output)
         && let Some(object) = value.as_object_mut()
