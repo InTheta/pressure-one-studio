@@ -63,7 +63,7 @@ def build(video, output, domain=None, reels=None):
                   "phone-stems.png", "cloud-desktop-4k.png", "cloud-timeline.png", "cloud-midi.png", "cloud-returns.png", "cloud-suno.png"):
         shutil.copyfile(source.parent / "assets/pressure-one" / asset, output / asset)
     stage_film(video, output, "sunshine")
-    for stem in ("studio-flow", "studio-zoom", "studio-split"):
+    for stem in ("studio-rain", "studio-flow", "studio-zoom", "studio-split"):
         for ext in ("jpg", "vtt"):
             shutil.copyfile(source / f"{stem}.{ext}", output / f"{stem}.{ext}")
         stage_film(source / f"{stem}.mp4", output, stem)

@@ -42,7 +42,7 @@ class PublicGuides(unittest.TestCase):
 
     def test_cloud_walkthroughs_are_packaged_with_captions(self):
         html = (SOURCE / "index.html").read_text(encoding="utf8")
-        for stem in ("studio-flow", "studio-zoom", "studio-split"):
+        for stem in ("studio-rain", "studio-flow", "studio-zoom", "studio-split"):
             with self.subTest(stem=stem):
                 self.assertIn(f'id="{stem}"', html)
                 for ext in ("mp4", "webm", "vtt", "jpg"):
