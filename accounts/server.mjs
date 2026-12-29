@@ -87,7 +87,7 @@ async function start() {
   if (!["8789", "8790", "8791", "8792", "8793", "8794", "8795", "8796", "8797"].includes(port)) throw Error("Invalid account port");
   const origin = "https://mobile.pressureone.app";
   const suno = process.env.PRESSURE_SUNO_ENABLED === "1" ? sunoSessions(origin) : undefined;
-  const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db) : undefined;
+  const desktop = process.env.PRESSURE_DESKTOP_CLOUD_ENABLED === "1" ? await desktopStorage(db, { periodicCleanup: true }) : undefined;
   const render = process.env.PRESSURE_NATIVE_RENDER === "1" ? {
     run: nativeRenderer("/ipc/render.sock"),
     allowed: async owner => !!await db.collection("renderAccess").findOne({
@@ -99,6 +99,7 @@ async function start() {
 }
 
 const assets = new Map([
+  ["/native-copies.mjs", ["native-copies.mjs","text/javascript"]],
   ["/connect-callback.mjs", ["connect-callback.mjs","text/javascript"]],
   ["/assistant.mjs", ["assistant.mjs", "text/javascript"]],
   ["/arrange.css", ["arrange.css", "text/css"]],
@@ -214,12 +215,15 @@ export function accountServer(handle, projects, origin = "https://mobile.pressur
     if (projects && isIP(ip) && req.method === "GET" && req.url.startsWith("/api/auth/callback/google?")) {
       return googleCallback(req, res, handle).catch(() => res.writeHead(303, { location: "/?login=failed" }).end());
     }
-    if (projects && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
+    const browserArchive = /^\/v1\/mobile\/(?:projects|uploads)(?:\/|$)/.test(route);
+    if (projects && !browserArchive && isIP(ip) && req.url?.startsWith("/v1/mobile")) {
       return mobile(req, res, handle, projects, origin, ip, createAvailable, suno, render, splice, !!oauth).catch(() => res.writeHead(503).end("{}"));
     }
-    if (desktop && isIP(ip) && req.url?.startsWith("/v1/desktop/")) {
+    if (desktop && isIP(ip) && (browserArchive || route.startsWith("/v1/desktop/"))) {
+      if (["authorization","origin","cookie","x-pressure-owner","content-type","sec-fetch-site"].some(k => req.headersDistinct[k]?.length > 1))
+        return res.writeHead(400).end("{}");
       try {
-        return await desktop(req, res, handle, ip);
+        return await desktop(req, res, handle, ip, browserArchive ? origin : undefined);
       } catch {
         if (res.headersSent || res.destroyed) return res.destroy();
         return res.writeHead(503).end('{"error":"offline"}');

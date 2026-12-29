@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash, randomUUID } from "node:crypto";
+import { chunkUploads } from "./archive.mjs";
 import { validate } from "./mobile.mjs";
 import { budget, inspectAudio } from "../site/mobile/wav.mjs";
 import { pipeline } from "node:stream/promises";
@@ -21,10 +22,14 @@ function metadata(headers) {
 
 // Keep the last chunk until integrity is confirmed. A corrupt stream can never
 // complete a Content-Length response, even when only the last byte is wrong.
-async function* verified(source, project) {
+async function* verified(source, project, authorized) {
   const hash = createHash("sha256");
-  let last, bytes = 0;
+  let last, bytes = 0, checked = Date.now();
   for await (const chunk of source) {
+    if (Date.now()-checked >= 5000) {
+      if (!await authorized()) throw Error("Session expired");
+      checked = Date.now();
+    }
     bytes += chunk.length;
     if (bytes > project.bytes) throw Error("Invalid length");
     hash.update(chunk);
@@ -32,6 +37,7 @@ async function* verified(source, project) {
     last = chunk;
   }
   if (bytes !== project.bytes || hash.digest("hex") !== project.sha256) throw Error("Invalid archive");
+  if (!await authorized()) throw Error("Session expired");
   yield last;
 }
 
@@ -141,14 +147,14 @@ async function mixes(req, res, projects, owner, authorized) {
   res.end(bytes);
 }
 
-export async function desktopStorage(db) {
+export async function desktopStorage(db, { periodicCleanup = false } = {}) {
   const bucket = new GridFSBucket(db, { bucketName });
   const catalog = db.collection("desktopCatalog");
   // A reservation must still be pending to enter cleanup. An ambiguous Mongo
   // acknowledgement after publication must never delete a committed copy.
   async function discard(owner, id) {
     await catalog.updateOne({ _id: owner, pending: id }, {
-      $pull: { pending: id }, $push: { deleting: id },
+      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "" }, $push: { deleting: id },
     });
     const filter = { _id: owner, deleting: id };
     if (!(await catalog.findOne(filter))) return;
@@ -157,26 +163,45 @@ export async function desktopStorage(db) {
     await catalog.updateOne(filter, { $pull: { deleting: id } });
   }
   // Recover interrupted transfers, including a process exit during cleanup.
-  const cutoff = ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 3600);
-  for await (const row of catalog.find({ $or: [{ pending: { $lt: cutoff } }, { "deleting.0": { $exists: true } }] })) {
-    for (const id of row.deleting || []) await discard(row._id, id);
-    for (const id of row.pending) if (id.getTimestamp() < cutoff.getTimestamp()) await discard(row._id, id);
+  async function sweep() {
+    const cutoff = ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 3600);
+    for await (const row of catalog.find({ $or: [{ pending: { $lt: cutoff } }, { "deleting.0": { $exists: true } }] })) {
+      for (const id of row.deleting || []) await discard(row._id, id);
+      for (const id of row.pending) if (id.getTimestamp() < cutoff.getTimestamp()) await discard(row._id, id);
+    }
+  }
+  await sweep();
+  if (periodicCleanup) setInterval(() => sweep().catch(() => console.error("Archive cleanup failed")), 600000).unref();
+
+  async function reserve(owner, upload) {
+    const id = new ObjectId();
+    await catalog.updateOne({ _id: owner }, { $setOnInsert: { pending: [], projects: [] } }, { upsert: true });
+    const reserved = await catalog.updateOne({
+      _id: owner, $expr: { $lt: [{ $add: [{ $size: "$projects" }, { $size: "$pending" }] }, 100] },
+    }, { $push: { pending: id }, ...(upload && { $set: { ["uploads."+id.toHexString()]: upload } }) });
+    return reserved.modifiedCount ? id : null;
   }
 
-  async function save(req, res, owner) {
+  async function publish(owner, id, info) {
+    const project = { ...info, id: id.toHexString(), createdAt: new Date().toISOString() };
+    const saved = await catalog.updateOne({ _id: owner, pending: id }, {
+      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "" },
+      $push: { projects: { $each: [project], $position: 0 } },
+    });
+    if (!saved.modifiedCount) throw Error("Reservation lost");
+    return project;
+  }
+  const uploads = chunkUploads({ db, bucketName, bucket, catalog, reserve, discard, publish, maxBytes });
+
+  async function save(req, res, owner, authorized) {
     const info = metadata(req.headers);
     const bytes = Number(req.headers["content-length"]);
     if (!info || req.headers["content-type"] !== "application/octet-stream" ||
         req.headers["content-encoding"] || !Number.isSafeInteger(bytes) || bytes <= 0)
       return fail(res, 400, "invalid");
     if (bytes > maxBytes) return fail(res, 413, "too_large");
-    const id = new ObjectId();
-    await catalog.updateOne({ _id: owner }, { $setOnInsert: { pending: [], projects: [] } }, { upsert: true });
-    const reserved = await catalog.updateOne({
-      _id: owner, $expr: { $lt: [{ $add: [{ $size: "$projects" }, { $size: "$pending" }] }, 100] },
-    }, { $push: { pending: id } });
-    if (!reserved.modifiedCount) return fail(res, 409, "quota");
-
+    const id = await reserve(owner);
+    if (!id) return fail(res, 409, "quota");
     try {
       const hash = createHash("sha256");
       const upload = bucket.openUploadStreamWithId(id, "archive");
@@ -194,11 +219,8 @@ export async function desktopStorage(db) {
         await discard(owner, id);
         return fail(res, 422, "digest");
       }
-      const project = { ...info, id: id.toHexString(), bytes, createdAt: new Date().toISOString() };
-      const saved = await catalog.updateOne({ _id: owner, pending: id }, {
-        $pull: { pending: id }, $push: { projects: { $each: [project], $position: 0 } },
-      });
-      if (!saved.modifiedCount) throw Error("Reservation lost");
+      if (!await authorized()) { await discard(owner, id); return; }
+      const project = await publish(owner, id, { ...info, bytes });
       res.writeHead(201).end(JSON.stringify({ project }));
     } catch (error) {
       await discard(owner, id);
@@ -206,38 +228,51 @@ export async function desktopStorage(db) {
     }
   }
 
-  return async (req, res, handle, ip) => {
-    if (["origin", "cookie", "sec-fetch-site"].some(name => name in req.headers))
-      return fail(res, 400, "invalid");
-    const token = req.headers.authorization?.match(/^Bearer (\S{1,1024})$/)?.[1];
-    if (!token) return fail(res, 401, "expired");
-    const status = () => handle({ action: "status", token }, ip, true);
-    const { owner, error, expires } = await status();
-    if (error === "offline") return fail(res, 503, "offline");
-    if (error === "limit") return fail(res, 429, "limit");
-    if (typeof owner !== "string" || !owner) return fail(res, 401, "expired");
-    if (req.url.startsWith("/v1/desktop/mixes")) {
-      if (!(expires > Date.now())) return fail(res, 401, "expired");
-      return mixes(req, res, db.collection("mobileProjects"), owner, async () => {
-        const current = await status();
-        if (current.error === "offline") fail(res, 503, "offline");
-        else if (current.error === "limit") fail(res, 429, "limit");
-        else if (current.owner !== owner || !(current.expires > Date.now())) fail(res, 401, "expired");
-        else return true;
-        return false;
-      });
+  return async (req, res, handle, ip, browserOrigin) => {
+    let token;
+    if (browserOrigin) {
+      if ("authorization" in req.headers ||
+          (req.headers.origin !== browserOrigin && (req.method !== "GET" || "origin" in req.headers)) ||
+          ("sec-fetch-site" in req.headers && req.headers["sec-fetch-site"] !== "same-origin"))
+        return fail(res, 403, "forbidden");
+      const cookies = req.headers.cookie?.split(/; */) ?? [];
+      const sessions = cookies.filter(c=>c.startsWith("__Host-pressure-mobile="));
+      if (sessions.length !== 1 || cookies.includes("__Host-pressure-logout=1")) return fail(res, 401, "expired");
+      token = sessions[0].slice("__Host-pressure-mobile=".length);
+    } else {
+      if (["origin", "cookie", "sec-fetch-site"].some(name => name in req.headers))
+        return fail(res, 400, "invalid");
+      token = req.headers.authorization?.match(/^Bearer (\S{1,1024})$/)?.[1];
     }
-    if (req.method === "POST" && req.url === "/v1/desktop/save") return save(req, res, owner);
+    if (!token || token.length > 1024) return fail(res, 401, "expired");
+    let owner;
+    const authorized = async () => {
+      const current = await handle({ action: "status", token }, ip, true);
+      if (res.headersSent) return current.owner === owner && current.expires > Date.now();
+      if (current.error === "offline") fail(res, 503, "offline");
+      else if (current.error === "limit") fail(res, 429, "limit");
+      else if (typeof current.owner !== "string" || !current.owner || !(current.expires > Date.now()) ||
+          (owner && current.owner !== owner) || (browserOrigin && current.owner !== req.headers["x-pressure-owner"]))
+        fail(res, 401, "expired");
+      else { owner = current.owner; return true; }
+      return false;
+    };
+    if (!await authorized()) return;
+    const route = req.url.slice((browserOrigin ? "/v1/mobile/" : "/v1/desktop/").length);
+    if (route === "uploads" || route.startsWith("uploads/")) return uploads(req, res, owner, authorized, route);
+    if (!browserOrigin && route.startsWith("mixes")) return mixes(req, res, db.collection("mobileProjects"), owner, authorized);
+    if (!browserOrigin && req.method === "POST" && route === "save") return save(req, res, owner, authorized);
     if (req.method !== "GET") return fail(res, 400, "invalid");
-    const { projects = [] } = await catalog.findOne({ _id: owner }) || {};
-    if (req.url === "/v1/desktop/projects") return res.end(JSON.stringify({ projects }));
-    const id = req.url.match(/^\/v1\/desktop\/projects\/([a-f0-9]{24})$/)?.[1];
+    const { projects = [] } = await catalog.findOne({ _id: owner }, { projection: { projects: 1 } }) || {};
+    if (!await authorized()) return;
+    if (route === "projects") return res.end(JSON.stringify({ projects }));
+    const id = route.match(/^projects\/([a-f0-9]{24})$/)?.[1];
     const project = projects.find(p => p.id === id);
     if (!project) return fail(res, 404, "missing");
     res.writeHead(200, {
       "content-type": "application/octet-stream", "content-length": project.bytes,
       "x-project-sha256": project.sha256, "content-disposition": "attachment",
     });
-    await pipeline(bucket.openDownloadStream(new ObjectId(id)), source => verified(source, project), res);
+    await pipeline(bucket.openDownloadStream(new ObjectId(id)), source => verified(source, project, authorized), res);
   };
 }
