@@ -255,7 +255,7 @@ fn same_title(song: &Value) -> String {
     song["title"].as_str().unwrap_or("Untitled").trim().to_lowercase()
 }
 
-/// What the library said of a song: its date, length and style, those it gave.
+/// Show structured music facts separately from the original style prompt.
 fn facts(song: &Value) -> String {
     let mut facts = Vec::new();
     if let Some(day) = song["created_at"].as_str().and_then(|date| date.get(..10)) {
@@ -265,8 +265,15 @@ fn facts(song: &Value) -> String {
         let whole = seconds.round() as u64;
         facts.push(format!("{}:{:02}", whole / 60, whole % 60));
     }
+    if let Some(bpm) = song["bpm"].as_f64().filter(|n| (20.0..=400.0).contains(n)) {
+        let value = format!("{bpm:.2}");
+        facts.push(format!("{} BPM", value.trim_end_matches('0').trim_end_matches('.')));
+    }
+    if let Some(key) = song["musical_key"].as_str().filter(|key| !key.is_empty() && key.len() <= 16) {
+        facts.push(format!("Key {key}"));
+    }
     if let Some(style) = song["style"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        facts.push(style.chars().take(80).collect());
+        facts.push(format!("Style · {}", style.chars().take(80).collect::<String>()));
     }
     facts.join(" · ")
 }

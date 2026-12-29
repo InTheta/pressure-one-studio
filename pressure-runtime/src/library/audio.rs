@@ -142,6 +142,7 @@ pub(super) fn inspect(row: &mut V, path: &Path, extension: Option<&str>) -> R<()
     if !extension.is_some_and(|ext| ext.eq_ignore_ascii_case(header.codec)) {
         return Err("File extension does not match audio header".into());
     }
+    super::music::from_file(row, path);
     Ok(())
 }
 

@@ -9,6 +9,7 @@ mod insight;
 mod inventory;
 mod jobs;
 mod manage;
+mod music;
 mod play;
 mod schema;
 mod visuals;
@@ -21,9 +22,6 @@ fn clean(s: &str) -> String {
 }
 fn uid(v: &V) -> R<String> {
     Ok(Uuid::parse_str(v.as_str().ok_or("Missing ID")?)?.to_string())
-}
-fn cached(id: &str) -> Option<PathBuf> {
-    cached_format(id, None)
 }
 fn cached_format(id: &str, format: Option<&str>) -> Option<PathBuf> {
     cached_in(&home().ok()?, id, format)

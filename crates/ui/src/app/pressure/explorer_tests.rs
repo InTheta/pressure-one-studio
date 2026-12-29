@@ -179,3 +179,10 @@ fn split_discovery_uses_both_identifiers_and_stays_read_only() {
     let r = Remote { audio: "song".into(), group: "group".into(), ..Default::default() };
     assert_eq!(r.request(false), json!({"action":"stems","audio_id":"song","group_id":"group"}));
 }
+
+#[test]
+fn explicit_suno_facts_are_distinct_from_the_generation_prompt() {
+    let song = json!({"bpm":127.50,"musical_key":"Dbm","style":"Trance in C at 130 BPM"});
+    assert_eq!(facts(&song), "127.5 BPM · Key Dbm · Style · Trance in C at 130 BPM");
+    assert_eq!(facts(&json!({"bpm":0,"style":"120 BPM"})), "Style · 120 BPM");
+}

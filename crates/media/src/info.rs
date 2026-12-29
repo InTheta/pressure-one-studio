@@ -182,28 +182,45 @@ fn tempo_and_key_from_tags(tags: &[Tag]) -> (Option<f64>, Option<String>) {
     let mut key = None;
     for tag in tags {
         match &tag.std {
-            Some(StandardTag::Bpm(bpm)) if tempo.is_none() => tempo = Some(*bpm as f64),
+            Some(StandardTag::Bpm(bpm)) if tempo.is_none() => {
+                tempo = Some(*bpm as f64).filter(|t| TEMPO_RANGE.contains(t))
+            }
             Some(StandardTag::InitialKey(text)) if key.is_none() => key = normalize_key(text),
             _ => {}
         }
-        let raw = tag.raw.key.to_ascii_uppercase();
-        if tempo.is_none() && matches!(raw.as_str(), "BPM" | "TEMPO" | "TBPM") {
+        let raw = tag.raw.key.trim().to_ascii_uppercase();
+        if tempo.is_none() && matches!(raw.as_str(), "BPM" | "TEMPO" | "TBPM" | "TXXX:BPM" | "TXXX:TEMPO") {
             tempo = match &tag.raw.value {
                 RawValue::Float(f) => Some(*f),
                 RawValue::UnsignedInt(n) => Some(*n as f64),
                 RawValue::SignedInt(n) => Some(*n as f64),
-                RawValue::String(s) => s.trim().parse::<f64>().ok(),
+                RawValue::String(s) => {
+                    let value = s.trim().to_ascii_lowercase();
+                    value.strip_suffix("bpm").unwrap_or(&value).trim().parse::<f64>().ok()
+                }
                 _ => None,
-            };
+            }
+            .filter(|t| TEMPO_RANGE.contains(t));
         }
         if key.is_none()
-            && matches!(raw.as_str(), "KEY" | "INITIALKEY" | "TKEY")
+            && matches!(
+                raw.as_str(),
+                "KEY"
+                    | "INITIALKEY"
+                    | "TKEY"
+                    | "INITIAL KEY"
+                    | "INITIAL_KEY"
+                    | "MUSICAL_KEY"
+                    | "KEY_SIGNATURE"
+                    | "TXXX:INITIALKEY"
+                    | "TXXX:KEY"
+            )
             && let RawValue::String(s) = &tag.raw.value
         {
             key = normalize_key(s);
         }
     }
-    (tempo.filter(|t| TEMPO_RANGE.contains(t)), key)
+    (tempo, key)
 }
 
 /// What a WAV file's `acid` chunk says.
@@ -386,10 +403,15 @@ fn normalize_key(text: &str) -> Option<String> {
     if text.is_empty() || text.len() > 16 {
         return None;
     }
-    key_from_name(text).or_else(|| {
-        let (note, rest) = parse_note(text)?;
-        rest.is_empty().then_some(note)
-    })
+    // Match the whole value. A prompt mentioning a key is not a key tag.
+    let mut text = text.to_owned();
+    text.get_mut(..1)?.make_ascii_uppercase();
+    let (note, mode) = parse_note(&text)?;
+    match mode.trim() {
+        "" | "M" => Some(note),
+        "m" => Some(format!("{note}m")),
+        mode => mode_word(mode).map(|major| if major { note.clone() } else { format!("{note}m") }),
+    }
 }
 
 #[cfg(test)]
@@ -463,6 +485,19 @@ mod tests {
         assert_eq!(tempo_and_key_from_tags(&tags), (Some(126.0), Some("F#m".into())));
         let silly = vec![Tag::new(RawTag::new("BPM", RawValue::Float(f64::NAN)))];
         assert_eq!(tempo_and_key_from_tags(&silly), (None, None));
+    }
+
+    #[test]
+    fn explicit_metadata_skips_prompts_and_invalid_first_values() {
+        use symphonia::core::meta::RawTag;
+        let tag =
+            |key: &str, value: &str| Tag::new(RawTag::new(key, RawValue::String(std::sync::Arc::new(value.into()))));
+        let mut tags =
+            vec![tag("comment", "124 BPM F#m"), tag("lyrics", "124 BPM"), tag("TBPM", "0"), tag("TKEY", "dub in C#m")];
+        assert_eq!(tempo_and_key_from_tags(&tags), (None, None));
+        tags.extend([tag("TXXX:BPM", "127.5 bpm"), tag("initial key", "d♭ minor")]);
+        assert_eq!(tempo_and_key_from_tags(&tags), (Some(127.5), Some("Dbm".into())));
+        assert_eq!(normalize_key("AM").as_deref(), Some("A"));
     }
 
     fn wav_with_chunks(dir: &Path, name: &str, extra: &[u8]) -> std::path::PathBuf {

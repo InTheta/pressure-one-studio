@@ -180,6 +180,10 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             {
                 cover::cache(dir, row, left);
             }
+            super::music::from_provider(&mut song, row);
+            if let Some(path) = local.as_deref() {
+                super::music::from_file(&mut song, path);
+            }
             song["path"] = json!(local);
             song["group_ids"] = json!(known(root, &id));
             song["style"] = json!(clean(style));
@@ -214,9 +218,13 @@ pub(super) fn group(root: &Path, source: &str, group: &str, data: &V) -> R<V> {
                 &serde_json::to_vec(&json!({"group":group,"source_id":source,"take":n,"part":part}))?,
             )?;
         }
-        rows.push(
-                    json!({"title":format!("Take {n} / {part}"),"take":n,"id":id,"audio_id":id,"source_id":source,"group_id":group,"part":part,"status":item["status"],"path":cached(&id)}),
-                )
+        let path = cached_in(root, &id, None);
+        let mut row = json!({"title":format!("Take {n} / {part}"),"take":n,"id":id,"audio_id":id,"source_id":source,"group_id":group,"part":part,"status":item["status"],"path":path});
+        super::music::from_provider(&mut row, item);
+        if let Some(path) = path.as_deref() {
+            super::music::from_file(&mut row, path);
+        }
+        rows.push(row);
     }
     let missing = data["stems"].as_array().map_or(0, Vec::len).saturating_sub(rows.len());
     let status = match data["status"].as_str() {
@@ -238,12 +246,14 @@ mod tests {
         let a = Uuid::from_u128(1).to_string();
         let b = Uuid::from_u128(2).to_string();
         let page = list(d.path(), &json!({}), |_, _| {
-            Ok(json!({"items":[{"id":b,"title":"Twin"},{"id":a,"title":"Twin","metadata":{"duration":119.9}}]}))
+            Ok(json!({"items":[{"id":b,"title":"Twin"},{"id":a,"title":"Twin","metadata":{"duration":119.9,"bpm":"127.5","musical_key":"D minor"}}]}))
         })
         .unwrap();
         assert_eq!(page["songs"][0]["display_name"], "Twin · #00000002");
         assert_eq!(page["songs"][1]["display_name"], "Twin · 2:00 · #00000001");
         assert_eq!(page["songs"][1]["title"], "Twin");
+        assert_eq!(page["songs"][1]["bpm"], 127.5);
+        assert_eq!(page["songs"][1]["musical_key"], "D minor");
         assert_eq!(page["songs"][1]["id"], a);
     }
 
@@ -253,11 +263,13 @@ mod tests {
         let source = Uuid::new_v4().to_string();
         let split = Uuid::new_v4().to_string();
         let id = Uuid::new_v4().to_string();
-        let data = json!({"status":"partial","stems":[{"audio_id":id,"take":2,"stem_type":"bass","status":"complete"},{"status":"error"}]});
+        let data = json!({"status":"partial","stems":[{"audio_id":id,"take":2,"stem_type":"bass","status":"complete","tempo":124,"key_signature":"F#m"},{"status":"error"}]});
         let reply = group(root.path(), &source, &split, &data).unwrap();
         assert_eq!(reply["missing"], 1);
         assert_eq!(reply["songs"][0]["take"], "2");
         assert_eq!(reply["songs"][0]["source_id"], source);
+        assert_eq!(reply["songs"][0]["bpm"], 124.0);
+        assert_eq!(reply["songs"][0]["musical_key"], "F#m");
         assert_eq!(known(root.path(), &source), vec![split]);
     }
     #[test]
