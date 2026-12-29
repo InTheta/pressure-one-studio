@@ -89,7 +89,8 @@ SOFTWARE.
 <button id="refreshProjects" type="button" title="Refresh cloud projects without replacing this mix" aria-label="Refresh cloud projects"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
 <button id="fresh">+ New</button>
 </div>
-<div class="tabbar row"><div id="tabs" role="group" aria-label="Cloud projects"></div></div>
+<div class="tabbar row"><div id="tabs" role="group" aria-label="Cloud projects"></div>
+<button type="button" id="nativeShortcut" aria-controls="nativeCopies" title="Private desktop archives">Cloud copies</button></div>
 <div class="session row">
 <button id="out" hidden title="Sign out" aria-label="Sign out"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 4H4v16h6 M10 12h11m-5-5 5 5-5 5"/></svg></button>
 </div>
@@ -98,6 +99,24 @@ SOFTWARE.
 <summary title="Mix name, copies and account"><h2 id="now"></h2><span id="summary"></span></summary>
 <div class="sheet">
 <div id="phonePicker" class="row"></div>
+<details id="nativeCopies">
+<summary>Cloud copies · Desktop projects</summary>
+<p>Private desktop archives preserve tracks, MIDI, devices and bundled audio. Preview here or restore in Pressure One desktop. Web mixes are edited and saved separately.</p>
+<div class="row">
+<select aria-label="Desktop cloud copies" id="nativeList" disabled><option value="">No copies loaded</option></select>
+<button type="button" id="nativeRefresh">Refresh</button>
+</div>
+<div class="row">
+<button type="button" id="nativeInspect" disabled>Preview</button>
+<button type="button" id="nativeDownload" disabled>Download</button>
+</div>
+<div id="nativeOverview" hidden></div>
+<label>Upload a desktop copy (.p1copy, up to 256 MiB)
+<input type="file" id="nativeFile" accept=".p1copy"></label>
+<button type="button" id="nativeUpload" disabled>Upload private copy</button>
+<div class="row" id="nativeBusy" hidden><progress id="nativeProgress" aria-label="Cloud transfer"></progress><button type="button" id="nativeCancel">Cancel</button></div>
+<output id="nativeNotice" role="status"></output>
+</details>
 <details id="firstMix"><summary>Quick start · Make your first mix</summary>
 <p>Import a file or try a short lesson. No agent account needed.</p>
 <div class="start-actions">
