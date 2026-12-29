@@ -96,6 +96,13 @@ if (process.argv[2] === "rust-fixture") {
   assert.equal(saved.headers.get("cache-control"),"no-store");
   assert.equal(saved.headers.get("x-project-sha256"),sha(audio));
   assertSameBytes(Buffer.from(await saved.arrayBuffer()), audio, "saved MP3");
+  const multi={"content-type":"application/vnd.pressure.mp3-stems"};
+  const size=Buffer.alloc(4);
+  size.writeUInt32LE(audio.length);
+  const part=Buffer.concat([size,audio]);
+  for(const bad of [part,Buffer.concat([part,size]),Buffer.concat(Array(9).fill(part)),Buffer.from([255,255,255,255])])
+    assert.equal((await post(bad,multi)).status,400);
+  assert.equal(rows.size,1);
   const results = await Promise.all(Array.from({length:9},()=>post(audio)));
   assert.equal(results.filter(r=>r.status===201).length,7);
   assert.equal(results.filter(r=>r.status===409).length,2);
@@ -124,6 +131,10 @@ if (process.argv[2] !== "rust-fixture") test("a saved web arrangement reaches th
   assert.equal((await get(alice,"0".repeat(36))).status,404);
   const imager={width:1.2}, sidechain={source:0,target:1,threshold:-20};
   const delay={type:"delay",gain:1,mute:false,params:{time:.3,feedback:.2}};
+  const master={imager,sidechain,chain:[{id:"utility",params:{gain:-3},bypass:true}]};
+  const routed=await read({...plain,master,returns:[delay],tracks:[{...plain.tracks[0],sends:[.4]},plain.tracks[1]]});
+  assert.deepEqual(routed.routing,{master,returns:[delay],sends:[[.4],null]});
+  assert.deepEqual(routed.unsupported,["master","sidechain","returns"]); // version-one desktop
   const unsupported=async extra=>(await read({...plain,...extra})).unsupported;
   assert.deepEqual(await unsupported({master:{chain:[]},returns:[]}),[]);
   assert.deepEqual(await unsupported({master:{imager}}),["master"]);

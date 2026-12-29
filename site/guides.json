@@ -193,7 +193,7 @@
       ],
       [
         "Continue on desktop",
-        "Sign in with the same email in the desktop source build. Refresh Web mixes and open your mix in a new tab. To send a stereo reference back, export an MP3 and choose Upload as new web mix. Keep the desktop project to preserve instruments and automation."
+        "Sign in with the same email in the desktop source build. Refresh Web mixes and open your mix in a new tab. To send audio back, export a stereo MP3 or up to eight aligned MP3 stems. Enter one path per line and choose Upload as new web mix. Keep the desktop project to preserve instruments and automation."
       ],
       [
         "Hear the saved master",

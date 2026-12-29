@@ -8,7 +8,7 @@ Choose **+ New**. Use **+ Add stems** for audio or MIDI, or **New pattern** to s
 
 Choose **Agent** to fill a draft or propose an edit. For a free first test, add two tracks, type *mute 2*, choose **Preview locally**, then apply or undo. A model request uses the selected provider. Review attached context first. See the [connection guide](../docs/guide/cloud-studio.md).
 
-To continue on desktop, sign in with the same email, refresh **Web mixes** and open the saved mix in a new tab. To listen on a phone after editing on desktop, export a stereo MP3, choose **Upload as new web mix** and open it from **Projects**. Keep the native project for editable devices and automation.
+To continue on desktop, sign in with the same email, refresh **Web mixes** and open the saved mix in a new tab. To listen on a phone after editing on desktop, export a stereo MP3 or up to eight aligned MP3 stems, choose **Upload as new web mix** and open it from **Projects**. Keep the native project for editable devices and automation.
 
 ## Workspace
 
@@ -129,10 +129,10 @@ Select a clip and open Create. Choose Suno sound or Lyria. Describe a part in Br
 
 ## Move between desktop and Cloud Studio
 
-Export MP3 on desktop. In Options, open Pressure One account, then Web mixes. Choose Use last MP3 export, enter a title, review the file and confirm Upload as new web mix. This creates a new stereo track in a free cloud slot. The web mix does not include the desktop instrument or plug-in chain. To keep stems independently editable, import separate licensed files in Cloud Studio.
+Export MP3 on desktop. In Options, open Pressure One account, then Web mixes. Choose Use last MP3 export, enter a title, review the file and confirm Upload as new web mix. For separate tracks, export up to eight MP3 stems from the same start point and paste one path per line before review. The combined limit is 10 MiB and six minutes of audio. Each file becomes a track in one new mix. Keep a native project backup for editable desktop instruments, plug-ins and automation.
 
 To continue editing a saved cloud mix on desktop, open **Options → Pressure One account → Web mixes → Refresh web mixes**. Choose **Bring mix into Arrange**. Review the import notes, then choose **Open mix in new tab**. Your current project stays open.
 
-The new project keeps clip positions, offsets, lengths, levels, mutes, solos and tempo. If the mix has no saved tempo, the grid defaults to 120 BPM and clips keep their timing in seconds. Master effects, sidechain processing, returns and sends do not transfer. To hear those together, use Cloud WAV on an eligible account.
+The new project keeps clip positions, offsets, lengths, levels, mutes, solos and tempo. If the mix has no saved tempo, the grid defaults to 120 BPM and clips keep their timing in seconds. The current desktop build restores supported native master effects, sidechain routing, returns and sends. Review the import notes for any omissions. Cloud WAV renders the saved mix on an eligible account.
 
 To retrieve a source on desktop, refresh Web mixes, check the slot number, choose **Show originals** and select **Download original** beside the track. This gives you the original track audio. Use web WAV export to preserve the audible result of edits and mixer changes. Use a separate desktop cloud copy for a native project backup.

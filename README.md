@@ -55,7 +55,7 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 1. Sign in to [Cloud Studio](https://mobile.pressureone.app/) and choose **+ New**. Import your own audio or MIDI, or tap **Create**. In **Write**, choose Song, Speech, Sound, Lyria or Video. For a Suno song, enter a style and optional lyrics. Open **More options** for exclusions, weirdness and style influence.
 2. Switch to **Agent** for help with a draft or mix. Try *mute 2* with two tracks loaded. Preview locally and apply the change. Check the selected provider and billing before requesting model output. Reviewing a Suno draft is a separate step from approving generation.
 3. In **Stems**, tap a waveform to seek, then mute or solo a part. Rotate for **Arrange** and **Mixer**. Save, then reopen the mix through **Projects**.
-4. In the desktop source build, sign in with the same email, open **Web mixes** and refresh. Open the saved mix in a new tab. To send a stereo reference back, export MP3 and choose **Upload as new web mix**. Keep your desktop project for editable instruments, plug-ins and automation.
+4. In the desktop source build, sign in with the same email, open **Web mixes** and refresh. Open the saved mix in a new tab. To send audio back, export one MP3 or up to eight aligned MP3 stems. Enter one path per line and choose **Upload as new web mix**. Keep your desktop project for editable instruments, plug-ins and automation.
 
 [![Sunshine Motel in Cloud Studio with five track excerpts and the mixer](assets/pressure-one/cloud-desktop-4k.png)](assets/pressure-one/cloud-desktop-4k.png)
 
