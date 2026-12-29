@@ -762,6 +762,17 @@ impl Window {
             }
             ui.ctx().request_repaint();
         }
+        if self.app.take_web_mix_picker() {
+            if let Some(paths) = rfd::FileDialog::new()
+                .set_title("Choose a mix or up to eight aligned stems")
+                .set_parent(frame)
+                .add_filter("MP3 audio", &["mp3"])
+                .pick_files()
+            {
+                self.app.stage_web_mix_files(paths);
+            }
+            ui.ctx().request_repaint();
+        }
         if let Some(stems) = self.app.take_studio_audio_picker() {
             let title = if stems { "Load a stem set" } else { "Load full tracks" };
             if let Some(paths) = rfd::FileDialog::new()

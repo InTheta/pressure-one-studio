@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Mixes {
+    pick: bool,
     path: String,
     title: String,
     ready: Option<(String, u64, u64)>,
@@ -14,7 +15,44 @@ pub(super) struct Mixes {
     open: bool,
 }
 
+impl App {
+    /// The desktop shell owns the native multi-file chooser.
+    pub fn take_web_mix_picker(&mut self) -> bool {
+        let requested = std::mem::take(&mut self.account.cloud.mixes.pick);
+        requested && self.account.open && self.account.session && self.account.cloud.mixes.open
+    }
+
+    /// Stage a local selection. Review and upload remain separate user actions.
+    pub fn stage_web_mix_files(&mut self, paths: Vec<PathBuf>) {
+        let account = &mut self.account;
+        if account.open && account.session && account.cloud.mixes.open && account.pending.is_none() {
+            account.message = account.cloud.mixes.select_files(&paths);
+        }
+    }
+}
+
 impl Mixes {
+    fn select_files(&mut self, paths: &[PathBuf]) -> &'static str {
+        self.ready = None;
+        if !(1..=8).contains(&paths.len()) {
+            return "Select one MP3 or up to eight MP3 stems.";
+        }
+        let mut lines = Vec::new();
+        for path in paths {
+            let Some(line) = path.to_str() else { return "Choose files with Unicode paths." };
+            if !path.is_absolute()
+                || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+                || line.contains(['\n', '\r', '"'])
+                || lines.contains(&line)
+            {
+                return "Select distinct MP3 files. The previous selection is unchanged.";
+            }
+            lines.push(line);
+        }
+        self.path = lines.join("\n");
+        "Files selected locally. Enter a title and review before uploading."
+    }
+
     /// Mix and track names can repeat. Scope actions to the saved revision and announce
     /// the slot so a keyboard or screen reader user can choose the intended copy.
     fn library(&mut self, ui: &mut egui::Ui) -> Option<(Value, &'static str)> {
@@ -26,7 +64,7 @@ impl Mixes {
             return None;
         }
         ui.label(
-            "Arrange keeps clips and mix settings. Patterns open as audio. Show originals downloads unedited tracks.",
+            "Arrange keeps clips and mix settings. Patterns open as audio with muted MIDI notes. Show originals downloads unedited tracks.",
         );
         let mut request = None;
         for row in rows {
@@ -156,7 +194,9 @@ impl Account {
             ui.ctx().open_url(egui::OpenUrl::new_tab("https://mobile.pressureone.app/"));
         }
         ui.small("Sign in with the same email. Refresh web mixes here to bring a saved mix into a new desktop tab.");
-        ui.label("Paste one MP3 path per line. Use up to eight stems exported from the same start point. Total limit 10 MiB and six minutes of audio.");
+        ui.label(
+            "Choose one MP3 or up to eight stems with the same start point. Limit 10 MiB and six minutes combined.",
+        );
         let mut request = None;
         if let Some((hash, seconds, bytes)) = &mixes.ready {
             ui.label(&mixes.path);
@@ -178,12 +218,15 @@ impl Account {
                 mixes.ready = None;
             }
         } else {
+            if button(ui, "Choose MP3 files…").clicked() {
+                mixes.pick = true;
+            }
             if let Some(last) = &self.last_mp3
                 && button(ui, "Use last MP3 export").clicked()
             {
                 mixes.path = last.display().to_string();
             }
-            let label = ui.label("Exported MP3 paths");
+            let label = ui.label("MP3 paths · one per line");
             text_input(ui, egui::TextEdit::multiline(&mut mixes.path).desired_rows(2)).labelled_by(label.id);
             let label = ui.label("Web mix title");
             text_input(ui, egui::TextEdit::singleline(&mut mixes.title).char_limit(80)).labelled_by(label.id);
@@ -226,6 +269,27 @@ impl Account {
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn chooser_keeps_order_and_never_reuses_approval_or_partially_replaces_a_list() {
+        let mut mixes = Mixes::default();
+        let a = std::env::temp_dir().join("Vocal one.MP3");
+        let b = std::env::temp_dir().join("Bass.mp3");
+        mixes.select_files(&[a.clone(), b.clone()]);
+        let expected = format!("{}\n{}", a.display(), b.display());
+        assert_eq!(mixes.path, expected);
+        for invalid in [
+            vec![a.clone(), a.clone()],
+            vec![b.clone(); 9],
+            vec![b.clone(), a.with_extension("wav")],
+            vec![PathBuf::from("relative.mp3")],
+        ] {
+            mixes.ready = Some(("stale".into(), 1, 2));
+            mixes.select_files(&invalid);
+            assert!(mixes.ready.is_none());
+            assert_eq!(mixes.path, expected);
+        }
+    }
 
     #[test]
     fn exported_audio_requires_review_and_approval_is_cleared_on_cancel_or_session_change() {
