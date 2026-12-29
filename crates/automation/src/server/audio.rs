@@ -139,7 +139,7 @@ fn standalone_separation_loads_only_the_requested_clip() {
             id: "separation.separate".into(),
             params: Some(json!({"clip": clip, "model": "band-splitter"})),
         }));
-        let Host::Own(projects) = &server.host else { unreachable!() };
+        let Host::Own(projects) = &server.host else { panic!("the standalone server has projects of its own") };
         let mut projects = projects.lock().unwrap();
         let session = projects.session_mut(None).unwrap();
         assert_eq!(session.audio().files.len(), if write.is_some() { 4 } else { 0 });
