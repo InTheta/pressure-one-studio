@@ -16,7 +16,7 @@ CAPTIONS = {
     "night-wave": "Audio waveforms and MIDI notes in the browser",
     "night-create": "Song draft controls under the clip launcher",
     "night-artwork": "Local sample packs in Image view",
-    "cloud-desktop-4k": "Eight audio tracks in Cloud Studio with the mixer and a local edit preview",
+    "cloud-desktop-4k": "Sunshine Motel in Cloud Studio with five track excerpts and the mixer",
     "cloud-timeline": "Integrated Cloud Studio timeline with bar/beat ruler, Main waveform and mixer",
     "cloud-midi": "Cloud Studio Pattern editor with piano roll and MIDI import",
     "cloud-returns": "Cloud Studio Mixer with shared Reverb and Delay returns",
@@ -47,7 +47,7 @@ def render(item, related, base):
         action = '<a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Connect an agent</a>'
     elif slug == "stem-splitter":
         action = '<a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
-    preview_label = "Cloud Studio preview with synthetic fixture data" if image.startswith("cloud-") else "Desktop source preview with sample data"
+    preview_label = "Velvet Club excerpt in an isolated workspace" if image.startswith("cloud-") else "Desktop source preview with sample data"
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

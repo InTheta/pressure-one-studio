@@ -11,9 +11,11 @@
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
-[![Night Signal arrangement and mixer in Pressure One at 4K](assets/pressure-one/native-desktop-4k.png)](assets/pressure-one/native-desktop-4k.png)
+[![Sunshine Motel – Velvet Club arrangement and mixer in Pressure One at 4K](assets/pressure-one/native-desktop-4k.png)](assets/pressure-one/native-desktop-4k.png)
 
-**Source preview** · [Explore six native screenshots](https://www.pressureone.app/#editor). These screens use sample projects and simulated provider states. The downloadable Windows beta 2 predates this interface.
+**Four club mixes in the desktop editor** · [Sunshine Motel](assets/pressure-one/native-desktop-4k.png) · [Switch It](assets/pressure-one/switch-it-4k.png) · [Spaceman](assets/pressure-one/spaceman-4k.png) · [Legends of Love](assets/pressure-one/legends-of-love-4k.png)
+
+These 4K captures show the actual edited sessions in the source build. The downloadable Windows beta 2 predates this interface.
 
 ### Watch the original session
 
@@ -49,7 +51,7 @@ This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and
 3. In **Stems**, tap a waveform to seek, then mute or solo a part. Rotate for **Arrange** and **Mixer**. Save, then reopen the mix through **Projects**.
 4. In the desktop source build, sign in with the same email, open **Web mixes** and refresh. Open the saved mix in a new tab. To send a stereo reference back, export MP3 and choose **Upload as new web mix**. Keep your desktop project for editable instruments, plug-ins and automation.
 
-[![Cloud Studio showing eight audio tracks, mixer and local edit preview](assets/pressure-one/cloud-desktop-4k.png)](assets/pressure-one/cloud-desktop-4k.png)
+[![Sunshine Motel in Cloud Studio with five track excerpts and the mixer](assets/pressure-one/cloud-desktop-4k.png)](assets/pressure-one/cloud-desktop-4k.png)
 
 ### What carries over
 
@@ -178,7 +180,7 @@ The [development build](https://github.com/InTheta/pressure-one-studio/tree/pres
 
 ### Cloud Studio screenshots
 
-*Captured from offline synthetic fixture harnesses (no live accounts, private audio or provider tokens).*
+*The 4K workspace shows an five-track excerpt from Sunshine Motel. The feature examples below use test data.*
 
 <p>
   <a href="assets/pressure-one/cloud-timeline.png"><img src="assets/pressure-one/cloud-timeline.png" width="49%" alt="Cloud Studio timeline with bar/beat ruler, Main summed waveform, three tracks and mixer"></a>

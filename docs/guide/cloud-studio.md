@@ -15,7 +15,7 @@ Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets
 
 The native desktop DAW remains independent and offline-capable (including desktop-only VST3/CLAP/VST2 plug-ins, instruments, automation, and **AirLift** / **BreakLab**).
 
-*All screenshots below were captured from offline synthetic fixture harnesses with no real user accounts, private audio, or provider tokens.*
+*The phone and 4K studio views show five tracks from Sunshine Motel – Velvet Club in a local test account. The other tool previews use sample data.*
 
 [View the native desktop arrangement and mixer at 4K](../../assets/pressure-one/native-desktop-4k.png)
 
@@ -29,7 +29,7 @@ On **Stems**, tap any waveform to move the playhead for all tracks. Use **Mute**
 
 ## Integrated timeline and Main waveform
 
-![Cloud Studio at 4K with eight tracks, a local agent edit preview and the mixer](../../assets/pressure-one/cloud-desktop-4k.png)
+![Cloud Studio at 4K with five tracks from Sunshine Motel and the mixer](../../assets/pressure-one/cloud-desktop-4k.png)
 
 - **Bar/beat ruler and drag zoom:** The ruler follows the project BPM (`4/4` bar and beat markers). Tap to seek, drag vertically on the ruler to zoom at the pointer, or use `+`/`−` and the pan arrows.
 - **Main mix waveform:** Sums audible clips before sends and mastering, reflecting track gain, mute, solo, and phase cancellation.
