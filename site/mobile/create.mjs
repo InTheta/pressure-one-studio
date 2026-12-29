@@ -206,15 +206,15 @@ export function mount(root, options) {
   el("context-toggle").onclick = () => contextShown(root.querySelector("#song-notes").hidden);
   el("detach").onclick = detach;
   let active = mode.value, songModels = [];
-  function songModelPicker(selected = "") {
+  function songModelPicker(selected = "@auto") {
     const label = document.createElement("label"), input = document.createElement("select");
     label.textContent = "Suno model";
     label.dataset.field = "model";
     controls.model = input;
     let current = selected;
     function list() {
-      const ids = !current || songModels.includes(current) ? songModels : [current,...songModels];
-      input.replaceChildren(new Option("Suno default",""),...ids.map(id=>new Option(id,id)),
+      const ids = !current || current === "@auto" || songModels.includes(current) ? songModels : [current,...songModels];
+      input.replaceChildren(new Option("Auto · v6.1 if available","@auto"), new Option("Suno default",""),...ids.map(id=>new Option(id,id)),
         new Option(songModels.length ? "Refresh models from Suno" : "Load models from Suno","@load"));
       input.value = current;
     }
@@ -226,6 +226,7 @@ export function mount(root, options) {
       let message;
       try {
         songModels = await options.sunoModels();
+        if (current === "@auto" && songModels.includes("v6.1")) current = "v6.1";
         message = "Models for your Suno account loaded. Nothing sent or charged.";
       } catch (error) { message = error.message; }
       if (controller.signal.aborted || controls.model !== input) return;
@@ -658,7 +659,11 @@ export function mount(root, options) {
     page(false, true);
   });
   el("review-suno").onclick = async () => {
-    try { await options.reviewSuno(draft(active,values())); }
+    try {
+      const data = values(), request = draft(active,data);
+      if (active === "song" && data.model === "@auto") request.preferV61 = true;
+      await options.reviewSuno(request);
+    }
     catch (error) { say(error.message); }
   };
   el("save").onclick = () => run(async epoch => {

@@ -332,10 +332,15 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
         }
         if (!creditAccess) node(output,"p","For a new split, reconnect with credit access and review the price.");
       }
+      if (song.canSplit && caps.modes.length) {
+        node(output, "h4", "New stem split");
+        node(output, "p", "Review the price first. A new split makes two takes. Existing stems need no new split.");
+      }
       if (song.canSplit) for (const {mode, cost} of caps.modes) {
         const label = "Review " + (mode === "two" ? 2 : 12) + "-part split · " + cost + " credits";
+        node(output,"p", mode === "two" ? "Vocals and instrumental" : "Vocals, drums, bass and nine more parts");
         if (caps.credits >= cost) button(output, label, () => review({ id, mode }));
-        else node(output, "p", "Insufficient credits for " + mode + "-part split.");
+        else node(output, "p", (mode === "two" ? 2 : 12) + "-part split needs " + cost + " credits. Insufficient balance.");
       }
       infoButton(output, id, "Refresh song details",choices);
     }));
@@ -372,7 +377,7 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
     if (caps.generate) {
       const prompt = node(node(controls, "label", "Describe a new original song"), "textarea");
       prompt.maxLength = 400;
-      const choices = modelPicker(controls);
+      const choices = modelPicker(controls, caps.models?.includes("v6.1") ? "v6.1" : "");
       button(controls, "Review generation", () => {
         if (!prompt.value?.trim()) { prompt.focus(); return; }
         return review({ description: prompt.value.trim(), ...(choices?.value ? {model:choices.value} : {}) });
@@ -398,11 +403,12 @@ export function mountSunoActions(root, api, { songs = [], creditAccess = false, 
         return node(output,"p","Speech is unavailable for this Suno connection.");
       if (operation==="custom") {
         if (!caps.custom) return node(output,"p","Custom songs are unavailable for this Suno connection.");
+        if (draft.preferV61 && !suno.model && caps.models?.includes("v6.1")) suno.model = "v6.1";
         if (suno.model && !caps.models?.includes(suno.model)) {
           node(output,"p",suno.model+" is not offered for this Suno account. Choose another model in Create, or continue with Suno’s default.");
           button(output,"Review with Suno default",()=>{
             delete suno.model;
-            return reviewDraft({...draft,suno});
+            return reviewDraft({...draft,suno,preferV61:false});
           });
           return;
         }

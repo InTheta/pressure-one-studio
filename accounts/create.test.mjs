@@ -81,18 +81,23 @@ test("phone draft review, scoped context, export and cleanup", {skip:!process.en
     }
   }
   const songModel = p.locator('[data-field="model"] select');
-  assert.deepEqual(await songModel.locator("option").allTextContents(),["Suno default","Load models from Suno"]);
+  assert.deepEqual(await songModel.locator("option").allTextContents(),["Auto · v6.1 if available","Suno default","Load models from Suno"]);
   await songModel.selectOption("@load");
   await p.getByText("Connect Suno first",{exact:true}).waitFor();
-  assert.equal(await songModel.inputValue(),"");
+  assert.equal(await songModel.inputValue(),"@auto");
   await songModel.selectOption("@load");
   await p.getByText(/Models for your Suno account loaded/).waitFor();
+  assert.equal(await songModel.inputValue(),"v6.1");
+  await songModel.selectOption("");
+  await songModel.selectOption("@load");
+  await p.waitForFunction(()=>!document.querySelector('[data-field="model"] select').disabled);
+  assert.equal(await songModel.inputValue(),"");
   await songModel.selectOption("v6.1");
   await get("mode").selectOption("sound");
   assert.equal(await songModel.count(),0);
   await get("mode").selectOption("song");
   assert.equal(await songModel.inputValue(),"v6.1");
-  assert.equal(await p.evaluate(()=>window.loads),2);
+  assert.equal(await p.evaluate(()=>window.loads),3);
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   const download = p.waitForEvent("download");
   await get("save").click();
