@@ -100,6 +100,11 @@ fn created(data: &V) -> R<ResultData> {
     Ok(ResultData::Submitted(ids))
 }
 
+fn split_group(data: &V) -> R<String> {
+    let group = data.get("group_id").filter(|id| !id.is_null()).unwrap_or(&data["id"]);
+    uid(group)
+}
+
 fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
     if v["provider"] == "suno" {
         if v.get("audio_id").is_some() && v.get("suno").is_none() {
@@ -125,7 +130,7 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
             result => result?,
         };
         if tool == "audio-stems-create" {
-            return Ok(ResultData::Split(uid(data.get("group_id").unwrap_or(&data["id"]))?));
+            return Ok(ResultData::Split(split_group(&data)?));
         }
         return created(&data);
     }
@@ -282,7 +287,13 @@ impl Journal {
                     _ if uncertain => "outcome_unknown",
                     _ => "preparation_failed",
                 });
-                if uncertain {
+                if uncertain && v["operation"] == "split" {
+                    set(
+                        &mut job,
+                        "unknown",
+                        "Split unconfirmed. Check My songs for the stems before requesting another paid split.",
+                    );
+                } else if uncertain {
                     set(&mut job, "unknown", "No verified response. Check provider history before any new request.");
                 } else {
                     set(&mut job, "failed", "Suno preparation failed. Check sign-in and unlock status.");
