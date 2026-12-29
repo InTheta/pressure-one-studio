@@ -145,6 +145,9 @@ function lock(message = "") {
   dirty = busy = false;
   $("tracks").replaceChildren();
   $("projects").replaceChildren();
+  $("mixRows").replaceChildren();
+  $("profileName").textContent = $("syncState").textContent = $("accountChip").title = "";
+  $("accountChip").removeAttribute("aria-label");
   $("tabs").replaceChildren();
   $("peak").textContent = "";
   $("account").textContent = $("space").textContent = $("clock").textContent = "";
@@ -154,8 +157,8 @@ function lock(message = "") {
   $("signin").reset();
   clearSettings();
   suno.reset();
-  $("library").hidden = true;
-  $("compose").hidden = $("create").hidden = true;
+  $("setupSuno").hidden = $("library").hidden = true;
+  $("setupAgent").hidden = $("compose").hidden = $("create").hidden = true;
   const cleanup = releaseCreate;
   releaseCreate = undefined;
   try { cleanup?.(); } catch { /* Do not block session teardown. */ }
@@ -327,6 +330,16 @@ async function list(epoch) {
   const result = await api("list");
   check(epoch);
   rows = result;
+  $("mixRows").replaceChildren(...rows.map(row => {
+    const button = document.createElement("button");
+    button.textContent = "Edit · " + row.name;
+    button.onclick = () => {
+      $("projects").value = row.slot;
+      $("open").click();
+    };
+    return button;
+  }));
+  if (!rows.length) $("mixRows").textContent = "No saved web mixes yet.";
   $("projects").replaceChildren(...rows.map(row => new Option(row.name, row.slot)));
   if (!rows.length) $("projects").add(new Option("No saved mixes", ""));
   $("projects").disabled = !rows.length;
@@ -385,7 +398,7 @@ async function enter(epoch) {
   setMix();
   suno.load().then(() => {
     if (epoch !== generation || !owner) return;
-    $("library").hidden = $("suno").hidden;
+    $("setupSuno").hidden = $("library").hidden = $("suno").hidden;
     if (location.hash === "#suno" && !$("suno").hidden) {
       history.replaceState(null, "", "/");
       view("library");
@@ -400,6 +413,7 @@ async function enter(epoch) {
       readTracks: () => tracks, commitMix: () => { previousLevels = undefined; changed(); draw(); } });
     mountSampler();
     mountPrompt();
+    $("setupAgent").hidden = false;
     // Returning from Suno may already have opened the library on a tablet.
     const library = $("browser").open;
     layout();
@@ -409,10 +423,28 @@ async function enter(epoch) {
   });
 }
 let copies;
-$("nativeShortcut").onclick = () => {
-  $("menu").open = $("nativeCopies").open = true;
-  $("nativeCopies").querySelector("summary").focus();
-};
+function showSheet(id) {
+  $("menu").open = $(id).open = true;
+  const summary = $(id).querySelector("summary");
+  summary.focus({preventScroll:true});
+  summary.scrollIntoView({block:"start"});
+}
+$("nativeShortcut").onclick = () => showSheet("nativeCopies");
+$("accountChip").onclick = $("showProfile").onclick = () => showSheet("settings");
+$("profileSetup").onclick = $("showSetup").onclick = () => showSheet("providerConnections");
+$("setupSuno").onclick = () => startWith(() => view("library"));
+$("setupAgent").onclick = () => startWith(() => {
+  view("compose");
+  $("create").querySelector('[data-id="assist"]')?.click();
+});
+function updateProfile() {
+  if (!accountEmail) return;
+  const state = dirty || midi.pending() ? "Unsaved edits" : slot === undefined ? "New mix" : "Saved";
+  if ($("syncState").textContent === state) return;
+  $("syncState").textContent = state;
+  $("accountChip").title = "Account · " + accountEmail + " · " + state;
+  $("accountChip").setAttribute("aria-label", $("accountChip").title);
+}
 $("nativeCopies").addEventListener("toggle", async () => {
   if (!$("nativeCopies").open || !working()) return;
   const epoch = generation;
@@ -432,6 +464,9 @@ $("nativeCopies").addEventListener("toggle", async () => {
 let accountEmail = "", addressAction;
 function showIdentity(identity) {
   accountEmail = identity.email;
+  $("profileName").textContent = "Cloud · " + accountEmail;
+  $("syncState").textContent = "";
+  updateProfile();
   $("account").textContent = [identity.name, identity.email].filter(Boolean).join(" · ");
   $("name").value = identity.name || "";
 }
@@ -895,12 +930,15 @@ function placeProjects() {
     $("phoneProjects").after($("projects"), $("open"));
     $("tabs").after($("refreshProjects"));
   }
-  else $("phoneProjects").after(...controls);
+  else {
+    $("phonePicker").append($("projects"), $("open"));
+    $("phoneProjects").after($("refreshProjects"));
+  }
 }
 $("phoneProjects").onclick = () => {
-  $("menu").open = true;
+  showSheet("nativeCopies");
   if ($("projects").disabled) $("firstMix").open = false;
-  ($("projects").disabled ? $("refreshProjects") : $("projects")).focus();
+  $("menu").querySelector(".sheet").scrollTop = 0;
 };
 function showQuickStart() {
   $("menu").open = $("firstMix").open = true;
@@ -1376,7 +1414,7 @@ $("open").onclick = () => {
       seconds += decoded.seconds;
     }
     setMix(mix, next);
-    if (portraitPhone.matches) $("menu").open = false;
+    $("menu").open = false;
   });
 };
 $("balance").onclick = () => run(() => {
@@ -1740,6 +1778,7 @@ function refreshClock() {
     const at = (100 * position() / (duration() || 1)).toFixed(3) + "%";
     if ($("tracks").style.getPropertyValue("--at") !== at) $("tracks").style.setProperty("--at", at);
   }
+  updateProfile();
   $("desk").classList.toggle("dirty", !!dirty);
   const text = time(position()) + " / " + time(duration());
   if ($("clock").textContent !== text) $("clock").textContent = text;

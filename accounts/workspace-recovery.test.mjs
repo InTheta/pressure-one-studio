@@ -317,7 +317,8 @@ test("a saved arrangement reopens with its source, warp, slice markers and Main 
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.reload();
   await page.waitForSelector("#desk:enabled");
-  await page.locator("#tabs button").getByText("Saved edits", { exact: true }).click();
+  await page.click("#nativeShortcut");
+  await page.getByRole("button", {name:"Edit · Saved edits",exact:true}).click();
   await page.waitForSelector("#tracks article:nth-child(3)");
   await page.selectOption("#clipList", "1,0");
   assert.equal(await page.inputValue("#clipStart"), "0.25");

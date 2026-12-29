@@ -8,13 +8,22 @@ import { desktopStorage } from "./desktop.mjs";
 import { port, isolatedMongo } from "./mongo-fixture.mjs";
 import { inspectCopy } from "../site/mobile/native-copies.mjs";
 
-function copy(length = 128) {
+function copy(length = 128, large = false) {
   const project = {
     transport:{tempo_bpm:128}, tracks:[{id:1,name:"<img src=bad> Keys",channel:1,notes:true}],
     channels:[{id:1,devices:[{state:"opaque"},{state:"ignore"}]}],
     contents:[{id:10,lanes:[{notes:[{time:0,key:60}]}]}],
     arrangement:{lanes:[{track:1,clips:[{start:4,length:2,content:10},{start:9,length:3,content:10}]}]},
   };
+  if (large) {
+    project.transport.tempo_bpm = 129;
+    project.tracks = Array.from({length:39}, (_,id) => ({id, name:"Track " + id, channel:id}));
+    project.channels = [{id:1, devices:Array(51).fill({})}];
+    project.contents[0].lanes[0].notes = Array(125).fill({time:0,key:60});
+    project.arrangement.lanes = project.tracks.map(({id}) => ({
+      track:id, clips:Array.from({length:id < 26 ? 9 : 8}, (_,start) => ({start,length:1,content:10})),
+    }));
+  }
   const block = data => {
     const size = Buffer.alloc(4);
     size.writeUInt32LE(data.length);
@@ -24,7 +33,7 @@ function copy(length = 128) {
   audio.write("RIFF");
   audio.write("WAVE",8);
   return Buffer.concat([Buffer.from("P1COPY1\n"),block(Buffer.from(JSON.stringify({format:"suhina",version:19,project}))),
-    Buffer.from([1]),block(audio)]);
+    ...Array(large ? 43 : 1).fill(Buffer.concat([Buffer.from([1]),block(audio)]))]);
 }
 
 test("desktop preview reads clip positions, MIDI, devices and sample blocks without device execution", () => {
@@ -77,12 +86,19 @@ test("private desktop archive upload, verified read-only timeline and download a
     await page.click("#send");
     await page.fill("#code","12345678");
     await page.click("#send");
+    await page.click("#accountChip");
+    await page.waitForSelector("#settings[open]");
+    assert.match(await page.textContent("#account"), /alice@example.invalid/);
+    await page.click("#profileSetup");
+    await page.waitForSelector("#providerConnections[open]");
+    await page.keyboard.press("Escape");
     await page.click("#phoneProjects");
-    await page.click("#nativeCopies summary");
+    await page.waitForSelector("#nativeCopies[open]");
     const notice = value => page.waitForFunction(text => document.querySelector("#nativeNotice").textContent.includes(text),value);
     await notice("Save a cloud copy");
-    const upload = async buffer => {
-      await page.setInputFiles("#nativeFile",{name:"Private.p1copy",mimeType:"application/octet-stream",buffer});
+    assert.match(await page.textContent("#nativeQuota"), /0\/8 copies.*192.00 MiB per copy/);
+    const upload = async (buffer,name = "Private.p1copy") => {
+      await page.setInputFiles("#nativeFile",{name,mimeType:"application/octet-stream",buffer});
       await page.click("#nativeUpload");
     };
     await upload(Buffer.from("ordinary file"));
@@ -96,7 +112,8 @@ test("private desktop archive upload, verified read-only timeline and download a
     await upload(input);
     await notice("Private copy saved");
     assert.deepEqual(uploads,[chunk,input.length-chunk]);
-    await page.click("#nativeInspect");
+    assert.match(await page.textContent("#nativeQuota"), /1\/8 copies.*16.00 MiB of/);
+    await page.click("#nativeRows button");
     await notice("Verified preview");
     assert.match(await page.textContent("#nativeOverview"),/128 BPM.*2 arrangement clips.*1 MIDI notes.*2 devices.*1 WAV/);
     assert.equal(await page.locator("#nativeOverview canvas").count(),1);
@@ -117,6 +134,29 @@ test("private desktop archive upload, verified read-only timeline and download a
     const saved = await download;
     assert.equal(saved.suggestedFilename(),"Private.p1copy");
     assert.ok((await readFile(await saved.path())).equals(input));
+    const large = copy(128,true);
+    await upload(large,"Scale.p1copy");
+    await notice("Private copy saved");
+    await page.route("**/v1/mobile/projects", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.quota = {maxCopies:2,maxBytes:2**30,maxProjectBytes:2**28,usedBytes:input.length+large.length,
+        pendingCount:0,pendingBytes:0};
+      await route.fulfill({response,json:data});
+    }, {times:1});
+    await page.click("#nativeRefresh");
+    await notice("Choose a copy");
+    assert.match(await page.textContent("#nativeQuota"), /2\/2 copies.*256.00 MiB per copy/);
+    for (const [width,height] of [[390,844],[600,760],[1440,900]]) {
+      await page.setViewportSize({width,height});
+      await page.locator("#nativeRows button").filter({hasText:"Scale"}).click();
+      await notice("Verified preview");
+      assert.match(await page.textContent("#nativeOverview"),
+        /Read only · Archived.*129 BPM · 39 tracks · 338 arrangement clips · 125 MIDI notes · 51 devices · 43 WAV/);
+      assert.equal(await page.locator("#nativeOverview canvas").count(),39);
+      assert.ok(await fits());
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
     const url = origin + "/v1/mobile/projects/*";
     await page.route(url, async route => {
       const response = await route.fetch();
@@ -131,7 +171,8 @@ test("private desktop archive upload, verified read-only timeline and download a
     expired = true;
     await page.click("#nativeRefresh");
     await page.waitForSelector("#login");
-    assert.equal(await page.textContent("#nativeList"),"");
+    for (const id of ["nativeList","nativeRows","nativeQuota","mixRows","profileName","syncState"])
+      assert.equal(await page.textContent("#" + id),"");
     assert.equal(await page.textContent("#nativeOverview"),"");
     assert.deepEqual(errors,[]);
   });

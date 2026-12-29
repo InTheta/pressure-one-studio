@@ -549,3 +549,30 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
 #masterNotice{display:block;font-size:12px;line-height:1.4;color:var(--muted)}
 #masterPanel #effectType{flex:1;min-width:0}
 #masterPanel #inserts summary{cursor:pointer;overflow-wrap:anywhere}
+
+/* Project actions stay in the existing mix sheet at every width. */
+#desk :is(#accountChip,#phoneProjects,#nativeShortcut){display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#desk #accountChip{padding-inline:6px;color:var(--text);background:var(--raised)}
+#accountChip svg,#syncState,#nativeCopies h3:first-of-type{color:#55dfaf}
+#profileName{max-width:13vw;overflow:hidden;text-overflow:ellipsis}
+#desk.dirty #syncState,#nativeCopies h3:last-of-type{color:#ffac76}
+#nativeCopies h3{font-size:13px;margin:14px 0 6px}
+.projectRows{display:grid;gap:4px;max-height:12rem;overflow:auto}
+#nativeCopies .projectRows button{white-space:normal;text-align:left;overflow-wrap:anywhere;min-height:40px}
+.hubLinks{margin-bottom:10px}
+#phonePicker:not(:empty){display:flex;margin-bottom:10px}
+#nativeQuota:not(:empty){display:block;margin-bottom:8px;overflow-wrap:anywhere}
+#account{display:block;overflow-wrap:anywhere;margin-block:8px}
+#setupAgent{white-space:normal}
+@media(min-width:720px) and (min-height:541px){
+  #desk #phoneProjects{display:none}
+}
+@media(max-width:950px),(max-height:540px){
+  #profileName,#syncState{display:none}
+  #desk #accountChip{min-width:32px;justify-content:center}
+  #desk.dirty #accountChip svg{color:#ffac76}
+}
+@media(max-width:390px){
+  #desk .phone-brand{font-size:13px}
+  #desk .library{gap:2px}
+}
