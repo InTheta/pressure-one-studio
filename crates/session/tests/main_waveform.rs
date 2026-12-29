@@ -257,7 +257,8 @@ fn the_main_tempo_uses_continuous_audio_and_is_independent_of_the_key() {
 #[ignore = "requires PRESSURE_WAVEFORM_FIXTURE pointing to a local project copy"]
 fn private_project_renders_to_completion_without_losing_progress() {
     let path = std::path::PathBuf::from(std::env::var_os("PRESSURE_WAVEFORM_FIXTURE").unwrap());
-    let (mut session, warnings) = Session::open(&path).expect("open waveform fixture");
+    let (mut session, mut warnings) = Session::open(&path).expect("open waveform fixture");
+    warnings.extend(suhina_session::Projects::new().load_audio(&mut session));
     let job = session.main_waveform_job(true);
     let mut last = 0;
     let mut parts = 0;
