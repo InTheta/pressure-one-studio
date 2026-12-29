@@ -431,6 +431,8 @@ pub(crate) fn no_local_audio(item: &BrowserItem) -> bool {
     item.kind == ItemKind::Heading && (item.key.starts_with(REMOTE_SONG) || item.key.starts_with(MISSING_FILE))
 }
 
+type CoverReader = fn(&str) -> Option<Vec<u8>>;
+
 /// Source adapters supply ordinary rows. A non-file entry has a synthetic key and
 /// cannot enter the library, the preview reader or a project drop.
 #[derive(Default)]
@@ -450,7 +452,7 @@ pub(crate) struct StudioRows {
     pub groups: HashMap<String, String>,
     pub notes: HashMap<String, SongNote>,
     pub covers: HashMap<String, String>,
-    pub read_cover: Option<fn(&str) -> Option<Vec<u8>>>,
+    pub read_cover: Option<CoverReader>,
     /// The remote song whose audio is on its way.
     pub loading: Option<String>,
     /// The selected song's details show over the list.

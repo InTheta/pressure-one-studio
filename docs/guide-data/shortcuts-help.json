@@ -3,7 +3,7 @@
     "description": "Opens the start panel for creating a project or opening an existing one. If the start panel is already open, it stays open.",
     "context": "Available without an open project.",
     "whenToUse": "Start another idea without closing the application.",
-    "sourceFingerprint": "84fead0c7b6adc6b1af13620ce48288803b554fbf9f0705b9d35a5be242b75ed",
+    "sourceFingerprint": "a52069c7ce6286dd390f068d6302b06e327f2f7b76991c09d4646b8a11364c31",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -15,7 +15,7 @@
     "description": "Opens the project picker with its open-project action selected.",
     "context": "Available without an open project; opening behavior also depends on the General project-opening setting.",
     "whenToUse": "Return to a saved project.",
-    "sourceFingerprint": "8a7885a4e22ba4f91272795de01e80953f1269b4bc2492fdb4dc68143bfc7e89",
+    "sourceFingerprint": "5ea59b1b1126736b761d6a493e5df6f6eedf97ac85b5eb0bfe2efa1e65191ab8",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -27,7 +27,7 @@
     "description": "Saves the active project. A project that does not yet have a file opens the save prompt.",
     "context": "Requires an open project.",
     "whenToUse": "Keep the edits you have just made.",
-    "sourceFingerprint": "83b04ce59d80542b0a135d39697c48afc9e15b7edf93d46f4a96524635b83b30",
+    "sourceFingerprint": "77cefee7cbb9bc20eb8d92e73e4ef88cae41c59417cbedc408d764356c4a05c6",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -39,7 +39,7 @@
     "description": "Opens the save prompt to save the active project under another name or location.",
     "context": "Requires an open project.",
     "whenToUse": "Keep a separate version before trying a different arrangement.",
-    "sourceFingerprint": "072c14cbbdd98e564989c1c1fd43054cea480db62904de31a8c909e0c889d90d",
+    "sourceFingerprint": "2d85eee9696c28d1dd99b5f74ae33b509e381c8c5791ffc4e7b113e86ef17fe0",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -51,7 +51,7 @@
     "description": "Saves the active project as a reusable starting template through the template-save prompt.",
     "context": "Requires an open project. No key is assigned by default; bind one in Settings → Shortcuts.",
     "whenToUse": "Reuse your track and device setup in another project.",
-    "sourceFingerprint": "3fd1e8ff87986b658a9a669fb94e5bf1f2e37294843334679d7d45e952adddfb",
+    "sourceFingerprint": "e18b32d6b3730596f3cdcf85b8fab31709e0b7920b4502399b28444dce0e8d54",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -63,7 +63,7 @@
     "description": "Starts playback when stopped and stops it when running. The Transport settings choose where Play starts and whether Stop returns to the play start marker.",
     "context": "Requires an open project; the playhead is the position moving through the song.",
     "whenToUse": "Listen to an edit, then stop without reaching for the transport controls.",
-    "sourceFingerprint": "276c9025dac99acca07e17f8fc178adcad5c5d819b68d538491202f78f574707",
+    "sourceFingerprint": "4bdd562c9e17218e17ce6563c4d50591bbc36d11d2a08f5927a7948a5846f52f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -75,7 +75,7 @@
     "description": "Turns the computer keyboard's notes on or off. While on, A W S E D F T G Y H U J K (and O L P ;) play the armed tracks like a piano's keys, Z and X move the octave and C and V the velocity, and those keys run no shortcut. The control bar's Keys button does the same.",
     "context": "Available whenever a project is open; the notes go to the armed tracks.",
     "whenToUse": "Play or record notes without a MIDI keyboard.",
-    "sourceFingerprint": "e8ec04784791c9b12ede7c5aea3483d02abb7c33d7ffcf3338b882ad90faf757",
+    "sourceFingerprint": "03aaa8bb36b8dbf66107abd404359aba9b636bca20a1752c4b58554bf8b952b1",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -87,7 +87,7 @@
     "description": "Starts recording every armed track into the arrangement from the playhead, or ends every take, as the control bar's record button does. MIDI and audio tracks record together: arm each track that should record.",
     "context": "Available whenever a project is open; at least one track must be armed, or the status bar says so.",
     "whenToUse": "Start and stop an arrangement recording without reaching for the mouse.",
-    "sourceFingerprint": "e3eee74cb34f6a1db816cebc9c8bf0178c2d509d2373bc0b216971564fa08734",
+    "sourceFingerprint": "12612acd5e18d04764b3d11b08a534777c7afc3c6008e288188231c6ea5e8703",
     "platformNotes": "Windows and Linux use F9 as it is; on macOS the function keys may need Fn, depending on the keyboard settings.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -100,7 +100,7 @@
     "description": "Arms the selected tracks that record notes or audio, or disarms them when all of them are armed. Arming disarms the other tracks, as a click on a track's arm button does; select a MIDI and an audio track together to arm both. With no track selected, the selected clip's track.",
     "context": "Needs a selected MIDI or audio track; a return, group or main track is left as it is. It has no default key: give it one in Settings › Keys.",
     "whenToUse": "Choose which tracks record from the keyboard, then start recording with the record key.",
-    "sourceFingerprint": "875669fe8d309a4a63417ca8db6d36b702e07cd7bd60e63fae569da9a2e0f8a2",
+    "sourceFingerprint": "f528876e3f81c732406e794bad1c1d3fdd30e65ff1ca0fc2fc337399f10bde40",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -113,7 +113,7 @@
     "description": "Switches the main work area between the Launcher, the clip-slot grid, and Arrangement, the song timeline.",
     "context": "Requires an open project; text fields keep Tab while they accept keyboard input.",
     "whenToUse": "Move between launching clips and editing the song timeline.",
-    "sourceFingerprint": "57ab1f5df17df3efe1d4bdd2568aecb145d9e12b424be0085a08f8a4a2444c30",
+    "sourceFingerprint": "f94738d7a3d56a5e5e937ebf3dc21dd6c9b0c29d44aad945610396640125a782",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -125,7 +125,7 @@
     "description": "Shows the Launcher and closes the large sample map so the clip-slot grid is visible.",
     "context": "Requires an open project. No key is assigned by default; bind one in Settings → Shortcuts.",
     "whenToUse": "Go directly to the clip grid instead of toggling views.",
-    "sourceFingerprint": "df683930f88365a7bcd2d601d264d26a04f65be8d7eb8253ba760b069691bbad",
+    "sourceFingerprint": "4f9ff79a21c35f24e2a7dd6064584342895da680304880acff26224720deb41c",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -137,7 +137,7 @@
     "description": "Shows Arrangement and closes the large sample map so the song timeline is visible.",
     "context": "Requires an open project. No key is assigned by default; bind one in Settings → Shortcuts.",
     "whenToUse": "Go directly to the timeline from another main view.",
-    "sourceFingerprint": "84194b872aa4db4106343fbead1cc92eae403bb1be5e0af8c42f5013a09db774",
+    "sourceFingerprint": "a8c860a470641664fb1edbceed534b698442b32583e5c165486799003e0da320",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -149,7 +149,7 @@
     "description": "Opens Settings, or closes Settings if it is already open.",
     "context": "Available without an open project; key capture and text editing can temporarily keep the keyboard.",
     "whenToUse": "Change your audio device or find a preference.",
-    "sourceFingerprint": "142804a60ddf0e7f11b06cf71bf9d6a7fee9ebb7c1cffa429d14c5f172568567",
+    "sourceFingerprint": "26395b61a746a029780ed441255ca5c71ad102d8099b46b8856092346b736d56",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -161,7 +161,7 @@
     "description": "Hides or shows the detail area used for clip editing and devices. Toggling also clears the clip-editor-closed state.",
     "context": "Requires an open project.",
     "whenToUse": "Make more room for the main view, then bring the detail area back.",
-    "sourceFingerprint": "bb260d3ac210da0418174e5b967aafe0e35b96852f1a1f800118a7b9b3fd9d35",
+    "sourceFingerprint": "17d3e49067d5eb2b9a9e393848a679f131a522b5c851456ef6a826db18b7babe",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -173,7 +173,7 @@
     "description": "Hides the selected clip's editor or shows it again.",
     "context": "Requires an open project with a shown clip; without one this action does nothing.",
     "whenToUse": "Temporarily hide the clip editor while keeping the main view visible.",
-    "sourceFingerprint": "2dff9a917dc52ee4f47d1071fdf2957892d865cc95fd9ea64461b323640adcdd",
+    "sourceFingerprint": "4c1a36430622cd9d7aacdc7fd7abc36e99a21e005801739b9b22f7716a2fb76d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -185,7 +185,7 @@
     "description": "Turns Launcher key mapping on or off. Entering mapping mode shows the Launcher; click a clip slot, scene or stop button and press the key to assign.",
     "context": "Requires an open project. In mapping mode Delete removes an assignment and Escape leaves mapping mode.",
     "whenToUse": "Assign a convenient key to a frequently launched clip or scene.",
-    "sourceFingerprint": "a57d78a06313eaf1e56db4552de523b8b20c1aabc53b6ceb114d076d72b30d65",
+    "sourceFingerprint": "145d6680fda10bcd6a08f851929d8cdb32518399c394ad7e27cb053971447a41",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -197,7 +197,7 @@
     "description": "Hides or shows the browser panel for samples, devices and other library items.",
     "context": "Draw-first changes this binding to Ctrl+Shift+B on Windows/Linux or Cmd+Shift+B on macOS, leaving Ctrl/Cmd+B for Duplicate.",
     "whenToUse": "Make room for editing, then reopen the browser to find a sound.",
-    "sourceFingerprint": "df3c6fbcbb37951697d123680ce461ff0e347820704cd2c51fb69f4103420f95",
+    "sourceFingerprint": "93e12119be8537bdb78e0cd7eb9d99a497d4f7cefb4730eb6c3c0a105fdb0365",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -209,7 +209,7 @@
     "description": "Opens the browser if needed, selects its All category and focuses the search field with the existing search selected.",
     "context": "Available without an open project. It closes Settings and replaces the current search when you type.",
     "whenToUse": "Find a sample across the library without first choosing a browser category.",
-    "sourceFingerprint": "7bf5d3ad3e14a9bcaccab2d2ce4795ec6a624f1fd69e04137f19384b4feef59f",
+    "sourceFingerprint": "668310592de52428e5f3c886dc9a207fb98c134231d4260418acdec336a7a195",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -221,7 +221,7 @@
     "description": "Cycles the browser results view through List, Detail, Wave and Image. Opens the browser if hidden, or returns from the sample map to the active results view.",
     "context": "Available without an open project.",
     "whenToUse": "Switch quickly between compact rows, metadata cards, waveforms and artwork tiles without reaching for the view buttons.",
-    "sourceFingerprint": "51804f164defa8f7ac45933b3825c73387278a86ee9f4e8849d1d96811ad51ab",
+    "sourceFingerprint": "bdcf70a0fe8ed07a93bdf755fc5055ee60bbb8ab9c0819c87ae7169e415e3bc8",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -234,7 +234,7 @@
     "description": "Opens the quick-add palette in the middle of the window: a search field over one list of the built-in instruments, effects and MIDI effects, the installed plug-ins, the samples and MIDI files in the browser's folders, and presets. Each plug-in row shows its format (VST2, VST3, CLAP) at the right.\n\nButtons along the bottom (Instruments, Effects, Samples, Presets) narrow the list to those kinds. With Instruments or Effects on, format buttons under the field narrow plug-ins to VST2, VST3 or CLAP.\n\nUp and Down move through the list. Enter adds the lit item, and a click adds the row clicked. Either closes the palette. Escape or a click outside closes it without changing anything, and the palette keeps what was typed for next time.\n\nAn effect goes on the selected track only; with no track selected, effects are not listed. An instrument or preset goes on the selected track, or on a new track that then becomes selected. A sample or MIDI file becomes a clip on the selected track, as a drop on its lane, or on a new track right after it when the track cannot hold the file or no track is selected. The clip starts at the beat under the pointer (snapped to the grid when grid snapping is on) when the key is pressed over the Arrangement, and at the play start marker otherwise.",
     "context": "Needs an open project. The header above the field names the target track (or New track) and the bar where a sample would start. On a track that plays no notes, such as an audio track, instruments and MIDI effects are not listed.",
     "whenToUse": "Add an effect, an instrument or a sample you know by name without opening the browser, finding it and dragging it.",
-    "sourceFingerprint": "cb4b639f62ba2e8f4cc4cdd2c2a2c112358b37697f614498b799cb8a28748a68",
+    "sourceFingerprint": "2bd84f495c2adad9d67ae6b582792fbb2704929904db32c9852a5e4c19bdbb30",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -246,7 +246,7 @@
     "description": "Shows or hides the sample map in the main work area. The sample map places samples in a visual layout for browsing by sound.",
     "context": "Available without an open project; opening it closes Settings.",
     "whenToUse": "Explore samples visually instead of searching by file name.",
-    "sourceFingerprint": "c2e036230fef3df975a2ca8b25927532b01b48715342410df92d650591832933",
+    "sourceFingerprint": "78bda77eb8f98f91ce92a577758d3293cfe5e5f0e2560a81255f52efda31d2f5",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -258,7 +258,7 @@
     "description": "Moves the sample map into a separate window, or returns it from that window.",
     "context": "Available without an open project.",
     "whenToUse": "Keep the sample map available while working in the main song view.",
-    "sourceFingerprint": "d63e3c15c516119cd0abc533cf0d2d28c1abb3225b780f8df758df668824ea01",
+    "sourceFingerprint": "ba5c7ae0d2d79fa39e8c65edcd66d64bf55c975aeefc1b6986acd4da5a89aa8d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -270,7 +270,7 @@
     "description": "Enlarges the application's interface: panels, text and controls grow together. This is separate from zooming the song timeline.",
     "context": "Available without an open project. On macOS use Cmd+=; the alternate Ctrl+Plus binding is not delivered as Plus while Cmd is held.",
     "whenToUse": "Make controls easier to read on a high-resolution display.",
-    "sourceFingerprint": "69411d1c71d2a57c97732a5dee171f86b00210f21d1252e2f50c26e331e412a6",
+    "sourceFingerprint": "903801d62eb2adca84e6a5a3d10b54d87499281b1a3536904bdfb0510c0c6ada",
     "platformNotes": "On macOS use Cmd+=. Cmd+Plus is not emitted as Plus by the window. Windows and Linux also accept Ctrl+Plus as well as Ctrl+=.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -282,7 +282,7 @@
     "description": "Reduces the scale of the application's interface, showing more controls in the same window.",
     "context": "Available without an open project; the zoom choice is saved in Settings.",
     "whenToUse": "Fit more interface content on a smaller screen.",
-    "sourceFingerprint": "e4b4c92359da00d6a9e86f9a983f93b0cca764b5e5691d8df696d1988cf4dc87",
+    "sourceFingerprint": "a2bc7b61d3d3f62cdecbcef7a03a6bf30372cbc03c6a0175a463021049d1e9e9",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -294,7 +294,7 @@
     "description": "Restores the application's normal interface scale using its default zoom setting.",
     "context": "Available without an open project.",
     "whenToUse": "Return to the normal interface size after experimenting with zoom.",
-    "sourceFingerprint": "650ed196512e26920290a933aaac92349dc07cd5c5870a75e9168a1d55285bfe",
+    "sourceFingerprint": "53659f2f9f05baf90dfbf6ee69d706172ebcaf8278b47118ef4d5d2956d87253",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -306,7 +306,7 @@
     "description": "Draws Arrangement audio waveforms taller without changing the audio signal or clip volume.",
     "context": "Available without an open project, but the visible effect is on Arrangement audio clips. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Inspect a quiet recording's waveform without turning up its sound.",
-    "sourceFingerprint": "47e9c336e8e623d025324d78e3dcfed0a4f49347890a74797b0719a8883723e1",
+    "sourceFingerprint": "c12ace2d94963d4f67da8842862678b74693d50f3dd2a3068426bb0c86c7ce54",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -318,7 +318,7 @@
     "description": "Reduces Arrangement waveform display magnification, down to the waveform's own size. Audio volume is unchanged.",
     "context": "Visible on audio clips in Arrangement; this changes the drawing, not the recorded samples. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Undo waveform magnification after inspecting a quiet passage.",
-    "sourceFingerprint": "49d51bae4aae1cc5c76aaf8b57fe74f133381c176618d0a049b54a25f66c1f39",
+    "sourceFingerprint": "f3fc21bc114a4881783ab8f5e640e805fa519363553cdc24c3db74146038686b",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -330,7 +330,7 @@
     "description": "Copies the relevant selection: piano-roll notes first when that editor handles the key, then focused devices, the selected Launcher slot, or Arrangement clips or a time selection. Copy leaves the originals in place.",
     "context": "Click the intended editor or device panel first. If the piano roll cannot act on notes, copying may fall through to a clip selection.",
     "whenToUse": "Reuse a phrase, clip or device setup elsewhere.",
-    "sourceFingerprint": "d195947ac38d15496f477b858a82d6354e8e0b27df27c8bb632643cb2aa1e6a0",
+    "sourceFingerprint": "1e0ab9032ef1e85a3b2a69de3bd6afdc08c0f04cf489d6b98b8c40348ff38966",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same. System clipboard events, including Windows Ctrl+Insert, Shift+Delete and Shift+Insert when delivered by the window, are normalized to Copy, Cut and Paste.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -344,7 +344,7 @@
     "description": "Copies and removes selected piano-roll notes, focused devices, or Arrangement material. An Arrangement time selection cuts only its span.",
     "context": "Click the intended editor or device panel first. Cutting a Launcher slot's clip is not supported; copy and paste it instead.",
     "whenToUse": "Move a passage or device rather than leave a second copy.",
-    "sourceFingerprint": "7f19b62bc0b1df13579cb9498ca6c443528888ebb984ecfeb17ea34337f399a1",
+    "sourceFingerprint": "8de5c52788d5c4df25de3083b6a7ace02d315f689fdaabab84d0da7996f05c9a",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same. System clipboard events, including Windows Ctrl+Insert, Shift+Delete and Shift+Insert when delivered by the window, are normalized to Copy, Cut and Paste.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -356,9 +356,9 @@
   },
   "selection.paste": {
     "description": "Pastes into the focused context. Notes go after selected notes, otherwise at a playhead inside the clip or after their copied position. Devices go after picked devices; Launcher paste replaces the selected slot. Arrangement paste goes after the selected clip or at the playhead on the selected track; multi-track copies return to their tracks.",
-    "context": "Requires copied material and a suitable target. Arrangement overlap follows audio/MIDI stacking settings. Suhina also puts text on the system clipboard because the window delivers Paste only for text clipboard content.",
+    "context": "Requires copied material and a suitable target. Arrangement overlap follows audio/MIDI stacking settings. Pressure One also puts text on the system clipboard because the window delivers Paste only for text clipboard content.",
     "whenToUse": "Place copied material at a chosen clip slot, track, note position or device position.",
-    "sourceFingerprint": "ddf6351b04b1a1cba868c7db4b0ce41ecbf751673b2374ce8e46cac0e5cd5386",
+    "sourceFingerprint": "867658f69588387fcc8c1d10e9c111cfabf7070725b18a08ef67068c9a713554",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same. System clipboard events, including Windows Ctrl+Insert, Shift+Delete and Shift+Insert when delivered by the window, are normalized to Copy, Cut and Paste.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -372,7 +372,7 @@
     "description": "Copies selected notes, devices or Arrangement material directly after the selection. A duplicated Arrangement time selection moves onto the copy so another press repeats it.",
     "context": "Click the intended editor or device panel first. Launcher slot duplication is not supported. Arrangement overlaps follow stacking settings. Draw-first uses Ctrl/Cmd+B instead of Ctrl/Cmd+D.",
     "whenToUse": "Repeat a musical phrase or an effects chain without a separate paste step.",
-    "sourceFingerprint": "60c0dc8eecae8172e2fa4373c351fdc0cc837f5d2e0e05e35b8462754b8a78af",
+    "sourceFingerprint": "361bde9011d367e1cc2149bc00fbf58661a9df03cfd283b06bf6d0eee984625a",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -386,7 +386,7 @@
     "description": "Deletes the selection handled first: selected piano-roll notes, Arrangement automation points, picked devices, focused tracks, a Launcher slot's clip, or Arrangement material. A time selection removes the material inside its span.",
     "context": "Click the intended area first: the focused panel and selection decide what is removed.",
     "whenToUse": "Remove selected notes or an unwanted passage after confirming the correct area is focused.",
-    "sourceFingerprint": "312143f4fc5c072b3c36c04cff260d415d3a5b78f47b4b76a32b4b019607fab8",
+    "sourceFingerprint": "7efca9111acd4cd2f5f2a2c7c6ad432be7da3b24a216ce05ca26b62b8153bf27",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -400,7 +400,7 @@
     "description": "Turns selected Arrangement clips off, or back on if all are off. While the piano roll has the keyboard it mutes the selected notes, or unmutes them when every one is muted. When a device is selected and the device panel has focus or is shown, it toggles that device instead.",
     "context": "The clip action uses the Arrangement clip selection. It is separate from the piano roll's Mute tool.",
     "whenToUse": "Compare the song with and without a clip or selected device.",
-    "sourceFingerprint": "051f9700d14dee6753c86ad1225ef0db014f715972a47f5f4d4a7fd2b0750094",
+    "sourceFingerprint": "d4548fb05c71dde4df924f818f3f148c11145ec674cb36027e11c8b4878f2021",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -414,7 +414,7 @@
     "description": "Opens name editing in place, on the name as it reads with the cursor after it: for the device whose panel was pressed last, otherwise a focused track header, otherwise the selected Arrangement clip or Launcher slot clip. Enter or a click elsewhere keeps the name; Escape or an emptied name leaves it as it was. Multiple Arrangement clips can be renamed together when Rename selected clips is enabled.",
     "context": "Click the device's header, the track header or the clip to choose the target; an empty Launcher slot has no clip to rename. In a plug-in's own window the key stays with the plug-in.",
     "whenToUse": "Give devices, tracks and clips meaningful names before the project grows.",
-    "sourceFingerprint": "dd196756eb26638cce56f644403d1505f6b49f9224462a26aa9b5a968933f9cd",
+    "sourceFingerprint": "70a3d2fbcf504b5360d1aad077502674d83f4ad13fe76005f3e6141baeff8e86",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -429,7 +429,7 @@
     "description": "Selects every clip in the Arrangement. With a track header clicked last, it selects every track instead (the return tracks left out), in either view.",
     "context": "Requires an open project. With piano-roll focus the same key selects notes instead; after a click on a device, every device of its chain.",
     "whenToUse": "Select the Arrangement's clips before moving or copying them together, or every track before changing their volume, pan or color together.",
-    "sourceFingerprint": "f3fcf7850e481e7ad0fa281eb7fd7c6348bbeeba9732e8734f52044229fc2b19",
+    "sourceFingerprint": "b1c5758a50f2fc0403af8276dacdf99942befc04cd457372d7aa8094b4cbfd3d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -443,7 +443,7 @@
     "description": "Splits the selected Arrangement clip where its body was clicked, playing or stopped; it never splits at the playhead. With a time selection it splits material at the selection boundaries.",
     "context": "Requires Arrangement material; click inside the clip where it should be split, or make a time selection first.",
     "whenToUse": "Separate a passage so you can edit or remove it independently.",
-    "sourceFingerprint": "0d4dfac06fc9aec62a4718bb37cd5c4af3f6f2849c901fe5168f543d5ca5a8a4",
+    "sourceFingerprint": "6fcb427267a34efffa209767b566e3fa6dbea1ad602fc028f1222bc1f15c79e1",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -457,7 +457,7 @@
     "description": "Creates a new clip covering the selected clips' span on the active clip's track. A time selection consolidates each selected track with material over that span, with empty parts silent.",
     "context": "Requires Arrangement clips or a time selection with material. A selected stack row limits the time selection to that row.",
     "whenToUse": "Turn several small edits into a single clip over a chosen passage.",
-    "sourceFingerprint": "76bfd1e55e2d2a839cb92b10998cf38401cc42d7a915db57cecbf9ec970eb9f4",
+    "sourceFingerprint": "0e73b6c520ae716b965b146b0d6f7ae64d35146b1ee0d522ae3d7f4023b06e6c",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -471,7 +471,7 @@
     "description": "Groups picked adjacent devices on one track when the device panel has focus; otherwise groups selected Arrangement tracks.",
     "context": "Device picks must sit next to each other on the same track. Without selected tracks or devices there is nothing to group. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Organize related tracks or package a sequence of devices together.",
-    "sourceFingerprint": "dbd33a14c6f753e77a9a8f004fc5dbebb68a66e3dd6c0bf1799600160986fcac",
+    "sourceFingerprint": "166bcaee09809e10fbe1b3fe6fdd8feab4a52b6fdaa5984e1a3c7ad7edec3cbd",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -485,7 +485,7 @@
     "description": "Takes apart the selected device group when it contains one branch, returning its devices to the parent chain.",
     "context": "Click the device group first; this shortcut does not ungroup tracks. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Return a simple device group to individual devices in the chain.",
-    "sourceFingerprint": "48ab385281229f6641c9f7f72b04eb14bbe0cad9a7283539cdaa38221953ea9a",
+    "sourceFingerprint": "74f21080c02d67e4ed723670d1a85c1b3623eadf010fae3e90d9fed40bd5e5d1",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -499,7 +499,7 @@
     "description": "Adds an audio track for audio clips. It is inserted after the selected track and inside that track's group when applicable.",
     "context": "Requires an open project; the selected track determines the insertion position.",
     "whenToUse": "Add a lane for a recording or imported audio.",
-    "sourceFingerprint": "8c504d106ad4490ed33d9720947c5f2d2b54375b8a517e95d06f1de4f5ccdf3d",
+    "sourceFingerprint": "48ae14364a1a5f1c9365f8f4b9e42a78af995217a4f0c31bbcdba89bdfe6c3c7",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -511,7 +511,7 @@
     "description": "Adds a MIDI track for note clips and instruments, after the selected track and inside its group when applicable.",
     "context": "Requires an open project; MIDI notes describe what to play rather than containing recorded sound.",
     "whenToUse": "Create another instrument part.",
-    "sourceFingerprint": "90c38941caf501ae8ab7a8eee0a351a8547038ae130c1aa69345a7b93a3d3cca",
+    "sourceFingerprint": "38d0f57131b2d6bb0fb48fb17bac5cceb03451d65acab4291353da581c1aeda1",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -523,7 +523,7 @@
     "description": "Adds a Faust device to the selected track, asking for a .dsp source and treating it as an effect or an instrument as its role declaration says.",
     "context": "Requires an open project and a selected track. The file must be a Faust .dsp; the selected track must be able to host the resulting device.",
     "whenToUse": "Load a Faust effect or instrument without leaving the keyboard.",
-    "sourceFingerprint": "2bb96da7d72bc6b66a3ead2979772f2fa2c7ab1f7446054b9467292953a1835a",
+    "sourceFingerprint": "5d01b4c19326ae8f845fa8ae9da5ed6a495aaff921820125d886a76ba1bf4aa6",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -535,7 +535,7 @@
     "description": "Creates an empty MIDI clip over the Arrangement time selection on each selected MIDI track.",
     "context": "Make a time selection that includes a MIDI track first. Audio tracks in the selection do not receive MIDI clips. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Prepare a blank note clip exactly over the passage you want to write.",
-    "sourceFingerprint": "6641bbd0ca2792d032ec11d271473975bacca907b42f8f2fa4a6dec1bb436eda",
+    "sourceFingerprint": "9e42643bc572b99aea4857dd9674a1217419e76af3213ce1557015e1c41a3420",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -547,7 +547,7 @@
     "description": "Shows or hides automation lanes across the Arrangement tracks. Automation is a sequence of changes to a parameter over time.",
     "context": "Requires an open project with an Arrangement timeline. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Reveal volume or device-parameter changes while editing the song.",
-    "sourceFingerprint": "bae4a7fd44c4c3963410804476a4594121c85b9c69f279551c18bcddfbf15e9b",
+    "sourceFingerprint": "5470b9f3a1505e52acfce3c94a67c2337c6baedf6c88b222635d486fd8a52283",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -559,7 +559,7 @@
     "description": "Launches the selected Launcher clip slot using the launcher's scheduling rules.",
     "context": "Requires the Launcher and a selected clip slot. Piano-roll focus keeps its keys separate from slot navigation.",
     "whenToUse": "Start the slot selected with the arrow keys.",
-    "sourceFingerprint": "11f48dc7613a3d3d900249159cd3898c4ce6004f5e828dc91175e7a820205982",
+    "sourceFingerprint": "e305ddb16bdf0ad3db529e125f1534f9b4d921af864fcad46ff04795da1986ce",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -573,7 +573,7 @@
     "description": "Selects the clip slot in the Launcher row above the current slot.",
     "context": "Click a Launcher slot first; with piano-roll focus Up moves selected notes instead.",
     "whenToUse": "Navigate vertically through clip choices without launching them.",
-    "sourceFingerprint": "94f37822ea75c601e6b0e410a3308292603c9bc5247bb645fcadec2169b12063",
+    "sourceFingerprint": "786e7feedaf57d2e772208cca5e30c7074c2011c48a4d6a3fca921b5d1a0a4bf",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -587,7 +587,7 @@
     "description": "Selects the clip slot in the Launcher row below the current slot.",
     "context": "Click a Launcher slot first; with piano-roll focus Down moves selected notes instead.",
     "whenToUse": "Move to the next Launcher row before launching its clip.",
-    "sourceFingerprint": "214460a36d513f22edb3915896d302bd4ccc298bcddc32dd6a4c53029ae8665b",
+    "sourceFingerprint": "ad2e41978ecd4ff095fcdc8e016f3faa279611e7d0a26c5479ab7c7256452007",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -601,7 +601,7 @@
     "description": "Selects the Launcher clip slot on the track to the left.",
     "context": "Click a Launcher slot first; with piano-roll focus Left moves selected notes instead.",
     "whenToUse": "Choose a slot on the neighboring track.",
-    "sourceFingerprint": "77ba694932565aa0741099cf229194e1fff844250f0d57ed599510990af1bcad",
+    "sourceFingerprint": "895717c37fe675649de5ee059eb8680366a86d3b047dc692dedd0a6280bb9a65",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -615,7 +615,7 @@
     "description": "Selects the Launcher clip slot on the track to the right.",
     "context": "Click a Launcher slot first; with piano-roll focus Right moves selected notes instead.",
     "whenToUse": "Move across the Launcher grid to another track.",
-    "sourceFingerprint": "122b38f0a9fe580761953216799f9de768d16bf8d91060418bc9be10bd3a2085",
+    "sourceFingerprint": "da5402ca3b05d8c41178f2774fcbbc548fcea0534a7143b31d41a83f6cd2b340",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -629,7 +629,7 @@
     "description": "Moves the selected notes toward a rhythmic grid using the piano roll's last quantise grid, amount and note-end settings. With no selected notes it processes the notes that start in a time selection, or else every note in the shown clip.",
     "context": "The detail area must show a MIDI clip in the piano roll. Unlike the other piano-roll keys, a click to focus that editor is not required.",
     "whenToUse": "Tighten a recorded phrase using the quantise settings you last chose.",
-    "sourceFingerprint": "5546e55d9ddab7d94db30b295fc7cdcf9c46e842cdbe111d9914eb9bf2641075",
+    "sourceFingerprint": "1ce625eb0ebec395fba991fcfe0e895bb63ab213b120a0fe72a619f340ce883f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -643,7 +643,7 @@
     "description": "Selects every note in the MIDI clip shown in the piano roll.",
     "context": "Click the piano-roll note grid first. The same key outside that editor selects Arrangement clips.",
     "whenToUse": "Transpose or copy a whole note phrase.",
-    "sourceFingerprint": "da6c673413dab7377d2302feeab55599b2ca122917e27ca90914e114c622ab3c",
+    "sourceFingerprint": "03ad4c64820d1d91c8c42963a76c2bd5ef5f4798f8496c5f0b42dd6085e65546",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -657,7 +657,7 @@
     "description": "Clears the piano roll's note selection without deleting notes.",
     "context": "Click the piano-roll note grid first; Escape has other uses elsewhere.",
     "whenToUse": "Clear a note selection before drawing or selecting another phrase.",
-    "sourceFingerprint": "ce21bb9a9dff28091a1c73cb0e9bd84a5b17644e1953946282957a63c3129140",
+    "sourceFingerprint": "22e598a9891b04c43f8502f08e93d330272019460d6949b25186d915ebf396c8",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -671,7 +671,7 @@
     "description": "Moves selected notes so the first lands on the previous note-grid line, preserving their relative spacing.",
     "context": "Click the piano roll and select notes first. Movement near the clip start is constrained so notes do not move before the start.",
     "whenToUse": "Shift a phrase earlier while keeping its rhythm together.",
-    "sourceFingerprint": "6e84907a057099c460061549c801dc6486b54829b3e6e97dd7be3bdd10fefc40",
+    "sourceFingerprint": "932e4f1150a37bb1b312a20cb083f586fa15eb9f2ba564f5fa2fe9c25cb36b07",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -685,7 +685,7 @@
     "description": "Moves selected notes so the first lands on the next note-grid line, preserving their relative spacing.",
     "context": "Click the piano roll and select notes first; the current grid determines the step.",
     "whenToUse": "Delay a phrase by a rhythmic step.",
-    "sourceFingerprint": "fbdb13fecb5d39311185dfdc640a45b3254799139516d87f5d7aa822680cae19",
+    "sourceFingerprint": "0181da2567e257067c27a7e7276151d19c58d1783bd7dbf281470a5c9a2643e7",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -699,7 +699,7 @@
     "description": "Raises selected notes by one semitone, the interval between neighboring piano keys.",
     "context": "Click the piano roll and select notes first. A pitch move outside the valid note range leaves pitches unchanged.",
     "whenToUse": "Try a phrase one piano key higher.",
-    "sourceFingerprint": "e88a79a177857e388112623a0eeb13e3c1d1c5443a10cb4819c8593bfdb7753c",
+    "sourceFingerprint": "b7bc0324da575efe531e2cb350aeab650fa77d22f24bfeef69ae20913b83b601",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -713,7 +713,7 @@
     "description": "Lowers selected notes by one semitone, the interval between neighboring piano keys.",
     "context": "Click the piano roll and select notes first. A pitch move outside the valid note range leaves pitches unchanged.",
     "whenToUse": "Try a phrase one piano key lower.",
-    "sourceFingerprint": "f9367361a0a261060f80c519776834e99c0f49a8c296c9f86ea2f26ac42cfb74",
+    "sourceFingerprint": "1be49428ac857330f4fa67bd9466507b9b6987d37a681a513be90e5dfb57b29d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -727,7 +727,7 @@
     "description": "Raises selected notes by an octave, or twelve semitones, while keeping their timing.",
     "context": "Click the piano roll and select notes first; a move outside the valid note range leaves pitches unchanged.",
     "whenToUse": "Move a melody into a higher register.",
-    "sourceFingerprint": "99a00802bdd775767858a0409ee1800066203abd7965984ed3fcc764c302988c",
+    "sourceFingerprint": "529f1ea1dd290f29f90f80b855d985e7dcc1e4e11806d9883d283cb1efeec854",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -741,7 +741,7 @@
     "description": "Lowers selected notes by an octave, or twelve semitones, while keeping their timing.",
     "context": "Click the piano roll and select notes first; a move outside the valid note range leaves pitches unchanged.",
     "whenToUse": "Try the same melody in a lower register.",
-    "sourceFingerprint": "4c08fea1d48cef53c13ffc26a83d93f8a7001ca426ebac45f2c693b779507ca8",
+    "sourceFingerprint": "c38257173d89bc97865f1e0f8653cef4af3946597f115b88ebe600406481487f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -755,7 +755,7 @@
     "description": "Takes each selected note's end to the previous grid line without moving its start. No note gets shorter than one grid step.",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Make a phrase more detached without moving note starts.",
-    "sourceFingerprint": "5500b4a9b3ed588d80c208917ee47491539318045789a887c6ae46b955366f8a",
+    "sourceFingerprint": "4f157e3c07bc772d29860846a7d9f696f1bfe52a7b81303099595b516bb9b608",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -769,7 +769,7 @@
     "description": "Takes each selected note's end to the next grid line, without moving its start, over the start of the next note of its pitch too. With stacked notes off, that note makes room once the selection is let go (Covered notes says whether it goes whole or keeps what runs on past).",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Let a set of notes sustain longer.",
-    "sourceFingerprint": "d627d4d04c2da764d679b33d71968429521dbf77235ef1bd9b4a338254d3b04c",
+    "sourceFingerprint": "cf836bbc253db6e23450fdf27eede40bee0b30b47d350df92d8eaec94554a06d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -783,7 +783,7 @@
     "description": "Switches from Draw to Select, or from another tool to Draw.",
     "context": "Click the piano-roll note grid first.",
     "whenToUse": "Alternate between adding notes and selecting them.",
-    "sourceFingerprint": "e3811d4596ea67ec6b9d40b5ff783d232c33ad66d5847d39fad3e2d10f63cffd",
+    "sourceFingerprint": "a79662ee0a00c3ab6085dfaa6349d1217eb003b04e90acc246f77d50dd592c8b",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -797,7 +797,7 @@
     "description": "Chooses Select, the piano-roll tool for picking and moving notes.",
     "context": "Click the piano-roll note grid first. Workflow settings can also make a left-click on empty space draw a note.",
     "whenToUse": "Return to selecting notes after using another tool.",
-    "sourceFingerprint": "9300f732e2152351e876a2f5820072e1a6c18aed6d21eeec342722d82f35d2b2",
+    "sourceFingerprint": "dd309089368ebb6536a52c8e6f35713057ee77b6027befab5d99a091064859ec",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -811,7 +811,7 @@
     "description": "Chooses Draw for adding notes in the piano-roll grid.",
     "context": "Click the piano-roll note grid first; note placement follows the grid and workflow settings.",
     "whenToUse": "Enter a melody one note at a time.",
-    "sourceFingerprint": "32b50747dd0b33d4874d439475c674751cb13f50721154097d87ea132447e41a",
+    "sourceFingerprint": "daa87373be3698f940bf4b4ce6358c1b075611a0edcfe01b458b2635a9bdfa05",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -825,7 +825,7 @@
     "description": "Chooses Paint for drawing notes along a drag through the piano-roll grid.",
     "context": "Click the piano-roll note grid first; note placement follows the grid and workflow settings.",
     "whenToUse": "Write a run of repeated notes with a drag.",
-    "sourceFingerprint": "fc6f318fbc267d1e3bccf3c833364e584b60efab0cf797ef6a12447bf8cfa2af",
+    "sourceFingerprint": "0b1caa6acfbb26e29d9a70be8c860527071df75ec8e8451c567ee92c80d2c5db",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -839,7 +839,7 @@
     "description": "Chooses Erase for removing notes with the pointer in the piano roll.",
     "context": "Click the piano-roll note grid first.",
     "whenToUse": "Remove notes by pointing at them instead of making a selection first.",
-    "sourceFingerprint": "482b49146b4ae84464761a260e713932e2584778e875f78f227e32f57ba51a64",
+    "sourceFingerprint": "95ede483250e3950dd9fe0563bbfad6a394abdbdb3ca56d33fb6f12079436c65",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -853,7 +853,7 @@
     "description": "Chooses Slice for cutting notes at a position in the piano roll.",
     "context": "Click the piano-roll note grid first; slicing follows the grid unless snapping is bypassed.",
     "whenToUse": "Break a sustained note into shorter parts.",
-    "sourceFingerprint": "1ad79a9c1283102d4b4aeeb098b3b262277141483ceeacb272020a5521757c8f",
+    "sourceFingerprint": "89a31995d921a38e8dda2177c3629eaac2a139701f753dd37fff7165f6de5249",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -867,7 +867,7 @@
     "description": "Adds an Arrangement marker at the current playback position, or at the play start marker when stopped. A marker labels a position in the song.",
     "context": "Requires an open project. While the piano roll has the keyboard (after a click in it) this key does nothing there, so it never acts on the clips behind the notes.",
     "whenToUse": "Mark a verse or another useful song position while listening.",
-    "sourceFingerprint": "2cd71fb5fc1f6a116617c2a3baf788645009d1329b65fa4b52d8d2bcfc684458",
+    "sourceFingerprint": "372b2c527b1becf9619501868739b5d84aa51970b3677f093a13267b5173154b",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -879,7 +879,7 @@
     "description": "Swaps each selected part of a comp (a part put on the track from a take lane) for the same span of the take above it, going round the takes.",
     "context": "Works in the Arrangement with comped parts selected on a track that has take lanes.",
     "whenToUse": "Audition the take above for the same phrase without opening the take lanes.",
-    "sourceFingerprint": "0e8e69d1ea12aea4e32df70abb4b217c9aec51653608c6cce9f8397fe5ce39e9",
+    "sourceFingerprint": "5c015994327bdd843d3ab6367a89dfea22c479885f8092ca93ec0a4cb0715e39",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -891,7 +891,7 @@
     "description": "Swaps each selected part of a comp (a part put on the track from a take lane) for the same span of the take below it, going round the takes.",
     "context": "Works in the Arrangement with comped parts selected on a track that has take lanes.",
     "whenToUse": "Audition the take below for the same phrase without opening the take lanes.",
-    "sourceFingerprint": "1f3677a29fe10adf30a4e2b2630b8701500ffe02b73d46c071dd82dca7ddce7b",
+    "sourceFingerprint": "29526511bd36e891a8e93a9bc1c15ff1057db00d42ef1bbbdaff2775238fbe70",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -903,7 +903,7 @@
     "description": "Chooses the Arrangement's Select tool: click a clip to select it, drag to move it or draw a selection box.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Select tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "09732cdafd650dd8178107bb127dce13d8cd04601c752de0ff9f3d4397d7bbe7",
+    "sourceFingerprint": "eee92c3173e86525aec2239efbb5e0827e768a5330796f417966d49a39badfbd",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -915,7 +915,7 @@
     "description": "Chooses the Arrangement's Range tool: drag across tracks to select a span of time on them.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Range tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "e964221c7b27c31c9a16f65df8f8bcbe7d8856055fdf8f67dd3ce939ceec0d30",
+    "sourceFingerprint": "d87b170d2e87e247bdb15799fb935de997bb7c82a76ada1ec285a7a37b231d43",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -927,7 +927,7 @@
     "description": "Chooses the Arrangement's Split tool: click a clip to split it at that point.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Split tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "8858bc4d9e886446a54f189ee7d0f7ec26c66ecb49c4cd2b9f02f798e558d472",
+    "sourceFingerprint": "e1f27e83aafbd7d8c141441e0ccb8218d3ecc8f4de39e88ab0a9bf16f5d6b801",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -939,7 +939,7 @@
     "description": "Chooses the Arrangement's Erase tool: click or drag over clips to delete them.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Erase tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "03a5b9db798485a0acea0d0a7950e5571e4be459ef2e8f841057fdad88ac100d",
+    "sourceFingerprint": "f2cbd748583f0343ee2361b64c8c15bba402d592a4694b3af1075fb019ca8b8c",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -951,7 +951,7 @@
     "description": "Chooses the Arrangement's Draw tool: drag on an empty lane to draw a new clip.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Draw tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "b7e1220fb82fa7a9e15bdda060b63814a004463b0ac4b2083ce32aa1bc91d2c9",
+    "sourceFingerprint": "8ebeaa1bf17003c50451a4bd2d94995ed057c6ef04906d95027277075e93a8a7",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -963,7 +963,7 @@
     "description": "Chooses the Arrangement's Mute tool: click a clip to mute or unmute it.",
     "context": "Works while the Arrangement's toolbar is on (Settings › Arrangement › Toolbar) and the Arrangement was clicked last; with the piano roll clicked last the same key chooses its tool.",
     "whenToUse": "Switch to the Mute tool without moving the pointer to the toolbar.",
-    "sourceFingerprint": "54b0787745637d124f62b93cefe1b1329f51eee3333a413f54a1ec427f7dae3f",
+    "sourceFingerprint": "193250ca1605e75acb1d1a4fd0a2d6cfb94e647bfa946864ef1d26943b0148b7",
     "platformNotes": "The number keys are the same on every platform.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -975,7 +975,7 @@
     "description": "Makes the Arrangement's grid one step finer: the next fixed value, or the next narrower adaptive width.",
     "context": "Works while the Arrangement has the keyboard (it was clicked last); with the piano roll clicked last the same keys change the piano roll's grid.",
     "whenToUse": "Cut or place clips on finer divisions without opening the grid menu.",
-    "sourceFingerprint": "6a5324b82fb376c620f75cd3338bae26c9e9d6888d0234d57b79116240f59ba4",
+    "sourceFingerprint": "2ab4cdee85cbdf1c62cc05279c11772f8feca77d718d556a037843d5036c1d11",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -987,7 +987,7 @@
     "description": "Makes the Arrangement's grid one step coarser: the previous fixed value, or the next wider adaptive width.",
     "context": "Works while the Arrangement has the keyboard (it was clicked last); with the piano roll clicked last the same keys change the piano roll's grid.",
     "whenToUse": "Move clips by bars rather than beats.",
-    "sourceFingerprint": "c89ff4be98e6b03194fa46861e4e18c326770dcd32f4797de26e2d25338245d9",
+    "sourceFingerprint": "8799bad9a831ef539f56203c09b47117478d468ce6709bbed50c48c84e20915b",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -999,7 +999,7 @@
     "description": "Turns the Arrangement's triplet grid on or off: note values become two thirds as long.",
     "context": "Works while the Arrangement has the keyboard (it was clicked last); with the piano roll clicked last the same keys change the piano roll's grid.",
     "whenToUse": "Place clips on triplet divisions.",
-    "sourceFingerprint": "4877580537506a3d49054c1d31deb9cb4e7889b8c0ff939e776feb2a6b9f4e70",
+    "sourceFingerprint": "2ab3976767aa4f88965985b3538d851473771bcf9c81877b776412ccb424928a",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1011,7 +1011,7 @@
     "description": "Turns snapping to the Arrangement's grid on or off; the lines stay drawn.",
     "context": "Works while the Arrangement has the keyboard (it was clicked last); with the piano roll clicked last the same keys change the piano roll's grid.",
     "whenToUse": "Place clips anywhere for a while, as Alt does for one drag.",
-    "sourceFingerprint": "5ee87014c4bb3b6d25e456cd7f663c96149a62b2fda3d12618d4183982afeba0",
+    "sourceFingerprint": "d5c3142edd94a9c747e3049b9923c40cb02e467eb82186dde4b58727d87eb1ed",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1023,7 +1023,7 @@
     "description": "Chooses Mute for turning notes off or back on with the pointer, while keeping the notes in the clip.",
     "context": "Click the piano-roll note grid first. This is separate from muting an Arrangement clip or device.",
     "whenToUse": "Try leaving individual notes out of a phrase without deleting them.",
-    "sourceFingerprint": "36005761c7b90a3b974c7fc8afc04b87fd59eddb9dbc76e934bd5ddb4c452192",
+    "sourceFingerprint": "73787a861bbf116ed9fe0eac154be8333a19b265996f39a3cd16df25f0c809d5",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1037,7 +1037,7 @@
     "description": "Chooses one finer fixed grid value or one narrower adaptive width. Adaptive grids change spacing with zoom; fixed grids keep a chosen musical value.",
     "context": "Click the piano roll first. It changes the piano roll's own grid only; the control bar's Quantize box is not affected. At the finest value the grid stays unchanged.",
     "whenToUse": "Place or move notes in smaller rhythmic steps.",
-    "sourceFingerprint": "4200442d5a87a3be4139cf512bbff393b6ba262d817e0ad04f0769c80f2ea680",
+    "sourceFingerprint": "64d3389fb75c27eca35848d758f03d95159125f170c463f3c865959f936422cd",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1051,7 +1051,7 @@
     "description": "Chooses one coarser fixed grid value or one wider adaptive width, which spaces editing positions farther apart.",
     "context": "Click the piano roll first. With the Control bar grid setting it changes the control bar; at the coarsest value the grid stays unchanged.",
     "whenToUse": "Use larger rhythmic steps for a broad edit.",
-    "sourceFingerprint": "471dfc07bb7215ba3c0a8fa01a0a8507e190c11fd24c8fbc271de9e5585fcdcf",
+    "sourceFingerprint": "3f1db1479ff13a103234130ead81e2e87ca82b7885da27020317bf700706532c",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1065,7 +1065,7 @@
     "description": "Toggles triplet spacing: note-value steps become two thirds of their straight-grid length, dividing time into groups of three. Bar-sized grid values stay unchanged.",
     "context": "Click the piano roll first. It changes the piano roll's own grid only; the control bar's Quantize box is not affected.",
     "whenToUse": "Write a triplet rhythm instead of evenly paired subdivisions.",
-    "sourceFingerprint": "248e2b41c44f369157898692c7c54eb6ede392124231c139a9ab96c3773333d3",
+    "sourceFingerprint": "4e302d96ca753cd50fb7190ae8c553e64b11d160fbb7fd043fab3da3da894608",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1079,7 +1079,7 @@
     "description": "Turns snapping to the piano-roll grid on or off. With snapping off the grid remains drawn but pointer edits can place notes freely.",
     "context": "Click the piano roll first. It changes snapping in the piano roll only; the control bar's Quantize box is not affected.",
     "whenToUse": "Adjust note timing freely without changing the visible grid.",
-    "sourceFingerprint": "1924046d65df062b9b70e7960ad1e2b72317f4c6063770e0703e11242cedf79c",
+    "sourceFingerprint": "b5b449d45dbc3b0929acba5ae4975219f66fd7c136a4686fd6aa03e1cdb6483f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1093,7 +1093,7 @@
     "description": "Fits the selected notes' time span across the piano roll's width. If no notes are selected, it fits the whole clip instead.",
     "context": "Click the piano-roll note grid first; pitch positions are unchanged.",
     "whenToUse": "Inspect a short phrase without changing the rest of the clip.",
-    "sourceFingerprint": "da9d2fe083320d0f61053a1635d3a7476b0416d4aa69a2eb4c239d61c3b7e5a4",
+    "sourceFingerprint": "d3b379cb046ec08171f34e0a45506ddda8a34f4b3a6e8f0826cd994eb5d43819",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1107,7 +1107,7 @@
     "description": "Fits the whole MIDI clip's time span across the piano roll's width, leaving pitch positions unchanged.",
     "context": "Click the piano-roll note grid first.",
     "whenToUse": "Return to the full phrase after zooming into selected notes.",
-    "sourceFingerprint": "893f0325f63b8a93f684b737cdb2d7e026bbfd80530139cd427a2c9fe1591ad7",
+    "sourceFingerprint": "63c506921f11a990ccaaaaf1895cf7f0f26c94625433a2369a0d133f0df354b9",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1118,10 +1118,10 @@
     ]
   },
   "help.about": {
-    "description": "Opens or closes About Suhina, which identifies the running application version.",
+    "description": "Opens or closes About Pressure One, which identifies the running application version.",
     "context": "Available without an open project. No key is assigned by default; bind one in Settings → Shortcuts.",
     "whenToUse": "Check which build you are using before reporting a problem.",
-    "sourceFingerprint": "4b818d13aa5e0e593a9c134a18d97d7b7bc237639f26b5014a3bb394ca916bf6",
+    "sourceFingerprint": "af5e5cd0ad7b47c460038097ea7386b20c1b578dbab23efafa09c04ac3664b35",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1133,7 +1133,7 @@
     "description": "Switches the detail area between the clip and its track's devices. If the detail area is hidden, it opens showing devices.",
     "context": "Requires a selected MIDI clip or an audio clip with a compatible clip-editing plug-in; without an editable clip it does nothing.",
     "whenToUse": "Move from note or clip editing to the track's instrument and effects.",
-    "sourceFingerprint": "d87ed65c48171035ed7561c2424dcf053cd96c81372c2253e9317fcf286dacbc",
+    "sourceFingerprint": "f0a641972b1b87a558cd528fcde8ba573e57693fcb2a58103c7eb10bcea8967f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1142,10 +1142,10 @@
     ]
   },
   "view.araEditor": {
-    "description": "Opens the selected Arrangement audio clip in a compatible clip-editing plug-in. ARA is the interface that gives such plug-ins access to the clip. If needed, Suhina adds an installed compatible plug-in to the track.",
+    "description": "Opens the selected Arrangement audio clip in a compatible clip-editing plug-in. ARA is the interface that gives such plug-ins access to the clip. If needed, Pressure One adds an installed compatible plug-in to the track.",
     "context": "Select an audio clip in Arrangement first and scan/install a compatible ARA plug-in. MIDI clips use the piano roll instead.",
     "whenToUse": "Edit an audio clip using a compatible pitch or timing editor.",
-    "sourceFingerprint": "b0c5d02f13139809262b4755f9c7248922796a4e465033dfc81c3d7aaa95a366",
+    "sourceFingerprint": "56a700add8222a6ae51e0d3adbf9d9070d14bc1c3094998dcc94a17edd4190a2",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1157,7 +1157,7 @@
     "description": "Opens or closes the first running plug-in's editor on the selected track.",
     "context": "Select a track first; without a running plug-in there is no editor to toggle. This main implementation targets the first running plug-in, rather than a device-panel pick.",
     "whenToUse": "Bring an instrument or effect's own editor into view.",
-    "sourceFingerprint": "09126598cd5416eb47a98adb3ade347741deb03d79083a25ee2d568585bc5353",
+    "sourceFingerprint": "53ada4850ccb14bcd49c303f64180b36b44b834147294f3c935258ada841bfba",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1169,7 +1169,7 @@
     "description": "Reapplies the next edit that was undone in the active project.",
     "context": "Requires an open project with a redo step available.",
     "whenToUse": "Restore an edit after trying Undo.",
-    "sourceFingerprint": "bd4ecdda152c2a3cd985939a2db890545cfdf920cacc61c17c513ccfdbeb2f32",
+    "sourceFingerprint": "2cf83eb5feef9f74e971d7db1ef1121187d888b1646967d7bfa8b243bab074ec",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1183,7 +1183,7 @@
     "description": "Reverses the last undoable edit in the active project.",
     "context": "Requires an open project and an edit in its undo history; an empty history has nothing to undo.",
     "whenToUse": "Compare an edit with the state before it.",
-    "sourceFingerprint": "4b0d42fb087770599c650448a8d2026530eaecb99cd4f509d6d65b55c7355176",
+    "sourceFingerprint": "c6fb69a941c27a57fa3f3a9660965dad8090448fb64ebc3a55a3849df2811551",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1197,7 +1197,7 @@
     "description": "Moves forward in the open-project switcher while the modifier stays held. Releasing Ctrl on Windows/Linux or Cmd on macOS activates the chosen project.",
     "context": "Requires at least two open projects; with fewer projects this action does nothing.",
     "whenToUse": "Switch to the next idea without closing the current project.",
-    "sourceFingerprint": "a446f1df1914e60d7ea3addd8dd081897e0c3ecc5363df3dae6a6e9df2cd4226",
+    "sourceFingerprint": "475e050a2a0a6b427ce34077a78b5771a72b5c2c1aec4f041d304959c723097b",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1210,7 +1210,7 @@
     "description": "Moves backward in the open-project switcher while the modifier stays held. Releasing Ctrl on Windows/Linux or Cmd on macOS activates the chosen project.",
     "context": "Requires at least two open projects; with fewer projects this action does nothing.",
     "whenToUse": "Return to the previous open project.",
-    "sourceFingerprint": "39a025f95b1452c6bd46e91003566605b57513fc9b2fdcb46697844583195859",
+    "sourceFingerprint": "58f48a752ffcf3c22858ef2b20530e8f74f9fd8e640461d1925cde2aff6bc2ae",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1223,7 +1223,7 @@
     "description": "Loops an Arrangement time selection, otherwise the selected clips' span. Repeating for an already enabled matching region turns looping off. Without a selection it toggles the existing loop; enabling without a region creates one over the first four bars.",
     "context": "Requires an open project. A time selection takes precedence over selected clips. While the piano roll has the keyboard (after a click in it) the key is the clip's own loop instead, so it never changes the Arrangement's loop behind the notes being edited.",
     "whenToUse": "Repeat a selected passage while adjusting it.",
-    "sourceFingerprint": "55f5ce1615d7aade57a5ea07b0e4b91c9cf4c8a300fec86c81b9e705a068ef5c",
+    "sourceFingerprint": "04923f3e4640c2db15553a56f733f1477970618c4849b6478ce0c1581b6c7eaa",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1237,7 +1237,7 @@
     "description": "Moves the selected notes a 1/128 note earlier, without snapping to the grid.",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Nudge notes a little ahead of the beat.",
-    "sourceFingerprint": "2defc7682c8f36970467dbbe9dfbae4611997f090dc9005d6deed94b6ded620e",
+    "sourceFingerprint": "e2062364f7efe35f56b4bda4150b473dca2ee12dd7af6ec7175b0fd55d035d34",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1251,7 +1251,7 @@
     "description": "Moves the selected notes a 1/128 note later, without snapping to the grid.",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Nudge notes a little behind the beat.",
-    "sourceFingerprint": "aa942dfbe57a22b17c74d47eadf1216df39088614fefbe3b13ae06450c228f54",
+    "sourceFingerprint": "86f0e1f2176d19f8724fbcb87875ff1b479ee4cb508b9cdb6aeb3eedbbd9db7f",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1265,7 +1265,7 @@
     "description": "Makes the selected notes a 1/128 note shorter, without snapping to the grid. A note never gets shorter than that step.",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Leave a small gap after a note.",
-    "sourceFingerprint": "81c04fa544ffff7e128efc26bb18d8d05378fa917e4f2fcbedf3ea1e15e60040",
+    "sourceFingerprint": "d7ffb8d9b1657c111013bd904d73284e28f923f54c5f7201f428b631c4960031",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1279,7 +1279,7 @@
     "description": "Makes the selected notes a 1/128 note longer, without snapping to the grid, over the next note of the same pitch too; with stacked notes off, that note makes room once the selection is let go.",
     "context": "Click the piano roll and select notes first.",
     "whenToUse": "Let a note ring a little longer.",
-    "sourceFingerprint": "c0b99b65f72b2d342cb98c0d1f529c1e3a2a979ab2dcf01f30c16cc03abc3da9",
+    "sourceFingerprint": "478aee7123e2bfde0024afc529b5c4b1353042be1ccefb412de6735bd2520713",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1299,13 +1299,13 @@
       "crates/ui/src/arrangement/envelope.rs",
       "docs/spec/clip-panel.md"
     ],
-    "sourceFingerprint": "54f569f9ba4b62036650f94c89353d9b4a7faff3b0f1499e5aec31df91fcee9f"
+    "sourceFingerprint": "553b309b8b95ab1787b38834494fcd0d9c889b3410134da45402f93a1adb8495"
   },
   "pianoRoll.legato": {
     "description": "Legato: makes each selected note last until the next one starts, on any key, so no gap is left between them; the last ones end where the next note after them starts, else at the clip's end. With no note selected it acts on the notes that start in the time selection, each lasting until the next of them starts and the last ones until the time selection's end, or, without a time selection, on every note of the clip.",
     "context": "Click the piano-roll note grid first. It is the same as Legato in the Notes tab of the clip panel's note tools.",
     "whenToUse": "Close the gaps in a line or a chord progression without dragging each note's end.",
-    "sourceFingerprint": "7c320337e927bc47221d5404816927606d8c59e9b5ffc348cc57a936403c90a0",
+    "sourceFingerprint": "a5cb6c0523f2a0ca4553294d61dbccba5f69878b1a5e7e70f3a600d0b38b1564",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1318,7 +1318,7 @@
     "description": "Loops the MIDI clip shown in the piano roll. With a time selection the clip's loop is set exactly over it, and pressing again on the same stretch turns the loop off. With no time selection it turns the clip's loop on or off, as a click on the ruler's loop bar does.",
     "context": "Click the piano-roll note grid first. Elsewhere the same key is the Arrangement's loop.",
     "whenToUse": "Repeat a few beats of a clip while editing their notes.",
-    "sourceFingerprint": "92f5a9cd28e9c271d65d946f8aa646faee9a773700eb8071216471675e3065bc",
+    "sourceFingerprint": "b32d82b7faed026c734412a1b1476fcb0464be523733d3090018520fc41718e6",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1331,7 +1331,7 @@
     "description": "Raises the selected notes' velocity range by one. A positive range is how far above its velocity each note may play, a negative one how far below, picked anew every time it plays: raising a negative range narrows how much softer the notes may play.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Let a looped part vary in loudness from pass to pass.",
-    "sourceFingerprint": "00f41c26edc1be4e3db7af8893b92f3b5e5694da3c4df0dd580910ccec012726",
+    "sourceFingerprint": "e811ae1d2285a34785c283d024414517dff5fec7b746c4cfa80afa4f651978b3",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1343,7 +1343,7 @@
     "description": "Lowers the selected notes' velocity range by one: a positive range narrows how much louder the notes may play, and below 0 they may play softer than their velocity, picked anew every time they play.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Narrow, or turn downwards, the variation of a note's loudness.",
-    "sourceFingerprint": "43be01c2b6ae36085bb26f96c450b344a89dae317cce1ed17e758df5e923eadb",
+    "sourceFingerprint": "dbfd11ab740d1813c0fbab6b7b702d3532350f83995e283aa769a7e92db636d1",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1355,7 +1355,7 @@
     "description": "Selects the next note on each selected note's key, without moving any note. A key with no later note keeps its note selected, so a selected chord walks along its keys. With nothing selected it selects the clip's first note.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Walk along a line note by note to fix velocities or lengths without clicking each one.",
-    "sourceFingerprint": "199ce55a38d0653304111b08600c729ac9c883ddf2ea8c264b97c82b3483a910",
+    "sourceFingerprint": "479449e8e7836b26117116af9795b21d9ff8d9c5ef88aa8b135b5186da590218",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1367,7 +1367,7 @@
     "description": "Selects the previous note on each selected note's key, without moving any note. With nothing selected it selects the clip's last note.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Step back along a line note by note.",
-    "sourceFingerprint": "6e5efa592b847490368923688c6928341a2b651c5c35f18670fb64fe5b8c50bb",
+    "sourceFingerprint": "43a9a0e522887e148ddbbb9c6e8aa2b2017b0f3f6a69de81b34ac504c2d5b156",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1379,7 +1379,7 @@
     "description": "Selects the clip's next note, one note at a time: in time order, and among notes that start together from the lowest key up. From a chord it takes the chord's lowest note.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Go through every note of a part in order, chords included.",
-    "sourceFingerprint": "2756cffc7a521b255c36935ac323311eb5a929ac30cc3ae76341717d5ec3fd0d",
+    "sourceFingerprint": "f4ac8448128e125bb5751ca3ec2511360c41449e55730a02e50c6b5a68a55083",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1391,7 +1391,7 @@
     "description": "Selects the clip's previous note, the same order backwards: among notes that start together from the highest key down. From a chord it takes the chord's highest note.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Go back through the notes of a part one at a time.",
-    "sourceFingerprint": "600c8bbe0dbf7f40dd56d6e3ad7f7256873cd3af25b6051b3ab6aef781258b31",
+    "sourceFingerprint": "849c05c7cf60997f95043d9606fda82a6db91cec45432acd19c25c95f70e56c7",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1403,7 +1403,7 @@
     "description": "Moves the moving end of each selected key's selection one note later, as Shift and an arrow do in text: away from where the selection started it takes in the next note, back towards it it lets one go.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Select a run of notes on a key from the keyboard.",
-    "sourceFingerprint": "6b99d26a98b63818351e3f29bfc49a0fd188d23cd13ea9d09738cd1a7fcd8866",
+    "sourceFingerprint": "d88b1534ea750c83124c185b399f09a8c29f164fa522d254648af79972808140",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1415,7 +1415,7 @@
     "description": "Moves the moving end of each selected key's selection one note earlier: from a key's last note it takes in the notes before it, and a selection grown to the right shrinks back first.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Select a run of notes on a key from its end backwards, or step back a selection grown too far.",
-    "sourceFingerprint": "e3b5bf4314241c0a68bb9c3d20dc0609df222c1f912fb82fa7d5a180b05eb7d2",
+    "sourceFingerprint": "3a5f3b70a7d6447a266fa3629f66c44d5c71762cbdf62fdfd5ee0dd806c6df4d",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1427,7 +1427,7 @@
     "description": "Moves the selection's moving end one note later in the Ctrl+Up order, growing it away from where it started or shrinking it back.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Select a passage note by note from the keyboard.",
-    "sourceFingerprint": "814a7fe69b091c741604c3aa6035a8345cc989476b5c29a4c5602b37286454ab",
+    "sourceFingerprint": "52de7b6f8f854a100aed745f6b8654d1dada595acbcf18c0e5105b0733d980ff",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1439,7 +1439,7 @@
     "description": "Moves the selection's moving end one note earlier in the Ctrl+Up order, shrinking a selection grown forward or growing it backward.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Select a passage backwards note by note, or step back a selection grown too far.",
-    "sourceFingerprint": "e09407bf1d87d78e9fef8366013de4c7540856bcee7c454cb9ad563a81ac7ce1",
+    "sourceFingerprint": "47c9c47f9b2e4b972dc128211e3892b763efe1f79c0e6e9e56c0dbe6cab60847",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1451,7 +1451,7 @@
     "description": "Joins the selected notes on the same key into one note, from the first one's start to the last one's end: the first reaches over any gap to the next, as legato does, and joins it. It keeps the first one's velocity. Notes on different keys are joined key by key.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Turn repeated or chopped notes back into one held note.",
-    "sourceFingerprint": "18597eebc17862e444ef19c44d8128ed07b09e9ebbed1ebb7df6a9913e168039",
+    "sourceFingerprint": "cbd739ba5d0ff6c32e12830290b8e66e44ac86cb8ea645ec260ea764878f6103",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1463,7 +1463,7 @@
     "description": "Stretches or squeezes the selected notes, starts and lengths alike, so they exactly fill the time selection (a stretch of time dragged in the piano roll). Does nothing without a time selection.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Make a phrase fill exactly a bar or a gap.",
-    "sourceFingerprint": "29afda96c62fe874b92ef22f244b6d05605478989d8db1339510ea87ce08b800",
+    "sourceFingerprint": "ca4aa20d5fe941a3227379364b974a71e23671df908361318ca15ece3bb6cc30",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1475,7 +1475,7 @@
     "description": "Crops the clip to the time selection: its start marker and length become the selection's, notes outside it are deleted and notes across its edges are cut there. A looping clip whose loop meets the selection keeps its end and goes on looping over what is left; where the loop misses it, the loop turns off and the clip plays once, as long as the selection. What is left plays where it played.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Keep only the part of a clip you want.",
-    "sourceFingerprint": "08c44ac156efecbd495289d2feb37c5ae40f9e24641756ffd61c56ac56ab57dd",
+    "sourceFingerprint": "345c608e7c9edbd3bdb1309d5f1e80738fd85d800c7e3fa88d6967ddbc4a119a",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1487,7 +1487,7 @@
     "description": "Splits notes in one undo step: the notes across the two edges of the time selection are cut at those edges (the selected notes, or with none selected every note across them); with no time selection and nothing selected, every note across the insert mark left by a click on an empty spot is cut there. Where no note runs across them, as when a note is selected by clicking it, it chops the selected notes into grid-long pieces instead. It never splits the clip; the right-click menu's Split clip items do that.",
     "context": "Click the piano-roll note grid first; the key works only while the piano roll has the keyboard.",
     "whenToUse": "Cut notes at a stretch of time or a clicked point, or turn a selected long note into a run of grid-long ones.",
-    "sourceFingerprint": "e95ea197ee6a09468b1acd6256cc2affb7a40abd8c57f9fcb7c330d381b3dd29",
+    "sourceFingerprint": "9942a48d3ea56bc04b60e6f8d11c2a5dd6f1c1b4afb768566f4224218dfce19a",
     "platformNotes": "Windows and Linux use Ctrl and Alt. On macOS those modifiers are Cmd and Option; the action and focus requirements are the same.",
     "references": [
       "crates/ui/src/settings/keymap.rs",
@@ -1496,7 +1496,7 @@
     ]
   },
   "selection.color": {
-    "description": "Opens or focuses the selected tracks' floating color window. Choose a palette color, a saved color, a swatch of the Steps grid, a point of the Field or an exact value; changes apply immediately and the window stays open while you use the DAW.",
+    "description": "Opens or focuses the selected tracks' floating color window. Choose a palette color, a saved color, a swatch of the Steps grid, a point of the Field or an exact value; changes apply immediately and the window stays open while you use the DAW. Adjust header opacity here to match Arrange, Launcher and Mixer.",
     "context": "Select one or more track headers first. Text fields and the piano roll keep their own keyboard focus. If an older keymap already assigns F2 to another window action, that binding is preserved and the color window starts unbound; use More colors in the track menu or assign a shortcut in Settings.",
     "whenToUse": "Color related tracks together or reuse a color while arranging the project.",
     "platformNotes": "F2 is the default on Windows, Linux and macOS. Some keyboards require Fn with F2 to send the function key.",
@@ -1505,6 +1505,6 @@
       "crates/ui/src/app/color_window.rs",
       "docs/spec/color-picker.md"
     ],
-    "sourceFingerprint": "3cfdd85a188b6102a844aa194ba60ad5f74f5fc779dfd51960a431ee000a20e2"
+    "sourceFingerprint": "29e405ed6e390c2d4867bbee9ef90aa9ee584f363aa5182cc915497bbc735899"
   }
 }
