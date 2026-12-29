@@ -13,7 +13,7 @@ covers:
 
 Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets, and wide screens. It is a **live beta**: email-code sign-in, the integrated timeline, **Main** mix waveform, **Pattern** editor, mixer **Returns**, floating **Pressure Agent**, and local 48 kHz WAV export are live. Google sign-in is limited to designated testers, physical phone and tablet checks are pending, and **Cloud Mastering** / **Cloud WAV** native rendering (`PRESSURE_NATIVE_RENDER=1`) are available to eligible accounts.
 
-The native desktop DAW remains independent and offline-capable (including desktop-only VST3/CLAP/VST2 plug-ins, instruments, automation, and **AirLift** / **BreakLab**).
+The desktop editor can work offline. Cloud Studio uses the native Rust engine for saved master previews and Cloud WAV exports, including **AirLift FX**. Live browser playback includes returns and skips Main inserts. External VST3, CLAP and VST2 plug-ins run on desktop.
 
 *The phone and 4K studio views show five tracks from Sunshine Motel – Velvet Club in a local test account. The other tool previews use sample data.*
 
@@ -26,6 +26,13 @@ Tap **+ New**, then **+ Add stems** for a file or **New pattern** to sketch note
 On **Stems**, tap any waveform to move the playhead for all tracks. Use **Mute** and **Solo** to compare parts. Rotate to landscape for the mixer and arrangement. Tap the project name for **Quick start**, **Connections** and mastering. Choose **Save**, then **Projects** to reopen the mix.
 
 <img src="../../assets/pressure-one/phone-stems.png" width="260" alt="Phone Stems view with synced waveforms, mute and solo, transport and bottom navigation">
+
+## Continue a project on another device
+
+- **Take a mix to desktop.** Save it in Cloud Studio. In the current desktop build, sign in to the same account and choose **Web mixes → Refresh web mixes → Bring mix into Arrange**. Check the import notes, then open the new tab. Supported master effects, sends, returns and sidechains follow the tracks.
+- **Edit the notes.** A Cloud pattern opens as its original audio plus a muted MIDI track with matching cuts. Add a desktop instrument, mute the audio and unmute the MIDI. The original patch and slice mapping remain in Cloud Studio.
+- **Send tracks to Cloud Studio.** Export up to eight MP3 stems from the same start point. Paste one path per line in **Web mixes**, review the files and choose **Upload as new web mix**. A single MP3 gives you a stereo reference. This creates a separate mix, so your original stays intact.
+- **Preserve the native session.** Use **Cloud copies** for the saved desktop project, MIDI, device settings and linked WAV, MP3 or FLAC files inside its folder. The desktop copy limit is 95 MiB. Restore it on a desktop with the required plug-ins installed. The browser cannot open this archive as a web mix.
 
 ## Integrated timeline and Main waveform
 
