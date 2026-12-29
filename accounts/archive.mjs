@@ -11,16 +11,18 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const reply = (res, code, value) => res.writeHead(code).end(JSON.stringify(value));
 const fail = (res, code, error) => reply(res, code, { error });
 
-async function body(req, size) {
+// A reverse proxy can stream an HTTP/2 body to us with chunked framing.
+// Bound the bytes read even when the receiving hop has no Content-Length.
+async function body(req, size, exact = true) {
   const data = Buffer.alloc(size);
   let received = 0;
   for await (const chunk of req) {
-    if (received + chunk.length > size) throw Error("Upload length");
+    if (received + chunk.length > size) throw new RangeError("Upload length");
     chunk.copy(data, received);
     received += chunk.length;
   }
-  if (received !== size) throw Error("Upload interrupted");
-  return data;
+  if (exact && received !== size) throw Error("Upload interrupted");
+  return data.subarray(0, received);
 }
 
 export function chunkUploads({ db, bucketName, bucket, catalog, reserve, discard, publish, maxBytes }) {
@@ -28,13 +30,16 @@ export function chunkUploads({ db, bucketName, bucket, catalog, reserve, discard
   let indexed = false, active = 0;
 
   async function start(req, res, owner, authorized) {
-    const size = Number(req.headers["content-length"]);
+    const size = Number(req.headers["content-length"] ?? 2048);
     if (size > 2048) return fail(res, 413, "too_large");
     if (req.headers["content-type"] !== "application/json" || !Number.isSafeInteger(size) || size <= 0)
       return fail(res, 400, "invalid");
     let meta;
-    try { meta = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await body(req, size))); }
-    catch { return fail(res, 400, "invalid"); }
+    try { meta = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await body(req, size, false))); }
+    catch (error) {
+      if (error instanceof RangeError) return fail(res, 413, "too_large");
+      return fail(res, 400, "invalid");
+    }
     const { name, bytes, sha256 } = meta ?? {};
     if (typeof name !== "string" || !name.trim() || Buffer.byteLength(name) > 255 ||
         /[\p{Cc}\p{Cf}\p{Cs}/\\]/u.test(name) || typeof sha256 !== "string" ||
@@ -64,8 +69,10 @@ export function chunkUploads({ db, bucketName, bucket, catalog, reserve, discard
     const replay = offset + size === received && size > 0;
     if (size <= 0 || (!replay && received !== offset)) return fail(res, 409, "sequence");
     if (req.headers["content-type"] !== "application/octet-stream" ||
-        Number(req.headers["content-length"]) !== size) return fail(res, 400, "length");
-    const data = await body(req, size);
+        Number(req.headers["content-length"] ?? size) !== size) return fail(res, 400, "length");
+    let data;
+    try { data = await body(req, size); }
+    catch { return fail(res, 400, "length"); }
     if (!await authorized()) return;
     const hash = digest(data);
     if (replay) {

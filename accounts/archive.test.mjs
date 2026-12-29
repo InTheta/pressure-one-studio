@@ -26,13 +26,30 @@ async function setup(t) {
   t.after(()=>server.close());
   const base="http://127.0.0.1:"+server.address().port+"/v1/";
   const send=(route,headers=native,method="GET",body)=>fetch(base+route,{method,
-    headers:{"cf-connecting-ip":"192.0.2.1",...headers},body});
+    headers:{"cf-connecting-ip":"192.0.2.1",...headers},body,duplex:"half"});
   const start=(route,bytes,sha256,headers=native,extra={})=>send(route+"/uploads",
     {...headers,"content-type":"application/json"},"POST",JSON.stringify({name,bytes,sha256,...extra}));
   const put=(route,id,n,bytes,headers=native)=>send(route+"/uploads/"+id+"/"+n,
     {...headers,"content-type":"application/octet-stream"},"PUT",bytes);
   return {db,send,start,put,revoke:n=>{revokeIn=n;}};
 }
+
+test("streamed edge requests work without Content-Length and still enforce exact part sizes",
+  {skip:!process.env.MONGOD},async t=>{
+    const {send,put}=await setup(t);
+    const stream=async function*(data){ yield data.subarray(0,3); yield data.subarray(3); };
+    const bytes=Buffer.from("a streamed upload");
+    const begin=data=>send("mobile/uploads",{...web,"content-type":"application/json"},"POST",stream(data));
+    assert.equal((await begin(Buffer.alloc(2049))).status,413);
+    const created=await begin(Buffer.from(JSON.stringify({name,bytes:bytes.length,sha256:sha(bytes)})));
+    assert.equal(created.status,201);
+    const {id}=await created.json();
+    for (const length of [bytes.length-1,bytes.length+1])
+      assert.equal((await put("mobile",id,0,stream(Buffer.alloc(length)),web)).status,400);
+    const result=await put("mobile",id,0,stream(bytes),web);
+    assert.equal(result.status,201);
+    assert.deepEqual(Buffer.from(await (await send("desktop/projects/"+id)).arrayBuffer()),bytes);
+  });
 
 test("native and browser archive routes do not mix credentials or account owners",
   {skip:!process.env.MONGOD},async t=>{
