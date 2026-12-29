@@ -2,6 +2,14 @@
 
 This is a cloud-only audio editor for mobile browsers. The [mobile beta](https://mobile.pressureone.app/) is live. Email activation and sign-out have been checked in Chromium with a phone viewport. Google sign-in is limited to designated testers. Physical phone and tablet checks are pending. The native desktop workflow remains independent and offline-capable. Web mixes and native project backups have different formats. A web mix can store editable MIDI patterns inside rendered WAV tracks and a chain of native cloud effects. It cannot run desktop VSTs or load a complete native session.
 
+## First session on a phone
+
+Choose **+ New**. Use **+ Add stems** for audio or MIDI, or **New pattern** to start with notes. In **Create → Write**, choose Song, Speech, Sound, Lyria or Video. Each category keeps a separate draft while the editor is open. For a Suno song, write lyrics and style, or leave lyrics blank for an instrumental. Open **More options** for exclusions and sliders. Review the model and price in Suno before generation. Download a draft to keep it independently of the mix.
+
+Choose **Agent** to fill a draft or propose an edit. For a free first test, add two tracks, type *mute 2*, choose **Preview locally**, then apply or undo. A model request uses the selected provider. Review attached context first. See the [connection guide](../docs/guide/cloud-studio.md).
+
+To continue on desktop, sign in with the same email, refresh **Web mixes** and open the saved mix in a new tab. To listen on a phone after editing on desktop, export a stereo MP3, choose **Upload as new web mix** and open it from **Projects**. Keep the native project for editable devices and automation.
+
 ## Workspace
 
 From 720 × 541 CSS pixels, including tablets in either orientation, the studio fills the viewport. It follows the desktop editor: project tabs, a centered transport, the library on the left, track headers on the right and channel strips with Main below. Bars and track controls each use one shared height, 26 and 20 pixels with a mouse, 36 and 32 with touch. The ruler and grid use seconds and work before any audio is added. Drop WAV, FLAC or MP3 files on the page, choose **Choose files** on an empty timeline, or use **+ Audio track** under the last clip. The timeline leaves a quarter of the mix length free after the last clip.

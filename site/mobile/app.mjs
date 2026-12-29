@@ -227,7 +227,7 @@ async function spliceAction(action) {
       $("spliceState").textContent = "Approve access in the new tab within five minutes.";
     } else {
       $("spliceState").textContent = spliceConnected
-        ? "Splice connected · " + result.tools.length + " MCP tools verified. Import licensed samples using Add audio."
+        ? "Splice connected · " + result.tools.length + " MCP tools verified. Import a licensed file from your device with + Add stems on a phone or + Audio track on a larger screen."
         : "Checks Splice MCP access for this session. No sample downloads or credit use.";
     }
   } catch {

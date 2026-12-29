@@ -101,6 +101,13 @@ SOFTWARE.
 <label id="cloudOutput" hidden>Cloud export<select id="cloudFormat"><option value="wav">WAV · 16-bit</option><option value="flac">FLAC · 24-bit</option></select></label>
 <button id="nativeRender" hidden title="Render the saved mix on the Pressure One server at 48 kHz">Export saved mix · Cloud</button>
 <p>Save before leaving. Unsaved edits stay in this tab during a brief outage and clear on sign-out or session expiry.</p>
+<details id="firstMix"><summary>Quick start · Create, connect and master</summary>
+<p><strong>Start with sound.</strong> Add your own audio or MIDI. On a phone, tap a waveform to seek. Rotate for the full mixer and arrangement.</p>
+<p><strong>Try an edit.</strong> With two tracks open, enter “mute 2” in Pressure Agent. Choose Preview locally, then Apply edit or Undo edit. On a phone, open Create → Agent.</p>
+<p><strong>Write a song.</strong> Choose Song and add lyrics and a style, or leave lyrics empty for an instrumental. Use an agent for a draft or review it in Suno. Check the model and cost before submitting.</p>
+<p><strong>Hear the master.</strong> If Mastering is available, add an effect to Main, save the mix, then choose Preview saved master. Cloud export includes Main effects. Local WAV skips them.</p>
+<p><strong>Open on desktop.</strong> Save, then sign in with the same email and refresh Web mixes. An MP3 sent back to Cloud Studio is a stereo reference.</p>
+</details>
 <details id="masterPanel" hidden><summary>Mastering · Cloud</summary>
 <p class="hint">Preview the saved mix through the native chain. The transport and local WAV include returns but skip Main inserts and mastering.</p>
 <button type="button" id="listenMaster">Preview saved master</button>
@@ -132,7 +139,10 @@ SOFTWARE.
 <details class="formats"><summary>Supported audio</summary><p class="hint">Choose downloaded files you own or have permission to use, including Suno exports and licensed Splice samples. MP3 or 16/24-bit FLAC or PCM WAV at 44.1 or 48 kHz. Six minutes total.</p></details>
 <details id="providerConnections">
 <summary><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg> Connections</summary>
-<p class="hint">Open Suno from the library. Connect OpenRouter in Create.</p>
+<p class="hint"><strong>Agent.</strong> In Create, open Agent on a phone or the writing controls on desktop. Connect OpenRouter for API billing, or pair a signed-in desktop for Codex or Claude Code.</p>
+<p class="hint"><strong>External MCP.</strong> Save your mix. Under Control a project from Claude or Codex, copy the server URL into your client and approve that project. Use Manage access to revoke it.</p>
+<p class="hint"><strong>Suno.</strong> Open Suno to connect. Use in Create brings in song details. Add to Arrange needs download access and an unlocked take.</p>
+<p class="hint"><strong>Splice.</strong> Connecting checks available tools. To add sound, import a licensed audio file from your device.</p>
 <button class="connect-provider" id="spliceConnect" type="button"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-splice"/></svg><span>Connect Splice</span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark-link"/></svg></button>
 <a hidden id="spliceLink" target="_blank" rel="noopener noreferrer">Continue to Splice ↗</a>
 <p id="spliceState" role="status">Verify Splice MCP tools for this session. No samples downloaded or credits spent.</p>

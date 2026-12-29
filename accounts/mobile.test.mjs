@@ -178,6 +178,9 @@ test("private cloud with isolated Mongo and mobile Chromium", { skip: !process.e
   await page.click("#send");
   await page.waitForSelector("#desk");
   await page.waitForSelector("#settings[open]");
+  await page.click("#firstMix summary");
+  assert.ok(await page.isVisible("#firstMix p"));
+  await page.click("#firstMix summary");
   await menu(false);
   await page.waitForSelector("#compose");
   if (process.env.PRESSURE_SHOTS) await page.screenshot({ path: join(process.env.PRESSURE_SHOTS, "phone-new.png") });
