@@ -149,7 +149,12 @@ impl Account {
                 ui.ctx().copy_text(path.display().to_string());
             }
         }
-        ui.label("Use File → Export to make an MP3. We suggest 192 kbps. Up to 10 MiB and 360 seconds including encoder padding.");
+        ui.strong("Cloud Studio");
+        if button(ui, "Open Cloud Studio").on_hover_text("https://mobile.pressureone.app/").clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab("https://mobile.pressureone.app/"));
+        }
+        ui.small("Sign in with the same email. Refresh web mixes here to bring a saved mix into a new desktop tab.");
+        ui.label("To send one stereo mix, choose File → Export → MP3. Up to 10 MiB and six minutes including padding.");
         let mut request = None;
         if let Some((hash, seconds, bytes)) = &mixes.ready {
             ui.label(&mixes.path);
@@ -226,6 +231,13 @@ mod tests {
         h.run();
         h.get_by_label("Web mixes…").click();
         h.run();
+        assert!(!h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))));
+        h.get_by_label("Open Cloud Studio").click();
+        h.step();
+        assert!(h.output().platform_output.commands.iter().any(
+            |c| matches!(c, egui::OutputCommand::OpenUrl(target) if target.url == "https://mobile.pressureone.app/" && target.new_tab)
+        ));
+        assert!(h.state().pending.is_none());
         h.get_by_label("Use last MP3 export").click();
         h.run();
         assert_eq!(h.state().cloud.mixes.path, path.display().to_string());

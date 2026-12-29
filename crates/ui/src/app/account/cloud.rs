@@ -81,6 +81,7 @@ impl Account {
     pub(super) fn cloud_panel(&mut self, ui: &mut egui::Ui, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
         ui.separator();
         ui.strong("Current project");
+        ui.small("Cloud copies back up a desktop project. Use Web mixes to edit audio in the browser.");
         let reviewed = self.cloud.reviewed(source);
         if let Some((id, path)) = source {
             ui.label(path.file_name().unwrap_or_default().to_string_lossy().as_ref())

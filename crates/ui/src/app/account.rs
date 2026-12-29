@@ -3,7 +3,10 @@
 
 //! Optional identity is local to the app window and never part of a project.
 use super::{App, OpenAs, ProjectId, Session};
-use crate::kit::{controls::button, widgets::text_input};
+use crate::kit::{
+    controls::{button, button_if},
+    widgets::text_input,
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -116,6 +119,10 @@ impl Account {
                 Some("limit") => "Too many attempts. Try again later.",
                 Some("storage") => "Could not access the system credential store.",
                 Some("unverified") => {
+                    self.cloud = Default::default();
+                    self.email.clear();
+                    self.code.clear();
+                    self.sent = false;
                     self.session = true;
                     "Offline. Could not check your saved session."
                 }
@@ -152,7 +159,10 @@ impl Account {
             .vscroll(true)
             .show(ctx, |ui| {
                 ui.set_width(width);
-                ui.label("Local saves and exports are free, even offline. Sign in only if you want cloud copies.");
+                if !self.session {
+                    ui.label("Save and export offline for free. Sign in for desktop backups and web mixes.");
+                    ui.small("Set up Codex, Claude or external MCP separately in Setup guide.");
+                }
                 ui.separator();
                 if !self.message.is_empty() {
                     ui.label(self.message);
@@ -160,21 +170,32 @@ impl Account {
                 if self.pending.is_some() {
                     ui.spinner();
                 } else if self.session {
-                    if !self.email.is_empty() {
+                    if self.email.is_empty() {
+                        if button(ui, "Retry sign-in check").clicked() {
+                            self.start("status");
+                        }
+                    } else {
                         ui.label(&self.email);
                         open_project = self.cloud_panel(ui, source);
                         ui.separator();
                     }
-                    if button(ui, "Sign out").clicked() {
+                    if self.pending.is_none() && button(ui, "Sign out").clicked() {
                         self.start("logout");
                     }
                 } else if self.sent {
                     ui.label(&self.email);
                     let label = ui.label("8-digit email code");
-                    text_input(ui, egui::TextEdit::singleline(&mut self.code).password(true).char_limit(8))
+                    let code = text_input(ui, egui::TextEdit::singleline(&mut self.code).password(true).char_limit(24))
                         .labelled_by(label.id);
+                    self.code.retain(|c| !c.is_whitespace() && c != '-');
+                    let valid = self.code.len() == 8 && self.code.bytes().all(|b| b.is_ascii_digit());
+                    if !valid && !self.code.is_empty() {
+                        ui.small("Enter all eight digits from your email.");
+                    }
                     ui.horizontal_wrapped(|ui| {
-                        if button(ui, "Verify").clicked() {
+                        if button_if(ui, "Verify", valid).clicked()
+                            || (valid && code.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                        {
                             self.start("verify");
                         } else if button(ui, "Change email or resend").clicked() {
                             self.code.clear();
@@ -186,7 +207,7 @@ impl Account {
                     let label = ui.label("Email address");
                     text_input(ui, egui::TextEdit::singleline(&mut self.email).char_limit(254)).labelled_by(label.id);
                     ui.label("Verifying your email creates an account if you’re new.");
-                    if button(ui, "Sign in or sign up by email").clicked() {
+                    if button_if(ui, "Sign in or sign up by email", !self.email.trim().is_empty()).clicked() {
                         self.start("request");
                     }
                 }
@@ -224,6 +245,46 @@ mod tests {
             assert!(app.export_dialog.take().is_some());
             assert!(app.account.pending.is_none());
         }
+    }
+
+    #[test]
+    fn retry_preserves_the_saved_sign_in_and_codes_need_eight_digits() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let mut account = Account { open: true, ..Default::default() };
+        account.apply(json!({"state":"signed_in","email":"first@example.invalid"}));
+        account.apply(json!({"error":"unverified"}));
+        let mut h = Harness::builder().allow_missing_glyphs().with_size((320., 600.)).build_ui_state(
+            |ui, state: &mut Account| {
+                let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+                let _ = state.draw(ui.ctx(), None);
+            },
+            account,
+        );
+        crate::kit::theme::install(&h.ctx);
+        h.run();
+        h.get_by_label("Retry sign-in check");
+        h.get_by_label("Sign out");
+        assert!(h.query_by_label("Web mixes…").is_none());
+        h.state_mut().apply(json!({"state":"guest"}));
+        h.run();
+        h.get_by_label("Sign in or sign up by email").click();
+        h.run();
+        assert!(h.state().pending.is_none());
+        h.state_mut().email = "guest@example.invalid".into();
+        h.state_mut().apply(json!({"state":"sent"}));
+        for invalid in ["1234", "1234567x", "123456789"] {
+            h.state_mut().code = invalid.into();
+            h.run();
+            h.get_by_label("Verify").click();
+            h.run();
+            assert!(h.state().pending.is_none());
+        }
+        h.state_mut().code = " 0000-1234 ".into();
+        h.run();
+        assert_eq!(h.state().code, "00001234");
+        h.get_by_label("Change email or resend").click();
+        h.run();
+        assert!(h.state().code.is_empty() && !h.state().sent && h.state().pending.is_none());
     }
 
     #[test]

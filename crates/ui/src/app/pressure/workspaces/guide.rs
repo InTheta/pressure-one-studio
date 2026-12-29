@@ -6,7 +6,7 @@ use crate::app::App;
 mod pairing;
 
 const STEPS: [&str; 5] =
-    ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples", "Review your first draft"];
+    ["Choose a writer", "External MCP and T3 Code", "Connect Suno", "Add Splice samples", "Review your first draft"];
 const SPLICE: usize = 3;
 
 const CODEX: &str = "https://developers.openai.com/codex/cli";
@@ -127,7 +127,7 @@ impl Guide {
     }
 
     fn writers(&mut self, ui: &mut Ui) {
-        ui.label("One writer is enough. Recording, editing and export work offline.");
+        ui.label("Choose one provider below. A Pressure One account is optional.");
         for (name, setup, get, url) in [
             ("Codex", "Install the Codex CLI and run codex login.", "Get Codex", CODEX),
             (
@@ -181,17 +181,13 @@ impl Guide {
         match self.step {
             0 => self.writers(ui),
             1 => {
-                ui.label("Optional. Install the T3 Code command and open a thread. In Generation, choose Draft from one brief, then T3 Code and enter the thread ID.");
-                ui.label("Review before sending. The thread uses its own model, permissions and plan. Paste its JSON reply into the draft form and check it locally.");
-                link(ui, "Get T3 Code", T3);
-                ui.separator();
-                ui.strong("Optional editor access");
+                ui.label("To control this desktop from an external agent, add the pressure_live server to your client. The JSON below is for clients that read mcpServers.");
                 ui.label(if access {
                     "AI agents are enabled. Approve each new connection in the editor."
                 } else {
-                    "For live tools, enable AI agents edit projects in Settings. Text handoff works without it."
+                    "Enable “AI agents edit projects” in Settings and approve the client in the editor."
                 });
-                ui.small("Agents → External MCP has the editor configuration. Copying it does not connect a client.");
+                ui.small("Copying the configuration does not connect a client or grant access.");
                 if click(ui, "Copy MCP config", true) {
                     let cli = bridge::sibling_cli();
                     ui.ctx().copy_text(bridge::mcp_config(cli.as_deref()));
@@ -204,6 +200,10 @@ impl Guide {
                         "Copied. No sibling CLI found. Install suhina-cli on PATH."
                     });
                 }
+                ui.separator();
+                ui.strong("T3 Code drafts");
+                ui.label("For a text handoff, open a T3 Code thread. In Generation → Draft from one brief, choose T3 Code and enter its ID. Review costs and permissions before sending, then paste the JSON reply into the form.");
+                link(ui, "Get T3 Code", T3);
             }
             2 => {
                 ui.label(
@@ -281,6 +281,7 @@ impl App {
         let g = &mut self.engineer.workspace.guide;
         let mut finish = false;
         let mut draft = false;
+        let mut agent_mode = None;
         if !self.settings.studio_guide_seen && !g.open && arrangement {
             egui::Panel::top("studio-setup-invite").min_size(34.).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -321,6 +322,16 @@ impl App {
                         .max_height((room.height() - 185.).clamp(52., 340.))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
+                            if g.step == 0 {
+                                ui.label("In Agents → In-app, choose a model, check the target and select Allow this task before sending.");
+                                ui.small(format!("{} opens the prompt over Arrange. Choose Next for external MCP.", crate::settings::keymap::shown("Ctrl+F10")));
+                                if click(ui, "Open in-app prompt", true) {
+                                    agent_mode = Some(false);
+                                }
+                                ui.separator();
+                            } else if g.step == 1 && click(ui, "Open external MCP", true) {
+                                agent_mode = Some(true);
+                            }
                             g.body(ui, self.settings.agents, &splice);
                         });
                     ui.separator();
@@ -349,7 +360,7 @@ impl App {
             }
         }
         let show_splice = std::mem::take(&mut g.open_splice);
-        finish |= show_splice;
+        finish |= show_splice || agent_mode.is_some();
         if finish {
             g.open = false;
             g.step = 0;
@@ -362,6 +373,10 @@ impl App {
             if !self.settings.studio_guide_seen {
                 self.settings.studio_guide_seen = true;
                 self.settings_changed = true;
+            }
+            if let Some(external) = agent_mode {
+                self.engineer.workspace.switch_mode(external, false);
+                self.engineer.open_workspace(ui.ctx(), View::Agents);
             }
             if show_splice {
                 self.engineer.workspace.view = View::Arrangement;
@@ -378,147 +393,5 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    fn app(width: f32) -> Harness<'static, App> {
-        let mut app = App::new();
-        app.engineer.studio_enabled = true;
-        Harness::builder().allow_missing_glyphs().with_size(egui::vec2(width, 490.)).build_ui_state(
-            |ui, a: &mut App| {
-                a.studio_navigation(ui, "Example", "120 BPM");
-                ui.label("Editor body");
-            },
-            app,
-        )
-    }
-
-    #[test]
-    fn invite_is_optional_persisted_and_reopenable() {
-        let mut h = app(850.);
-        h.run();
-        assert!(h.state().engineer.workspace.guide.pending.is_none());
-        assert!(!h.state().settings.studio_guide_seen);
-        h.get_by_label("Skip guide").click();
-        h.run();
-        assert!(h.query_by_label("Set up agents").is_none());
-        let settings = crate::settings::Settings::from_text(&h.state().settings.to_text()).0;
-        assert!(settings.studio_guide_seen && !settings.agents);
-        h.get_by_label("Setup guide").click();
-        h.run();
-        h.get_by_label("Check writer status");
-        h.key_press(egui::Key::Escape);
-        h.run();
-        assert!(!h.state().engineer.workspace.guide.open);
-        assert!(h.state().engineer.workspace.guide.pending.is_none());
-    }
-
-    #[test]
-    fn narrow_guide_reaches_a_draft_without_access_or_requests() {
-        let mut h = app(290.);
-        h.run();
-        h.get_by_label("Set up agents").click();
-        h.run();
-        for label in ["Choose a writer", "Use a T3 Code thread", "Connect Suno", "Add Splice samples"] {
-            h.get_by_label(label);
-            assert!(h.get_by_label("Next").rect().right() <= 290.);
-            h.get_by_label("Next").click();
-            h.run();
-        }
-        h.get_by_label("Open draft form").click();
-        h.run();
-        let state = h.state();
-        assert!(state.settings.studio_guide_seen && !state.settings.agents);
-        assert!(state.engineer.workspace.guide.pending.is_none());
-        assert!(state.engineer.workspace.view == View::Generation && state.engineer.studio.reveal_brief);
-    }
-
-    #[test]
-    fn a_check_result_does_not_move_next_under_the_pointer() {
-        let mut h = app(290.);
-        let guide = &mut h.state_mut().engineer.workspace.guide;
-        guide.open = true;
-        guide.step = 2;
-        h.run();
-        let next = h.get_by_label("Next").rect();
-        h.state_mut().engineer.workspace.guide.suno = Some(json!({"message": "Account details ".repeat(60)}));
-        h.run();
-        assert_eq!(h.get_by_label("Next").rect(), next);
-        h.get_by_label("Next").click();
-        h.run();
-        h.get_by_label("Add Splice samples");
-    }
-
-    #[test]
-    fn failed_check_replaces_previous_success_without_starting_a_worker() {
-        let mut h = app(740.);
-        let g = &mut h.state_mut().engineer.workspace.guide;
-        g.open = true;
-        g.step = 2;
-        g.receive("suno_status", json!({"ok":true,"message":"Previous account"}));
-        let (tx, rx) = channel();
-        g.pending = Some(("suno_status", rx));
-        tx.send(Err("worker missing".into())).unwrap();
-        h.run();
-        assert!(h.query_by_label("Previous account").is_none());
-        h.get_by_label("Suno unavailable. Check the worker and Codex installation.");
-        assert!(h.state().engineer.workspace.guide.pending.is_none());
-    }
-
-    #[test]
-    fn setup_links_and_commands_act_only_when_pressed() {
-        let mut h = app(740.);
-        h.state_mut().engineer.workspace.guide.open = true;
-        h.run();
-        let sent = |h: &Harness<'_, App>| {
-            let mut out = Vec::new();
-            for command in &h.output().platform_output.commands {
-                match command {
-                    egui::OutputCommand::OpenUrl(open) => out.push(open.url.clone()),
-                    egui::OutputCommand::CopyText(text) => out.push(text.clone()),
-                    _ => {}
-                }
-            }
-            out
-        };
-        let key = key_command();
-        assert!(key.ends_with(" key") && key.contains("pressure-runtime"));
-        for (step, label, wanted) in [
-            (0, "Get Codex", CODEX),
-            (0, "Get Claude Code", CLAUDE),
-            (0, "Get an OpenRouter key", OPENROUTER),
-            (0, "Copy key command", key.as_str()),
-            (1, "Get T3 Code", T3),
-            (2, "About Suno MCP", SUNO),
-            (2, "Copy Suno command", SUNO_ADD),
-        ] {
-            h.state_mut().engineer.workspace.guide.step = step;
-            h.run();
-            assert!(sent(&h).is_empty(), "{label} waits to be pressed");
-            h.get_by_label(label).scroll_to_me();
-            h.run();
-            h.get_by_label(label).click();
-            h.step();
-            assert_eq!(sent(&h), [wanted], "{label}");
-        }
-        assert!(h.state().engineer.workspace.guide.pending.is_none());
-    }
-
-    #[test]
-    fn fixture_status_distinguishes_keys_from_account_access() {
-        let mut h = app(740.);
-        let g = &mut h.state_mut().engineer.workspace.guide;
-        g.open = true;
-        g.receive("status",json!({"Codex":"Connected · Codex","OpenRouter":"Connected · OpenRouter","Claude Code":"Check Claude login"}));
-        g.receive("suno_status", json!({"ok":false,"message":"Connect Suno in Codex first."}));
-        h.run();
-        h.get_by_label("Key found locally. Balance and access unchecked.");
-        h.get_by_label("CLI signed in at last check.");
-        h.get_by_label("Sign-in or configuration unverified.");
-        h.state_mut().engineer.workspace.guide.step = 2;
-        h.run();
-        h.get_by_label("Connect Suno in Codex first.");
-        assert!(h.state().engineer.workspace.guide.pending.is_none());
-    }
-}
+#[path = "guide_tests.rs"]
+mod tests;
