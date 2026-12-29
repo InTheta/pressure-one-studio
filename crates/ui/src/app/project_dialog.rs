@@ -1097,14 +1097,32 @@ pub(crate) fn row(
     painter: &egui::Painter,
     rect: Rect,
     key: impl std::hash::Hash + std::fmt::Debug,
+    names: (&str, &str),
+    label: (&str, egui::Color32),
+) -> egui::Response {
+    row_with_icon(ui, painter, rect, key, names, label, None)
+}
+
+/// [`row`] with a glyph before its name.
+pub(crate) fn row_with_icon(
+    ui: &Ui,
+    painter: &egui::Painter,
+    rect: Rect,
+    key: impl std::hash::Hash + std::fmt::Debug,
     (name, note): (&str, &str),
     (label, note_ink): (&str, egui::Color32),
+    icon: Option<fn(&egui::Painter, Rect, egui::Color32)>,
 ) -> egui::Response {
     let response = widgets::button_area(ui, rect, Id::unique(("dialog-row", key, label)), label);
     // Over the dialog's own background: only the hover paints.
     let el = LIST_ROW.attribute("kind", "dialog").response(&response).enter();
     painter.rect_filled(rect, 0.0, el.hover_fade(widgets::hover(ui, &response), Look::background));
-    let inner = rect.shrink2(Vec2::new(PAD, 0.0));
+    let mut inner = rect.shrink2(Vec2::new(PAD, 0.0));
+    if let Some(icon) = icon {
+        let at = Rect::from_center_size(inner.left_center() + Vec2::new(7.0, 0.0), Vec2::splat(14.0));
+        icon(painter, at, el.color());
+        inner.min.x = at.right() + PAD;
+    }
     let font = theme::ui_font(theme::TEXT);
     // Reserve the note's space before fitting the title. Long project names used to paint over the folder.
     let small = theme::ui_font(theme::TEXT_SMALL);

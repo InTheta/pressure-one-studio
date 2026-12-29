@@ -391,6 +391,8 @@ pub(super) const LATER: &[Field] = &[
     },
     switch!("agents", agents),
     switch!("studio_guide_seen", studio_guide_seen),
+    switch!("cloud_choice_made", cloud_choice_made),
+    switch!("cloud_signed_in", cloud_signed_in),
     switch!("trust_local_codex", trust_local_codex),
     switch!("mcp_audio", mcp_audio),
     switch!("mcp_project_folder", mcp_project_folder),

@@ -45,6 +45,7 @@ fn start_panel_under_the_dialog(phase: Phase) -> Harness<'static, Chosen> {
                 &audio,
                 project_dialog::VERSION,
                 notice.as_ref(),
+                &start_panel::Extras::default(),
                 SystemTime::UNIX_EPOCH,
             ) {
                 *start = Some(choice);

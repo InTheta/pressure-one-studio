@@ -65,7 +65,7 @@ fn a_web_mix_opens_natively_with_its_positions_and_levels() {
     let folder = downloaded("native");
     let reply = json!({"folder":folder,"mix":mix()});
     let made = write(&reply).unwrap();
-    assert_eq!(made.path, folder.join("Web mix - CON Song.suhina"));
+    assert_eq!(made.path, folder.join("Web mix - CON Song.p1proj"));
     assert!(made.notes.is_empty());
     assert!(write(&reply).is_none(), "an existing project is never replaced");
 
@@ -85,6 +85,12 @@ fn a_web_mix_opens_natively_with_its_positions_and_levels() {
         [[1.0, 0.0, 1.0], [2.0, 1.5, 1.5]]
     );
     assert!(clips.iter().all(|c| !c.audio.warped));
+    // A mix brought in by an earlier version has the older ending and still opens.
+    let legacy = made.path.with_extension("suhina");
+    std::fs::rename(&made.path, &legacy).unwrap();
+    let (older, warnings) = Session::open(&legacy).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(older.project(), project);
     std::fs::remove_dir_all(folder).unwrap();
 }
 

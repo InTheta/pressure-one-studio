@@ -132,12 +132,32 @@ impl App {
                 .collect();
             options.push(Entry::Submenu { label: "MCP connections".into(), enabled: true, entries });
         }
-        if option_env!("PRESSURE_ACCOUNTS") != Some("0") {
-            options.push(Item::new("menu.account", "Pressure One account…").into());
+        if self.studio_enabled() {
+            options.push(
+                Item::new("menu.connections", "Agents and services…")
+                    .hint("Connect Codex, Claude, external MCP, Suno or Splice")
+                    .into(),
+            );
+        }
+        if account::enabled() {
+            let state = self.account_state().text();
+            options.push(
+                Item::new("menu.account", "Pressure One account…")
+                    .hint(format!("{state} · Local work needs none"))
+                    .into(),
+            );
+            // Under Save as, then beside Open recent.
             file.insert(
-                7,
+                6,
+                Item::new("menu.saveCloud", "Save to Cloud…")
+                    .enabled(has_project)
+                    .hint("Review the saved project, then upload a separate cloud copy")
+                    .into(),
+            );
+            file.insert(
+                3,
                 Item::new("menu.cloud", "Cloud projects…")
-                    .hint("Sign in to save a cloud copy or download a project to a new folder")
+                    .hint("Open a project saved from any of your computers in a new tab")
                     .into(),
             );
         }
@@ -172,7 +192,9 @@ impl App {
                     self.status = Status::Done(format!("Disconnected {client}"));
                 }
             }
-            "menu.account" | "menu.cloud" => self.account.show(),
+            "menu.account" | "menu.cloud" => self.show_account(),
+            "menu.saveCloud" => self.save_to_cloud(),
+            "menu.connections" => self.open_connections(),
             "menu.video" => self.video.open = true,
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),

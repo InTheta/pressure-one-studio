@@ -2453,7 +2453,9 @@ impl App {
         let now = std::time::SystemTime::now();
         let version = env!("CARGO_PKG_VERSION");
         let notice = self.updates.notice();
-        match start_panel::show(ui, area, &mut self.start, &self.project_lists, &audio, version, notice.as_ref(), now) {
+        let extras = self.start_extras();
+        let (start, lists) = (&mut self.start, &self.project_lists);
+        match start_panel::show(ui, area, start, lists, &audio, version, notice.as_ref(), &extras, now) {
             Some(StartChoice::Update) => {
                 if let Some(wanted) = self.updates.notice_pressed(ui.ctx()) {
                     self.updates_wanted(ui.ctx(), wanted);
@@ -2480,6 +2482,7 @@ impl App {
                 }
                 self.forget_request = Some(path);
             }
+            Some(choice) => self.account_choice(choice),
             None => {}
         }
     }
@@ -4589,15 +4592,12 @@ impl App {
                     // Its items are laid out in its whole box, inside its border and padding (#1372).
                     bar_box(ui, &bar, egui::CornerRadius::ZERO);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(ui.max_rect()), |ui| {
-                        if application_bar::show(
-                            ui,
-                            &bar,
-                            self.settings.view,
-                            &project_info,
-                            &timing,
-                            self.session().and_then(|session| session.source()),
-                        ) {
-                            self.settings_open = true;
+                        let pill = self.account_pill();
+                        let clicked =
+                            application_bar::show(ui, &bar, self.settings.view, &project_info, &timing, pill.as_ref());
+                        self.settings_open |= clicked.settings;
+                        if clicked.account {
+                            self.show_account();
                         }
                     })
                 });
@@ -4611,6 +4611,8 @@ impl App {
         if self.session().is_some() {
             let project_info = self.engineer.preview_title(ui.ctx()).unwrap_or(&project_info);
             self.studio_navigation(ui, project_info, &timing);
+        } else {
+            self.start_guide(ui);
         }
         // Surface a remote audition, but let an explicit panel close restore Current.
         if !self.pressure_was_visible
@@ -4697,6 +4699,7 @@ impl App {
         self.poll_studio_cue(ui.ctx());
         self.monitor_master();
         if studio_full {
+            self.draw_account(ui.ctx());
             self.poll_drop(ui.ctx());
             self.plugin_dialog(ui, window);
             self.project_dialogs(ui, window);

@@ -116,6 +116,7 @@ pub(in crate::app) struct Workspace {
     view: View,
     pub(in crate::app) create_height: f32,
     open_create: bool,
+    save_cloud: bool,
     goal: String,
     threads: Threads,
     external: bool,
@@ -439,6 +440,9 @@ impl crate::app::App {
         if self.engineer.workspace.take_float_click() {
             self.toggle_float_prompt(ui.ctx());
         }
+        if std::mem::take(&mut self.engineer.workspace.save_cloud) {
+            self.save_to_cloud();
+        }
         if std::mem::take(&mut self.engineer.workspace.open_create) {
             self.open_studio_create(ui.ctx(), None);
         }
@@ -630,6 +634,12 @@ impl Engineer {
                             }
                         }
                         self.workspace.guide.launcher(ui);
+                        if crate::app::account::enabled() {
+                            let save = choice_word(ui, "Save to Cloud", "Save to Cloud", false)
+                                .on_hover_text("Review the saved project, then upload a separate cloud copy");
+                            show_focus(ui, &save);
+                            self.workspace.save_cloud |= save.clicked();
+                        }
                         if !task_row {
                             self.workspace.task_button(ui);
                         }
