@@ -127,7 +127,10 @@ impl Guide {
     }
 
     fn writers(&mut self, ui: &mut Ui) {
-        ui.label("Choose one provider below. A Pressure One account is optional.");
+        ui.label("Already signed in? Check your writers first. You only need one.");
+        if click(ui, "Check writer status", self.pending.is_none()) {
+            self.start(ui, "status");
+        }
         for (name, setup, get, url) in [
             ("Codex", "Install the Codex CLI and run codex login.", "Get Codex", CODEX),
             (
@@ -171,9 +174,6 @@ impl Guide {
         if self.writers.as_ref().is_some_and(|v| v["Codex"].as_str().is_none()) {
             ui.label("Check that pressure-runtime is installed beside the app.");
         }
-        if click(ui, "Check writer status", self.pending.is_none()) {
-            self.start(ui, "status");
-        }
         self.pairing.show(ui);
     }
 
@@ -209,7 +209,7 @@ impl Guide {
                 ui.label(
                     "Suno works through the Codex CLI and its own account, even if another writer drafts your lyrics.",
                 );
-                ui.label("1. Install Codex. 2. Add Suno to it. 3. Sign in to Suno.");
+                ui.label("Install Codex, add Suno with the command below, then sign in. If you already connected, check your plan first.");
                 ui.horizontal_wrapped(|ui| {
                     link(ui, "Get Codex", CODEX);
                     link(ui, "About Suno MCP", SUNO);
@@ -314,7 +314,16 @@ impl App {
                         ui.small(format!("{} / {}", g.step + 1, STEPS.len()));
                         ui.strong(STEPS[g.step]);
                     });
-                    ui.add(egui::ProgressBar::new((g.step + 1) as f32 / STEPS.len() as f32).desired_height(3.));
+                    if let Some(step) = composer::picker(
+                        ui,
+                        ("Setup topics", STEPS[g.step], "Jump to a topic"),
+                        width,
+                        "Choose any topic. You can skip every connection.",
+                        &STEPS,
+                        Some(g.step),
+                    ) {
+                        g.step = step;
+                    }
                     egui::ScrollArea::vertical()
                         .id_salt(("setup-step", g.step))
                         // Keep navigation still while a provider check or Splice scan fills in.
@@ -323,8 +332,8 @@ impl App {
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
                             if g.step == 0 {
-                                ui.label("In Agents → In-app, choose a model, check the target and select Allow this task before sending.");
-                                ui.small(format!("{} opens the prompt over Arrange. Choose Next for external MCP.", crate::settings::keymap::shown("Ctrl+F10")));
+                                ui.label("Try an edit in Agents → In-app. Select a track and ask “Lower this track by 2 dB”. Check the target and model, then select Allow this task and send.");
+                                ui.small(format!("{} opens the prompt over Arrange. Check Task history. Undo reverses the latest edit.", crate::settings::keymap::shown("Ctrl+F10")));
                                 if click(ui, "Open in-app prompt", true) {
                                     agent_mode = Some(false);
                                 }

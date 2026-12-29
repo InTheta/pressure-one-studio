@@ -78,6 +78,21 @@ fn narrow_guide_reaches_a_draft_without_access_or_requests() {
 }
 
 #[test]
+fn jump_to_a_setup_topic_without_starting_a_provider() {
+    let mut h = app(290.);
+    h.state_mut().engineer.workspace.guide.open = true;
+    h.run();
+    h.get_by_label("Setup topics Choose a writer").click();
+    h.run();
+    h.get_by_label("Connect Suno").click();
+    h.run();
+    h.get_by_label("Copy Suno command");
+    assert_eq!(h.state().engineer.workspace.guide.step, 2);
+    assert!(h.state().engineer.workspace.guide.pending.is_none());
+    assert!(!h.state().settings.agents);
+}
+
+#[test]
 fn a_check_result_does_not_move_next_under_the_pointer() {
     let mut h = app(290.);
     let guide = &mut h.state_mut().engineer.workspace.guide;

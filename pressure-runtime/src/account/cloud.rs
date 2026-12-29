@@ -100,6 +100,7 @@ fn audio_ext(file: &Path) -> ResultOf<&'static str> {
     match file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "mp3" => Ok("mp3"),
         "wav" => Ok("wav"),
+        "flac" => Ok("flac"),
         _ => Err("unsupported_media"),
     }
 }
@@ -138,7 +139,12 @@ fn pack(project: &Path) -> ResultOf<Vec<u8>> {
             return Err("too_large");
         }
         let rel = format!("Audio/{}.{}", seen.len(), ext);
-        audio.push(if ext == "wav" { 1 } else { 2 });
+        audio.push(match ext {
+            "wav" => 1,
+            "mp3" => 2,
+            "flac" => 3,
+            _ => return Err("unsupported_media"),
+        });
         audio.extend_from_slice(&(data.len() as u32).to_le_bytes());
         audio.extend_from_slice(&data);
         seen.insert(file, rel.clone());
@@ -185,6 +191,7 @@ fn unpack(root: &Path, archive: &[u8]) -> ResultOf<PathBuf> {
         let ext = match kind {
             1 => "wav",
             2 => "mp3",
+            3 => "flac",
             _ => return Err("invalid_project"),
         };
         rest = next;
@@ -276,6 +283,18 @@ pub(super) fn dispatch(v: &V, token: &str) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_flac_keeps_its_bytes_and_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Mix.suhina");
+        let mut audio = vec![0; 96];
+        audio[..8].copy_from_slice(b"fLaC\x80\x00\x00\x22");
+        fs::write(dir.path().join("bass.flac"), &audio).unwrap();
+        let project = json!({"format":"suhina","version":17,"project":{"contents":[{"lanes":[{"audio":{"file":"bass.flac"}}]}],"channels":[]}});
+        fs::write(&source, project.to_string()).unwrap();
+        let copy = unpack(dir.path(), &pack(&source).unwrap()).unwrap();
+        assert_eq!(fs::read(copy.parent().unwrap().join("Audio/0.flac")).unwrap(), audio);
+    }
     #[test]
     fn copies_reopen_with_relative_media_and_do_not_replace_each_other() {
         let dir = tempfile::tempdir().unwrap();
