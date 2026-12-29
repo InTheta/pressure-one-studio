@@ -111,8 +111,13 @@ test("native cloud copies are private, immutable and verified", { skip: !process
   assert.equal(project.sha256, sha256);
   const second = (await (await save()).json()).project;
   assert.notEqual(second.id, project.id);
-  assert.deepEqual(await (await list(alice)).json(), { projects: [second, project] });
-  assert.deepEqual(await (await list(bob)).json(), { projects: [] });
+  const saved = await (await list(alice)).json(), other = await (await list(bob)).json();
+  assert.deepEqual(saved.projects, [second, project]);
+  assert.deepEqual(other.projects, []);
+  assert.equal(saved.quota.usedBytes, 2 * body.length);
+  assert.equal(saved.quota.pendingBytes, 0);
+  assert.equal(other.quota.usedBytes, 0);
+  assert.equal(other.quota.tier, "standard");
   const get = headers => fetch(base + "desktop/projects/" + project.id, { headers });
   assert.equal((await get(bob)).status, 404);
   const restored = await get(alice);
@@ -123,7 +128,7 @@ test("native cloud copies are private, immutable and verified", { skip: !process
   await db.collection("desktopArchives.chunks").updateOne(
     { files_id: new ObjectId(project.id), n: 0 }, { $set: { data: Buffer.alloc(255 * 1024) } });
   await assert.rejects(async () => (await get(alice)).arrayBuffer());
-  await db.collection("desktopCatalog").updateOne({}, { $push: { projects: { $each: Array(97).fill(project) } } });
+  await db.collection("desktopCatalog").updateOne({}, { $set: { storageTier: "expanded" }, $push: { projects: { $each: Array(97).fill(project) } } });
   const concurrent = await Promise.all([save(), save()]);
   assert.deepEqual(concurrent.map(r => r.status).sort(), [201, 409]);
   await account({ action: "logout" }, alice.authorization.slice(7));

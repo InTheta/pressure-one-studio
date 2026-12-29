@@ -27,7 +27,11 @@ The desktop routes require the signed Bearer token used for account status. They
 - GET /v1/desktop/projects returns projects in newest-first order. Each save creates a separate immutable copy, even for identical names. If confirmation is lost, check the list before retrying.
 - GET /v1/desktop/projects/{id} returns binary bytes with Content-Length and X-Project-Sha256. Verify both against the list before opening a fresh local copy. Other owners receive the same 404 as a missing id.
 
-The service caps archives at 256 MiB and reserves up to 100 copies per account including uploads in progress. Edge limits and the 60-second server request timeout may reduce effective upload size. A full account receives 409. This version has no user delete route. Startup and a ten-minute cleanup cycle reclaim abandoned reservations older than an hour. Configure a retention and deletion process before public rollout.
+Each private native project save creates an immutable copy. Standard accounts can store eight copies up to 192 MiB each, with 1 GiB total and two concurrent uploads. Expanded accounts can store 100 copies up to 256 MiB each, with 10 GiB total and four concurrent uploads. These are operating limits, not a billing integration. Only the server-side desktopCatalog.storageTier value "expanded" raises the limits. Missing or unknown values use standard limits. No client field can grant a tier. The same atomic admission check covers browser, desktop and legacy uploads. A pending transfer reserves its declared bytes, and an older unmeasured reservation counts as 256 MiB until released. The list response includes quota usage. Existing copies remain readable after a downgrade. Web mixes have their own fixed limits.
+
+See [Cloud deployment and handoff](CLOUD.md) for the container and storage plan.
+
+The absolute archive ceiling is 256 MiB. Edge limits and the 60-second server request timeout may reduce effective upload size. A full account receives 409. This version has no user delete route. Startup and a ten-minute cleanup cycle reclaim abandoned reservations older than an hour. Configure a retention and deletion process before public rollout.
 
 Set MONGOD to a local mongod executable and run `node --test desktop.test.mjs archive.test.mjs test.mjs` here. Set PRESSURE_LARGE_ARCHIVE_TEST=1 to exercise a full 256 MiB transfer against the disposable database. The integration test starts a temporary loopback database with synthetic data and a capture mailer.
 

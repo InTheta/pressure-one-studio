@@ -8,6 +8,41 @@ import { GridFSBucket, ObjectId } from "mongodb";
 
 const maxBytes = 256 * 1024 * 1024;
 const bucketName = "desktopArchives";
+// Only an operator can grant a higher allowance on the owner document.
+// Keep the admission check and reservation in the same atomic MongoDB update.
+const GiB = 1024 ** 3;
+const tiers = {
+  standard: { copies: 8, storage: GiB, pending: 2, single: 192 * 1024 * 1024 },
+  expanded: { copies: 100, storage: 10 * GiB, pending: 4, single: maxBytes },
+};
+function allowance(field) {
+  return { $cond: [{ $eq: ["$storageTier", "expanded"] }, tiers.expanded[field], tiers.standard[field]] };
+}
+function quota(row) {
+  const tier = row.storageTier === "expanded" ? "expanded" : "standard";
+  const { copies: maxCopies, storage, single: maxProjectBytes } = tiers[tier];
+  const pending = row.pending ?? [];
+  return { tier, maxCopies, maxBytes: storage, maxProjectBytes, pendingCount: pending.length,
+    pendingBytes: pending.reduce((n,id) => n + (row.reservedBytes?.[id.toHexString()] ?? maxBytes), 0),
+    usedBytes: (row.projects ?? []).reduce((n,p) => n + p.bytes, 0) };
+}
+function admission(bytes) {
+  const pending = { $size: "$pending" };
+  const reservations = { $objectToArray: { $ifNull: ["$reservedBytes", {}] } };
+  // Older servers may have left reservations without a size. Count each at
+  // the largest possible size until it finishes or the stale sweep releases it.
+  const unknown = { $max: [0, { $subtract: [pending, { $size: reservations }] }] };
+  const total = { $add: [
+    bytes, { $sum: "$projects.bytes" }, { $multiply: [unknown, maxBytes] },
+    { $sum: { $map: { input: reservations, as: "r", in: "$$r.v" } } },
+  ] };
+  return { $and: [
+    { $lte: [bytes, allowance("single")] },
+    { $lt: [pending, allowance("pending")] },
+    { $lt: [{ $add: [{ $size: "$projects" }, pending] }, allowance("copies")] },
+    { $lte: [total, allowance("storage")] },
+  ] };
+}
 const fail = (res, status, error) => res.writeHead(status).end(JSON.stringify({ error }));
 
 function metadata(headers) {
@@ -154,7 +189,7 @@ export async function desktopStorage(db, { periodicCleanup = false } = {}) {
   // acknowledgement after publication must never delete a committed copy.
   async function discard(owner, id) {
     await catalog.updateOne({ _id: owner, pending: id }, {
-      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "" }, $push: { deleting: id },
+      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "", ["reservedBytes."+id.toHexString()]: "" }, $push: { deleting: id },
     });
     const filter = { _id: owner, deleting: id };
     if (!(await catalog.findOne(filter))) return;
@@ -173,19 +208,22 @@ export async function desktopStorage(db, { periodicCleanup = false } = {}) {
   await sweep();
   if (periodicCleanup) setInterval(() => sweep().catch(() => console.error("Archive cleanup failed")), 600000).unref();
 
-  async function reserve(owner, upload) {
+  async function reserve(owner, upload, bytes = upload.bytes) {
     const id = new ObjectId();
     await catalog.updateOne({ _id: owner }, { $setOnInsert: { pending: [], projects: [] } }, { upsert: true });
     const reserved = await catalog.updateOne({
-      _id: owner, $expr: { $lt: [{ $add: [{ $size: "$projects" }, { $size: "$pending" }] }, 100] },
-    }, { $push: { pending: id }, ...(upload && { $set: { ["uploads."+id.toHexString()]: upload } }) });
+      _id: owner, $expr: admission(bytes),
+    }, { $push: { pending: id }, $set: {
+      ["reservedBytes."+id.toHexString()]: bytes,
+      ...(upload && { ["uploads."+id.toHexString()]: upload }),
+    } });
     return reserved.modifiedCount ? id : null;
   }
 
   async function publish(owner, id, info) {
     const project = { ...info, id: id.toHexString(), createdAt: new Date().toISOString() };
     const saved = await catalog.updateOne({ _id: owner, pending: id }, {
-      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "" },
+      $pull: { pending: id }, $unset: { ["uploads."+id.toHexString()]: "", ["reservedBytes."+id.toHexString()]: "" },
       $push: { projects: { $each: [project], $position: 0 } },
     });
     if (!saved.modifiedCount) throw Error("Reservation lost");
@@ -200,7 +238,7 @@ export async function desktopStorage(db, { periodicCleanup = false } = {}) {
         req.headers["content-encoding"] || !Number.isSafeInteger(bytes) || bytes <= 0)
       return fail(res, 400, "invalid");
     if (bytes > maxBytes) return fail(res, 413, "too_large");
-    const id = await reserve(owner);
+    const id = await reserve(owner, null, bytes);
     if (!id) return fail(res, 409, "quota");
     try {
       const hash = createHash("sha256");
@@ -263,9 +301,12 @@ export async function desktopStorage(db, { periodicCleanup = false } = {}) {
     if (!browserOrigin && route.startsWith("mixes")) return mixes(req, res, db.collection("mobileProjects"), owner, authorized);
     if (!browserOrigin && req.method === "POST" && route === "save") return save(req, res, owner, authorized);
     if (req.method !== "GET") return fail(res, 400, "invalid");
-    const { projects = [] } = await catalog.findOne({ _id: owner }, { projection: { projects: 1 } }) || {};
+    const row = await catalog.findOne({ _id: owner }, {
+      projection: { projects: 1, pending: 1, reservedBytes: 1, storageTier: 1 },
+    }) || {};
+    const projects = row.projects ?? [];
     if (!await authorized()) return;
-    if (route === "projects") return res.end(JSON.stringify({ projects }));
+    if (route === "projects") return res.end(JSON.stringify({ projects, quota: quota(row) }));
     const id = route.match(/^projects\/([a-f0-9]{24})$/)?.[1];
     const project = projects.find(p => p.id === id);
     if (!project) return fail(res, 404, "missing");
