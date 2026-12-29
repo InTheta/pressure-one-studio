@@ -6,11 +6,18 @@ use super::{App, Scale, ScaleMode, Ui, View};
 use crate::kit::menu;
 use std::sync::{Arc, OnceLock, Weak};
 use suhina_engine::AudioData;
+use suhina_session::MusicEstimate;
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Suggestion {
+    Scale(Scale),
+    Tempo(f64),
+}
 
 #[derive(Clone)]
 struct Scan {
     source: Weak<AudioData>,
-    result: Arc<OnceLock<Option<suhina_media::KeyEstimate>>>,
+    result: Arc<OnceLock<MusicEstimate>>,
 }
 
 fn selected(app: &App) -> Option<Arc<AudioData>> {
@@ -99,11 +106,11 @@ fn source_picker(ui: &mut Ui, app: &App) -> Option<Arc<AudioData>> {
 struct MainScan {
     project: suhina_session::ProjectId,
     stamp: suhina_session::MainWaveformStamp,
-    result: Arc<OnceLock<Result<Option<suhina_media::KeyEstimate>, String>>>,
+    result: Arc<OnceLock<Result<MusicEstimate, String>>>,
     cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
-fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
+fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Suggestion> {
     let project = app.projects.active()?;
     let session = app.projects.get_mut(project)?;
     let id = egui::Id::unique("main-key-scan");
@@ -117,9 +124,9 @@ fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
     }
     let available = session.project().arrangement.lanes.iter().any(|l| !l.clips.is_empty());
     let busy = current.as_ref().is_some_and(|scan| scan.result.get().is_none());
-    let label = if busy { "Analyzing Main..." } else { "Detect from Main" };
+    let label = if busy { "Analyzing Main…" } else { "Detect from Main" };
     if menu::entry(ui, label, None, available && !busy)
-        .on_hover_text("Analyze the arrangement through the master channel, including solos, mutes and effects.")
+        .on_hover_text("Estimate key and tempo from the middle of Main with solos, mutes and effects.")
         .clicked()
     {
         let job = session.main_waveform_job(false);
@@ -130,7 +137,7 @@ fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
         if std::thread::Builder::new()
             .name("main-key".into())
             .spawn(move || {
-                let _ = worker.result.set(job.main_key(&worker.cancel).map_err(String::from));
+                let _ = worker.result.set(job.main_music(&worker.cancel).map_err(String::from));
                 ctx.request_repaint();
             })
             .is_err()
@@ -142,12 +149,7 @@ fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
         return None;
     }
     match current.as_ref()?.result.get()? {
-        Ok(Some(key)) => offer(ui, key, "Main"),
-        Ok(None) => {
-            menu::entry(ui, "No clear Main key", None, false)
-                .on_hover_text("Try soloing a sustained bass or chord track.");
-            None
-        }
+        Ok(result) => offer(ui, result, "Main"),
         Err(reason) => {
             menu::entry(ui, "Main unavailable", None, false).on_hover_text(reason);
             None
@@ -155,7 +157,7 @@ fn main_suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
     }
 }
 
-pub(super) fn suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
+pub(super) fn suggestion(ui: &mut Ui, app: &mut App) -> Option<Suggestion> {
     if let Some(scale) = main_suggestion(ui, app) {
         return Some(scale);
     }
@@ -177,12 +179,7 @@ pub(super) fn suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
             if std::thread::Builder::new()
                 .name("source-key".into())
                 .spawn(move || {
-                    let key = suhina_media::key::detect_interleaved(
-                        &audio.samples,
-                        audio.sample_rate,
-                        usize::from(audio.channels),
-                    );
-                    let _ = result.set(key);
+                    let _ = result.set(MusicEstimate::source(&audio));
                     ctx.request_repaint();
                 })
                 .is_err()
@@ -195,18 +192,43 @@ pub(super) fn suggestion(ui: &mut Ui, app: &mut App) -> Option<Scale> {
         }
     };
     let Some(estimate) = scan.result.get() else {
-        menu::entry(ui, "Detecting key...", None, false);
+        menu::entry(ui, "Detecting key and BPM…", None, false);
         return None;
     };
-    let Some(key) = estimate else {
-        menu::entry(ui, "No clear source key", None, false)
-            .on_hover_text("Try Detect from Main or select a more melodic clip.");
-        return None;
-    };
-    offer(ui, key, "Source file before pitch edits")
+    offer(ui, estimate, "Source")
 }
 
-fn offer(ui: &mut Ui, key: &suhina_media::KeyEstimate, source: &str) -> Option<Scale> {
+fn offer(ui: &mut Ui, result: &MusicEstimate, source: &str) -> Option<Suggestion> {
+    let mut choice = None;
+    if let Some(key) = &result.key {
+        if let Some(scale) = offer_scale(ui, key, source) {
+            choice = Some(Suggestion::Scale(scale));
+        }
+    } else {
+        let tip = if source == "Main" {
+            "Check mute and solo. Try a sustained chord track if the middle of the arrangement is silent or mostly drums."
+        } else {
+            "Select a clip with several pitched notes. The original source is measured before edits."
+        };
+        menu::entry(ui, &format!("{source}: key uncertain"), None, false).on_hover_text(tip);
+    }
+    if let Some(bpm) = result.bpm {
+        if menu::entry(ui, &format!("Use {source} {bpm} BPM"), None, true)
+            .on_hover_text(
+                "Set project tempo. Check for half or double time first. MIDI and warped clips follow the new tempo.",
+            )
+            .clicked()
+        {
+            choice = Some(Suggestion::Tempo(bpm));
+        }
+    } else {
+        menu::entry(ui, &format!("{source}: no steady beat"), None, false)
+            .on_hover_text("Try a drum track with at least six seconds of regular beats.");
+    }
+    choice
+}
+
+fn offer_scale(ui: &mut Ui, key: &suhina_media::KeyEstimate, source: &str) -> Option<Scale> {
     let mode = match key.mode {
         suhina_media::Mode::Major => ScaleMode::Major,
         suhina_media::Mode::Minor => ScaleMode::Minor,
@@ -214,7 +236,10 @@ fn offer(ui: &mut Ui, key: &suhina_media::KeyEstimate, source: &str) -> Option<S
     let scale = Scale::new(key.root as u8, mode)?;
     let label = if source == "Main" { format!("Use Main {}", key.name) } else { format!("Use detected {}", key.name) };
     menu::entry(ui, &label, None, true)
-        .on_hover_text(format!("{source}. Fit {:.2} of 1. Sets the project scale.", key.confidence))
+        .on_hover_text(format!(
+            "{source} before any further edits. {} · fit {:.2} of 1. Sets the project scale.",
+            key.camelot, key.confidence
+        ))
         .clicked()
         .then_some(scale)
 }
@@ -225,6 +250,25 @@ mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use suhina_engine::model::{AudioRegion, LaneData};
     use suhina_session::Session;
+
+    #[test]
+    fn a_tempo_without_a_key_waits_for_a_click() {
+        let estimate = MusicEstimate { key: None, bpm: Some(128.) };
+        let mut h = Harness::builder().allow_missing_glyphs().build_ui_state(
+            move |ui, picked: &mut Option<Suggestion>| {
+                if let Some(choice) = offer(ui, &estimate, "Main") {
+                    *picked = Some(choice);
+                }
+            },
+            None,
+        );
+        h.run();
+        h.get_by_label("Main: key uncertain");
+        assert!(h.state().is_none());
+        h.get_by_label("Use Main 128 BPM").click();
+        h.run();
+        assert_eq!(*h.state(), Some(Suggestion::Tempo(128.)));
+    }
 
     #[test]
     fn source_key_needs_a_choice_and_leaves_with_the_selected_clip() {
@@ -248,7 +292,7 @@ mod tests {
         app.shown = View::Session;
         app.view.selected_slot = Some((track, 0));
         let mut h = Harness::builder().allow_missing_glyphs().build_ui_state(
-            |ui, (app, picked): &mut (App, Option<Scale>)| {
+            |ui, (app, picked): &mut (App, Option<Suggestion>)| {
                 if let Some(scale) = suggestion(ui, app) {
                     *picked = Some(scale);
                 }
@@ -257,12 +301,12 @@ mod tests {
         );
         h.run();
         let scan = h.ctx.data(|d| d.get_temp::<Scan>(egui::Id::unique("source-key"))).unwrap();
-        assert_eq!(scan.result.wait().as_ref().unwrap().name, "C major");
+        assert_eq!(scan.result.wait().key.as_ref().unwrap().name, "C major");
         h.run();
         assert!(h.state().1.is_none());
         h.get_by_label("Use detected C major").click();
         h.run();
-        assert_eq!(h.state().1, Scale::new(0, ScaleMode::Major));
+        assert_eq!(h.state().1, Scale::new(0, ScaleMode::Major).map(Suggestion::Scale));
         h.state_mut().0.view.selected_slot = None;
         h.run();
         assert!(h.query_by_label("Use detected C major").is_none());

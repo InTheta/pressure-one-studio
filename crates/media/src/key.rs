@@ -42,7 +42,7 @@ pub fn detect_key(samples: &[f32], sample_rate: u32) -> Option<KeyEstimate> {
     detect_interleaved(samples, sample_rate, 1)
 }
 
-/// Analyze at most 32 evenly spaced Hann windows, mixing only those frames to mono.
+/// Analyze at most 80 evenly spaced Hann windows, mixing only those frames to mono.
 pub fn detect_interleaved(samples: &[f32], sample_rate: u32, channels: usize) -> Option<KeyEstimate> {
     if !(8000..=384000).contains(&sample_rate) || !(1..=32).contains(&channels) {
         return None;
@@ -56,13 +56,16 @@ pub fn detect_interleaved(samples: &[f32], sample_rate: u32, channels: usize) ->
     if frames < width {
         return None;
     }
-    let count = (1 + (frames - width) / (width / 2)).min(32);
+    let count = (1 + (frames - width) / (width / 2)).min(80);
     let window: Vec<_> = (0..len).map(|i| 0.5 - 0.5 * (TAU * i as f64 / len as f64).cos()).collect();
-    // C2 through C7, inclusive.
-    let coefficients = (36..=96)
+    // Include a guard semitone on either side of C2..C7. A quarter-tone-wide
+    // search picks up slightly detuned instruments and pitch-shifted samples.
+    let coefficients = (35..=97)
         .map(|midi| {
-            let hz = 440.0 * 2.0_f64.powf(f64::from(midi - 69) / 12.0);
-            2.0 * (TAU * hz / rate).cos()
+            [-0.25, 0., 0.25].map(|delta| {
+                let hz = 440.0 * 2.0_f64.powf((f64::from(midi - 69) + delta) / 12.0);
+                2.0 * (TAU * hz / rate).cos()
+            })
         })
         .collect::<Vec<_>>();
     let mut buffer = vec![0.; len];
@@ -88,18 +91,30 @@ pub fn detect_interleaved(samples: &[f32], sample_rate: u32, channels: usize) ->
         if !energy.is_finite() || energy < len as f64 * 1e-10 {
             continue;
         }
-        let mut bins = [0.; 12];
-        for (note, &c) in coefficients.iter().enumerate() {
-            let (mut prev, mut older) = (0., 0.);
-            for x in &buffer {
-                (prev, older) = (x + c * prev - older, prev);
+        let mut powers = [0.0; 63];
+        for (power, probes) in powers.iter_mut().zip(&coefficients) {
+            for &c in probes {
+                let (mut prev, mut older) = (0., 0.);
+                for x in &buffer {
+                    (prev, older) = (x + c * prev - older, prev);
+                }
+                *power = f64::max(*power, prev * prev + older * older - c * prev * older);
             }
-            bins[note % 12] += (prev * prev + older * older - c * prev * older).max(0.);
         }
-        // An on-pitch sine under a Hann window gives about N * energy / 3.
-        // Reject broadband frames before folding their random peaks into the key.
+        // A kick's broad spectrum can dominate several adjacent notes. Keep the
+        // prominence above the neighbouring semitones, and taper the sub-bass
+        // where the window cannot reliably resolve a semitone.
+        let mut bins = [0.; 12];
+        // Keep the full register for low chords with no upper voices. Probe 14 is C#3.
+        let upper = powers[14..].iter().sum::<f64>() > 0.005 * len as f64 * energy;
+        for (note, band) in powers.windows(3).enumerate() {
+            let contrast = (band[1] - (band[0] + band[2]) * 0.5).max(0.);
+            bins[note % 12] += contrast * if upper && note < 7 { 0.08 } else { 1. };
+        }
         let total = bins.iter().sum::<f64>();
-        if total < 0.05 * len as f64 * energy {
+        // A Hann-windowed sine at a probe gives about N * energy / 3. Reject
+        // broadband frames before folding random maxima into pitch classes.
+        if total < 0.02 * len as f64 * energy {
             continue;
         }
         for (class, power) in chroma.iter_mut().zip(bins) {
@@ -190,7 +205,7 @@ mod tests {
     #[test]
     fn triads_and_arpeggios() {
         for (root, third, name, code) in
-            [(57, 3, "A minor", "8A"), (60, 4, "C major", "8B"), (54, 3, "F# minor", "11A")]
+            [(36, 4, "C major", "8B"), (57, 3, "A minor", "8A"), (60, 4, "C major", "8B"), (54, 3, "F# minor", "11A")]
         {
             for rate in [8000, 44100, 48000] {
                 for broken in [false, true] {
@@ -238,6 +253,21 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(detect_interleaved(&samples, 8000, 2).unwrap().name, "C major");
+    }
+
+    #[test]
+    fn detuned_chords_survive_a_louder_kick() {
+        let rate = 8000;
+        let samples = (0..rate * 8)
+            .map(|i| {
+                let seconds = f64::from(i) / f64::from(rate);
+                let local = seconds % (60. / 128.);
+                let kick = (TAU * (105. * local - 120. * local * local)).sin() * (-local * 16.).exp();
+                let chord = [261.626, 329.628, 391.995].map(|f| (TAU * f * seconds * 1.012).sin()).iter().sum::<f64>();
+                (kick * 0.7 + chord * 0.05) as f32
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(detect_key(&samples, rate).unwrap().name, "C major");
     }
 
     #[test]

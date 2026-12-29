@@ -8,6 +8,39 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use suhina_model::AudioData;
 
+/// Independent suggestions for the transport. Neither changes the project.
+#[derive(Debug, Default, Clone)]
+pub struct MusicEstimate {
+    pub key: Option<suhina_media::KeyEstimate>,
+    pub bpm: Option<f64>,
+}
+
+impl MusicEstimate {
+    /// Inspect decoded audio on a worker. The beat grid needs contiguous audio,
+    /// unlike key detection which can sample windows throughout a recording.
+    pub fn source(data: &AudioData) -> Self {
+        let mut result = Self::analyse(&data.samples, data.sample_rate, usize::from(data.channels));
+        // Short, whole-bar loops don't have the six seconds needed for a pulse.
+        if result.bpm.is_none() && data.frames() < data.sample_rate as usize * 6 {
+            result.bpm = suhina_media::tempo::detect(data);
+        }
+        result
+    }
+
+    pub(crate) fn analyse(samples: &[f32], rate: u32, channels: usize) -> Self {
+        if !(8000..=384000).contains(&rate) || !(1..=32).contains(&channels) {
+            return Self::default();
+        }
+        let key = suhina_media::key::detect_interleaved(samples, rate, channels);
+        let width = (24 * rate as usize).min(12_000_000 / channels);
+        let frames = samples.len() / channels;
+        let start = frames.saturating_sub(width) / 2;
+        let span = &samples[start * channels..(start + frames.min(width)) * channels];
+        let bpm = pulse(span, channels, f64::from(rate), 120.).map(|p| p.0);
+        Self { key, bpm }
+    }
+}
+
 #[derive(Clone)]
 pub struct BeatSource {
     data: Arc<AudioData>,

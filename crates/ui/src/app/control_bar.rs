@@ -691,8 +691,13 @@ impl App {
             .width(SCALE_MENU)
             .show(|ui| {
                 crate::kit::menu::heading(ui, "Project scale");
-                if let Some(scale) = transport_key::suggestion(ui, self) {
-                    chosen = Some(Some(scale));
+                if let Some(choice) = transport_key::suggestion(ui, self) {
+                    match choice {
+                        transport_key::Suggestion::Scale(scale) => chosen = Some(Some(scale)),
+                        transport_key::Suggestion::Tempo(bpm) => {
+                            actions.push(Action::new("transport.setTempo", json!({ "bpm": bpm })))
+                        }
+                    }
                     ui.close();
                 }
                 crate::kit::menu::separator(ui);
@@ -721,8 +726,7 @@ impl App {
                     ui.close();
                 }
             });
-        response
-            .on_hover_text("Project scale for new MIDI clips. Select an audio clip and open to detect its source key.");
+        response.on_hover_text("Set the project scale or estimate key and tempo from Main or an audio source.");
         if let Some(scale) = chosen {
             let params = match scale {
                 Some(scale) => json!({ "root": scale.root_name(), "mode": scale.mode.name() }),
