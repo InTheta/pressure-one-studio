@@ -358,6 +358,7 @@ pub fn dispatch(v: &V) -> R<V> {
         }
         "lyria_key" => Ok(json!({"ok":true,"configured":key().is_ok(),"writing":writing::capabilities()})),
         "suno_costs" => Ok(json!({"ok":true,"costs":fetch("audio-costs",json!({}))?})),
+        "suno_thumbnail" => cover::thumbnail(v),
         "suno_catalog" => manage::catalog(v, fetch),
         "suno_review_change" | "suno_apply_change" => manage::change(&root, v, fetch),
         "suno_library" => browser::list(&root, v, fetch),

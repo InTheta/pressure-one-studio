@@ -155,7 +155,7 @@ pub(super) fn catalog(v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<V> {
             return Err("No public profile fields".into());
         }
     } else {
-        let mut add = |row: &V| {
+        let mut add = |row: &V, job: Option<&V>| {
             let Some(id) = ["asset_id", "sequence_id", "id", "ref"]
                 .iter()
                 .find_map(|k| row[*k].as_str())
@@ -164,26 +164,36 @@ pub(super) fn catalog(v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<V> {
                 return;
             };
             let title = ["title", "label", "media_type"].iter().find_map(|k| row[*k].as_str()).unwrap_or(field);
-            rows.push(json!({"id":id,"title":clean(title),"status":row["status"].as_str().map(clean),"kind":row["media_type"].as_str().map(clean)}));
+            let mut entry = json!({"id":id,"title":clean(title),"status":row["status"].as_str().map(clean),"kind":row["media_type"].as_str().map(clean)});
+            if let Some(job) = job {
+                entry["model_label"] = json!(job["model_label"].as_str().map(clean));
+                entry["song_id"] = json!(uid(&job["song_id"]).ok());
+                entry["duration_s"] = json!(row["duration_s"].as_f64().filter(|s| (0.0..=86400.).contains(s)));
+                entry["thumbnail_url"] = json!(row["thumbnail_url"].as_str().and_then(cover::public_url));
+                entry["suno_url"] = browser::page_link(&json!({"song_url":row["suno_url"]}));
+                entry["editor_url"] = browser::page_link(&json!({"song_url":job["editor_url"]}));
+            }
+            rows.push(entry);
         };
         for row in data[field].as_array().ok_or("Unknown catalog response")?.iter().take(256) {
             if field == "jobs" {
                 for asset in row["assets"].as_array().into_iter().flatten().take(32) {
-                    add(asset);
+                    add(asset, Some(row));
                 }
             } else {
-                add(row);
+                add(row, None);
             }
         }
         if field == "characters" {
             for key in ["preset_characters", "preset_backgrounds"] {
                 for row in data[key].as_array().into_iter().flatten().take(128) {
-                    add(row);
+                    add(row, None);
                 }
             }
         }
     }
-    Ok(json!({"ok":true,"songs":rows,"next_cursor":data["cursor"].as_str(),"message":format!("{} entries",rows.len())}))
+    let next = data["cursor"].as_str().filter(|s| !s.is_empty() && s.len() <= 8192 && v["cursor"] != **s);
+    Ok(json!({"ok":true,"songs":rows,"next_cursor":next,"message":format!("{} entries",rows.len())}))
 }
 #[cfg(test)]
 mod tests {
@@ -313,9 +323,14 @@ mod tests {
         assert!(!data.to_string().contains("private"));
         let data=catalog(&json!({"source":"visuals","cursor":"next"}),|tool,args|{
             assert_eq!(tool,"visuals-library");assert_eq!(args,json!({"limit":20,"cursor":"next"}));
-            Ok(json!({"jobs":[{"assets":[{"asset_id":"ast_test","media_type":"image","status":"ready","url":"private"}]}],"cursor":"more"}))
+            Ok(json!({"jobs":[{"assets":[{"asset_id":"ast_test","media_type":"image","status":"ready","url":"private","thumbnail_url":"https://cdn1.suno.ai/visual/abc.jpg","suno_url":"https://suno.com/visual/abc"},{"asset_id":"ast_vid","media_type":"video","status":"ready","duration_s":5,"suno_url":"https://suno.com.example/visual/id","thumbnail_url":"https://cdn1.suno.ai/visual/private.jpg?token=private"}]}],"cursor":"more"}))
         }).unwrap();
         assert_eq!(data["songs"][0]["id"], "ast_test");
+        assert_eq!(data["songs"][0]["thumbnail_url"], "https://cdn1.suno.ai/visual/abc.jpg");
+        assert_eq!(data["songs"][0]["suno_url"], "https://suno.com/visual/abc");
+        assert_eq!(data["songs"][1]["kind"], "video");
+        assert_eq!(data["songs"][1]["duration_s"], 5.0);
+        assert!(data["songs"][1]["suno_url"].is_null() && data["songs"][1]["thumbnail_url"].is_null());
         assert_eq!(data["next_cursor"], "more");
         assert!(!data.to_string().contains("private"));
         assert!(catalog(&json!({"source":"video-create"}), |_, _| panic!()).is_err());

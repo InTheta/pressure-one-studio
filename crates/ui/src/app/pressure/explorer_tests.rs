@@ -43,9 +43,9 @@ fn pages_deduplicate_ids_and_preserve_duplicate_titles_without_inventing_local_f
 fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
     let mut remote = Remote::default();
     let page = |start: usize| {
-        let end = (start + 50).min(814);
+        let end = (start + 50).min(2114);
         let songs: Vec<_> = (start..end).map(|n| json!({"id":format!("song-{n}"),"title":"Same"})).collect();
-        (songs, if end < 814 { json!(end.to_string()) } else { json!("") })
+        (songs, if end < 2114 { json!(end.to_string()) } else { json!("") })
     };
     let mut request = remote.request(false);
     let mut pages = 0;
@@ -62,8 +62,8 @@ fn every_page_is_reached_and_counted_and_no_cursor_repeats() {
         }
         request = remote.request(true);
     }
-    assert_eq!((pages, remote.songs.len()), (17, 814));
-    assert_eq!(remote.message, "814 songs · all loaded");
+    assert_eq!((pages, remote.songs.len()), (43, 2114));
+    assert_eq!(remote.message, "2114 songs · all loaded");
 
     // A provider that goes back to an earlier page does not keep the list open for ever.
     let mut remote = Remote::default();

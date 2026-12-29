@@ -20,6 +20,57 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use egui::{ColorImage, TextureHandle};
 use suhina_engine::AudioData;
 
+/// Only a visible card can start a request. Keep one worker active per window and
+/// retain only small decoded textures (or a failed lookup), never the source bytes.
+#[derive(Default)]
+struct RemoteArt {
+    busy: bool,
+    entries: VecDeque<(String, Option<Arc<TextureHandle>>)>,
+}
+
+pub(crate) fn remote_art(
+    ctx: &egui::Context,
+    url: &str,
+    read: fn(&str) -> Option<Vec<u8>>,
+) -> Option<Arc<TextureHandle>> {
+    let cache = ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Arc<Mutex<RemoteArt>>>(egui::Id::new("suno-thumbnail-cache")).clone()
+    });
+    let mut state = cache.lock().ok()?;
+    if let Some((_, art)) = state.entries.iter().find(|(key, _)| key == url) {
+        return art.clone();
+    }
+    if state.busy {
+        return None;
+    }
+    state.busy = true;
+    drop(state);
+    let url = url.to_owned();
+    let worker = cache.clone();
+    let ctx = ctx.clone();
+    if std::thread::Builder::new()
+        .name("suno-art".into())
+        .spawn(move || {
+            let picture = read(&url)
+                .and_then(|bytes| art::thumbnail(&bytes))
+                .map(|image| Arc::new(ctx.load_texture("Suno thumbnail", image, egui::TextureOptions::LINEAR)));
+            if let Ok(mut state) = worker.lock() {
+                state.busy = false;
+                if state.entries.len() >= KEPT {
+                    state.entries.pop_front();
+                }
+                state.entries.push_back((url, picture));
+            }
+            ctx.request_repaint();
+        })
+        .is_err()
+        && let Ok(mut state) = cache.lock()
+    {
+        state.busy = false;
+    }
+    None
+}
+
 /// The files whose waveform and picture are kept; more only while more show at once.
 const KEPT: usize = 384;
 /// The columns a file's sound is summed up in.

@@ -189,6 +189,9 @@ pub(super) fn list(root: &Path, v: &V, read: impl FnOnce(&str, V) -> R<V>) -> R<
             song["style"] = json!(clean(style));
             song["created_at"] = day(row);
             song["song_url"] = page_link(row);
+            if let Some(url) = cover::artwork(row) {
+                song["thumbnail_url"] = json!(url);
+            }
             song["duration_seconds"] = seconds(row);
             song["display_name"] = json!(take_label(&clean(title), &id, &song["duration_seconds"], false));
         }
@@ -272,6 +275,20 @@ mod tests {
         assert_eq!(reply["songs"][0]["musical_key"], "F#m");
         assert_eq!(known(root.path(), &source), vec![split]);
     }
+    #[test]
+    fn remote_artwork_is_independent_of_local_audio_and_never_a_signed_link() {
+        let d = tempfile::tempdir().unwrap();
+        let cover = "https://cdn1.suno.ai/abc_123.jpeg";
+        let page = list(d.path(), &json!({}), |_, _| {
+            Ok(json!({"items":[{"id":Uuid::new_v4().to_string(),"cover_image_large_url":cover,
+                "cover_image_url":"https://cdn1.suno.ai/private.jpg?token=private"}]}))
+        })
+        .unwrap();
+        assert!(page["songs"][0]["path"].is_null());
+        assert_eq!(page["songs"][0]["thumbnail_url"], cover);
+        assert!(!page.to_string().contains("private"));
+    }
+
     #[test]
     fn song_facts_are_kept_only_when_well_formed() {
         let d = tempfile::tempdir().unwrap();

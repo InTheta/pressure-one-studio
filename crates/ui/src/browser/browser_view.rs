@@ -1760,7 +1760,12 @@ fn file_card(
 /// Draws the card of a song with no local file: a note for its picture and, where a waveform would
 /// be, why there is none.
 fn silent_card(painter: &egui::Painter, card: &result_card::Parts, row: &Row, state: &BrowserState, tier: Inks) {
-    result_card::paint_art(painter, card.art, None, (ItemKind::Midi, tier.secondary));
+    let picture = state
+        .studio
+        .covers
+        .get(&row.item.key)
+        .and_then(|url| super::remote_art(painter.ctx(), url, state.studio.read_cover?));
+    result_card::paint_art(painter, card.art, picture.as_ref(), (ItemKind::Midi, tier.secondary));
     let note = state.studio.notes.get(&row.item.key);
     let status = row.context.as_deref().unwrap_or("Unavailable");
     let facts = note.map_or("", |note| note.facts.as_str());

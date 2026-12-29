@@ -13,6 +13,7 @@ pub mod sample_map;
 mod sample_map_crowd;
 pub mod sample_map_panel;
 mod visuals;
+pub(crate) use visuals::remote_art;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -448,6 +449,8 @@ pub(crate) struct StudioRows {
     pub location: String,
     pub groups: HashMap<String, String>,
     pub notes: HashMap<String, SongNote>,
+    pub covers: HashMap<String, String>,
+    pub read_cover: Option<fn(&str) -> Option<Vec<u8>>>,
     /// The remote song whose audio is on its way.
     pub loading: Option<String>,
     /// The selected song's details show over the list.

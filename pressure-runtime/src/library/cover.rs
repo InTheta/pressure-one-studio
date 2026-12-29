@@ -5,37 +5,48 @@ use super::*;
 
 const LIMIT: u64 = 2 * 1024 * 1024;
 
+// The library exposes public artwork only. Never forward signed file URLs or query strings.
+pub(super) fn public_url(url: &str) -> Option<&str> {
+    let path = url.strip_prefix("https://cdn1.suno.ai/").or_else(|| url.strip_prefix("https://cdn1.suno.com/"))?;
+    let (stem, ext) = path.strip_prefix("visual/").unwrap_or(path).split_once('.')?;
+    (!stem.is_empty()
+        && stem.len() <= 180
+        && stem.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && matches!(ext, "jpg" | "jpeg" | "png" | "webp"))
+    .then_some(url)
+}
+
+pub(super) fn artwork(song: &V) -> Option<&str> {
+    ["cover_image_url", "cover_image_large_url"].into_iter().find_map(|k| song[k].as_str().and_then(public_url))
+}
+
+fn bytes(url: &str, timeout: Duration) -> R<Vec<u8>> {
+    let response = http_with_timeout(timeout).get(url).call()?;
+    if response.status().as_u16() != 200 {
+        return Err("No cover".into());
+    }
+    let mut bytes = Vec::new();
+    response.into_body().into_reader().take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT || bytes.len() < 16 {
+        return Err("Bad cover size".into());
+    }
+    Ok(bytes)
+}
+
+pub(super) fn thumbnail(v: &V) -> R<V> {
+    let url = v["url"].as_str().and_then(public_url).ok_or("No trusted artwork")?;
+    Ok(json!({"ok":true,"image":STANDARD.encode(bytes(url, Duration::from_secs(3))?)}))
+}
+
 pub(super) fn cache(dir: &Path, song: &V, timeout: Duration) {
-    // Missing artwork must never block a song or replace the user's own cover.
-    let _ = save(dir, song, |url| {
-        let response = http_with_timeout(timeout).get(url).call()?;
-        if response.status().as_u16() != 200 {
-            return Err("No cover".into());
-        }
-        let mut bytes = Vec::new();
-        response.into_body().into_reader().take(LIMIT + 1).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    });
+    let _ = save(dir, song, |url| bytes(url, timeout));
 }
 
 fn save(dir: &Path, song: &V, get: impl FnOnce(&str) -> R<Vec<u8>>) -> R<()> {
     if ["jpg", "jpeg", "png", "webp"].iter().any(|ext| dir.join(format!("cover.{ext}")).exists()) {
         return Ok(());
     }
-    let url = ["cover_image_url", "cover_image_large_url"]
-        .into_iter()
-        .filter_map(|key| song[key].as_str())
-        .find(|s| {
-            ["https://cdn1.suno.ai/image_", "https://cdn1.suno.com/image_"].iter().any(|prefix| {
-                s.strip_prefix(prefix).is_some_and(|tail| {
-                    let name = tail.split('?').next().unwrap_or_default();
-                    name.split_once('.').is_some_and(|(id, ext)| {
-                        Uuid::parse_str(id).is_ok() && matches!(ext, "jpeg" | "jpg" | "png" | "webp")
-                    })
-                })
-            })
-        })
-        .ok_or("No trusted artwork")?;
+    let url = artwork(song).ok_or("No trusted artwork")?;
     let bytes = get(url)?;
     if bytes.len() as u64 > LIMIT || bytes.len() < 16 {
         return Err("Bad cover size".into());

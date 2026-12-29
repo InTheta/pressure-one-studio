@@ -250,7 +250,39 @@ impl Panel {
         for row in self.result["songs"].as_array().into_iter().flatten() {
             ui.separator();
             let title = row["title"].as_str().unwrap_or("Untitled");
-            ui.label(title);
+            if self.source == "visuals" {
+                ui.horizontal_wrapped(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(48., 48.), egui::Sense::hover());
+                    if ui.is_rect_visible(rect)
+                        && let Some(url) = row["thumbnail_url"].as_str()
+                        && let Some(texture) = crate::browser::remote_art(ui.ctx(), url, super::read_cover)
+                    {
+                        ui.put(rect, egui::Image::new((texture.id(), rect.size())).corner_radius(4));
+                    }
+                    let kind = match row["kind"].as_str() {
+                        Some("image") => "Image",
+                        Some("video") => "Video",
+                        _ => "Visual",
+                    };
+                    ui.strong(kind);
+                    if let Some(s) = row["duration_s"].as_f64() {
+                        ui.label(format!("{s:.1} s"));
+                    }
+                    if let Some(model) = row["model_label"].as_str() {
+                        ui.label(model);
+                    }
+                    if let Some(status) = row["status"].as_str() {
+                        ui.label(status);
+                    }
+                    for (field, label) in [("suno_url", "Open on Suno"), ("editor_url", "Open editor")] {
+                        if let Some(link) = row[field].as_str() {
+                            ui.hyperlink_to(label, link);
+                        }
+                    }
+                });
+            } else {
+                ui.label(title);
+            }
             let Some(id) = row["id"].as_str() else { continue };
             ui.push_id(id, |ui| {
                 ui.label(egui::RichText::new(id).small());
