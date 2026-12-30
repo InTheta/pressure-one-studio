@@ -322,10 +322,10 @@ fn project_save_writes_only_below_the_write_root() {
     // Nor over a project file outside the write root.
     assert!(save(&workspace, json!({ "overwrite": true }), Some(&own)).is_err());
 
-    // Below the write root it works; .suhina is added and `overwrite` is taken out.
+    // Below the write root it works; .p1proj is added and `overwrite` is taken out.
     let ok = save(&workspace, json!({ "path": "song", "copy": true }), None).unwrap();
     let written = ok["path"].as_str().unwrap();
-    assert!(written.ends_with("song.suhina"), "{written}");
+    assert!(written.ends_with("song.p1proj"), "{written}");
     assert!(Path::new(written).is_absolute());
     assert_eq!(ok["copy"], true);
 
@@ -342,7 +342,7 @@ fn project_save_writes_only_below_the_write_root() {
     assert!(save(&workspace, json!({ "path": "x", "overwrite": "yes" }), None).is_err());
 
     // A DAWproject save is confined at the archive the command writes: the format picks the
-    // extension, not the .suhina default, and an existing archive still needs overwrite.
+    // extension, not the .p1proj default, and an existing archive still needs overwrite.
     let ok = save(&workspace, json!({ "path": "mix", "format": "dawproject" }), None).unwrap();
     let mixed = ok["path"].as_str().unwrap();
     assert!(mixed.ends_with("mix.dawproject"), "{mixed}");
@@ -350,7 +350,7 @@ fn project_save_writes_only_below_the_write_root() {
     assert!(save(&workspace, json!({ "path": "mix", "format": "dawproject" }), None).is_err());
     let ok = save(&workspace, json!({ "path": "mix", "format": "dawproject", "overwrite": true }), None).unwrap();
     assert!(ok["path"].as_str().unwrap().ends_with("mix.dawproject"));
-    // A .dawproject path without a format is the archive too, not `…dawproject.suhina`.
+    // A .dawproject path without a format is the archive too, not `…dawproject.p1proj`.
     let ok = save(&workspace, json!({ "path": "by-extension.dawproject" }), None).unwrap();
     assert!(ok["path"].as_str().unwrap().ends_with("by-extension.dawproject"));
     assert!(save(&workspace, json!({ "path": "mix", "format": "wat" }), None).is_err());

@@ -4,15 +4,16 @@
 //! The start panel: what the window shows right of the browser while no project is open (at
 //! start, as Settings › Projects and backups › Startup project › Panel says, and after the last project closes). A
 //! new project, one from a template, or a recent project, found by name and listed with when it
-//! was last saved; the audio output at a glance; the version. Files dropped on it open as they
-//! do anywhere on the window.
+//! was last saved; the user's cloud projects beside them, once they asked to see those; the audio
+//! output at a glance; the version. Files dropped on it open as they do anywhere on the window.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2};
 
-use crate::app::project_dialog::{BUTTON, LINE, Lists, heading, kind, recent_name, row, scrolled, stem};
+use crate::app::project_dialog::{BUTTON, LINE, Lists, heading, kind, recent_name, row, row_with_icon, scrolled, stem};
+use crate::kit::controls;
 use crate::kit::element::{
     EDITOR_TAB, NOTICE_BAR, PROGRESS, PROGRESS_FILL, caption_ink, error_ink, hint_ink, name_ink, row_line,
 };
@@ -26,6 +27,8 @@ const TWO_COLUMNS: f32 = 560.0;
 const AUDIO_WIDTH: f32 = 240.0;
 const ACTION: Vec2 = Vec2::new(132.0, 24.0);
 const NOTICE_BUTTON: Vec2 = Vec2::new(150.0, 18.0);
+/// How tall the sign in or work offline card is: two lines and its buttons.
+const WELCOME: f32 = 2.0 * LINE + ACTION.y + 3.0 * PAD;
 
 /// Which list the panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,6 +36,82 @@ pub enum Tab {
     #[default]
     Recent,
     Templates,
+    Cloud,
+}
+
+/// Where the sign-in stands, as far as this computer knows without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountState {
+    Offline,
+    /// Signed in when last checked; not checked since the app started.
+    Saved,
+    /// The saved sign-in could not be checked.
+    Unverified,
+    SignedIn,
+}
+
+impl AccountState {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Offline => "Sign in",
+            Self::Saved => "Saved sign-in",
+            Self::Unverified => "Offline",
+            Self::SignedIn => "Signed in",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Offline => "Working offline. Saving and exporting need no account. Click to sign in or create one.",
+            Self::Saved => "This computer was signed in. Click to check it and see your cloud projects.",
+            Self::Unverified => "Could not check your saved sign-in. Local work is unaffected. Click to try again.",
+            Self::SignedIn => "Click for cloud projects and Save to Cloud.",
+        }
+    }
+}
+
+/// What a cloud row opens.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum CloudKey {
+    /// A desktop copy, by its id.
+    Copy(String),
+    /// A web mix, by its slot and saved revision.
+    Mix(u64, String),
+}
+
+/// One project kept in the cloud.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudRow {
+    pub key: CloudKey,
+    pub name: String,
+    /// Its kind, size and date, at the row's right end.
+    pub note: String,
+    /// The row's name for readers: which of several copies of one name it is.
+    pub label: String,
+}
+
+/// The account and its projects as the panel shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudView {
+    pub state: AccountState,
+    /// Ask whether to sign in or work offline: until one was chosen.
+    pub welcome: bool,
+    /// What a worker is doing; the rows wait for it.
+    pub busy: Option<&'static str>,
+    pub message: &'static str,
+    /// None before a list was read.
+    pub rows: Option<Vec<CloudRow>>,
+    /// The storage used and its limits, when the service gave them.
+    pub usage: Option<String>,
+}
+
+/// What the panel shows besides the local projects; nothing by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extras {
+    /// There is a guide to connect agents and services.
+    pub connections: bool,
+    /// None in a build without accounts.
+    pub cloud: Option<CloudView>,
 }
 
 /// What the panel keeps between frames.
@@ -44,7 +123,7 @@ pub struct StartState {
 }
 
 /// What a drop on the window opens, said on the start panel and in the status bar.
-pub const DROP_HINT: &str = "Drop a project (.suhina, .als, .flp or .dawproject) here to open it";
+pub const DROP_HINT: &str = "Drop a project (.p1proj, .suhina, .als, .flp or .dawproject) here to open it";
 
 /// The audio output as the panel shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -70,6 +149,16 @@ pub enum StartChoice {
     Update,
     /// The update line's page (the release, or the pull request).
     UpdatePage(String),
+    /// The account window, to sign in or create an account.
+    SignIn,
+    /// Work without an account and stop asking.
+    WorkOffline,
+    /// The guide that connects agents and services.
+    Connections,
+    /// Check the saved sign-in and list the cloud projects.
+    CheckCloud,
+    /// Download, verify and open a cloud project.
+    OpenCloud(CloudKey),
 }
 
 /// The line under the actions about a newer build (`docs/spec/updates.md` › The start panel).
@@ -87,7 +176,7 @@ pub struct Notice {
 }
 
 /// Draws the start panel in `area`; `now` dates the recent projects, `version` is the app's,
-/// `notice` the line about a newer build.
+/// `notice` the line about a newer build, `extras` the cloud projects and the connections.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
@@ -97,6 +186,7 @@ pub fn show(
     audio: &AudioSummary,
     version: &str,
     notice: Option<&Notice>,
+    extras: &Extras,
     now: SystemTime,
 ) -> Option<StartChoice> {
     // `start-page` styles it; its buttons and fields take the sheet's `button` and `text-input`.
@@ -124,7 +214,11 @@ pub fn show(
         ("New project", "New project", Some(StartChoice::NewBlank)),
         ("From a template", "From a template", None),
         ("Open…", "Open a project", Some(StartChoice::Browse)),
+        ("Agents and services…", "Connect agents and services", Some(StartChoice::Connections)),
     ] {
+        if chosen == Some(StartChoice::Connections) && !extras.connections {
+            continue;
+        }
         let rect = Rect::from_min_size(Pos2::new(x, content.top()), ACTION);
         if rect.right() > content.right() {
             break;
@@ -160,6 +254,15 @@ pub fn show(
         top = line.bottom() + 2.0 * PAD;
     }
 
+    // Until one was chosen: sign in, or work offline.
+    if extras.cloud.as_ref().is_some_and(|cloud| cloud.welcome) {
+        let card = Rect::from_min_size(Pos2::new(content.left(), top), Vec2::new(content.width(), WELCOME));
+        if let Some(chosen) = welcome(ui, &painter, card) {
+            choice = Some(chosen);
+        }
+        top = card.bottom() + PAD;
+    }
+
     // The list, and the audio card beside it or under it.
     let body = Rect::from_min_max(Pos2::new(content.left(), top), Pos2::new(content.right(), footer.top() - PAD));
     let audio_height = 4.0 * LINE + BUTTON.y + 3.0 * PAD;
@@ -173,11 +276,42 @@ pub fn show(
         let card = Rect::from_min_max(Pos2::new(body.left(), (body.bottom() - audio_height).max(body.top())), body.max);
         (Rect::from_min_max(body.min, Pos2::new(body.right(), card.top() - PAD)), card)
     };
-    if let Some(chosen) = projects(ui, list, state, lists, now) {
+    if let Some(chosen) = projects(ui, list, state, lists, extras.cloud.as_ref(), now) {
         choice = Some(chosen);
     }
     if audio_card(ui, card, audio) {
         choice = Some(StartChoice::AudioSettings);
+    }
+    choice
+}
+
+/// Sign in or work offline, as two buttons of one size: neither is the lesser way.
+fn welcome(ui: &Ui, painter: &egui::Painter, card: Rect) -> Option<StartChoice> {
+    painter.rect_filled(card, 0.0, crate::kit::style_class::surface_or(crate::kit::element::app_fill("panel")));
+    painter.rect_stroke(card, 0.0, theme::hairline(row_line()), egui::StrokeKind::Inside);
+    let inner = card.shrink(PAD);
+    let line =
+        |index: f32| Rect::from_min_size(inner.min + Vec2::new(0.0, index * LINE), Vec2::new(inner.width(), LINE));
+    let (font, small) = (theme::ui_font(theme::TEXT), theme::ui_font(theme::TEXT_SMALL));
+    widgets::text_in(
+        painter,
+        line(0.0),
+        Align2::LEFT_CENTER,
+        "Work offline, or sign in for cloud projects",
+        font,
+        name_ink(),
+    );
+    let words = "Saving and exporting never need an account.";
+    widgets::text_in(painter, line(1.0), Align2::LEFT_CENTER, words, small, caption_ink());
+    let size = Vec2::new(((inner.width() - PAD) / 2.0).min(190.0), ACTION.y);
+    let left = Rect::from_min_size(Pos2::new(inner.left(), inner.bottom() - size.y), size);
+    let right = left.translate(Vec2::new(size.x + PAD, 0.0));
+    let mut choice = None;
+    if button(ui, painter, left, "Sign in or create account", "Sign in or create account") {
+        choice = Some(StartChoice::SignIn);
+    }
+    if button(ui, painter, right, "Continue offline", "Continue offline") {
+        choice = Some(StartChoice::WorkOffline);
     }
     choice
 }
@@ -223,8 +357,15 @@ pub(crate) fn notice_line(ui: &Ui, painter: &egui::Painter, line: Rect, notice: 
     choice
 }
 
-/// The Recent and Templates tabs, the search field and the list.
-fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now: SystemTime) -> Option<StartChoice> {
+/// The Recent, Templates and Cloud tabs, the search field and the list.
+fn projects(
+    ui: &mut Ui,
+    area: Rect,
+    state: &mut StartState,
+    lists: &Lists,
+    cloud: Option<&CloudView>,
+    now: SystemTime,
+) -> Option<StartChoice> {
     if area.height() < 3.0 * LINE {
         return None;
     }
@@ -236,7 +377,10 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
 
     // Tabs on the left, the search field on the right.
     let mut x = inner.left();
-    for (text, tab) in [("Recent", Tab::Recent), ("Templates", Tab::Templates)] {
+    for (text, tab) in [("Recent", Tab::Recent), ("Templates", Tab::Templates), ("Cloud", Tab::Cloud)] {
+        if tab == Tab::Cloud && cloud.is_none() {
+            continue;
+        }
         let font = theme::ui_font(theme::TEXT);
         let w = widgets::text_width(ui, text, font.clone()) + 2.0 * PAD;
         let rect = Rect::from_min_size(Pos2::new(x, inner.top()), Vec2::new(w, LINE));
@@ -257,6 +401,12 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
         }
         if response.clicked() {
             state.tab = tab;
+            // Asking for the cloud projects is what checks a saved sign-in; nothing does before.
+            if tab == Tab::Cloud
+                && cloud.is_some_and(|c| c.busy.is_none() && c.rows.is_none() && c.state != AccountState::Offline)
+            {
+                choice = Some(StartChoice::CheckCloud);
+            }
         }
         x = rect.right() + PAD;
     }
@@ -282,14 +432,14 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
     let small = theme::ui_font(theme::TEXT_SMALL);
     let hint = hint_ink();
     let search = state.search.trim().to_lowercase().replace('\\', "/");
-    let found = |path: &Path| {
-        if search.is_empty() {
-            return true;
-        }
-        let path = path.to_string_lossy().to_lowercase().replace('\\', "/");
-        search.split_whitespace().all(|term| path.contains(term))
+    let matches = |text: &str| {
+        let text = text.to_lowercase().replace('\\', "/");
+        search.split_whitespace().all(|term| text.contains(term))
     };
+    let found = |path: &Path| matches(&path.to_string_lossy());
     let submit = submit && !search.is_empty();
+    let remote: Vec<&CloudRow> =
+        cloud.and_then(|c| c.rows.as_ref()).into_iter().flatten().filter(|row| matches(&row.name)).collect();
 
     match state.tab {
         Tab::Recent => {
@@ -300,7 +450,7 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
                 .filter(|(_, p)| found(p))
                 .map(|(i, p)| (p, lists.saved.get(i).copied().flatten()))
                 .collect();
-            if rows.is_empty() {
+            if rows.is_empty() && remote.is_empty() {
                 let text = if lists.recent.is_empty() {
                     "No projects yet: start a new one, or drop a project here"
                 } else {
@@ -309,7 +459,10 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
                 let empty = Rect::from_min_size(list.min, Vec2::new(list.width(), LINE));
                 widgets::text_in(&painter, empty, Align2::LEFT_CENTER, text, small, hint);
             } else {
-                if submit && let [(path, _)] = rows.as_slice() {
+                if submit
+                    && remote.is_empty()
+                    && let [(path, _)] = rows.as_slice()
+                {
                     choice = Some(StartChoice::Open((*path).clone()));
                 }
                 scrolled(ui, list, "start-recent", |ui| {
@@ -334,8 +487,19 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
                             }
                         });
                     }
+                    // Beside the local ones, once they were asked for.
+                    if let Some(cloud) = cloud.filter(|_| !remote.is_empty()) {
+                        choice = cloud_rows(ui, cloud, &remote).or(choice.take());
+                    }
                 });
             }
+        }
+        Tab::Cloud => {
+            let Some(cloud) = cloud else { return choice };
+            scrolled(ui, list, "start-cloud", |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                choice = cloud_tab(ui, cloud, &remote).or(choice.take());
+            });
         }
         Tab::Templates => {
             let rows: Vec<&PathBuf> = lists.templates.iter().filter(|p| found(p)).collect();
@@ -371,6 +535,80 @@ fn projects(ui: &mut Ui, area: Rect, state: &mut StartState, lists: &Lists, now:
             }
         }
     }
+    choice
+}
+
+/// The Cloud tab: the way to sign in, or the projects with what opening and saving them means.
+fn cloud_tab(ui: &mut Ui, cloud: &CloudView, rows: &[&CloudRow]) -> Option<StartChoice> {
+    let mut choice = None;
+    if let Some(busy) = cloud.busy {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(busy);
+        });
+    } else if !cloud.message.is_empty() {
+        ui.label(cloud.message);
+    }
+    match cloud.state {
+        AccountState::Offline => {
+            ui.label("Sign in to see projects from your other computers. Local projects stay under Recent.");
+            if cloud.busy.is_none() && controls::button(ui, "Sign in or create account").clicked() {
+                choice = Some(StartChoice::SignIn);
+            }
+            return choice;
+        }
+        AccountState::Saved | AccountState::Unverified => {
+            if cloud.busy.is_none() && controls::button(ui, "Check saved sign-in").clicked() {
+                choice = Some(StartChoice::CheckCloud);
+            }
+            return choice;
+        }
+        AccountState::SignedIn => {}
+    }
+    if let Some(usage) = &cloud.usage {
+        ui.small(usage);
+    }
+    if cloud.busy.is_none() && controls::button_named(ui, "Refresh", "Refresh cloud projects").clicked() {
+        choice = Some(StartChoice::CheckCloud);
+    }
+    match &cloud.rows {
+        Some(all) if all.is_empty() => {
+            ui.label("No cloud projects yet. Open a project, then choose File › Save to Cloud.");
+        }
+        Some(_) if rows.is_empty() => {
+            ui.label("No cloud projects match");
+        }
+        _ => {}
+    }
+    choice = cloud_rows(ui, cloud, rows).or(choice);
+    ui.small("Open downloads a separate copy to this computer. Save keeps later edits here only. Use File › Save to Cloud to upload them as a new copy.");
+    ui.small("Desktop copies are archived projects and need the same plug-ins. The browser shows them read-only. Web mixes list what they leave out before they open.");
+    ui.small("Only open projects you trust. They can load plug-ins.");
+    choice
+}
+
+/// The rows of the projects kept in the cloud, each behind a cloud. They wait while a worker runs.
+fn cloud_rows(ui: &mut Ui, cloud: &CloudView, rows: &[&CloudRow]) -> Option<StartChoice> {
+    let mut choice = None;
+    let hint = hint_ink();
+    ui.add_enabled_ui(cloud.busy.is_none(), |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for entry in rows {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LINE), Sense::hover());
+            let painter = ui.painter().clone();
+            let names = (entry.name.as_str(), entry.note.as_str());
+            let hover = match entry.key {
+                CloudKey::Copy(_) => "Download, check and open in a new tab",
+                CloudKey::Mix(..) => "Download as a new project, then review what it leaves out",
+            };
+            let response =
+                row_with_icon(ui, &painter, r, &entry.key, names, (&entry.label, hint), Some(widgets::cloud_icon))
+                    .on_hover_text(format!("{}\n{hover}", entry.label));
+            if response.clicked() {
+                choice = Some(StartChoice::OpenCloud(entry.key.clone()));
+            }
+        }
+    });
     choice
 }
 

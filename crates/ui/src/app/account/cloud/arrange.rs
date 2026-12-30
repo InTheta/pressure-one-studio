@@ -125,7 +125,8 @@ fn notes(mix: &Value) -> Vec<&'static str> {
 fn file_name(name: &str) -> String {
     let safe: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(60).collect();
     let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    if safe.is_empty() { "Web mix.suhina".into() } else { format!("Web mix - {safe}.suhina") }
+    let name = if safe.is_empty() { "Web mix".to_owned() } else { format!("Web mix - {safe}") };
+    format!("{name}.{}", suhina_session::PROJECT_EXTENSION)
 }
 
 /// Writes the project beside the audio the worker downloaded. Never over an existing file.

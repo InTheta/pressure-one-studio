@@ -196,7 +196,7 @@ pub fn devices() -> suhina_engine::Devices {
     suhina_device_registry::factory()
 }
 
-/// The exact file `project.save` writes for `path` (absent means the project's own `.suhina`
+/// The exact file `project.save` writes for `path` (absent means the project's own native
 /// file) and an optional explicit `format`, and the format it writes. The command and the MCP
 /// confinement share this, so the file confinement checks is the file the writer replaces.
 pub fn save_destination(
@@ -219,7 +219,7 @@ pub fn save_destination(
         Some(path) => PathBuf::from(path.trim()),
         None => match source {
             Some(source) if is_project_file(source) => source.to_path_buf(),
-            _ => return Err("the project has no .suhina file yet; give a path to save it to".into()),
+            _ => return Err("the project has no native project file yet; give a path to save it to".into()),
         },
     };
     let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
@@ -229,7 +229,7 @@ pub fn save_destination(
         }
         Some(format) => format,
         // A .dawproject suffix picks the format; every other suffix, including one that only
-        // looks like a format, keeps the Suhina default (`Song.v2` becomes `Song.v2.suhina`).
+        // looks like a format, keeps the Suhina default (`Song.v2` becomes `Song.v2.p1proj`).
         None if extension.as_deref() == Some("dawproject") => "dawproject",
         None => "suhina",
     };
@@ -2044,7 +2044,7 @@ impl Session {
         })
     }
 
-    /// Opens a project (`.suhina`) or imports a project (`.als`, `.flp`, `.dawproject`). Returns
+    /// Opens a project (`.p1proj` or `.suhina`) or imports a project (`.als`, `.flp`, `.dawproject`). Returns
     /// the session and the importer's warnings. Any other file is refused by its extension.
     /// The NAM devices' files are read here, so the session is ready for the planned audio
     /// before a player is attached.
@@ -2102,7 +2102,7 @@ impl Session {
             .into());
         } else if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
             return Err(format!(
-                "{}: Suhina opens a project (.{}) or imports .als, .flp and .dawproject files, not this file",
+                "{}: Pressure One opens a project (.{} or .suhina) or imports .als, .flp and .dawproject files, not this file",
                 path.display(),
                 suhina_project_file::EXTENSION
             )
@@ -2188,8 +2188,8 @@ impl Session {
         self.history.changes != self.history.saved_at
     }
 
-    /// Saves the project as a Suhina project at `path` (`.suhina` is added when it does not end
-    /// in it), with the running plug-ins' state as it is now and audio paths written relative to the new
+    /// Saves the project at `path` (adding `.p1proj` unless either native suffix is present),
+    /// with the running plug-ins' state as it is now and audio paths written relative to the new
     /// file. The session then belongs to that file, unless `copy` (a template, a backup), which
     /// leaves the session as it was. Returns the path written.
     pub fn save(&mut self, path: &Path, copy: bool) -> Result<PathBuf, CommandError> {

@@ -32,6 +32,27 @@ impl App {
 }
 
 impl Mixes {
+    pub(super) fn withdraw_approval(&mut self) {
+        self.ready = None;
+        self.pick = false;
+    }
+
+    /// The saved mixes for the start panel; none before the list was read.
+    pub(super) fn rows(&self) -> Option<Vec<CloudRow>> {
+        let row = |row: &Value| {
+            let (name, tracks) = (row["name"].as_str()?, row["tracks"].as_array()?.len());
+            let (slot, revision) = (row["slot"].as_u64().filter(|slot| *slot < 8)?, row["revision"].as_str()?);
+            let tracks = if tracks == 1 { "1 track".to_owned() } else { format!("{tracks} tracks") };
+            Some(CloudRow {
+                key: CloudKey::Mix(slot, revision.to_owned()),
+                name: name.to_owned(),
+                note: format!("Web mix · slot {} · {tracks}", slot + 1),
+                label: format!("Open {name}, web mix in slot {}, {tracks}", slot + 1),
+            })
+        };
+        Some(self.rows.as_ref()?.iter().filter_map(row).collect())
+    }
+
     fn select_files(&mut self, paths: &[PathBuf]) -> &'static str {
         self.ready = None;
         if !(1..=8).contains(&paths.len()) {
@@ -162,6 +183,30 @@ impl Mixes {
 }
 
 impl Account {
+    fn mix_request(&mut self, mut request: Value, message: &'static str) {
+        request["op"] = json!("account");
+        request["email"] = json!(self.email);
+        self.send(request, message);
+    }
+
+    pub(in crate::app::account) fn list_mixes(&mut self) {
+        self.mix_request(json!({"action":"mix_list"}), "Loading web mixes…");
+    }
+
+    /// Rebuilds a mix as a local project and shows this window, where its notes come before Open.
+    pub(super) fn arrange_mix(&mut self, slot: u64, revision: &str) {
+        if self.pending.is_some() {
+            return;
+        }
+        self.open = true;
+        self.cloud.mixes.open = true;
+        self.cloud.mixes.arranged = None;
+        self.mix_request(
+            json!({"action":"mix_download","arrange":true,"slot":slot,"revision":revision}),
+            "Downloading the mix into a new project…",
+        );
+    }
+
     /// Returns a project to open once the user has seen what it leaves out and asks for it.
     pub(super) fn web_mixes(&mut self, ui: &mut egui::Ui) -> Option<PathBuf> {
         let mixes = &mut self.cloud.mixes;
@@ -255,10 +300,8 @@ impl Account {
                 request = Some(download);
             }
         }
-        if let Some((mut request, message)) = request {
-            request["op"] = json!("account");
-            request["email"] = json!(self.email);
-            self.send(request, message);
+        if let Some((request, message)) = request {
+            self.mix_request(request, message);
         }
         ui.separator();
         open
@@ -297,7 +340,7 @@ mod tests {
         let mut account = Account::default();
         account.note_export(path.to_str().unwrap());
         assert!(account.pending.is_none());
-        account.apply(json!({"state":"signed_in","email":"test@example.invalid"}));
+        account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
         let mut h = Harness::builder().allow_missing_glyphs().with_size((360., 640.)).build_ui_state(
             |ui, account: &mut Account| {
                 let _frame = crate::kit::native_css::frame_with_motion(ui, false);
@@ -322,14 +365,14 @@ mod tests {
         assert!(h.state().pending.is_none());
         let preview = json!({"state":"mix_ready","hash":"fixture","seconds":8,"bytes":100});
         h.state_mut().cloud.mixes.title = "Synthetic".into();
-        h.state_mut().apply(preview.clone());
+        h.state_mut().apply(&preview);
         h.run();
         h.get_by_label("Upload as new web mix");
         h.get_by_label("Cancel upload").click();
         h.run();
         assert!(h.state().cloud.mixes.ready.is_none() && h.state().pending.is_none());
-        h.state_mut().apply(preview);
-        h.state_mut().apply(json!({"error":"changed_account"}));
+        h.state_mut().apply(&preview);
+        h.state_mut().apply(&json!({"error":"changed_account"}));
         assert!(h.state().cloud.mixes.ready.is_none() && h.state().cloud.mixes.rows.is_none());
     }
 
@@ -379,12 +422,12 @@ mod tests {
         for width in [360., 960.] {
             let mut app = App::new();
             app.account.open = true;
-            app.account.apply(json!({"state":"signed_in","email":"test@example.invalid"}));
+            app.account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
             app.account.cloud.mixes.open = true;
-            app.account.apply(json!({"state":"mix_list","mixes":[
+            app.account.apply(&json!({"state":"mix_list","mixes":[
                 {"name":"Song","slot":0,"revision":"fixture","tracks":[{"name":"Drums"}]}]}));
             // A reply that names no usable folder opens nothing.
-            app.account.apply(json!({"state":"mix_arranged","folder":"relative","mix":{}}));
+            app.account.apply(&json!({"state":"mix_arranged","folder":"relative","mix":{}}));
             assert!(app.account.cloud.mixes.arranged.is_none());
             app.account.cloud.mixes.arranged =
                 Some(arrange::Arranged { path: path.clone(), notes: vec!["Not included: master effects."] });

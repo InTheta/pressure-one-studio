@@ -79,9 +79,9 @@ test("native and browser archive routes do not mix credentials or account owners
     assert.equal(saved.status,201);
     const {received,project}=await saved.json();
     assert.deepEqual([received,project.id,project.name,project.sha256],[bytes.length,id,name,hash]);
-    assert.deepEqual(await (await send("desktop/projects")).json(),{projects:[project]});
+    assert.deepEqual((await (await send("desktop/projects")).json()).projects,[project]);
     assert.equal((await send("desktop/projects/"+id,bob)).status,404);
-    assert.deepEqual(await (await send("desktop/projects",bob)).json(),{projects:[]});
+    assert.deepEqual((await (await send("desktop/projects",bob)).json()).projects,[]);
     assert.equal(sha(Buffer.from(await (await send("desktop/projects/"+id)).arrayBuffer())),hash);
     assert.equal((await send("mobile/projects/"+id,{...web,"x-pressure-owner":"bob"})).status,401);
   });
@@ -101,7 +101,7 @@ test("sequential archive parts survive restart and exact replay without duplicat
     assert.deepEqual(await (await put("desktop",id,0,first)).json(),{received:size});
     first[0]^=1;
     assert.equal((await put("desktop",id,0,first)).status,409);
-    assert.deepEqual(await (await send("mobile/projects",web)).json(),{projects:[]});
+    assert.deepEqual((await (await send("mobile/projects",web)).json()).projects,[]);
     assert.equal((await send("mobile/projects/"+id,web)).status,404);
     await desktopStorage(db);
     const final=await put("desktop",id,1,last);
@@ -110,7 +110,7 @@ test("sequential archive parts survive restart and exact replay without duplicat
     assert.equal(result.received,size+last.length);
     assert.deepEqual(await (await put("desktop",id,1,last)).json(),result);
     assert.equal((await put("desktop",id,1,Buffer.from("fail"))).status,409);
-    assert.deepEqual(await (await send("mobile/projects",web)).json(),{projects:[result.project]});
+    assert.deepEqual((await (await send("mobile/projects",web)).json()).projects,[result.project]);
     const download=await send("mobile/projects/"+id,{cookie:web.cookie,"x-pressure-owner":"alice"});
     assert.equal(download.headers.get("x-project-sha256"),hash);
     assert.equal(download.headers.get("cache-control"),"no-store");
@@ -145,18 +145,44 @@ test("archive quota includes pending copies; mismatch, expiration and revocation
     await db.collection("desktopArchives.chunks").insertOne({files_id:stale,n:0,data:bytes});
     await desktopStorage(db);
     await empty();
-    await catalog.updateOne({_id:"alice"},{$set:{pending:Array.from({length:99},()=>new ObjectId())}});
+    await catalog.updateOne({_id:"alice"},{$set:{pending:[new ObjectId()]}});
     const results=await Promise.all([start("desktop",1,sha(bytes)),start("mobile",1,sha(bytes),web)]);
     assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
     revoke(2);
     assert.equal((await send("desktop/projects")).status,401);
   });
 
+test("native tiers reserve bytes across clients and preserve reads after downgrade", {skip:!process.env.MONGOD}, async t=>{
+  const {db,send,start,put}=await setup(t);
+  const catalog=db.collection("desktopCatalog"), bytes=Buffer.from("fixture"), digest=sha(bytes);
+  const {id}=await (await start("desktop",bytes.length,digest)).json();
+  assert.equal((await put("desktop",id,0,bytes)).status,201);
+  const key={_id:"alice"};
+  assert.equal((await start("mobile",192*1024*1024+1,digest,web,{storageTier:"expanded"})).status,409);
+  const row=await catalog.findOne(key);
+  assert.deepEqual(row.reservedBytes,{});
+  const base=row.projects[0];
+  const used=Array.from({length:4},(_,i)=>({id:new ObjectId().toHexString(),bytes:256*1024*1024-(i?0:2*bytes.length)}));
+  await catalog.updateOne(key,{$push:{projects:{$each:used}}});
+  const results=await Promise.all([start("mobile",bytes.length,digest,web),start("desktop",bytes.length,digest)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+  assert.equal((await start("desktop",1,digest,native,{storageTier:"expanded"})).status,409);
+  const legacy={...native,"content-type":"application/octet-stream","x-project-name":Buffer.from(name).toString("base64"),
+    "x-project-sha256":digest};
+  assert.equal((await send("desktop/save",legacy,"POST",bytes)).status,409);
+  await catalog.updateOne(key,{$set:{storageTier:"expanded"}});
+  assert.equal((await send("desktop/save",legacy,"POST",bytes)).status,201);
+  await catalog.updateOne(key,{$set:{storageTier:"unknown",projects:[base,...Array(7).fill({bytes:1})],pending:[],reservedBytes:{}}});
+  assert.equal((await start("mobile",1,digest,web)).status,409);
+  assert.deepEqual(Buffer.from(await (await send("desktop/projects/"+id)).arrayBuffer()),bytes);
+});
+
 // Opt in to the disk-heavy limit case when qualifying an archive release.
 test("the full 256 MiB copy round-trips as sixteen bounded parts", {
   skip:!process.env.MONGOD || process.env.PRESSURE_LARGE_ARCHIVE_TEST!=="1",
 },async t=>{
-  const {send,start,put}=await setup(t);
+  const {db,send,start,put}=await setup(t);
+  await db.collection("desktopCatalog").insertOne({_id:"alice",storageTier:"expanded",projects:[],pending:[]});
   const part=Buffer.alloc(size), hash=createHash("sha256");
   for (let i=0;i<16;i++) { part.fill(i); hash.update(part); }
   const expected=hash.digest("hex");
@@ -176,3 +202,63 @@ test("the full 256 MiB copy round-trips as sixteen bounded parts", {
   for await (const segment of response.body)check.update(segment);
   assert.equal(check.digest("hex"),expected);
 });
+
+test("desktop reservation resumes in browser after interruption and returns one owner-bound receipt",
+  {skip:!process.env.MONGOD},async t=>{
+    const {inspectCopy}=await import("../site/mobile/native-copies.mjs");
+    const {send,start,put,revoke}=await setup(t);
+    const doc=Buffer.from(JSON.stringify({format:"suhina",version:34,project:{
+      contents:[{file:"Audio/0.wav"}],tracks:[{name:"Synth"}],transport:{tempo_bpm:129},
+    }}));
+    const header=Buffer.alloc(12);
+    header.write("P1COPY1\n");
+    header.writeUInt32LE(doc.length,8);
+    const audio=Buffer.alloc(size,37);
+    audio.write("RIFF");
+    audio.write("WAVE",8);
+    const block=Buffer.alloc(5);
+    block[0]=1;
+    block.writeUInt32LE(audio.length,1);
+    const bytes=Buffer.concat([header,doc,block,audio]);
+    const first=bytes.subarray(0,size),tail=bytes.subarray(size);
+    const {id}=await (await start("desktop",bytes.length,sha(bytes))).json();
+    assert.deepEqual(await (await put("desktop",id,0,first)).json(),{received:size});
+    async function* interrupted(){ yield tail.subarray(0,-1); }
+    assert.equal((await put("mobile",id,1,interrupted(),web)).status,400);
+    revoke(2);
+    assert.equal((await put("mobile",id,1,tail,web)).status,401);
+    revoke(Infinity);
+    const bob={...web,cookie:"__Host-pressure-mobile=bob","x-pressure-owner":"bob"};
+    assert.equal((await put("mobile",id,1,tail,bob)).status,404);
+    assert.deepEqual((await (await send("desktop/projects")).json()).projects,[]);
+    const pending=(await (await send("mobile/projects",web)).json()).quota;
+    assert.deepEqual([pending.pendingCount,pending.pendingBytes,pending.usedBytes],[1,bytes.length,0]);
+    const other=(await (await send("mobile/projects",bob)).json()).quota;
+    assert.deepEqual([other.pendingCount,other.pendingBytes,other.usedBytes],[0,0,0]);
+    const saved=await put("mobile",id,1,tail,web);
+    assert.equal(saved.status,201);
+    const receipt=await saved.json();
+    assert.equal(receipt.project.sha256,sha(bytes));
+    assert.equal(receipt.project.id,id);
+    assert.equal(receipt.received,bytes.length);
+    assert.equal((await put("mobile",id,1,tail,bob)).status,404);
+    assert.equal((await send("mobile/projects/"+id,bob)).status,404);
+    revoke(3);
+    assert.equal((await put("mobile",id,1,tail,web)).status,401);
+    revoke(Infinity);
+    const retry=await put("desktop",id,1,tail);
+    assert.equal(retry.status,200);
+    assert.deepEqual(await retry.json(),receipt);
+    for(const [route,headers] of [["desktop",native],["mobile",web]]){
+      const {projects,quota}=await (await send(route+"/projects",headers)).json();
+      assert.deepEqual(projects,[receipt.project]);
+      assert.deepEqual([quota.pendingCount,quota.pendingBytes,quota.usedBytes],[0,0,bytes.length]);
+      const response=await send(route+"/projects/"+id,headers);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get("x-project-sha256"),sha(bytes));
+      const copy=Buffer.from(await response.arrayBuffer());
+      assert.ok(copy.equals(bytes));
+      const summary=inspectCopy(copy);
+      assert.deepEqual([summary.tempo,summary.rows[0].name,summary.samples],[129,"Synth","1 WAV"]);
+    }
+  });

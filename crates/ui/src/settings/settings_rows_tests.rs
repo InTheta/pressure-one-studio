@@ -6,7 +6,7 @@ use crate::settings::Settings;
 
 /// Kept in `settings.json` but changed outside the Settings window: the browser, the map window
 /// and the plug-in manager's table as they were left.
-const NOT_IN_THE_WINDOW: [&str; 20] = [
+const NOT_IN_THE_WINDOW: [&str; 22] = [
     // Preserved for upstream compatibility. Pressure One offers only its public releases.
     "update_channel",
     "developer_mode",
@@ -33,6 +33,9 @@ const NOT_IN_THE_WINDOW: [&str; 20] = [
     "splice_folder",
     // The setup guide sets it once it was closed.
     "studio_guide_seen",
+    // The start panel and the account window set them.
+    "cloud_choice_made",
+    "cloud_signed_in",
 ];
 
 fn saved_keys() -> Vec<String> {

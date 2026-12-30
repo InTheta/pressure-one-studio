@@ -271,6 +271,20 @@ impl Guide {
 }
 
 impl App {
+    /// Shows the setup guide, from the menu, the start panel or the account window.
+    pub(in crate::app) fn open_connections(&mut self) {
+        if self.studio_enabled() && !self.dialog_holds_actions() {
+            self.engineer.workspace.guide.open = true;
+        }
+    }
+
+    /// The guide while no project is open: only once asked for, without its invitation.
+    pub(in crate::app) fn start_guide(&mut self, ui: &mut Ui) {
+        if self.engineer.workspace.guide.open {
+            self.setup_guide(ui);
+        }
+    }
+
     pub(super) fn setup_guide(&mut self, ui: &mut Ui) {
         if !self.studio_enabled() || self.dialog_holds_actions() {
             return;

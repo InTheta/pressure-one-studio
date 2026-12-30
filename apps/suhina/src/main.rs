@@ -4,7 +4,7 @@
 //! Suhina, the desktop app: opens a project, plays it on the default audio output and shows it
 //! in the main window (`suhina-ui`).
 //!
-//! In detail: The desktop app: opens a project (argument, a dropped `.suhina`, `.als` or `.flp`, or the
+//! In detail: The desktop app: opens a project (argument, a dropped `.p1proj`, `.suhina`, `.als` or `.flp`, or the
 //! project dialog), makes new ones (blank or from a template), keeps the recent projects, decodes
 //! its audio into the session, plays it stopped through `output` and runs `ui` in an eframe window;
 //! starts the browser's library (`browser.json` and its indexes in the app-data folder) and records
@@ -59,10 +59,10 @@ use suhina_ui::settings::{Graphics, Settings};
 use suhina_ui::{App, NewProject, OpenAs, Status};
 
 const USAGE: &str = "\
-usage: suhina [<project.suhina> | <project.als> | --demo] [--renderer wgpu|glow] [--no-animations]
+usage: suhina [<project.p1proj> | <project.suhina> | <project.als> | --demo] [--renderer wgpu|glow] [--no-animations]
               [--new-instance] [--trace <file>] [--data-dir <folder>]
 
-  <project.suhina>   a Suhina project to open, or an .als or .flp project to import
+  <project.p1proj>   a Pressure One or .suhina project to open, or an .als or .flp project to import
   --demo             open a small built-in project
   --renderer         how the window is drawn this time: wgpu or glow (OpenGL); the
                      default is the one chosen in Options > Settings
@@ -77,7 +77,7 @@ While this build of Pressure One is running, starting it again opens the project
 window as a tab instead. Agents reach the running window with suhina-cli mcp --attach once
 Options > Settings > Agents and updates > AI agents edit projects is on.
 Without a project the window opens what Options > Settings > Projects and backups > Startup project says (the
-New or open dialog unless changed); Ctrl+T makes a new one or opens one, and a .suhina
+New or open dialog unless changed); Ctrl+T makes a new one or opens one, and a .p1proj or .suhina
 or .als or .flp file dropped on it opens.
 Settings are kept in settings.txt, the keys in keymap.json and themes in themes/<name>/,
 in Suhina's folder of the user's app data (or --data-dir). Themes can be kept elsewhere:
@@ -999,9 +999,11 @@ impl Window {
         let mut active = None;
         let mut opened = 0;
         for tab in tabs {
-            let Some(path) = tab["path"].as_str().map(Path::new).filter(|p| {
-                p.is_absolute() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina")) && p.is_file()
-            }) else {
+            let Some(path) = tab["path"]
+                .as_str()
+                .map(Path::new)
+                .filter(|p| p.is_absolute() && suhina_session::is_project_file(p) && p.is_file())
+            else {
                 continue;
             };
             let before = self.app.projects().active();

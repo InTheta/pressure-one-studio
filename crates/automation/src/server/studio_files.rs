@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub(super) fn commands() -> Vec<Value> {
     [
-        ("studio.open", "Open an existing .suhina file in a new active tab", "path", "Absolute path within the editor's permitted roots"),
+        ("studio.open", "Open an existing .p1proj or .suhina file in a new active tab", "path", "Absolute path within the editor's permitted roots"),
         ("studio.close", "Close the active saved, stopped, clean tab with no undo or redo history", "source", "Exact source from the active project.info"),
     ].into_iter().map(|(id,label,key,description)|json!({
         "id":id,"label":label,"target":"projects","effect":"change",
@@ -68,8 +68,8 @@ pub(super) fn run(
             }
             let workspace = Files::PerProject.workspace(projects, project);
             let path = workspace.readable(raw)?;
-            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina")) {
-                return Err("Only native .suhina projects can be opened here".into());
+            if !suhina_session::is_project_file(&path) {
+                return Err("Only native .p1proj or .suhina projects can be opened here".into());
             }
             // The new tab's parent becomes an attached write root when project
             // writes are enabled. A library read grant alone must not add one.
@@ -121,10 +121,7 @@ pub(super) fn run(
             let session = projects.get(active).ok_or("Project closed")?;
             let source = session.source().ok_or("An unsaved tab must be closed in the editor.")?;
             let expected = args.get("source").and_then(Value::as_str).ok_or("Confirm the current project source")?;
-            if source.to_str() != Some(expected)
-                || !source.is_file()
-                || !source.extension().is_some_and(|e| e.eq_ignore_ascii_case("suhina"))
-            {
+            if source.to_str() != Some(expected) || !source.is_file() || !suhina_session::is_project_file(source) {
                 return Err("Confirm an existing saved native project using project.info.source.".into());
             }
             if session.has_unsaved_changes() || session.can_undo() || session.can_redo() {
@@ -182,7 +179,7 @@ mod tests {
         let second = projects.add(Session::new(blank_project()), None).unwrap();
         assert!(run(&mut projects, Some(first), "studio.close", &first_args).is_err());
         assert!(run(&mut projects, Some(second), "studio.close", &first_args).is_err());
-        let path = root.join("second.suhina");
+        let path = root.join("second.P1PROJ");
         let args = json!({"source":path});
         let save = |projects: &mut Projects| {
             projects.get_mut(second).unwrap().save(&path, false).unwrap();
@@ -202,7 +199,7 @@ mod tests {
     #[test]
     fn confined_open_and_close_preserve_the_original_tab() {
         let (mut projects, first, root) = fixture("open");
-        let path = root.join("second.suhina");
+        let path = root.join("second.P1PROJ");
         Session::new(blank_project()).save(&path, false).unwrap();
         let args = json!({"path":path});
         projects.read_local_audio(true);

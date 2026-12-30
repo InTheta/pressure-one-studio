@@ -173,3 +173,50 @@ fn a_rule_through_a_group_reaches_its_items() {
     assert_eq!(ink_of("#app-bar-start > bar-item { color: #ff0000; }", "Pressure"), Some(red));
     assert_eq!(ink_of("application-bar, #app-name { color: #ff0000; }", "Pressure"), Some(red));
 }
+
+/// The account's state is in words where there is room, in its name where there is not, and takes
+/// no room from the buttons beside it.
+#[test]
+fn the_account_button_says_its_state_at_every_width() {
+    use crate::app::start_panel::AccountState;
+    for (state, busy, words) in [
+        (AccountState::Offline, None, "Sign in"),
+        (AccountState::Saved, None, "Saved sign-in"),
+        (AccountState::Unverified, None, "Offline"),
+        (AccountState::SignedIn, None, "Signed in"),
+        (AccountState::SignedIn, Some("Uploading a new copy…"), "Uploading a new copy…"),
+    ] {
+        for (width, scale) in [(600., 1.), (777., 1.25), (1440., 1.5)] {
+            let pill = Pill { state, busy, hint: state.hint().into() };
+            let mut h = Harness::builder()
+                .allow_missing_glyphs()
+                .with_pixels_per_point(scale)
+                .with_size((width, 28.))
+                .build_ui_state(
+                    move |ui, clicked: &mut Clicked| {
+                        let bar = crate::kit::element::APPLICATION_BAR.enter();
+                        let now = show(ui, &bar, ViewSettings::default(), "Project", "120 BPM", Some(&pill));
+                        clicked.account |= now.account;
+                        clicked.settings |= now.settings;
+                    },
+                    Clicked::default(),
+                );
+            h.run();
+            let name = format!("Pressure One account: {words}");
+            let button = h.get_by_label(&name);
+            let (account, prefs) = (button.rect(), h.get_by_label("Open Settings").rect());
+            assert!(account.left() >= 0. && account.right() <= prefs.left(), "{account:?} beside {prefs:?}");
+            let text = h.output().shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            });
+            assert_eq!(text.is_some(), width >= PILL_WORDS, "{words} at {width}");
+            assert!(text.is_none_or(|text| text.right() <= account.right()), "{words} is not cut at {width}");
+            button.click();
+            h.run();
+            assert_eq!(*h.state(), Clicked { settings: false, account: true });
+        }
+    }
+}

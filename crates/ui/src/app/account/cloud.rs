@@ -3,6 +3,7 @@
 
 //! Cloud copies are separate from Save. Only the worker handles credentials and files.
 use super::*;
+use crate::app::start_panel::CloudRow;
 mod arrange;
 mod mixes;
 
@@ -10,14 +11,36 @@ mod mixes;
 pub(super) struct Cloud {
     mixes: mixes::Mixes,
     projects: Option<Vec<Value>>,
+    /// The storage limits, when the service gives them.
+    quota: Value,
     review: Option<(ProjectId, PathBuf)>,
     downloaded: Option<PathBuf>,
+    /// The last upload was refused for audio outside the project's folder.
+    collect: bool,
+}
+
+/// The most a copy's file format holds, whatever an account allows.
+const COPY_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// A copy as the lists name it: its id, name, date and size.
+fn copy(project: &Value) -> Option<(&str, &str, String, u64)> {
+    let date = project["createdAt"].as_str()?;
+    let date = date.split('.').next().unwrap_or(date).trim_end_matches('Z').replace('T', " ");
+    Some((project["id"].as_str()?, project["name"].as_str()?, format!("{date} UTC"), project["bytes"].as_u64()?))
+}
+
+fn size(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    const GIB: u64 = 1024 * MIB;
+    if bytes >= GIB {
+        let gib = format!("{:.1}", bytes as f64 / GIB as f64);
+        return format!("{} GiB", gib.strip_suffix(".0").unwrap_or(&gib));
+    }
+    if bytes >= MIB { format!("{} MiB", bytes.div_ceil(MIB)) } else { format!("{} KiB", bytes.div_ceil(1024)) }
 }
 
 fn native(path: &Path) -> bool {
-    path.is_absolute()
-        && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("suhina"))
-        && path.to_str().is_some()
+    path.is_absolute() && suhina_session::is_project_file(path) && path.to_str().is_some()
 }
 
 pub(super) fn saved_project(id: ProjectId, session: &Session) -> Option<(ProjectId, &Path)> {
@@ -26,13 +49,80 @@ pub(super) fn saved_project(id: ProjectId, session: &Session) -> Option<(Project
 }
 
 impl Cloud {
+    /// The copies and the web mixes for the start panel; none before a list was read.
+    pub(super) fn rows(&self) -> Option<Vec<CloudRow>> {
+        let mixes = self.mixes.rows();
+        if self.projects.is_none() && mixes.is_none() {
+            return None;
+        }
+        let copies = self.projects.iter().flatten().filter_map(copy).map(|(id, name, date, bytes)| CloudRow {
+            key: CloudKey::Copy(id.to_owned()),
+            name: name.to_owned(),
+            // The date first: a narrow row cuts the end, and copies of one name differ in it.
+            note: format!("{} · {} · desktop copy", date.get(..16).unwrap_or(&date), size(bytes)),
+            label: format!("Open {name}, desktop cloud copy, {date}, {}", size(bytes)),
+        });
+        Some(copies.chain(mixes.into_iter().flatten()).collect())
+    }
+
+    /// What is used of the storage and its limits, in the words the service's numbers allow: a
+    /// number it does not give is left out, never taken for "no limit".
+    pub(super) fn usage(&self) -> Option<String> {
+        let (count, quota) = (self.projects.as_ref()?.len() as u64, self.quota.as_object()?);
+        let number = |key: &str| quota.get(key).and_then(Value::as_u64);
+        let of = |used: String, max: Option<String>| match max {
+            Some(max) => format!("{used} of {max}"),
+            None => used,
+        };
+        let mut parts = Vec::new();
+        if let Some(tier) = quota.get("tier").and_then(Value::as_str).filter(|t| (1..=24).contains(&t.len())) {
+            let mut letters = tier.chars();
+            parts.extend(letters.next().map(|first| format!("{}{}", first.to_uppercase(), letters.as_str())));
+        }
+        let max = number("maxCopies").map(|max| max.to_string());
+        let copies = if count == 1 && max.is_none() { "copy" } else { "copies" };
+        parts.push(format!("{} {copies}", of(count.to_string(), max)));
+        if let Some(used) = number("usedBytes") {
+            parts.push(format!("{} used", of(size(used), number("maxBytes").map(size))));
+        }
+        if let Some(pending) = number("pendingCount").filter(|n| *n > 0) {
+            let held = number("pendingBytes").map(|n| format!(" ({} held)", size(n))).unwrap_or_default();
+            parts.push(format!("{pending} unfinished{held}"));
+        }
+        Some(parts.join(" · "))
+    }
+
+    /// Whether the last list says another copy will not fit. Opening and downloading go on.
+    fn full(&self) -> bool {
+        let number = |key: &str| self.quota[key].as_u64();
+        let pending = |key: &str| number(key).unwrap_or(0);
+        let count = self.projects.as_ref().map_or(0, |p| p.len() as u64).saturating_add(pending("pendingCount"));
+        number("maxCopies").is_some_and(|max| count >= max)
+            || number("maxBytes")
+                .zip(number("usedBytes"))
+                .is_some_and(|(max, used)| used.saturating_add(pending("pendingBytes")) >= max)
+    }
+
+    pub(super) fn take_downloaded(&mut self) -> Option<PathBuf> {
+        self.downloaded.take()
+    }
+
+    /// Reviews end with the window that showed them.
+    pub(super) fn withdraw_approval(&mut self) {
+        self.review = None;
+        self.collect = false;
+        self.mixes.withdraw_approval();
+    }
+
     pub(super) fn apply(&mut self, reply: &Value, message: &mut &'static str) -> bool {
+        self.collect = reply["error"] == "external_media";
         if self.mixes.apply(reply, message) {
             return true;
         }
         *message = match reply["state"].as_str() {
             Some("cloud_list") => {
                 self.projects = reply["projects"].as_array().cloned();
+                self.quota = reply["quota"].clone();
                 if self.projects.is_some() { "" } else { "Could not read the project list." }
             }
             Some("cloud_saved") => {
@@ -52,7 +142,9 @@ impl Cloud {
                 Some("too_large") => "This project exceeds the cloud size limit.",
                 Some("digest") => "The transfer failed its integrity check. Refresh the list before retrying.",
                 Some("quota") => "Cloud storage is full. Local saving is still available.",
-                Some("external_media") => "Choose File → Collect and save to include external audio first.",
+                Some("external_media") => {
+                    "This project uses audio outside its folder. Collect and save copies it in, then upload."
+                }
                 Some("unsupported_media") => "This project uses media that cloud copies don’t support yet.",
                 Some("invalid_project") => "This project cannot be copied safely.",
                 _ => return false,
@@ -78,16 +170,54 @@ impl Account {
         self.send(self.cloud_request("cloud_list"), "Loading cloud projects…");
     }
 
+    /// Asks for a verified copy in a new local folder; `open` also opens it, in a tab of its own.
+    fn restore(&mut self, id: &str, open: bool) {
+        let found = self.cloud.projects.iter().flatten().find(|project| project["id"] == id);
+        let Some(project) = found.filter(|_| self.pending.is_none()) else { return };
+        let mut request = self.cloud_request("cloud_restore");
+        request["id"] = json!(id);
+        request["name"] = project["name"].clone();
+        request["sha256"] = project["sha256"].clone();
+        request["bytes"] = project["bytes"].clone();
+        self.cloud.downloaded = None;
+        self.open_after = open;
+        self.send(request, if open { "Downloading and checking…" } else { "Downloading a new local copy…" });
+    }
+
+    /// A cloud row of the start panel. A desktop copy opens once it is verified. A web mix is
+    /// rebuilt first, and what that leaves out is shown in this window before it opens.
+    pub(super) fn open_cloud(&mut self, key: &CloudKey) {
+        match key {
+            CloudKey::Copy(id) => self.restore(id, true),
+            CloudKey::Mix(slot, revision) => self.arrange_mix(*slot, revision),
+        }
+    }
+
     pub(super) fn cloud_panel(&mut self, ui: &mut egui::Ui, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
         ui.separator();
-        ui.strong("Current project");
-        ui.small("Cloud copies back up a desktop project. Use Web mixes to edit audio in the browser.");
+        ui.strong("Save to Cloud");
+        ui.small("Save writes to this computer only. A cloud copy is a separate snapshot you make by hand. Later edits are not uploaded until you save another.");
+        if let Some(usage) = self.cloud.usage() {
+            ui.small(usage);
+        }
+        if self.cloud.full() {
+            ui.label("Your cloud storage is full, so a new copy may be refused. Your copies still open and download.");
+        }
+        if std::mem::take(&mut self.saving) {
+            self.cloud.review = source.map(|(id, path)| (id, path.to_owned()));
+        }
         let reviewed = self.cloud.reviewed(source);
         if let Some((id, path)) = source {
             ui.label(path.file_name().unwrap_or_default().to_string_lossy().as_ref())
                 .on_hover_text(path.display().to_string());
             if reviewed {
-                ui.label("Upload the saved project, including plug-in state and linked WAV, MP3 and FLAC audio in its folder (256 MiB total). Each upload creates a separate server copy. No end-to-end encryption or deletion from this panel. Use File → Collect and save first for external audio.");
+                ui.label("Uploads the saved project with its MIDI, device and plug-in settings, and the WAV, MP3 and FLAC audio in its folder.");
+                match self.cloud.quota["maxProjectBytes"].as_u64() {
+                    Some(max) => ui.label(format!("One project can be up to {}.", size(max.min(COPY_LIMIT)))),
+                    None => ui.label("Size and storage limits apply."),
+                };
+                ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy and can’t be deleted from this window.");
+                ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
                 ui.horizontal_wrapped(|ui| {
                     if button(ui, "Upload new copy").clicked() {
                         self.cloud.review = None;
@@ -99,11 +229,20 @@ impl Account {
                     }
                 });
                 return None;
-            } else if button(ui, "Save a cloud copy…").clicked() {
+            }
+            if self.cloud.collect && button(ui, "Collect and save…").clicked() {
+                self.want = Some(Want::Collect);
+            }
+            if button(ui, "Save to Cloud…").clicked() {
                 self.cloud.review = Some((id, path.to_owned()));
             }
+        } else if self.project_open {
+            ui.label("This project has changes that are not saved on this computer. Save it here first, so the cloud copy matches.");
+            if button(ui, "Save on this computer…").clicked() {
+                self.want = Some(Want::Save);
+            }
         } else {
-            ui.label("Save your project locally as a .suhina file before uploading a copy.");
+            ui.label("Open a project to save it to the cloud.");
         }
         ui.separator();
         if let Some(path) = &self.cloud.downloaded {
@@ -123,45 +262,34 @@ impl Account {
                 self.list();
             }
         });
+        ui.small("Archived desktop projects. Open makes a new copy on this computer in a new tab. Only open projects you trust. They can load plug-ins.");
         let mut selected = None;
         if let Some(projects) = &self.cloud.projects {
             if projects.is_empty() {
                 ui.label("No cloud copies yet.");
             }
-            for project in projects {
-                let (Some(id), Some(name), Some(bytes), Some(date)) = (
-                    project["id"].as_str(),
-                    project["name"].as_str(),
-                    project["bytes"].as_u64(),
-                    project["createdAt"].as_str(),
-                ) else {
-                    continue;
-                };
+            for (id, name, date, bytes) in projects.iter().filter_map(copy) {
+                use crate::kit::controls::button_named;
                 ui.push_id(id, |ui| {
-                    ui.label(name);
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(16.), egui::Sense::hover());
+                        crate::kit::widgets::cloud_icon(ui.painter(), rect, ui.visuals().text_color());
+                        ui.add(egui::Label::new(name).truncate());
+                    });
                     ui.horizontal_wrapped(|ui| {
-                        let date = date.split('.').next().unwrap_or(date).trim_end_matches('Z').replace('T', " ");
-                        ui.label(format!("{date} UTC · {} KiB", bytes.div_ceil(1024)));
-                        if crate::kit::controls::button_named(
-                            ui,
-                            "Download",
-                            &format!("Download {name} from {date} UTC"),
-                        )
-                        .clicked()
-                        {
-                            selected = Some((id.to_owned(), project["sha256"].clone(), bytes));
+                        ui.label(format!("{date} · {}", size(bytes)));
+                        if button_named(ui, "Open", &format!("Open {name} from {date} in a new tab")).clicked() {
+                            selected = Some((id.to_owned(), true));
+                        }
+                        if button_named(ui, "Download", &format!("Download {name} from {date}")).clicked() {
+                            selected = Some((id.to_owned(), false));
                         }
                     });
                 });
             }
         }
-        if let Some((id, hash, bytes)) = selected {
-            let mut request = self.cloud_request("cloud_restore");
-            request["id"] = json!(id);
-            request["sha256"] = hash;
-            request["bytes"] = json!(bytes);
-            self.cloud.downloaded = None;
-            self.send(request, "Downloading a new local copy…");
+        if let Some((id, open)) = selected {
+            self.restore(&id, open);
         }
         None
     }
@@ -186,14 +314,14 @@ mod tests {
     #[test]
     fn copies_are_bound_to_the_session_and_cleared_on_expiry() {
         let mut account = Account::default();
-        account.apply(json!({"state":"signed_in","email":"test@example.invalid"}));
+        account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
         assert_eq!(
             account.cloud_request("cloud_list"),
             json!({"op":"account","action":"cloud_list","email":"test@example.invalid"})
         );
-        account.apply(json!({"state":"cloud_list","projects":[{"id":"one"}]}));
+        account.apply(&json!({"state":"cloud_list","projects":[{"id":"one"}]}));
         assert_eq!(account.cloud.projects.as_ref().unwrap().len(), 1);
-        account.apply(json!({"error":"changed_account"}));
+        account.apply(&json!({"error":"changed_account"}));
         assert!(account.cloud.projects.is_none() && account.email.is_empty() && !account.session);
     }
 
@@ -201,11 +329,11 @@ mod tests {
     fn download_is_never_automatically_opened() {
         let mut app = App::new();
         for file in ["relative.suhina", "wrong.zip"] {
-            app.account.apply(json!({"state":"cloud_restored","path":file}));
+            app.account.apply(&json!({"state":"cloud_restored","path":file}));
             assert!(app.account.cloud.downloaded.is_none());
         }
         let path = std::env::temp_dir().join("fixture.suhina");
-        app.account.apply(json!({"state":"cloud_restored","path":path}));
+        app.account.apply(&json!({"state":"cloud_restored","path":path}));
         assert_eq!(app.account.cloud.downloaded, Some(path.clone()));
         assert!(app.open_request.is_none());
 
@@ -213,8 +341,8 @@ mod tests {
         for width in [360., 960.] {
             let mut app = App::new();
             app.account.open = true;
-            app.account.apply(json!({"state":"signed_in","email":"test@example.invalid"}));
-            app.account.apply(json!({"state":"cloud_restored","path":path}));
+            app.account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
+            app.account.apply(&json!({"state":"cloud_restored","path":path}));
             let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 600.)).build_ui_state(
                 |ui, app: &mut App| {
                     let _frame = crate::kit::native_css::frame_with_motion(ui, false);
@@ -229,6 +357,42 @@ mod tests {
             h.run();
             assert!(matches!(&h.state().open_request,Some((file,OpenAs::NewTab)) if file == &path));
             assert!(!h.state().account.open);
+        }
+    }
+
+    #[test]
+    fn a_quota_is_optional_and_a_missing_number_is_never_called_unlimited() {
+        let list = |quota: Value| {
+            let mut cloud = Cloud::default();
+            cloud.apply(&json!({"state":"cloud_list","projects":[{"id":"one"}],"quota":quota}), &mut "");
+            cloud
+        };
+        assert_eq!(list(Value::Null).usage(), None);
+        assert!(!list(Value::Null).full());
+        for (quota, words, full) in [
+            (json!({}), "1 copy", false),
+            (json!({"maxCopies":1}), "1 of 1 copies", true),
+            (json!({"usedBytes":2048}), "1 copy · 2 KiB used", false),
+            (json!({"tier":"pro","usedBytes":1048576,"maxBytes":1048576}), "Pro · 1 copy · 1 MiB of 1 MiB used", true),
+            (
+                json!({"maxCopies":2,"usedBytes":0,"maxBytes":1610612736u64,"pendingCount":1,"pendingBytes":1024}),
+                "1 of 2 copies · 0 KiB of 1.5 GiB used · 1 unfinished (1 KiB held)",
+                true,
+            ),
+            (json!({"maxCopies":"many","usedBytes":-1,"tier":""}), "1 copy", false),
+        ] {
+            let cloud = list(quota.clone());
+            assert_eq!(cloud.usage().as_deref(), Some(words), "{quota}");
+            assert_eq!(cloud.full(), full, "{quota}");
+        }
+    }
+
+    #[test]
+    fn both_project_extensions_can_be_copied_and_restored() {
+        for (name, ok) in
+            [("a.p1proj", true), ("a.suhina", true), ("a.P1PROJ", true), ("a.p1copy", false), ("a", false)]
+        {
+            assert_eq!(native(&std::env::temp_dir().join(name)), ok, "{name}");
         }
     }
 }

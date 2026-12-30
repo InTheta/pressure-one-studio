@@ -41,7 +41,7 @@ use suhina_model::{
 use suhina_model::{LaneGroup, LaneLayout, LaneRef, MAX_LAYOUT_GROUPS, MAX_LAYOUT_LANES};
 use suhina_model::{MAX_PANEL_PAGE, MAX_PANEL_PAGES, PanelPage};
 
-/// The file extension, without the dot.
+/// The default file extension, without the dot. Both native suffixes use the same JSON format.
 pub const EXTENSION: &str = suhina_model::PROJECT_EXTENSION;
 /// The `format` every file names.
 const FORMAT: &str = "suhina";
@@ -166,7 +166,7 @@ pub type FoundAudio<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<PathBuf>;
 /// not touched when it is saved, or backed up while it is open (#617). A file `found` does not
 /// know is moved by its name alone, its absolute path kept as the project has it.
 pub fn rebase_audio(project: &mut Project, from: &Path, to: &Path, found: FoundAudio<'_>) {
-    let to = normalize(&std::path::absolute(to).unwrap_or_else(|_| to.into()));
+    let to = destination_folder(to);
     // The absolute path to write and the file to make the relative path from.
     let place = |source: &str, absolute: Option<&str>| -> (PathBuf, Option<String>) {
         match found(source, absolute) {
@@ -244,7 +244,7 @@ fn faust_paths(channel: &Channel) -> Vec<Vec<usize>> {
 /// that folder becomes relative to it, so a moved or shared folder still finds it; a source
 /// outside the folder stays absolute. The reverse is [`resolve_faust`].
 pub fn rebase_faust(project: &mut Project, to: &Path) {
-    let to = normalize(&std::path::absolute(to).unwrap_or_else(|_| to.into()));
+    let to = destination_folder(to);
     for channel in &mut project.channels {
         for path in faust_paths(channel) {
             let Some(device) = suhina_model::device_at_mut(&mut channel.devices, &path) else { continue };
@@ -282,6 +282,13 @@ pub fn resolve_faust(project: &mut Project, folder: &Path) {
             }
         }
     }
+}
+
+// A bare output filename has an empty parent. absolute("") fails, leaving
+// relative_to with no base to strip from a decoded file's absolute path.
+fn destination_folder(to: &Path) -> PathBuf {
+    let folder = if to.as_os_str().is_empty() { Path::new(".") } else { to };
+    normalize(&std::path::absolute(folder).unwrap_or_else(|_| folder.into()))
 }
 
 /// `path` with `.` and `..` resolved without touching the disk.

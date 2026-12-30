@@ -113,7 +113,7 @@ fn build(dir: &Path) -> Built {
     }
     // Ordinary saves keep absolute fallback paths for relinking. A shareable
     // example only needs the six neighboring WAVs, never a local account name.
-    let path = dir.join("Night Signal.suhina");
+    let path = dir.join("Night Signal.p1proj");
     let mut project = s.project().clone();
     for lane in project.contents.iter_mut().flat_map(|c| &mut c.lanes) {
         let suhina_engine::model::LaneData::Audio(region) = &mut lane.data else { continue };

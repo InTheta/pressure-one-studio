@@ -48,13 +48,19 @@ pub use groups::{
 };
 pub use lfo::{Lfo, MAX_NOTE_LFOS, NoteLfo, Wave as LfoWave};
 
-/// The extension of a Suhina project file, without the dot.
-pub const PROJECT_EXTENSION: &str = "suhina";
+/// The default extension of a Pressure One project file, without the dot.
+pub const PROJECT_EXTENSION: &str = "p1proj";
 
-/// Whether `path` names a project file by its extension, `.suhina` in either case. A device preset
-/// ends the same way and is not one.
+/// Both editable project suffixes are native. Presets and themes share the legacy suffix.
 pub fn is_project_file(path: &std::path::Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION)) && !is_preset_file(path)
+    path.extension().is_some_and(|e| {
+        e.eq_ignore_ascii_case(PROJECT_EXTENSION)
+            || (e.eq_ignore_ascii_case("suhina")
+                && !is_preset_file(path)
+                && !path.file_stem().is_some_and(|stem| {
+                    std::path::Path::new(stem).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("theme"))
+                }))
+    })
 }
 
 /// Whether `path` names a device preset by its ending, `.preset.suhina` in either case, as in

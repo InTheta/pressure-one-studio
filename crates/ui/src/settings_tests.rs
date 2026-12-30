@@ -218,6 +218,8 @@ fn settings_survive_a_round_trip() {
         backup_clean_up: false,
         agents: true,
         studio_guide_seen: true,
+        cloud_choice_made: true,
+        cloud_signed_in: true,
         trust_local_codex: true,
         trusted_launchers: vec![format!("claude.exe:{}", "a".repeat(64))],
         mcp_audio: true,

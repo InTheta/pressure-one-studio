@@ -12,12 +12,16 @@ fn panel(lists: Lists, size: Vec2) -> Harness<'static, Panel> {
 }
 
 fn panel_with(lists: Lists, size: Vec2, notice: Option<Notice>) -> Harness<'static, Panel> {
+    panel_of(lists, size, notice, Extras::default())
+}
+
+fn panel_of(lists: Lists, size: Vec2, notice: Option<Notice>, extras: Extras) -> Harness<'static, Panel> {
     let audio = AudioSummary { device: "Speakers".into(), sample_rate: "48000 Hz".into(), buffer: "256".into() };
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     Harness::builder().allow_missing_glyphs().with_size(size).build_ui_state(
         move |ui, (state, chosen): &mut Panel| {
             let area = ui.max_rect();
-            if let Some(choice) = show(ui, area, state, &lists, &audio, "0.26.0", notice.as_ref(), now) {
+            if let Some(choice) = show(ui, area, state, &lists, &audio, "0.26.0", notice.as_ref(), &extras, now) {
                 *chosen = Some(choice);
             }
         },
@@ -189,4 +193,73 @@ fn ages_read_in_words() {
     assert_eq!(before(800 * 86_400), "2 years ago");
     // A file saved in the future (a clock set wrong) is just now.
     assert_eq!(ago(now, now + Duration::from_secs(100)), "Just now");
+}
+
+fn cloud(state: AccountState, rows: Option<Vec<CloudRow>>) -> Extras {
+    let view = CloudView { state, welcome: false, busy: None, message: "", rows, usage: None };
+    Extras { connections: true, cloud: Some(view) }
+}
+
+fn remote(id: &str, name: &str) -> CloudRow {
+    CloudRow {
+        key: CloudKey::Copy(id.into()),
+        name: name.into(),
+        note: "Desktop copy".into(),
+        label: format!("Open {name}, desktop cloud copy {id}"),
+    }
+}
+
+/// Once listed, cloud projects stand beside the local ones and are found by the same search; a
+/// local and a cloud project of one name are not a single match for Enter.
+#[test]
+fn cloud_projects_stand_beside_the_local_ones() {
+    let rows = vec![remote("1", "Night drive"), remote("2", "Phone sketch")];
+    let mut h = panel_of(lists(), Vec2::new(900.0, 600.0), None, cloud(AccountState::SignedIn, Some(rows)));
+    h.run();
+    let local = h.get_by_label("Open Night drive").rect();
+    let row = h.get_by_label("Open Night drive, desktop cloud copy 1").rect();
+    assert_eq!(local.x_range(), row.x_range());
+    h.get_by_label("Open Phone sketch, desktop cloud copy 2").click();
+    h.run();
+    assert_eq!(h.state().1, Some(StartChoice::OpenCloud(CloudKey::Copy("2".into()))));
+    h.state_mut().1 = None;
+    h.get_by_label("Search projects").click();
+    h.run();
+    h.get_by_label("Search projects").type_text("night");
+    h.run();
+    assert!(h.query_by_label("Open Phone sketch, desktop cloud copy 2").is_none());
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, None);
+}
+
+#[test]
+fn the_cloud_tab_checks_only_a_saved_sign_in_and_holds_its_rows_while_busy() {
+    for (state, choice) in [(AccountState::Offline, None), (AccountState::Saved, Some(StartChoice::CheckCloud))] {
+        let mut h = panel_of(lists(), Vec2::new(420.0, 520.0), None, cloud(state, None));
+        h.run();
+        h.get_by_label("Cloud projects").click();
+        h.run();
+        assert_eq!((h.state().0.tab, &h.state().1), (Tab::Cloud, &choice));
+    }
+    let mut extras = cloud(AccountState::SignedIn, Some(vec![remote("1", "Song")]));
+    extras.cloud.as_mut().unwrap().busy = Some("Downloading and checking…");
+    let mut h = panel_of(lists(), Vec2::new(900.0, 600.0), None, extras);
+    h.run_steps(3);
+    h.get_by_label("Open Song, desktop cloud copy 1").click();
+    h.run_steps(3);
+    assert_eq!(h.state().1, None);
+}
+
+#[test]
+fn connections_are_offered_only_where_there_is_a_guide() {
+    let mut h = panel(lists(), Vec2::new(900.0, 600.0));
+    h.run();
+    assert!(h.query_by_label("Connect agents and services").is_none());
+    assert!(h.query_by_label("Cloud projects").is_none(), "no accounts in this build");
+    let mut h = panel_of(lists(), Vec2::new(900.0, 600.0), None, cloud(AccountState::Offline, None));
+    h.run();
+    h.get_by_label("Connect agents and services").click();
+    h.run();
+    assert_eq!(h.state().1, Some(StartChoice::Connections));
 }

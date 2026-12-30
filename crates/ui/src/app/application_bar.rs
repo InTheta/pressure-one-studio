@@ -7,6 +7,23 @@ use crate::kit::{theme, widgets};
 use crate::settings::view_settings::ViewSettings;
 use egui::{Align2, Rect, Sense, Ui};
 
+/// The account button: where the sign-in stands, what is under way, and its tooltip.
+pub(super) struct Pill {
+    pub state: super::start_panel::AccountState,
+    pub busy: Option<&'static str>,
+    pub hint: String,
+}
+
+/// Which of the bar's own buttons was clicked.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Clicked {
+    pub settings: bool,
+    pub account: bool,
+}
+
+/// Below this width the account button is its icon alone.
+const PILL_WORDS: f32 = 760.0;
+
 /// The bar's contents in `ui`'s rect, its content box: `style_class` is the bar's element, which
 /// the window entered and painted.
 pub(super) fn show(
@@ -15,8 +32,8 @@ pub(super) fn show(
     settings: ViewSettings,
     project: &str,
     timing: &str,
-    _source: Option<&std::path::Path>,
-) -> bool {
+    account: Option<&Pill>,
+) -> Clicked {
     use crate::kit::native_css::row::{self, Bar, Item};
     let mut styled_ui = style_class.ui(ui);
     let ui = &mut *styled_ui;
@@ -31,9 +48,48 @@ pub(super) fn show(
         egui::pos2((controls.left() - 112.0).max(whole.left()), whole.top()),
         egui::pos2(controls.left(), whole.bottom()),
     );
-    let body = Rect::from_min_max(whole.min, egui::pos2(desk.left(), whole.bottom()));
     let clip = style_class.input_clip(whole).intersect(ui.clip_rect());
     let row = desk.shrink2(egui::vec2(0., 3.));
+    // The account, left of Settings: a cloud, a dot while signed in, and the state in words.
+    let words = account.map(|pill| pill.busy.unwrap_or_else(|| pill.state.text()));
+    let pill_width = match words {
+        Some(words) if whole.width() >= PILL_WORDS => {
+            (widgets::text_width(ui, words, theme::ui_font(theme::TEXT)) + 37.).min(170.)
+        }
+        Some(_) => 26.,
+        None => 0.,
+    };
+    let pill_rect =
+        Rect::from_min_max(egui::pos2((desk.left() - pill_width).max(whole.left()), row.top()), row.left_bottom());
+    let body = Rect::from_min_max(whole.min, egui::pos2(pill_rect.left(), whole.bottom()));
+    let account_clicked = match account.zip(words) {
+        Some((pill, words)) if pill_rect.intersect(clip).is_positive() => {
+            let name = format!("Pressure One account: {words}");
+            let painter = ui.painter_at(pill_rect.intersect(clip));
+            let response =
+                widgets::button_area(ui, pill_rect.intersect(clip), ui.scope_id().with("pressure-account"), name)
+                    .on_hover_text(&pill.hint);
+            let face =
+                crate::kit::element::BUTTON.id("account").attribute("kind", "settings").response(&response).enter();
+            let ink = widgets::hover_face(ui, &painter, pill_rect, &face, &response, false, 6.);
+            drop(face);
+            let icon = Rect::from_center_size(pill_rect.left_center() + egui::vec2(14., 0.), egui::Vec2::splat(15.));
+            widgets::cloud_icon(&painter, icon, ink);
+            if pill.state == super::start_panel::AccountState::SignedIn {
+                painter.circle_filled(icon.right_bottom() - egui::vec2(2., 3.), 2.5, crate::kit::element::accent_ink());
+            }
+            let text = Rect::from_min_max(egui::pos2(icon.right() + 5., pill_rect.top()), pill_rect.max);
+            if text.width() > 12. {
+                widgets::text_in(&painter, text, Align2::LEFT_CENTER, words, theme::ui_font(theme::TEXT), ink);
+            }
+            if response.has_focus() {
+                let ring = egui::Stroke::new(1.5, crate::kit::element::BUTTON.look().accent());
+                painter.rect_stroke(pill_rect, 6., ring, egui::StrokeKind::Inside);
+            }
+            response.clicked()
+        }
+        _ => false,
+    };
     let settings_rect =
         Rect::from_min_max(row.min + egui::vec2(2., 0.), egui::pos2((row.left() + 28.).min(row.right()), row.bottom()))
             .intersect(clip);
@@ -152,8 +208,9 @@ pub(super) fn show(
             group(ui, content, text.clone(), item.color());
         }
     }
+    let clicked = Clicked { settings: prefs_clicked, account: account_clicked };
     if !custom_controls {
-        return prefs_clicked;
+        return clicked;
     }
     for (index, (label, command)) in [
         ("Minimize", egui::ViewportCommand::Minimized(true)),
@@ -202,7 +259,7 @@ pub(super) fn show(
             ui.ctx().send_viewport_cmd(command);
         }
     }
-    prefs_clicked
+    clicked
 }
 
 /// How wide each of the window's buttons is, in points: the system's own width on Windows.

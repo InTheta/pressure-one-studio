@@ -22,7 +22,7 @@ use suhina_engine::model::*;
 const USAGE: &str = "\
 usage: suhina-cli render (<project.als> | --demo) -o <out.wav> [--cue <cue.wav>] [--scene <n>] [--sample-rate <hz>]
                          [--source <track or group>] [<fm>]
-       suhina-cli save (<project.als> | --demo) -o (<out.suhina> | <out.dawproject>)
+       suhina-cli save (<project.als> | --demo) -o (<out.p1proj> | <out.suhina> | <out.dawproject>)
        suhina-cli play (<project.als> | --demo) [--scene <n> | --launcher] [<fm>] [<output>]
        suhina-cli fm-synth voices <file.syx>
        suhina-cli theme (pack <theme-folder> [-o <out.theme.suhina>] | validate (<file.theme.suhina> | <folder>))
@@ -102,7 +102,7 @@ commands:
             device.closeEditor commands
 
 options:
-  <project.als>      a project to import (.als, .flp or .dawproject), or a Suhina project (.suhina) to open;
+  <project.als>      a project to import (.als, .flp or .dawproject), or a Pressure One project (.p1proj or .suhina) to open;
                      a zip holding one is unpacked first into --extract-to <folder>
   --extract-to <dir> where a zipped project is unpacked (made if missing; nothing is written over)
   --demo             use the built-in demo project instead
@@ -387,8 +387,9 @@ fn parse_args(args: &[String], command: Command) -> Result<Args, String> {
         return Err(format!("--launcher works with play, without --scene\n\n{USAGE}"));
     }
     Ok(Args {
-        source: source
-            .ok_or(format!("missing project: give a .suhina, .als, .flp or .dawproject file, or --demo\n\n{USAGE}"))?,
+        source: source.ok_or(format!(
+            "missing project: give a .p1proj, .suhina, .als, .flp or .dawproject file, or --demo\n\n{USAGE}"
+        ))?,
         output,
         cue,
         node,
@@ -445,7 +446,7 @@ fn open_session(args: &Args, audio: bool) -> Result<suhina_session::Session, Str
             } else {
                 given
             };
-            // A Suhina project (.suhina) or a Live Set to import, its audio read as the window
+            // A Pressure One project (.p1proj or .suhina) or a Live Set to import, its audio read as the window
             // reads it (`person_projects`).
             let mut projects = person_projects(suhina_plugins::library::data_folder());
             let (session, warnings) =

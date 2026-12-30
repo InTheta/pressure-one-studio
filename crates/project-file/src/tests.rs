@@ -1262,6 +1262,16 @@ fn found_on_disk(from: PathBuf) -> impl Fn(&str, Option<&str>) -> Option<PathBuf
 }
 
 #[test]
+fn saving_to_a_bare_filename_keeps_media_relative_to_the_current_directory() {
+    let mut project = everything();
+    let to = Path::new("Song.p1proj").parent().unwrap();
+    let file = std::env::current_dir().unwrap().join("Samples/loop.wav");
+    rebase_audio(&mut project, Path::new("."), to, &|_, _| Some(file.clone()));
+    let LaneData::Audio(region) = &project.contents[1].lanes[0].data else { panic!("missing audio fixture") };
+    assert_eq!(region.file, "Samples/loop.wav");
+}
+
+#[test]
 fn audio_paths_follow_a_project_saved_elsewhere() {
     let base = std::env::temp_dir().join(format!("suhina-project-file-rebase-{}", std::process::id()));
     let samples = base.join("old").join("Samples");

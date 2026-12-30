@@ -50,6 +50,26 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 This is an unsigned Windows x64 beta. Work on copies. [Release notes, source and checksums](https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.2) · [Bring It demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
+## Continue on another computer
+
+In the current source build, open **Cloud projects** and sign in or create an
+account with your email. You can also work offline. Signing in alone uploads
+nothing. Codex, Claude, T3 Code, OpenRouter, Suno and Splice are optional.
+
+1. Save your work locally, then choose **File → Save to Cloud…**. Check the
+   project name and storage allowance before confirming.
+2. On another computer, sign in to the same account. In **Cloud projects**,
+   choose the saved version and select **Open**. Pressure One verifies the
+   copy and opens it in a new folder. Install the same third-party plug-ins
+   and licences for matching playback.
+3. In Cloud Studio, open **Cloud projects**. Select a desktop project to
+   preview the arrangement or download the archive. Choose an editable web
+   mix for browser editing. These are separate versions.
+
+New editable files use `.p1proj`. Existing `.suhina` projects stay editable
+under their original filenames. A `.p1copy` is a portable archive with bundled
+media. Keep the original until you have checked the restored copy.
+
 ## Start on a phone and finish on desktop
 
 1. Sign in to [Cloud Studio](https://mobile.pressureone.app/) and choose **+ New**. Import your own audio or MIDI, or tap **Create**. In **Write**, choose Song, Speech, Sound, Lyria or Video. For a Suno song, enter a style and optional lyrics. Open **More options** for exclusions, weirdness and style influence.

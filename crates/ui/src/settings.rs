@@ -616,6 +616,11 @@ pub struct Settings {
     pub agents: bool,
     /// Suppress the optional Pressure One setup invitation after Skip or Finish.
     pub studio_guide_seen: bool,
+    /// The user signed in or chose to work offline, so the start panel no longer asks.
+    pub cloud_choice_made: bool,
+    /// This computer was signed in when last checked. Not who: the session is the worker's, in the
+    /// system's credential store.
+    pub cloud_signed_in: bool,
     /// Remember consent only for an OS-verified Codex MCP connection.
     pub trust_local_codex: bool,
     /// Exact local MCP launcher fingerprints approved in the connection dialog.
@@ -709,6 +714,8 @@ impl Default for Settings {
             freeze_space_custom: 20,
             agents: false,
             studio_guide_seen: false,
+            cloud_choice_made: false,
+            cloud_signed_in: false,
             trust_local_codex: false,
             trusted_launchers: Vec::new(),
             mcp_audio: false,

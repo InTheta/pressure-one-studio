@@ -284,6 +284,31 @@ pub fn hover(ui: &Ui, response: &Response) -> f32 {
     motion::toward(ui.ctx(), response.id.with("hover"), response.hovered() || response.dragged(), motion::HOVER)
 }
 
+/// A cloud's outline centered in `rect`, in `ink`: what marks the account and a project kept in
+/// the cloud. Whatever draws it says so in words too.
+pub fn cloud_icon(painter: &Painter, rect: Rect, ink: Color32) {
+    const OUTLINE: [(f32, f32); 15] = [
+        (-4.5, 4.0),
+        (-6.2, 3.1),
+        (-6.8, 1.3),
+        (-6.1, -0.4),
+        (-4.4, -1.1),
+        (-3.7, -3.0),
+        (-1.9, -4.3),
+        (0.3, -4.4),
+        (2.2, -3.3),
+        (3.1, -1.4),
+        (5.1, -1.1),
+        (6.5, 0.2),
+        (6.7, 2.0),
+        (5.8, 3.5),
+        (4.3, 4.0),
+    ];
+    let scale = rect.width().min(rect.height()) / 15.0;
+    let points = OUTLINE.map(|(x, y)| rect.center() + Vec2::new(x, y) * scale).to_vec();
+    painter.add(egui::Shape::closed_line(points, Stroke::new(1.2, ink)));
+}
+
 /// The Settings cog in `rect`, in `ink`: every button that opens settings draws this one.
 pub fn settings_icon(painter: &Painter, rect: Rect, ink: Color32) {
     const COG: &str = include_str!("../../../../assets/icons/settings.svg");

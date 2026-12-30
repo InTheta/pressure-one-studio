@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One Linux cell per Compose project. No ports exposed on public interfaces.
+x-sandbox: &sandbox
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  init: true
+  user: "1000:1000"
+  pids_limit: 128
+  logging:
+    driver: local
+    options: {max-size: "5m", max-file: "2"}
+services:
+  studio:
+    <<: *sandbox
+    build:
+      context: ..
+      dockerfile: accounts/Dockerfile
+      target: studio
+    network_mode: host
+    mem_limit: 1536m
+    cpus: 2
+    environment:
+      VAULT_ADDR: ${VAULT_ADDR:?Set private Vault HTTPS address}
+      PRESSURE_ACCOUNT_PORT: ${PRESSURE_ACCOUNT_PORT:-8789}
+      PRESSURE_DESKTOP_CLOUD_ENABLED: "1"
+      PRESSURE_NATIVE_RENDER: ${PRESSURE_NATIVE_RENDER:-0}
+      PRESSURE_MCP_ENABLED: ${PRESSURE_MCP_ENABLED:-0}
+      PRESSURE_SUNO_ENABLED: ${PRESSURE_SUNO_ENABLED:-0}
+    volumes:
+      - type: bind
+        source: ${PRESSURE_SECRETS_DIR:?Specify dedicated runtime secret directory}
+        target: /run/secrets
+        read_only: true
+        bind: {create_host_path: false}
+      - ipc:/ipc:ro
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:'+process.env.PRESSURE_ACCOUNT_PORT+'/',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  render:
+    <<: *sandbox
+    profiles: [render]
+    build:
+      context: ..
+      dockerfile: accounts/Dockerfile
+      target: render
+    network_mode: none
+    mem_limit: 2g
+    cpus: 2
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=384m,mode=1777"]
+    volumes:
+      - ipc:/ipc
+      - type: bind
+        source: ${PRESSURE_RENDER_BIN:-/opt/pressure/bin/pressure-render}
+        target: /worker/pressure-render
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD","node","-e","const c=require('node:net').connect('/ipc/render.sock',()=>process.exit(0));c.on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  ipc: {}

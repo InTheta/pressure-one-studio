@@ -91,7 +91,7 @@ function overview(root, project, info) {
     root.append(el);
     return el;
   };
-  add("strong", project.name + " · Read only");
+  add("strong", project.name + " · Read only · Archived");
   if (!info) return add("p", "Large document. Restore in the desktop app to inspect it.");
   const { total, end, tempo, tracks, devices, notes, samples, rows } = info;
   add("p", [tempo && tempo + " BPM", tracks + " tracks", total + " arrangement clips", notes + " MIDI notes",
@@ -117,9 +117,10 @@ function overview(root, project, info) {
 export function mountCopies(panel, { session, check, signOut }) {
   const el = name => panel.querySelector("#native" + name);
   const notice = text => { el("Notice").textContent = text; };
-  let active, projects = [];
+  let active, allowance, projects = [];
   const selected = () => projects.find(p => p.id === el("List").value);
   const buttons = () => {
+    for (const button of el("Rows").children) button.disabled = !!active;
     el("Busy").hidden = !active;
     el("Refresh").disabled = el("File").disabled = !!active;
     el("List").disabled = !!active || !projects.length;
@@ -130,10 +131,28 @@ export function mountCopies(panel, { session, check, signOut }) {
     el("Overview").hidden = true;
     el("Overview").replaceChildren();
   };
-  function show(items) {
+  function show(items, quota) {
     if (!Array.isArray(items) || items.length > 100 || !items.every(valid)) throw new Problem("Unexpected cloud copy list.");
     const last = el("List").value;
     projects = items;
+    const {maxCopies, maxBytes, maxProjectBytes, usedBytes, pendingBytes, pendingCount} = quota ?? {};
+    const known = [maxCopies, maxBytes, maxProjectBytes, usedBytes, pendingBytes, pendingCount]
+      .every(n => Number.isSafeInteger(n) && n >= 0);
+    allowance = known ? quota : undefined;
+    el("Quota").textContent = known
+      ? items.length + "/" + maxCopies + " copies · " + size(usedBytes) + " of " + size(maxBytes) +
+        " · " + size(maxProjectBytes) + " per copy" +
+        (pendingCount ? " · " + pendingCount + " pending (" + size(pendingBytes) + ")" : "")
+      : "";
+    el("Rows").replaceChildren(...items.map(project => {
+      const button = document.createElement("button");
+      button.textContent = "Preview · " + project.name + " · " + size(project.bytes) + " · " + project.id.slice(-6);
+      button.onclick = () => {
+        el("List").value = project.id;
+        el("Inspect").click();
+      };
+      return button;
+    }));
     el("List").replaceChildren(...items.map(p => new Option(p.name + " · " + size(p.bytes) + " · " + p.id.slice(-6), p.id)));
     if (!items.length) el("List").add(new Option("No desktop copies", ""));
     if (items.some(p => last === p.id)) el("List").value = last;
@@ -181,7 +200,7 @@ export function mountCopies(panel, { session, check, signOut }) {
     const data = await (await request("projects")).json();
     guard();
     clearOverview();
-    show(data.projects);
+    show(data.projects, data.quota);
     notice(projects.length ? "Choose a copy to preview or download." : "Save a cloud copy on desktop or upload a .p1copy file here.");
   });
   el("List").onchange = () => { clearOverview(); notice(""); };
@@ -191,6 +210,8 @@ export function mountCopies(panel, { session, check, signOut }) {
   el("Upload").onclick = task(async (request, guard) => {
     const file = el("File").files[0];
     if (!file || !validSize(file.size) || !/\.p1copy$/i.test(file.name)) invalid();
+    if (allowance && file.size > allowance.maxProjectBytes)
+      throw new Problem("This account allows " + size(allowance.maxProjectBytes) + " per copy. Choose a smaller archive.");
     const name = file.name.slice(0,-7).trim();
     if (!validName(name)) throw new Problem("Choose a shorter file name without special characters.");
     notice("Checking archive…");
@@ -214,7 +235,9 @@ export function mountCopies(panel, { session, check, signOut }) {
         const p = answer.project;
         if (!valid(p) || p.sha256 !== sha256 || p.bytes !== bytes.length) throw Error();
         clearOverview();
-        show([p,...projects.filter(other => other.id !== p.id)].slice(0,100));
+        const previous = projects.find(other => other.id === p.id);
+        show([p,...projects.filter(other => other.id !== p.id)].slice(0,100),
+          allowance && {...allowance, usedBytes:allowance.usedBytes + p.bytes - (previous?.bytes ?? 0)});
         el("List").value = p.id;
         el("File").value = "";
         notice("Private copy saved and verified.");
@@ -248,6 +271,10 @@ export function mountCopies(panel, { session, check, signOut }) {
     guard();
     if (!download) {
       overview(el("Overview"), project, inspectCopy(bytes));
+      if (panel.open && panel.closest("#menu").open) {
+        el("Overview").focus({preventScroll:true});
+        el("Overview").scrollIntoView({block:"start"});
+      }
       notice("Verified preview. No plug-ins or samples run in the browser.");
     } else {
       if (document.hidden) throw Error();
@@ -265,8 +292,11 @@ export function mountCopies(panel, { session, check, signOut }) {
     active?.abort();
     active = null;
     projects = [];
+    allowance = undefined;
     clearOverview();
     el("File").value = "";
+    el("Quota").textContent = "";
+    el("Rows").replaceChildren();
     el("List").replaceChildren();
     notice("");
     buttons();
