@@ -37,9 +37,9 @@
     }
   ],
   "license": {
-    "spdx": "MIT",
-    "source_url": "https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/README.md",
-    "checked_date": "2026-12-27"
+    "spdx": "LicenseRef-Demucs-Weights-Scientific-Only",
+    "source_url": "https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611",
+    "checked_date": "2026-10-13"
   },
   "credit": "HTDemucs by Meta Platforms, Inc. and affiliates. ONNX export by StemSplitio.",
   "training_data": "MUSDB18-HQ and 800 additional tracks per publisher."

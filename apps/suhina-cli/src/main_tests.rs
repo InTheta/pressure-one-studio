@@ -406,7 +406,13 @@ fn a_named_project_renders_the_audio_it_uses_from_outside_its_folder() {
 }
 
 #[test]
-fn separation_download_flag_refuses_extra_arguments_before_accessing_settings() {
+fn the_removed_separation_download_explains_itself_and_is_not_offered() {
     let install = subcommand("--install-stems").unwrap();
-    assert_eq!(install(&["unexpected".into()]).unwrap_err(), "usage: suhina-cli --install-stems");
+    for args in [vec![], vec!["unexpected".to_string()]] {
+        let error = install(&args).unwrap_err();
+        assert!(error.contains("only for scientific purposes") && error.contains("local file"), "{error}");
+    }
+    assert!(!USAGE.contains("--install-stems") && !USAGE.contains("Hugging Face"));
+    // Windows Setup must not offer it either.
+    assert!(!include_str!("../../../packaging/windows/suhina.iss").contains("--install-stems"));
 }

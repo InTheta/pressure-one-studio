@@ -29,23 +29,35 @@ fn public_reply(reply: &V) -> V {
     }
 }
 
+fn verify_owner(input: &V, status: &V) -> Result<(), V> {
+    let Some(email) = status["email"].as_str() else { return Err(public_reply(status)) };
+    if status.get("error").is_some()
+        || !input["email"].as_str().is_some_and(|s| !email.is_empty() && s.eq_ignore_ascii_case(email))
+    {
+        return Err(json!({"error":"changed_account"}));
+    }
+    Ok(())
+}
+
 fn run(input: &V) -> R<V> {
+    if input["action"] == "import_copy" {
+        return Ok(cloud::import_copy(input, &home()?).unwrap_or_else(|error| json!({"error":error})));
+    }
     if input["action"] == "mix_preview" {
         return Ok(cloud::mixes::preview(input));
     }
     let entry = keyring::Entry::new("Pressure One", "desktop-account")?;
     let action = input["action"].as_str().ok_or("Invalid action")?;
     match action {
-        "cloud_list" | "cloud_save" | "cloud_restore" | "mix_list" | "mix_save" | "mix_download" => {
+        "cloud_list" | "cloud_delete" | "cloud_save" | "cloud_restore" | "mix_list" | "mix_save" | "mix_download" => {
             let token = match entry.get_password() {
                 Ok(token) => token,
                 Err(keyring::Error::NoEntry) => return Ok(json!({"error":"expired"})),
                 Err(_) => return Ok(json!({"error":"storage"})),
             };
             let status = service(json!({"action":"status","token":token}))?;
-            let Some(email) = status["email"].as_str() else { return Ok(public_reply(&status)) };
-            if !input["email"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(email)) {
-                return Ok(json!({"error":"changed_account"}));
+            if let Err(reply) = verify_owner(input, &status) {
+                return Ok(reply);
             }
             Ok(cloud::dispatch(input, &token))
         }
@@ -102,6 +114,16 @@ pub(super) fn dispatch(input: &V) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stale_or_missing_identity_cannot_authorize_a_delete() {
+        let input = json!({"action":"cloud_delete","email":"a@example.invalid"});
+        assert!(verify_owner(&input, &json!({"email":"A@example.invalid"})).is_ok());
+        for status in [json!({}), json!({"error":"expired"}), json!({"email":"b@example.invalid"}), json!({"email":""})]
+        {
+            assert!(verify_owner(&input, &status).is_err());
+        }
+    }
+
     #[test]
     fn provider_details_never_reach_the_editor() {
         for error in ["code", "limit", "email", "expired", "unknown"] {

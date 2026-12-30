@@ -109,15 +109,19 @@
     "edition": "Desktop source",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Separate vocals, drums, bass and other instruments into four editable tracks with a compatible local ONNX model in Pressure One.",
+    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in the desktop source build.",
     "sections": [
       [
-        "Install the model once",
-        "Use the supported 166 MB HTDemucs graph linked in the stem setup guide. Check the model terms, then open Options → Separation models and select the file. The native worker verifies it before use. The Windows beta 2 ZIP supports importing existing stems."
+        "Choose a splitter",
+        "Windows beta 2 loads existing stems. The source build also splits audio into Low, Mid and High bands without a model. These are frequency ranges, so you may hear the same instrument in several bands."
+      ],
+      [
+        "Check the model terms",
+        "Pressure One does not bundle or fetch weights. The Demucs maintainer limits the original HTDemucs weights to scientific purposes. The converter’s card conflicts with that guidance. Only import a compatible ONNX file under Options → Separation models if you have permission for your intended use. File verification checks compatibility only."
       ],
       [
         "Split a short passage",
-        "Stop playback. Right-click an arrangement audio clip and choose Separate stems. Choose the four-source model. Start with a section where vocals and drums overlap so you can hear leakage. The band splitter instead separates frequency ranges."
+        "Stop playback, right-click an arrangement audio clip and choose Separate stems. Select the frequency splitter or your imported model. Listen for leakage where vocals and drums overlap."
       ],
       [
         "Rebalance without doubling",
@@ -201,7 +205,7 @@
       ],
       [
         "Keep the desktop session",
-        "Web mixes carry audio back to the browser. To preserve instruments, automation and plug-in settings, keep the desktop project. Cloud copies can back up a saved project and its linked audio for desktop restore. Use File → Collect and save first to bring external audio into the project folder."
+        "In the desktop source build, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
       ],
       [
         "Hear the saved master",

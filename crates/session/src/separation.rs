@@ -11,7 +11,9 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 use suhina_engine::AudioData;
-use suhina_model::{AudioRegion, Clip, ClipContent, ContentId, ContentLane, Device, DeviceKind, DeviceParam, LaneData};
+use suhina_model::{
+    AudioRegion, Clip, ClipContent, ClipId, ContentId, ContentLane, Device, DeviceKind, DeviceParam, LaneData,
+};
 use suhina_separation::{Audio, Backend, BandSplitter, ModelRegistry, Weighting, separate};
 
 use crate::commands::{Args, named_arrangement_clip};
@@ -19,9 +21,6 @@ use crate::editing::{free_path, sanitized};
 use crate::files::{TrackKind, absolute, insert_track};
 use crate::notes::{ClipAt, clip_at, clip_mut};
 use crate::{CommandError, Session, freeze_lock};
-
-#[path = "separation_download.rs"]
-mod download;
 
 const BUILTIN: &str = "band-splitter";
 const BANDS: [&str; 3] = ["Low", "Mid", "High"];
@@ -84,12 +83,26 @@ pub(crate) fn remove_model(session: &mut Session, params: &Value) -> Result<Valu
 /// Immutable input for an offline worker. Decoded audio is shared with the session.
 pub struct SeparationJob {
     identity: u64,
-    project: Box<suhina_model::Project>,
+    clip: ClipId,
+    content: ClipContent,
     source: Option<PathBuf>,
     data: Arc<AudioData>,
     name: String,
     registry: Option<ModelRegistry>,
     params: Value,
+}
+
+/// Stems still in memory: nothing is written until [`SeparatedStems::write`].
+pub struct SeparatedStems {
+    job: SeparationJob,
+    stems: Vec<Stem>,
+}
+
+struct Stem {
+    label: String,
+    color: Option<suhina_model::Rgb>,
+    audio: Audio,
+    eq: Option<Device>,
 }
 
 struct Output {
@@ -118,7 +131,7 @@ impl Session {
     fn separation_source(
         &self,
         params: &Value,
-    ) -> Result<(suhina_model::TrackId, &ClipContent, &AudioRegion), CommandError> {
+    ) -> Result<(suhina_model::TrackId, ClipId, &ClipContent, &AudioRegion), CommandError> {
         let p = self.project();
         let (track, lane, index) = named_arrangement_clip(p, params)?.ok_or("give an arrangement clip")?;
         freeze_lock::refuse(p, track, "clips")?;
@@ -127,13 +140,13 @@ impl Session {
         let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
             return Err("separation needs a single audio lane".into());
         };
-        Ok((track, content, region))
+        Ok((track, clip.id, content, region))
     }
 
     /// Decode only the selected source when a headless session opened without playback.
     /// Resolve the file under the same trust rules as project playback and offline export.
     pub fn load_separation_source(&mut self, params: &Value) -> Result<(), CommandError> {
-        let (_, content, region) = self.separation_source(params)?;
+        let (_, _, content, region) = self.separation_source(params)?;
         let key = region.pool_key();
         if self.audio().files.contains_key(key.as_ref()) {
             return Ok(());
@@ -148,24 +161,57 @@ impl Session {
         Ok(())
     }
 
+    /// [`Session::prepare_separation`] for a caller outside the dispatcher: checks the parameters
+    /// `separation.separate` or `separation.splitBands` takes first, so a mistake in them is told
+    /// before the work and not after it.
+    pub fn prepare_separation_command(&self, id: &str, params: &Value) -> Result<SeparationJob, CommandError> {
+        let expected = crate::params_of(id).ok_or_else(|| format!("unknown command {id}"))?;
+        crate::commands::check_params(id, expected, params)?;
+        match id {
+            "separation.separate" => self.prepare_separation(params),
+            "separation.splitBands" => self.prepare_separation(&band_params(params)?),
+            _ => Err(format!("{id} does not separate audio").into()),
+        }
+    }
+
+    /// Whether the project plays or records, when no stems may be added.
+    pub fn separation_waits(&self) -> bool {
+        self.is_recording() || self.player().is_some_and(|p| p.monitor().running())
+    }
+
+    /// Whether the clip `job` was made from still holds the audio it was made from. Other edits do
+    /// not matter: the stems land in the project as it is now.
+    pub fn check_separation(&self, job: &SeparationJob) -> Result<(), CommandError> {
+        if self.identity != job.identity || self.source != job.source {
+            return Err("project changed during separation; select the clip again".into());
+        }
+        let (_, clip, content, region) = self.separation_source(&job.params)?;
+        let data = self.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;
+        if clip != job.clip || *content != job.content || !Arc::ptr_eq(data, &job.data) {
+            return Err("the clip changed during separation; select it again".into());
+        }
+        Ok(())
+    }
+
     /// Snapshot the target before handing work to a thread.
     pub fn prepare_separation(&self, params: &Value) -> Result<SeparationJob, CommandError> {
         let session = self;
         let model = Args::new(params).text("model")?;
         Args::new(params).opt_bool("muteSource")?;
 
-        if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
+        if session.separation_waits() {
             return Err("stop playback and recording before separating audio".into());
         }
         let p = session.project();
-        let (track, content, region) = session.separation_source(params)?;
+        let (track, clip, content, region) = session.separation_source(params)?;
         let name = if content.name.trim().is_empty() { p.shown_track_name(track) } else { content.name.clone() };
 
         let data = session.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;
 
         Ok(SeparationJob {
             identity: self.identity,
-            project: Box::new(p.clone()),
+            clip,
+            content: content.clone(),
             source: self.source.clone(),
             data: Arc::clone(data),
             name,
@@ -207,13 +253,30 @@ fn mix_inserts(params: &Value, count: usize) -> Result<Vec<Option<Device>>, Comm
     Ok(inserts)
 }
 
+/// `separation.splitBands` is a separation with the built-in model.
+fn band_params(params: &Value) -> Result<Value, CommandError> {
+    let mut args = params.clone();
+    args.as_object_mut().ok_or("expected clip parameters")?.insert("model".into(), json!(BUILTIN));
+    Ok(args)
+}
+
 impl SeparationJob {
-    /// Validate and load the model, run inference and write WAV files off the UI thread.
+    /// [`SeparationJob::separate`], then [`SeparatedStems::write`].
     pub fn render(
         self,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<SeparationResult, CommandError> {
+        self.separate(cancel, progress)?.write(cancel)
+    }
+
+    /// Validate and load the model and run inference, off the UI thread. `progress` is first
+    /// called once the model is loaded.
+    pub fn separate(
+        self,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<SeparatedStems, CommandError> {
         let data = &self.data;
         let id = Args::new(&self.params).text("model")?;
         let model = self.registry.as_ref().map(|r| r.model(id)).transpose().map_err(|e| e.to_string())?;
@@ -224,11 +287,11 @@ impl SeparationJob {
                 .iter()
                 .map(|stem| {
                     let color = crate::clip_color::parse_color(&json!({"color": stem.color}), "color")?;
-                    Ok::<_, CommandError>((stem.name.as_str(), color))
+                    Ok::<_, CommandError>((stem.name.clone(), color))
                 })
                 .collect::<Result<Vec<_>, _>>()?
         } else {
-            BANDS.map(|name| (name, None)).to_vec()
+            BANDS.map(|name| (name.to_owned(), None)).to_vec()
         };
         let inserts = mix_inserts(&self.params, labels.len())?;
         let channels = usize::from(data.channels);
@@ -252,11 +315,28 @@ impl SeparationJob {
             return Err("the backend's stem count differs from its labels".into());
         }
         let source = Audio::from_interleaved(rate, channels, &data.samples).map_err(|e| e.to_string())?;
-        let stems = separate(&source, backend.as_mut(), cancel, &mut |p| progress(p.done, p.total))
+        let separated = separate(&source, backend.as_mut(), cancel, &mut |p| progress(p.done, p.total))
             .map_err(|e| e.to_string())?;
-        drop(source);
+        let stems = labels
+            .into_iter()
+            .zip(separated.stems)
+            .zip(inserts)
+            .map(|(((label, color), audio), eq)| Stem { label, color, audio, eq })
+            .collect();
+        Ok(SeparatedStems { job: self, stems })
+    }
+}
 
-        let folder = self
+impl SeparatedStems {
+    pub fn job(&self) -> &SeparationJob {
+        &self.job
+    }
+
+    /// Write the stems as WAV files beside the project, off the UI thread.
+    pub fn write(self, cancel: &AtomicBool) -> Result<SeparationResult, CommandError> {
+        let SeparatedStems { job, stems } = self;
+        let (channels, rate) = (job.data.channels, job.data.sample_rate);
+        let folder = job
             .source
             .as_deref()
             .and_then(Path::parent)
@@ -265,18 +345,18 @@ impl SeparationJob {
             .join("Separated");
 
         std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the separation folder: {e}"))?;
-        let mut result = SeparationResult { job: self, outputs: Vec::new() };
+        let mut result = SeparationResult { job, outputs: Vec::new() };
         let name = &result.job.name;
-        for (index, ((&(label, color), stem), eq)) in labels.iter().zip(stems.stems).zip(inserts).enumerate() {
+        for (index, Stem { label, color, audio, eq }) in stems.into_iter().enumerate() {
             let title = format!("{name} · {label}");
             let prefix = if color.is_some() { format!("{} - {}", sanitized(name), index + 1) } else { sanitized(name) };
-            let path = free_path(&folder, &format!("{prefix} - {}", sanitized(label)))?;
+            let path = free_path(&folder, &format!("{prefix} - {}", sanitized(&label)))?;
             let key = absolute(&path).to_str().ok_or("the stem path is not valid UTF-8")?.to_owned();
 
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("separation canceled".into());
             }
-            let audio = AudioData { sample_rate: rate, channels: channels as u16, samples: stem.interleaved() };
+            let audio = AudioData { sample_rate: rate, channels, samples: audio.interleaved() };
             write_stem(&key, &audio)?;
             result.outputs.push(Output { key, title, color, audio, eq });
         }
@@ -285,10 +365,7 @@ impl SeparationJob {
 }
 
 pub(crate) fn split_bands(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    let mut args = params.clone();
-    let map = args.as_object_mut().ok_or("expected clip parameters")?;
-    map.insert("model".into(), json!(BUILTIN));
-    separate_clip(session, &args)
+    separate_clip(session, &band_params(params)?)
 }
 
 pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
@@ -296,32 +373,23 @@ pub(crate) fn separate_clip(session: &mut Session, params: &Value) -> Result<Val
         Some(result) => result,
         None => session.prepare_separation(params)?.render(&AtomicBool::new(false), &mut |_, _| {})?,
     };
-    let job = &result.job;
-    if session.identity != job.identity
-        || session.source != job.source
-        || session.project != *job.project
-        || params != &job.params
-    {
+    if params != &result.job.params {
         return Err("project changed during separation; select the clip again".into());
     }
     let mute = Args::new(params).opt_bool("muteSource")?.unwrap_or(true);
-    if session.is_recording() || session.player().is_some_and(|p| p.monitor().running()) {
+    if session.separation_waits() {
         return Err("stop playback and recording before separating audio".into());
     }
+    session.check_separation(&result.job)?;
     let p = session.project();
     let (track, lane, index) = named_arrangement_clip(p, params)?.ok_or("give an arrangement clip")?;
     freeze_lock::refuse(p, track, "clips")?;
     let at = ClipAt::Arrangement(lane, index);
     let clip = clip_at(p, at).cloned().ok_or("the clip is missing")?;
     let content = p.content(clip.content).ok_or("the clip's content is missing")?;
-    let [ContentLane { data: LaneData::Audio(region), .. }] = content.lanes.as_slice() else {
-        return Err("separation needs a single audio lane".into());
-    };
-
     let length = content.length;
-    let data = session.audio().files.get(region.pool_key().as_ref()).ok_or("the clip's audio file is missing")?;
 
-    if !Arc::ptr_eq(data, &job.data) || result.outputs.iter().any(|out| session.audio().files.contains_key(&out.key)) {
+    if result.outputs.iter().any(|out| session.audio().files.contains_key(&out.key)) {
         return Err("audio changed during separation".into());
     }
     let mut after = track;

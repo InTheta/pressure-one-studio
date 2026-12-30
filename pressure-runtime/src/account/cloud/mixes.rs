@@ -6,7 +6,7 @@ use super::*;
 const BUDGET: usize = 10 * 1024 * 1024;
 const INVALID: &str = "mix_invalid";
 
-// Same MPEG-1 Layer III subset and frame budget as site/mobile/wav.mjs.
+// Same MPEG-1 Layer III subset and frame budget as the web studio.
 // Strip ID3 tags (title, artwork, comments) locally, before hashing or transmitting.
 fn frames(mut bytes: &[u8]) -> ResultOf<(&[u8], usize)> {
     if bytes.starts_with(b"ID3") {

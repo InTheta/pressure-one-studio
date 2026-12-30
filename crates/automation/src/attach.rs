@@ -94,6 +94,8 @@ struct Shared {
     connections: Mutex<HashMap<u64, Connection>>,
     events: mpsc::Sender<AppEvent>,
     wake: Wake,
+    /// Whether a stem separation runs for one of the agents.
+    splitting: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -117,9 +119,21 @@ pub struct AppHost {
     jobs: mpsc::Sender<Job>,
     wake: Wake,
     consent: watch::Receiver<Consent>,
+    /// Shared by every connection of the app: one stem separation runs at a time.
+    pub(crate) splitting: Arc<AtomicBool>,
 }
 
 impl AppHost {
+    /// Waits until the person takes back their answer or the connection ends. For work between
+    /// two jobs, which notice it themselves.
+    pub(crate) async fn withdrawn(&self) {
+        let mut consent = self.consent.clone();
+        if *consent.borrow_and_update() == Consent::Allowed && consent.changed().await.is_err() {
+            // A host with no connection of its own (tests) has nobody to take it back.
+            std::future::pending::<()>().await;
+        }
+    }
+
     /// Runs `f` on the window's projects once the person has allowed the connection; waits for
     /// their answer first.
     pub(crate) async fn run<T: Send + 'static>(
@@ -211,7 +225,13 @@ mod studio_tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (jobs, queue) = mpsc::channel();
         let (answer, consent) = watch::channel(Consent::Allowed);
-        let host = AppHost { desktop: Default::default(), jobs, wake: Arc::new(|| {}), consent };
+        let host = AppHost {
+            desktop: Default::default(),
+            jobs,
+            wake: Arc::new(|| {}),
+            consent,
+            splitting: Default::default(),
+        };
         let mut projects = Projects::new();
         for fresh in [false, true] {
             let client = host.clone();
@@ -245,8 +265,13 @@ mod studio_tests {
         {
             let (send, rx) = mpsc::channel();
             let (answer, consent) = watch::channel(Consent::Allowed);
-            let host =
-                AppHost { desktop: Arc::new(AtomicBool::new(desktop)), jobs: send, wake: Arc::new(|| {}), consent };
+            let host = AppHost {
+                desktop: Arc::new(AtomicBool::new(desktop)),
+                jobs: send,
+                wake: Arc::new(|| {}),
+                consent,
+                splitting: Default::default(),
+            };
             let work = runtime.spawn(async move { host.run_studio(|_| Ok(42)).await });
             let mut job = rx.recv().unwrap();
             if revoke {
@@ -276,6 +301,7 @@ mod connection_tests {
                 connections: Mutex::new(HashMap::new()),
                 events: events_tx,
                 wake: Arc::new(move || signal.notify_one()),
+                splitting: Default::default(),
             }),
             jobs,
             job_sender,
@@ -427,6 +453,7 @@ fn offline_inventory() -> Box<dyn Stream> {
         jobs: mpsc::channel().0,
         wake: Arc::new(|| {}),
         consent: watch::channel(Consent::Denied).1,
+        splitting: Default::default(),
     };
     tokio::spawn(async move {
         if let Ok(running) = SuhinaMcp::attached(host).serve(tokio::io::split(server)).await {
@@ -752,7 +779,12 @@ impl AppEndpoints {
         let (opens_tx, opens) = mpsc::channel();
         let (job_sender, jobs) = mpsc::channel();
         let (enabled, enabled_rx) = watch::channel(false);
-        let shared = Arc::new(Shared { connections: Mutex::new(HashMap::new()), events: events_tx, wake });
+        let shared = Arc::new(Shared {
+            connections: Mutex::new(HashMap::new()),
+            events: events_tx,
+            wake,
+            splitting: Default::default(),
+        });
         runtime.spawn(serve_app(lock, opens_tx, Arc::clone(&shared)));
         runtime.spawn(serve_agents(key, enabled_rx, job_sender.clone(), Arc::clone(&shared)));
         Ok(Self { runtime, shared, jobs, job_sender, pending: Default::default(), events, opens, enabled })
@@ -887,6 +919,7 @@ impl AppEndpoints {
             jobs: self.job_sender.clone(),
             wake: Arc::clone(&self.shared.wake),
             consent,
+            splitting: Arc::clone(&self.shared.splitting),
         }
     }
 
@@ -1062,7 +1095,13 @@ async fn serve_agent(
     let (consent_tx, consent) = watch::channel(Consent::Waiting);
     let end = Arc::new(Notify::new());
     let desktop = Arc::new(AtomicBool::new(false));
-    let host = AppHost { desktop: desktop.clone(), jobs, wake: Arc::clone(&shared.wake), consent };
+    let host = AppHost {
+        desktop: desktop.clone(),
+        jobs,
+        wake: Arc::clone(&shared.wake),
+        consent,
+        splitting: Arc::clone(&shared.splitting),
+    };
     let server = SuhinaMcp::attached(host);
     let (input, output) = tokio::io::split(stream);
     let input = AgentReader { input, consent: consent_tx.clone(), end: end.clone() };

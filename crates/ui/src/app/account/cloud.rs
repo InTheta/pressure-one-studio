@@ -13,6 +13,7 @@ pub(super) struct Cloud {
     projects: Option<Vec<Value>>,
     /// The storage limits, when the service gives them.
     quota: Value,
+    deleting: Option<String>,
     review: Option<(ProjectId, PathBuf)>,
     downloaded: Option<PathBuf>,
     /// The last upload was refused for audio outside the project's folder.
@@ -110,6 +111,7 @@ impl Cloud {
     /// Reviews end with the window that showed them.
     pub(super) fn withdraw_approval(&mut self) {
         self.review = None;
+        self.deleting = None;
         self.collect = false;
         self.mixes.withdraw_approval();
     }
@@ -120,10 +122,17 @@ impl Cloud {
             return true;
         }
         *message = match reply["state"].as_str() {
-            Some("cloud_list") => {
+            Some("cloud_list" | "cloud_deleted") => {
+                self.deleting = None;
                 self.projects = reply["projects"].as_array().cloned();
                 self.quota = reply["quota"].clone();
-                if self.projects.is_some() { "" } else { "Could not read the project list." }
+                if self.projects.is_none() {
+                    "Could not read the project list."
+                } else if reply["state"] == "cloud_deleted" {
+                    "Cloud copy deleted. Local files are unchanged."
+                } else {
+                    ""
+                }
             }
             Some("cloud_saved") => {
                 self.projects = None;
@@ -141,7 +150,19 @@ impl Cloud {
                 Some("missing") => "Copy unavailable. Refresh your list.",
                 Some("too_large") => "This project exceeds the cloud size limit.",
                 Some("digest") => "The transfer failed its integrity check. Refresh the list before retrying.",
-                Some("quota") => "Cloud storage is full. Local saving is still available.",
+                Some("quota" | "storage_limit") => {
+                    "Cloud storage is full. You can still download copies and save or export locally."
+                }
+                Some("copy_count_limit") => {
+                    "Cloud copy limit reached. Download a copy before deleting it to make room."
+                }
+                Some("file_too_large") => "This copy exceeds your account’s per-project size limit.",
+                Some("upload_rate_limit") => {
+                    "Upload limit reached. Try later. Downloads and local exports remain available."
+                }
+                Some("upload_conflict") => "Upload conflict. Refresh your list before trying again.",
+                Some("forbidden") => "You cannot delete this copy. Check your account and refresh.",
+                Some("delete_unknown") => "Could not confirm deletion. Refresh the list before trying again.",
                 Some("external_media") => {
                     "This project uses audio outside its folder. Collect and save copies it in, then upload."
                 }
@@ -197,6 +218,30 @@ impl Account {
         ui.separator();
         ui.strong("Save to Cloud");
         ui.small("Save writes to this computer only. A cloud copy is a separate snapshot you make by hand. Later edits are not uploaded until you save another.");
+        if let Some(id) = self.cloud.deleting.take() {
+            let project = self.cloud.projects.iter().flatten().find(|p| p["id"] == id).and_then(copy);
+            if let Some((_, name, date, bytes)) = project.filter(|_| self.signed_in()) {
+                ui.strong("Delete this cloud copy?");
+                ui.label(format!("{name} · {date} · {}", size(bytes)));
+                ui.label("This permanently removes this snapshot from your account. Local files and other copies stay unchanged.");
+                ui.horizontal_wrapped(|ui| {
+                    if button(ui, "Download first").clicked() {
+                        self.restore(&id, false);
+                    } else if button(ui, "Cancel").clicked() {
+                        self.message = "";
+                    } else if button(ui, "Delete permanently").clicked() {
+                        let mut request = self.cloud_request("cloud_delete");
+                        request["id"] = json!(id);
+                        request["confirmed"] = json!(true);
+                        self.cloud.projects = None;
+                        self.send(request, "Deleting cloud copy…");
+                    } else {
+                        self.cloud.deleting = Some(id);
+                    }
+                });
+                return None;
+            }
+        }
         if let Some(usage) = self.cloud.usage() {
             ui.small(usage);
         }
@@ -216,7 +261,7 @@ impl Account {
                     Some(max) => ui.label(format!("One project can be up to {}.", size(max.min(COPY_LIMIT)))),
                     None => ui.label("Size and storage limits apply."),
                 };
-                ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy and can’t be deleted from this window.");
+                ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy.");
                 ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
                 ui.horizontal_wrapped(|ui| {
                     if button(ui, "Upload new copy").clicked() {
@@ -283,6 +328,12 @@ impl Account {
                         }
                         if button_named(ui, "Download", &format!("Download {name} from {date}")).clicked() {
                             selected = Some((id.to_owned(), false));
+                        }
+                        if id.len() == 24
+                            && id.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                            && button_named(ui, "Delete…", &format!("Delete {name} from {date}")).clicked()
+                        {
+                            self.cloud.deleting = Some(id.to_owned());
                         }
                     });
                 });
@@ -394,5 +445,59 @@ mod tests {
         {
             assert_eq!(native(&std::env::temp_dir().join(name)), ok, "{name}");
         }
+    }
+
+    #[test]
+    fn deleting_is_separate_from_download_and_bound_to_the_signed_in_list() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let id = "1234567890abcdef12345678";
+        let list = json!({"state":"cloud_list","quota":{"maxCopies":1},"projects":[
+            {"id":id,"name":"Demo","createdAt":"2026-01-01T00:00:00Z","bytes":12,"sha256":"hash"}
+        ]});
+        let mut account = Account::default();
+        account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
+        account.apply(&list);
+        assert!(account.cloud.full());
+        let mut h = Harness::builder().allow_missing_glyphs().with_size((390., 850.)).build_ui_state(
+            |ui, state: &mut Account| {
+                let _frame = crate::kit::native_css::frame_with_motion(ui, false);
+                let _ = state.cloud_panel(ui, None);
+            },
+            account,
+        );
+        crate::kit::theme::install(&h.ctx);
+        let delete = "Delete Demo from 2026-01-01 00:00:00 UTC";
+        h.run();
+        for action in ["Cancel", "Download first", "Delete permanently"] {
+            h.get_by_label(delete).click();
+            h.run();
+            assert!(h.state().wire.is_none());
+            h.get_by_label(action).click();
+            h.run();
+            if action == "Cancel" {
+                assert!(h.state().wire.is_none());
+                continue;
+            }
+            let (request, _) = h.state_mut().wire.take().unwrap();
+            assert_eq!(request["email"], "test@example.invalid");
+            assert_eq!(request["id"], id);
+            if action == "Download first" {
+                assert_eq!(request["action"], "cloud_restore");
+                assert!(!h.state().open_after);
+                h.state_mut().pending = None;
+            } else {
+                assert_eq!(request["action"], "cloud_delete");
+                assert_eq!(request["confirmed"], true);
+                assert!(h.state().cloud.projects.is_none());
+            }
+        }
+        let account = h.state_mut();
+        account.apply(&json!({"state":"cloud_deleted","projects":[],"quota":{"maxCopies":1}}));
+        assert!(!account.cloud.full());
+        account.apply(&list);
+        account.cloud.deleting = Some(id.into());
+        account.apply(&json!({"state":"signed_in","email":"other@example.invalid"}));
+        assert!(account.cloud.deleting.is_none());
+        assert!(account.cloud.projects.is_none());
     }
 }

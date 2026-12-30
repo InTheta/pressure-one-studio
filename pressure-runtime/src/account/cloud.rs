@@ -282,6 +282,18 @@ pub(crate) fn transfer(args: &[String]) -> R<()> {
     Ok(())
 }
 
+/// Local, explicit unpack only. Never load a session or resolve a plug-in here.
+pub(super) fn import_copy(v: &V, root: &Path) -> ResultOf<V> {
+    let source = Path::new(v["path"].as_str().ok_or("invalid_project")?);
+    if v["trusted"] != true || !source.extension().is_some_and(|s| s.eq_ignore_ascii_case("p1copy")) {
+        return Err("invalid_project");
+    }
+    let bytes = limited_file(source, LIMIT)?;
+    let name = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let path = unpack_named(&root.join("Cloud copies"), &bytes, name)?;
+    Ok(json!({"state":"copy_imported","path":path}))
+}
+
 fn run(v: &V, token: &str) -> ResultOf<V> {
     run_at(v, token, BASE, &home().map_err(|_| "storage")?)
 }
@@ -313,6 +325,29 @@ fn cloud_list(projects: V) -> ResultOf<V> {
     Ok(result)
 }
 
+/// Keep provider details out of the UI. Admission errors apply only to uploads.
+fn upload_reply(res: &mut ureq::http::Response<ureq::Body>) -> ResultOf<V> {
+    let status = res.status().as_u16();
+    let body: V = res.body_mut().with_config().limit(4096).read_json().unwrap_or_default();
+    match status {
+        200..=299 if body.is_object() => Ok(body),
+        401 => Err("expired"),
+        404 => Err("missing"),
+        413 => Err("file_too_large"),
+        422 => Err("digest"),
+        429 => Err("upload_rate_limit"),
+        409 => Err(match body["error"].as_str() {
+            Some("copy_count_limit") => "copy_count_limit",
+            Some("storage_limit") => "storage_limit",
+            Some("file_too_large") => "file_too_large",
+            Some("upload_rate_limit") => "upload_rate_limit",
+            Some("quota") => "quota",
+            _ => "upload_conflict",
+        }),
+        _ => Err("offline"),
+    }
+}
+
 fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
     let auth = format!("Bearer {token}");
     let client = http();
@@ -338,6 +373,37 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             let projects: V = res.body_mut().with_config().limit(256 * 1024).read_json().map_err(failed)?;
             cloud_list(projects)
         }
+        Some("cloud_delete") => {
+            let id = copy_id(&v["id"]).ok_or("missing")?;
+            if v["confirmed"] != true || token.is_empty() {
+                return Err("forbidden");
+            }
+            let mut res = client.delete(format!("{base}/projects/{id}")).header("Authorization", auth).call().map_err(
+                |error| match error {
+                    ureq::Error::StatusCode(401) => "expired",
+                    ureq::Error::StatusCode(403) => "forbidden",
+                    ureq::Error::StatusCode(404) => "missing",
+                    ureq::Error::StatusCode(429) => "limit",
+                    _ => "delete_unknown",
+                },
+            )?;
+            if res.status().as_u16() != 200 {
+                return Err("delete_unknown");
+            }
+            let receipt: V =
+                res.body_mut().with_config().limit(256 * 1024).read_json().map_err(|_| "delete_unknown")?;
+            if receipt["deleted"] != id
+                || !receipt["quota"].is_object()
+                || !receipt["projects"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().all(|p| copy_id(&p["id"]).is_some_and(|other| other != id)))
+            {
+                return Err("delete_unknown");
+            }
+            let mut reply = cloud_list(receipt)?;
+            reply["state"] = json!("cloud_deleted");
+            Ok(reply)
+        }
         Some("cloud_save") => {
             let path = Path::new(v["path"].as_str().ok_or("missing")?);
             let name = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid_project")?;
@@ -348,9 +414,12 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                     .post(format!("{base}/uploads"))
                     .header("Authorization", &auth)
                     .header("Content-Type", "application/json")
+                    .config()
+                    .http_status_as_error(false)
+                    .build()
                     .send(json!({"name":name,"bytes":data.len(),"sha256":hash}).to_string().as_bytes())
                     .map_err(failed)?;
-                let receipt: V = reservation.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
+                let receipt: V = upload_reply(&mut reservation)?;
                 let id = copy_id(&receipt["id"]).ok_or("offline")?;
                 let mut sent = 0;
                 for (index, chunk) in data.chunks(CHUNK).enumerate() {
@@ -358,9 +427,12 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                         .put(format!("{base}/uploads/{id}/{index}"))
                         .header("Authorization", &auth)
                         .header("Content-Type", "application/octet-stream")
+                        .config()
+                        .http_status_as_error(false)
+                        .build()
                         .send(chunk)
                         .map_err(failed)?;
-                    let ack: V = res.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
+                    let ack: V = upload_reply(&mut res)?;
                     sent += chunk.len();
                     if sent == data.len() {
                         saved_id(&ack, Some(id), sent, &hash)?;
@@ -378,9 +450,12 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
                 .header("Content-Type", "application/octet-stream")
                 .header("X-Project-Name", STANDARD.encode(name))
                 .header("X-Project-Sha256", &hash)
+                .config()
+                .http_status_as_error(false)
+                .build()
                 .send(data.as_slice())
                 .map_err(failed)?;
-            let result: V = res.body_mut().with_config().limit(4096).read_json().map_err(failed)?;
+            let result: V = upload_reply(&mut res)?;
             if res.status().as_u16() != 201 {
                 return Err("digest");
             }
@@ -411,6 +486,14 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
 }
 pub(super) fn dispatch(v: &V, token: &str) -> V {
     run(v, token).unwrap_or_else(|error| json!({"error":error}))
+}
+
+/// A script from the hosted service, which is not in this repository. The ignored end-to-end
+/// tests run it from the checkout that PRESSURE_ACCOUNTS_DIR names.
+#[cfg(test)]
+fn service_fixture(name: &str) -> String {
+    let dir = std::env::var("PRESSURE_ACCOUNTS_DIR").expect("set PRESSURE_ACCOUNTS_DIR to the accounts folder");
+    Path::new(&dir).join(name).to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

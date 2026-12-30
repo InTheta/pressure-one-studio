@@ -123,17 +123,12 @@ impl ModelRegistry {
         &self.root
     }
 
-    /// Metadata for the exact four-stem graph accepted by direct import.
-    pub fn htdemucs_preset() -> Result<ModelManifest, RegistryError> {
-        Ok(ModelManifest::parse(include_bytes!("htdemucs-4.json"))?)
-    }
-
     /// Accepts a manifest or the pinned HTDemucs waveform graph. Copies it into the
     /// registry. A model that fails any check writes nothing. The copy is made in a folder the
     /// list does not show and renamed into place, so a failure half way leaves no model.
     pub fn add_model(&self, manifest_path: &Path) -> Result<InstalledModel, RegistryError> {
         // The bundled metadata applies to exactly one published export. Never infer a
-        // model's licence or source ordering from an arbitrary ONNX filename.
+        // model's license or source ordering from an arbitrary ONNX filename.
         let json = if manifest_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("onnx")) {
             let preset = include_bytes!("htdemucs-4.json");
             if manifest_path.file_name() != Some(std::ffi::OsStr::new("htdemucs_fp16weights.onnx")) {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::manifest::{COMPATIBLE_LICENSES, MANIFEST_FILE, ManifestError};
+use crate::manifest::{COMPATIBLE_LICENSES, DEMUCS_LICENSE, DEMUCS_WEIGHTS, MANIFEST_FILE, ManifestError};
 use crate::*;
 
 /// A folder of its own for one test, deleted at the end.
@@ -611,6 +611,45 @@ fn htdemucs_preset_checks_the_published_graph_before_installing() {
     assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
     assert!(registry.add_model(&source.0.join("unrecognized.onnx")).is_err());
     assert!(!registry.root().exists());
+}
+
+#[test]
+fn demucs_weights_carry_their_authors_terms_and_never_mit() {
+    let json = include_str!("htdemucs-4.json");
+    let shipped: serde_json::Value = serde_json::from_str(json).unwrap();
+    let preset = ModelManifest::parse(json.as_bytes()).unwrap();
+    // The file itself says what `parse` enforces.
+    assert_eq!(shipped["license"], serde_json::to_value(&preset.license).unwrap());
+    assert_eq!(preset.license.spdx, DEMUCS_LICENSE);
+    assert!(preset.license.source_url.contains("facebookresearch/demucs/issues/327"));
+    assert_eq!(preset.files[0].sha256, DEMUCS_WEIGHTS[0]);
+    assert_eq!(preset.check_license(), Ok(()));
+
+    // A manifest an earlier version installed, or a user wrote, still says MIT.
+    let folder = Folder::new("demucs-license");
+    let registry = ModelRegistry::new(folder.0.join("models"));
+    for (id, sha256) in [("htdemucs-4", DEMUCS_WEIGHTS[0]), ("six", DEMUCS_WEIGHTS[1])] {
+        let mut old = preset.clone();
+        old.id = id.into();
+        old.files[0].sha256 = sha256.into();
+        old.license.spdx = "MIT".into();
+        let installed = registry.root().join(id);
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(MANIFEST_FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let read = ModelManifest::read(&installed.join(MANIFEST_FILE)).unwrap();
+        assert_eq!(read.license, preset.license);
+        assert_eq!(read.check_license(), Ok(()), "an installed copy keeps running");
+    }
+    for model in registry.list_models() {
+        assert_eq!(model.license, Some(preset.license.clone()));
+        // The license passes: only the graph itself is missing here.
+        #[cfg(feature = "onnx")]
+        assert!(model.unavailable.unwrap().contains("missing"));
+    }
+
+    // The terms open no door for other weights.
+    let error = refusal(|m| m.license = preset.license.clone());
+    assert!(matches!(&error, ManifestError::License(reason) if reason.contains(DEMUCS_LICENSE)), "{error}");
 }
 
 #[test]

@@ -26,7 +26,6 @@ usage: suhina-cli render (<project.als> | --demo) -o <out.wav> [--cue <cue.wav>]
        suhina-cli play (<project.als> | --demo) [--scene <n> | --launcher] [<fm>] [<output>]
        suhina-cli fm-synth voices <file.syx>
        suhina-cli theme (pack <theme-folder> [-o <out.theme.suhina>] | validate (<file.theme.suhina> | <folder>))
-       suhina-cli --install-stems    Download and verify HTDemucs 4 from Hugging Face (166 MB)
        suhina-cli commands [--markdown]
        suhina-cli mcp [--read-root <dir>] [--write-root <dir>] [--audio]
        suhina-cli mcp --attach
@@ -235,23 +234,13 @@ fn subcommand(name: &str) -> Option<Subcommand> {
     })
 }
 
-fn install_stems(args: &[String]) -> Result<(), String> {
-    if !args.is_empty() {
-        return Err("usage: suhina-cli --install-stems".into());
-    }
-    eprintln!("Checking HTDemucs 4. If missing, downloading 166 MB from Hugging Face.");
-    let mut last = 0;
-    suhina_session::Session::new(Default::default()).install_stem_model(
-        &std::sync::atomic::AtomicBool::new(false),
-        |percent| {
-            if percent >= last + 10 {
-                eprintln!("{percent}% downloaded");
-                last = percent;
-            }
-        },
-    )?;
-    println!("HTDemucs 4 is installed and verified.");
-    Ok(())
+/// The download earlier versions had. Older setups and scripts still call it, so it says why it
+/// is gone instead of printing the usage.
+fn install_stems(_: &[String]) -> Result<(), String> {
+    Err("the HTDemucs download was removed: the weights' author provides them only for scientific purposes, \
+         not under the MIT license. A model you already have can be added from a local file in the app \
+         (Options > Separation models)"
+        .into())
 }
 
 /// `suhina-cli commands [--markdown]`.

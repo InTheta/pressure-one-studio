@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Return channels: post-fader sends into an engine return that runs one fully wet effect.
-//! site/mobile/returns.mjs holds the same limits and plays the same routing in the browser.
+//! The web studio holds the same limits and plays the same routing in the browser.
 use super::Result;
 use serde::Deserialize;
 use std::collections::BTreeMap;

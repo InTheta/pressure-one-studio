@@ -360,6 +360,7 @@ impl App {
                 self.themes.import(path);
             } else if (is(&path, "als")
                 || is(&path, "flp")
+                || is(&path, "p1copy")
                 || is(&path, "dawproject")
                 || suhina_session::is_project_file(&path))
                 && !opened
@@ -367,7 +368,7 @@ impl App {
                 opened = true;
                 self.request_open(path);
             } else {
-                let what = "is not a sample, a MIDI file, a plug-in's preset, a project (.suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser";
+                let what = "is not a sample, a MIDI file, a plug-in's preset, a project (.p1copy, .p1proj, .suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser";
                 self.status = Status::Error(format!("{} {what}", path.display()));
             }
         }
@@ -1952,6 +1953,7 @@ pub(super) fn drop_overlay(ui: &Ui, area: Rect) {
             files.iter().any(|f| {
                 is(f, "als")
                     || is(f, "flp")
+                    || is(f, "p1copy")
                     || is(f, "dawproject")
                     || f.path.as_deref().is_some_and(|p| suhina_session::is_project_file(p) && !is_theme_package(p))
             }),

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 mod cloud;
+mod import;
 
 /// Whether this build has accounts at all: an offline build sets `PRESSURE_ACCOUNTS=0`.
 pub(super) fn enabled() -> bool {
@@ -35,6 +36,7 @@ impl App {
     pub(super) fn draw_account(&mut self, ctx: &egui::Context) {
         self.account.at_start = self.start_panel_open();
         self.account.poll(ctx);
+        self.account.draw_import(ctx);
         if let Some(signed_in) = self.account.known.take()
             && (self.settings.cloud_signed_in != signed_in || (signed_in && !self.settings.cloud_choice_made))
         {
@@ -164,6 +166,7 @@ impl App {
 #[derive(Default)]
 pub(super) struct Account {
     pub(super) open: bool,
+    import: Option<import::Import>,
     /// Whether the last definite answer said signed in, for the settings to remember.
     known: Option<bool>,
     /// File › Save to Cloud… is under way: go to the review once signed in and saved.
@@ -295,9 +298,12 @@ impl Account {
     }
 
     fn send(&mut self, request: Value, message: &'static str) {
-        let (tx, rx) = channel();
-        self.pending = Some(rx);
+        self.pending = Some(self.worker(request));
         self.message = message;
+    }
+
+    fn worker(&mut self, request: Value) -> Receiver<Value> {
+        let (tx, rx) = channel();
         // Unit tests answer by hand: no worker, no network, no credential store.
         #[cfg(test)]
         {
@@ -307,6 +313,7 @@ impl Account {
         let _ = std::thread::Builder::new().name("pressure-account".into()).spawn(move || {
             let _ = tx.send(super::pressure::review(request).unwrap_or_default());
         });
+        rx
     }
 
     fn apply(&mut self, reply: &Value) {

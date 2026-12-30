@@ -5,8 +5,7 @@ type: howto
 status: current
 last_verified: 2026-12-29
 covers:
-  - site/mobile/app.mjs
-  - accounts/mobile.mjs
+  - pressure-runtime/src/account/cloud.rs
 ---
 
 # Cloud Studio (`mobile.pressureone.app`)
@@ -63,7 +62,11 @@ To transfer without signing the desktop into Cloud Studio, run `pressure-runtime
 
 To check account access, open the mix name → **Connections → Connect Splice**. Select **Continue to Splice** and approve in the new tab within five minutes. Return to the studio and look for the number of verified MCP tools. Reopen **Connections** to refresh the status. This only checks which tools Splice offers for this session. It does not search the catalog, sync files or spend credits. Use **Disconnect Splice** to end the connection.
 
-**Desktop.** Open **Setup guide → Add Splice samples → Open Splice in Browser**. If the list is empty, check the drive and use **Choose folder…** to point to your existing sample folder. Preview a sample and drag it into the arrangement. You can use local files without Bridge.
+**Desktop source build.** Open **Setup guide → What you can connect → Set up Suno**. Choose **Check Suno plan** first. This reads account and credit information without generating music. If already connected, open **Browser → Suno**.
+
+If setup is needed, follow the steps shown. Install the Codex CLI if prompted. Choose **Copy Suno command** and paste it into a terminal once to preserve both hyphens in `--url`. Choose **Sign in to Suno**, finish in the browser and return to **Check Suno plan**. Desktop Suno uses Codex even when another writer drafts the text.
+
+To skip the terminal, use **Connect Suno** in Cloud Studio. That connection works only in the browser. You can still edit, save and export offline on desktop without signing in.
 
 **Optional tempo-synced previews.** [Splice Bridge](https://support.splice.com/en/articles/8652855-what-is-splice-bridge) requires Sounds+, Creator or Creator+ and a VST3 or AU host. Use Windows 10+ or macOS 13+ for setup. The Bridge page lists macOS 10.15+, but the [required desktop app](https://support.splice.com/en/articles/8652653-which-operating-systems-are-compatible-with-the-splice-desktop-app) requires macOS 13+ and does not support Linux.
 

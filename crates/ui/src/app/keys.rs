@@ -14,6 +14,7 @@ impl App {
         let dialog = self.project_dialog.is_some()
             || self.save_prompt.is_some()
             || self.account.open
+            || self.account.importing()
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()
             || self.ara_prompt.is_some()
@@ -121,6 +122,7 @@ impl App {
         self.project_dialog.is_some()
             || self.save_prompt.is_some()
             || self.account.open
+            || self.account.importing()
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()
             || self.ara_prompt.is_some()

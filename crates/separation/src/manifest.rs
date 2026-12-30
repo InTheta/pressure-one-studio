@@ -47,6 +47,22 @@ pub const COMPATIBLE_LICENSES: [&str; 13] = [
     "CC0-1.0",
 ];
 
+/// The Demucs weights. Their author states they "are not covered by the MIT license, and are
+/// provided only for scientific purposes", whatever a re-upload's card says
+/// (docs/research/separation-weights-licence-audit.md). Not an SPDX license and not compatible
+/// with GPL-3.0: Suhina neither ships nor fetches such weights, and runs only the exports in
+/// [`DEMUCS_WEIGHTS`] that a user supplies.
+pub const DEMUCS_LICENSE: &str = "LicenseRef-Demucs-Weights-Scientific-Only";
+/// Where the author says so.
+const DEMUCS_LICENSE_URL: &str = "https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611";
+/// When it was read.
+const DEMUCS_LICENSE_DATE: &str = "2026-10-13";
+/// The SHA-256 of the known ONNX exports of those weights: four sources, then six.
+pub(crate) const DEMUCS_WEIGHTS: [&str; 2] = [
+    "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a",
+    "82cd0479a55b6b4018b948c0bb620975f8cdc75f682f40ad1357d5eb834b438e",
+];
+
 /// Why a model cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManifestError {
@@ -151,8 +167,22 @@ pub struct ModelManifest {
 
 impl ModelManifest {
     /// A manifest from its JSON. Only the form is checked; the values are [`Self::check`]'s.
+    /// Known Demucs weights get their author's terms in place of what the manifest claims: the
+    /// ones installed by earlier versions say MIT.
     pub fn parse(json: &[u8]) -> Result<Self, ManifestError> {
-        serde_json::from_slice(json).map_err(|e| ManifestError::Unreadable(e.to_string()))
+        let mut manifest: Self = serde_json::from_slice(json).map_err(|e| ManifestError::Unreadable(e.to_string()))?;
+        if manifest.has_demucs_weights() {
+            manifest.license = LicenseInfo {
+                spdx: DEMUCS_LICENSE.into(),
+                source_url: DEMUCS_LICENSE_URL.into(),
+                checked_date: DEMUCS_LICENSE_DATE.into(),
+            };
+        }
+        Ok(manifest)
+    }
+
+    fn has_demucs_weights(&self) -> bool {
+        self.files.iter().any(|file| DEMUCS_WEIGHTS.contains(&file.sha256.as_str()))
     }
 
     /// [`Self::parse`] for the file at `path`.
@@ -236,14 +266,15 @@ impl ModelManifest {
     }
 
     /// That the license is there, says where and when it was read, and is one of
-    /// [`COMPATIBLE_LICENSES`].
+    /// [`COMPATIBLE_LICENSES`], or [`DEMUCS_LICENSE`] on the exact weights it was given for.
     pub fn check_license(&self) -> Result<(), ManifestError> {
         let bad = |reason: String| Err(ManifestError::License(reason));
         let LicenseInfo { spdx, source_url, checked_date } = &self.license;
         if spdx.trim().is_empty() {
             return bad("the manifest names no license, so the weights may not be used".into());
         }
-        if !COMPATIBLE_LICENSES.contains(&spdx.as_str()) {
+        let user_supplied = spdx == DEMUCS_LICENSE && self.has_demucs_weights();
+        if !user_supplied && !COMPATIBLE_LICENSES.contains(&spdx.as_str()) {
             return bad(format!("{spdx:?} is not a license compatible with GPL-3.0 that Suhina accepts"));
         }
         let host = source_url.strip_prefix("https://").or_else(|| source_url.strip_prefix("http://"));

@@ -5,9 +5,18 @@ use super::*;
 use crate::app::App;
 mod pairing;
 
-const STEPS: [&str; 5] =
-    ["Choose a writer", "External MCP and T3 Code", "Connect Suno", "Add Splice samples", "Review your first draft"];
-const SPLICE: usize = 3;
+const STEPS: [&str; 6] = [
+    "What you can connect",
+    "Choose a writer",
+    "External MCP and T3 Code",
+    "Connect Suno",
+    "Add Splice samples",
+    "Review your first draft",
+];
+const WRITER: usize = 1;
+const EXTERNAL: usize = 2;
+const SUNO_STEP: usize = 3;
+const SPLICE: usize = 4;
 
 const CODEX: &str = "https://developers.openai.com/codex/cli";
 const CLAUDE: &str = "https://code.claude.com/docs/en/setup";
@@ -16,6 +25,7 @@ const T3: &str = "https://t3.codes/download";
 const SUNO: &str = "https://suno.com/mcp";
 /// The worker asks Codex for a server of this name.
 const SUNO_ADD: &str = "codex mcp add suno --url https://api.suno.com/mcp";
+const CLOUD_STUDIO: &str = "https://mobile.pressureone.app/";
 
 #[derive(Default)]
 pub(super) struct Guide {
@@ -31,6 +41,7 @@ pub(super) struct Guide {
     command: Option<&'static str>,
     splice: super::super::studio::Checklist,
     open_splice: bool,
+    open_account: bool,
 }
 
 fn click(ui: &mut Ui, label: &str, enabled: bool) -> bool {
@@ -126,6 +137,82 @@ impl Guide {
         }
     }
 
+    /// What can be connected, told apart: an account, agents and sounds. None is needed to work.
+    fn overview(&mut self, ui: &mut Ui, accounts: bool) {
+        ui.label("Pressure One works offline. Edit, save and export with no account and nothing connected.");
+        ui.label("Everything below is optional, and each part connects on its own.");
+        if accounts {
+            ui.separator();
+            ui.strong("Pressure One account");
+            ui.label("Keeps cloud copies of your projects to open on other computers. It does not connect an agent or a sound source.");
+            self.open_account = click(ui, "Open account…", true);
+            ui.small("Opening it checks for a saved sign-in.");
+        }
+        ui.separator();
+        ui.strong("AI agents");
+        ui.label("Draft or edit when you ask, through your own Codex, Claude Code or OpenRouter account. Its limits and costs apply.");
+        ui.horizontal_wrapped(|ui| {
+            for (label, step) in [("Set up a writer", WRITER), ("Use an external agent", EXTERNAL)] {
+                if click(ui, label, true) {
+                    self.step = step;
+                }
+            }
+        });
+        ui.separator();
+        ui.strong("Sound sources");
+        ui.label("Suno uses your Suno account. Splice samples already on this computer need no key. Your own audio files need neither.");
+        ui.horizontal_wrapped(|ui| {
+            for (label, step) in [("Set up Suno", SUNO_STEP), ("Set up Splice", SPLICE)] {
+                if click(ui, label, true) {
+                    self.step = step;
+                }
+            }
+        });
+    }
+
+    /// Suno through the Codex CLI: the last check decides which steps are still shown.
+    fn suno(&mut self, ui: &mut Ui, accounts: bool) {
+        let ok = self.suno.as_ref().is_some_and(|v| v["ok"] == true);
+        let code = self.suno.as_ref().and_then(|v| v["code"].as_str()).unwrap_or_default().to_owned();
+        ui.label("Suno works through the Codex CLI and its own account, even if another writer drafts your lyrics.");
+        ui.label(if ok {
+            "Connected at last check. Find your songs in Browser → Suno."
+        } else {
+            "Already added Suno to Codex? Check your plan to see what is missing."
+        });
+        ui.horizontal_wrapped(|ui| {
+            if click(ui, "Check Suno plan", self.pending.is_none()) {
+                self.start(ui, "suno_status");
+            }
+            if !ok && code != "quota_exhausted" && click(ui, "Sign in to Suno", self.pending.is_none()) {
+                self.start(ui, "suno_login");
+            }
+        });
+        if let Some(v) = &self.suno {
+            ui.label(v["message"].as_str().unwrap_or("Suno unavailable. Check the worker and Codex installation."));
+        }
+        ui.small("Checking reads plan and credit information. Signing in opens the browser. Neither generates music.");
+        // These answers come from a Suno server that Codex already has.
+        if !ok && !matches!(code.as_str(), "sign_in_required" | "access_denied" | "quota_exhausted") {
+            ui.separator();
+            ui.strong("First time on this computer");
+            // Codex answered that it has no Suno server, so it is installed.
+            if code != "provider_missing" {
+                ui.label("Install the Codex CLI.");
+                link(ui, "Get Codex", CODEX);
+            }
+            ui.label("Run this once in a terminal, then choose Sign in to Suno above.");
+            self.command(ui, "Copy Suno command", SUNO_ADD);
+        }
+        if !ok && accounts {
+            ui.separator();
+            ui.strong("Without a terminal");
+            ui.label("Cloud Studio connects Suno in the browser: choose Connect Suno there. It needs a Pressure One account and keeps its own connection, so Suno stays unconnected in this editor.");
+            link(ui, "Open Cloud Studio", CLOUD_STUDIO);
+        }
+        link(ui, "About Suno MCP", SUNO);
+    }
+
     fn writers(&mut self, ui: &mut Ui) {
         ui.label("Already signed in? Check your writers first. You only need one.");
         if click(ui, "Check writer status", self.pending.is_none()) {
@@ -177,10 +264,11 @@ impl Guide {
         self.pairing.show(ui);
     }
 
-    fn body(&mut self, ui: &mut Ui, access: bool, splice: &[BrowserItem]) {
+    fn body(&mut self, ui: &mut Ui, access: bool, accounts: bool, splice: &[BrowserItem]) {
         match self.step {
-            0 => self.writers(ui),
-            1 => {
+            0 => self.overview(ui, accounts),
+            WRITER => self.writers(ui),
+            EXTERNAL => {
                 ui.label("To control this desktop from an external agent, add the pressure_live server to your client. The JSON below is for clients that read mcpServers.");
                 ui.label(if access {
                     "AI agents are enabled. Approve each new connection in the editor."
@@ -205,31 +293,7 @@ impl Guide {
                 ui.label("For a text handoff, open a T3 Code thread. In Generation → Draft from one brief, choose T3 Code and enter its ID. Review costs and permissions before sending, then paste the JSON reply into the form.");
                 link(ui, "Get T3 Code", T3);
             }
-            2 => {
-                ui.label(
-                    "Suno works through the Codex CLI and its own account, even if another writer drafts your lyrics.",
-                );
-                ui.label("Install Codex, add Suno with the command below, then sign in. If you already connected, check your plan first.");
-                ui.horizontal_wrapped(|ui| {
-                    link(ui, "Get Codex", CODEX);
-                    link(ui, "About Suno MCP", SUNO);
-                });
-                self.command(ui, "Copy Suno command", SUNO_ADD);
-                ui.label("Checking reads plan and credit information. Signing in opens the browser. Neither generates music.");
-                ui.horizontal_wrapped(|ui| {
-                    if click(ui, "Check Suno plan", self.pending.is_none()) {
-                        self.start(ui, "suno_status");
-                    }
-                    if click(ui, "Sign in to Suno", self.pending.is_none()) {
-                        self.start(ui, "suno_login");
-                    }
-                });
-                if let Some(v) = &self.suno {
-                    ui.label(
-                        v["message"].as_str().unwrap_or("Suno unavailable. Check the worker and Codex installation."),
-                    );
-                }
-            }
+            SUNO_STEP => self.suno(ui, accounts),
             SPLICE => {
                 self.splice.draw(ui, splice);
                 ui.horizontal_wrapped(|ui| {
@@ -299,7 +363,7 @@ impl App {
         if !self.settings.studio_guide_seen && !g.open && arrangement {
             egui::Panel::top("studio-setup-invite").min_size(34.).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if click(ui, "Set up agents", true) {
+                    if click(ui, "Set up connections", true) {
                         g.open = true;
                     }
                     if click(ui, "Skip guide", true) {
@@ -345,17 +409,17 @@ impl App {
                         .max_height((room.height() - 185.).clamp(52., 340.))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 7.;
-                            if g.step == 0 {
+                            if g.step == WRITER {
                                 ui.label("Try an edit in Agents → In-app. Select a track and ask “Lower this track by 2 dB”. Check the target and model, then select Allow this task and send.");
                                 ui.small(format!("{} opens the prompt over Arrange. Check Task history. Undo reverses the latest edit.", crate::settings::keymap::shown("Ctrl+F10")));
                                 if click(ui, "Open in-app prompt", true) {
                                     agent_mode = Some(false);
                                 }
                                 ui.separator();
-                            } else if g.step == 1 && click(ui, "Open external MCP", true) {
+                            } else if g.step == EXTERNAL && click(ui, "Open external MCP", true) {
                                 agent_mode = Some(true);
                             }
-                            g.body(ui, self.settings.agents, &splice);
+                            g.body(ui, self.settings.agents, crate::app::account::enabled(), &splice);
                         });
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
@@ -383,7 +447,8 @@ impl App {
             }
         }
         let show_splice = std::mem::take(&mut g.open_splice);
-        finish |= show_splice || agent_mode.is_some();
+        let show_account = std::mem::take(&mut g.open_account);
+        finish |= show_splice || show_account || agent_mode.is_some();
         if finish {
             g.open = false;
             g.step = 0;
@@ -400,6 +465,9 @@ impl App {
             if let Some(external) = agent_mode {
                 self.engineer.workspace.switch_mode(external, false);
                 self.engineer.open_workspace(ui.ctx(), View::Agents);
+            }
+            if show_account {
+                self.show_account();
             }
             if show_splice {
                 self.engineer.workspace.view = View::Arrangement;

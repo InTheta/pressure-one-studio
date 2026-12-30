@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, Sense, Ui, Vec2};
 
 use crate::app::project_dialog::{BUTTON, LINE, Lists, heading, kind, recent_name, row, row_with_icon, scrolled, stem};
 use crate::kit::controls;
@@ -27,8 +27,8 @@ const TWO_COLUMNS: f32 = 560.0;
 const AUDIO_WIDTH: f32 = 240.0;
 const ACTION: Vec2 = Vec2::new(132.0, 24.0);
 const NOTICE_BUTTON: Vec2 = Vec2::new(150.0, 18.0);
-/// How tall the sign in or work offline card is: two lines and its buttons.
-const WELCOME: f32 = 2.0 * LINE + ACTION.y + 3.0 * PAD;
+/// The first-start card's buttons: side by side where both get their least width, else stacked.
+const WELCOME_BUTTON: std::ops::RangeInclusive<f32> = 160.0..=190.0;
 
 /// Which list the panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -208,8 +208,8 @@ pub fn show(
     }
     let mut choice = None;
 
-    // The actions along the top.
-    let mut x = content.left();
+    // The actions along the top, on as many lines as the width needs.
+    let (mut x, mut y) = (content.left(), content.top());
     for (text, label, chosen) in [
         ("New project", "New project", Some(StartChoice::NewBlank)),
         ("From a template", "From a template", None),
@@ -219,10 +219,10 @@ pub fn show(
         if chosen == Some(StartChoice::Connections) && !extras.connections {
             continue;
         }
-        let rect = Rect::from_min_size(Pos2::new(x, content.top()), ACTION);
-        if rect.right() > content.right() {
-            break;
+        if x > content.left() && x + ACTION.x > content.right() {
+            (x, y) = (content.left(), y + ACTION.y + PAD);
         }
+        let rect = Rect::from_min_size(Pos2::new(x, y), ACTION);
         if button(ui, &painter, rect, text, label) {
             match chosen {
                 Some(chosen) => choice = Some(chosen),
@@ -233,11 +233,8 @@ pub fn show(
     }
 
     // What a drop does, right under the actions where it is read with them.
-    let drop_hint = Rect::from_min_size(
-        Pos2::new(content.left(), content.top() + ACTION.y + PAD),
-        Vec2::new(content.width(), LINE),
-    );
-    widgets::text_in(&painter, drop_hint, Align2::LEFT_CENTER, DROP_HINT, theme::ui_font(theme::TEXT), caption_ink());
+    let at = Pos2::new(content.left(), y + ACTION.y + PAD);
+    let drop_hint = words(ui, &painter, at, content.width(), DROP_HINT, (theme::TEXT, caption_ink()));
 
     // The footer: the version.
     let footer = Rect::from_min_max(Pos2::new(content.left(), content.bottom() - LINE), content.max);
@@ -254,13 +251,12 @@ pub fn show(
         top = line.bottom() + 2.0 * PAD;
     }
 
-    // Until one was chosen: sign in, or work offline.
+    // Until one was chosen: work offline, or sign in.
     if extras.cloud.as_ref().is_some_and(|cloud| cloud.welcome) {
-        let card = Rect::from_min_size(Pos2::new(content.left(), top), Vec2::new(content.width(), WELCOME));
-        if let Some(chosen) = welcome(ui, &painter, card) {
-            choice = Some(chosen);
-        }
-        top = card.bottom() + PAD;
+        let (bottom, chosen) =
+            welcome(ui, &painter, Pos2::new(content.left(), top), content.width(), extras.connections);
+        choice = chosen.or(choice);
+        top = bottom + PAD;
     }
 
     // The list, and the audio card beside it or under it.
@@ -285,35 +281,53 @@ pub fn show(
     choice
 }
 
-/// Sign in or work offline, as two buttons of one size: neither is the lesser way.
-fn welcome(ui: &Ui, painter: &egui::Painter, card: Rect) -> Option<StartChoice> {
-    painter.rect_filled(card, 0.0, crate::kit::style_class::surface_or(crate::kit::element::app_fill("panel")));
-    painter.rect_stroke(card, 0.0, theme::hairline(row_line()), egui::StrokeKind::Inside);
-    let inner = card.shrink(PAD);
-    let line =
-        |index: f32| Rect::from_min_size(inner.min + Vec2::new(0.0, index * LINE), Vec2::new(inner.width(), LINE));
-    let (font, small) = (theme::ui_font(theme::TEXT), theme::ui_font(theme::TEXT_SMALL));
-    widgets::text_in(
-        painter,
-        line(0.0),
-        Align2::LEFT_CENTER,
-        "Work offline, or sign in for cloud projects",
-        font,
-        name_ink(),
-    );
-    let words = "Saving and exporting never need an account.";
-    widgets::text_in(painter, line(1.0), Align2::LEFT_CENTER, words, small, caption_ink());
-    let size = Vec2::new(((inner.width() - PAD) / 2.0).min(190.0), ACTION.y);
-    let left = Rect::from_min_size(Pos2::new(inner.left(), inner.bottom() - size.y), size);
-    let right = left.translate(Vec2::new(size.x + PAD, 0.0));
-    let mut choice = None;
-    if button(ui, painter, left, "Sign in or create account", "Sign in or create account") {
-        choice = Some(StartChoice::SignIn);
+/// Words painted at `at`, wrapped to `width`, at least a line tall, and read out by screen readers.
+fn words(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, text: &str, (size, ink): (f32, Color32)) -> Rect {
+    let galley = painter.layout(text.to_owned(), theme::ui_font(size), ink, width);
+    let rect = Rect::from_min_size(at, Vec2::new(width, galley.size().y.max(LINE)));
+    ui.interact(rect, egui::Id::unique(("start-words", text)), Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    widgets::paint_text(painter, Pos2::new(at.x, rect.center().y - galley.size().y / 2.0), galley, ink);
+    rect
+}
+
+/// Work offline or sign in, as two buttons of one size: neither is the lesser way. What an
+/// account is for, and that agents and sounds are not part of it (`connections`: there is a guide
+/// to those). Its bottom edge, and what was chosen.
+fn welcome(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, connections: bool) -> (f32, Option<StartChoice>) {
+    let inner = width - 2.0 * PAD;
+    // The card goes under its words, which say how tall it is.
+    let (fill, edge) = (painter.add(egui::Shape::Noop), painter.add(egui::Shape::Noop));
+    let mut y = at.y + PAD;
+    let mut say = |text: &str, look: (f32, Color32)| {
+        y = words(ui, painter, Pos2::new(at.x + PAD, y), inner, text, look).bottom();
+    };
+    say("Start offline, no account needed", (theme::TEXT, name_ink()));
+    let small = (theme::TEXT_SMALL, caption_ink());
+    say("Edit, save and export for free. A Pressure One account is optional and adds cloud projects.", small);
+    if connections {
+        say("AI agents and sound sources are separate. Connect them any time under Agents and services…", small);
     }
-    if button(ui, painter, right, "Continue offline", "Continue offline") {
+    y += PAD;
+    let half = (inner - PAD) / 2.0;
+    let side_by_side = half >= *WELCOME_BUTTON.start();
+    let size = Vec2::new(if side_by_side { half } else { inner }.min(*WELCOME_BUTTON.end()), ACTION.y);
+    let first = Rect::from_min_size(Pos2::new(at.x + PAD, y), size);
+    let step = if side_by_side { Vec2::new(size.x + PAD, 0.0) } else { Vec2::new(0.0, size.y + PAD) };
+    let second = first.translate(step);
+    let card = Rect::from_min_max(at, Pos2::new(at.x + width, second.bottom() + PAD));
+    let surface = crate::kit::style_class::surface_or(crate::kit::element::app_fill("panel"));
+    painter.set(fill, egui::Shape::rect_filled(card, 0.0, surface));
+    let line = theme::hairline(row_line());
+    painter.set(edge, egui::Shape::rect_stroke(card, 0.0, line, egui::StrokeKind::Inside));
+    let mut choice = None;
+    if button(ui, painter, first, "Continue offline", "Continue offline") {
         choice = Some(StartChoice::WorkOffline);
     }
-    choice
+    if button(ui, painter, second, "Sign in or create account", "Sign in or create account") {
+        choice = Some(StartChoice::SignIn);
+    }
+    (card.bottom(), choice)
 }
 
 /// The update line: its text, a progress bar while downloading, and its buttons on the right.
@@ -624,17 +638,20 @@ fn audio_card(ui: &Ui, area: Rect, audio: &AudioSummary) -> bool {
     heading(&painter, Rect::from_min_size(inner.min, Vec2::new(inner.width(), 0.0)), "Audio");
     let small = theme::ui_font(theme::TEXT_SMALL);
     let mut y = inner.top() + LINE;
+    // In a short window the button keeps its place and the rows that would run under it go.
+    let settings_top = (y + 3.0 * LINE + PAD).min(inner.bottom() - BUTTON.y);
     let (caption, ink) = (caption_ink(), name_ink());
     for (name, value) in [("Output", &audio.device), ("Sample rate", &audio.sample_rate), ("Buffer", &audio.buffer)] {
+        if y + LINE > settings_top {
+            break;
+        }
         let r = Rect::from_min_size(Pos2::new(inner.left(), y), Vec2::new(inner.width(), LINE));
         widgets::text_in(&painter, r, Align2::LEFT_CENTER, name, small.clone(), caption);
         let value_rect = Rect::from_min_max(Pos2::new(r.left() + 76.0, r.top()), r.max);
         widgets::text_in(&painter, value_rect, Align2::LEFT_CENTER, value, small.clone(), ink);
         y += LINE;
     }
-    let settings = Rect::from_min_size(Pos2::new(inner.left(), (y + PAD).min(inner.bottom() - BUTTON.y)), {
-        Vec2::new(BUTTON.x + 24.0, BUTTON.y)
-    });
+    let settings = Rect::from_min_size(Pos2::new(inner.left(), settings_top), Vec2::new(BUTTON.x + 24.0, BUTTON.y));
     button(ui, &painter, settings, "Audio settings…", "Audio settings")
 }
 
