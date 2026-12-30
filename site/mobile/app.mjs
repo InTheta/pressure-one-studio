@@ -114,6 +114,9 @@ function interrupted(message) {
 }
 function lock(message = "") {
   generation++;
+  $("nativeCopies").open = false;
+  copies?.reset();
+  $("nativeNotice").textContent = "";
   suspended = false;
   clearTimeout(timer);
   resetAnalysis();
@@ -405,6 +408,27 @@ async function enter(epoch) {
     if (epoch === generation && owner) $("create").textContent = "Create unavailable.";
   });
 }
+let copies;
+$("nativeShortcut").onclick = () => {
+  $("menu").open = $("nativeCopies").open = true;
+  $("nativeCopies").querySelector("summary").focus();
+};
+$("nativeCopies").addEventListener("toggle", async () => {
+  if (!$("nativeCopies").open || !working()) return;
+  const epoch = generation;
+  try {
+    const { mountCopies } = await import("./native-copies.mjs");
+    check(epoch);
+    if (!$("nativeCopies").open) return;
+    copies ??= mountCopies($("nativeCopies"), {
+      session: () => ({ owner, epoch: generation }), check,
+      signOut: () => lock("Session ended. Sign in again."),
+    });
+    copies.refresh();
+  } catch {
+    if (epoch === generation) $("nativeNotice").textContent = "Cloud copies unavailable. Close and reopen to try again.";
+  }
+});
 let accountEmail = "", addressAction;
 function showIdentity(identity) {
   accountEmail = identity.email;

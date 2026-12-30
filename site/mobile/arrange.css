@@ -59,6 +59,19 @@ body:has(#login[hidden]){background:#101114;padding-inline:max(8px,env(safe-area
 #desk:has(#add:disabled) #startImport,#desk:has(#patterns:disabled) #startPatternTip{display:none}
 #desk:has(#masterPanel[hidden]) #startMasterTip{display:none}
 #desk #phoneHelp,#add span:last-child{display:none}
+#desk #nativeShortcut{flex:none;background:none;color:var(--accent);padding-inline:7px}
+#nativeCopies>summary{color:var(--text);font-weight:650}
+#nativeCopies p{margin:0 0 10px;line-height:1.45}
+#nativeCopies .row{gap:6px;margin:6px 0}
+#nativeCopies :is(select,progress){flex:1;width:100%;accent-color:var(--accent)}
+#nativeCopies button{flex:none}
+#nativeCopies label,#nativeNotice{display:block;margin:10px 0;overflow-wrap:anywhere}
+#nativeCopies input[type=file]{font-size:12px;padding:5px;max-width:100%}
+#nativeCopies input::file-selector-button{border:0;border-radius:5px;padding:6px;background:var(--raised);color:var(--text)}
+#nativeOverview{padding:10px;border-radius:8px;background:var(--bg);max-height:min(318px,42dvh);overflow:auto;overflow-wrap:anywhere}
+#nativeOverview strong{color:var(--text)}
+#nativeOverview canvas{display:block;width:100%;height:12px;margin:3px 0 8px;background:var(--panel)}
+#nativeOverview small{display:block;font-size:12px}
 .sheet form{border-top:1px solid var(--line);padding:12px 0}
 .sheet label{color:var(--muted);font-size:12px;font-weight:650}
 .sheet input{background:var(--bg)}

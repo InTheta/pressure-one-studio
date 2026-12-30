@@ -3,7 +3,7 @@
 
 //! Optional desktop identity. Only the worker handles the session token.
 use super::*;
-mod cloud;
+pub(crate) mod cloud;
 
 fn service(mut body: V) -> R<V> {
     let token = body.as_object_mut().ok_or("Invalid body")?.remove("token");

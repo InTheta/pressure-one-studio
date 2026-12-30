@@ -213,6 +213,7 @@ fn main() -> R<()> {
     match env::args().nth(1).as_deref() {
         Some("soundcloud-setup") => soundcloud::setup(),
         Some("soundcloud-draft") => soundcloud::draft(),
+        Some("copy-pack" | "copy-restore") => account::cloud::transfer(&env::args().skip(1).collect::<Vec<_>>()),
         Some("recover") => recover::run(),
         Some("sources") => rpc::serve(None),
         Some("session") => rpc::serve(Some(PathBuf::from(env::args_os().nth(2).ok_or("Missing scope")?))),
