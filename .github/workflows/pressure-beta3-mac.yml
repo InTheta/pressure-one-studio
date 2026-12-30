@@ -1,0 +1,67 @@
+name: Pressure One Beta 3 macOS arm64
+on:
+  push:
+    branches: [build/beta3-mac-arm64]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'InTheta/pressure-one-studio'
+    runs-on: macos-15
+    timeout-minutes: 110
+    env:
+      PRESSURE_ONE_VERSION: 0.1.0-beta.3
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      SOURCE: 17857fbd52b023fb513188fa5b72fa0a811294e0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Build the editor and all helpers
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          cargo build --release --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
+          cargo build --release --locked --manifest-path pressure-runtime/Cargo.toml
+      - name: Package and check ad hoc signatures
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/input"
+          cp target/release/{suhina,suhina-cli,suhina-plugin-host,suhina-lua-runner} pressure-runtime/target/release/pressure-runtime "$RUNNER_TEMP/input/"
+          python3 pressure-runtime/unix-package.py macos arm64 0.1.0 "$RUNNER_TEMP/input" "$RUNNER_TEMP/out" --dry-run
+          cd "$RUNNER_TEMP/out"
+          app="Pressure One.app"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:1 string p1proj' "$app/Contents/Info.plist"
+          for f in "$app"/Contents/MacOS/*; do
+            test "$(lipo -archs "$f")" = arm64
+            codesign --force --sign - "$f"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --strict --deep "$app"
+          ditto -c -k --keepParent "$app" Pressure-One-macOS-arm64.zip
+          shasum -a 256 Pressure-One-macOS-arm64.zip
+      - name: Verify extracted application and offline demo
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/verify/profile"
+          cd "$RUNNER_TEMP/verify"
+          ditto -x -k "$RUNNER_TEMP/out/Pressure-One-macOS-arm64.zip" .
+          codesign --verify --strict --deep "Pressure One.app"
+          bin="$PWD/Pressure One.app/Contents/MacOS"
+          "$bin/suhina-cli" save --demo -o demo.suhina
+          "$bin/suhina-cli" render demo.suhina -o demo.wav
+          test "$(wc -c < demo.wav)" -gt 10000
+          echo '{"op":"status"}' | "$bin/pressure-runtime" | python3 -c 'import json,sys; assert json.load(sys.stdin)["cli_task_options"] == 1'
+          "$bin/Pressure" --data-dir "$RUNNER_TEMP/verify/profile" >editor.log 2>&1 &
+          editor=$!
+          sleep 12
+          kill -0 "$editor" || { tail -40 editor.log; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Pressure-One-macOS-arm64
+          path: ${{ runner.temp }}/out/Pressure-One-macOS-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
