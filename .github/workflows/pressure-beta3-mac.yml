@@ -1,4 +1,4 @@
-name: Pressure One Beta 3 macOS arm64
+name: Pressure One Beta 3 macOS universal
 on:
   push:
     branches: [build/beta3-mac-arm64]
@@ -7,8 +7,8 @@ permissions:
 jobs:
   package:
     if: github.repository == 'InTheta/pressure-one-studio'
-    runs-on: macos-26
-    timeout-minutes: 110
+    runs-on: macos-15-intel
+    timeout-minutes: 240
     env:
       PRESSURE_ONE_VERSION: 0.1.0-beta.3
       MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -19,36 +19,51 @@ jobs:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
       - uses: ./.github/actions/rust
+        with:
+          targets: aarch64-apple-darwin
       - name: Build the editor and all helpers
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           test "$(git rev-parse HEAD)" = "$SOURCE"
-          cargo build --release --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
-          cargo build --release --locked --manifest-path pressure-runtime/Cargo.toml
+          for triple in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$triple" -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
+            cargo build --release --locked --target "$triple" --manifest-path pressure-runtime/Cargo.toml
+          done
       - name: Package and check ad hoc signatures
         run: |
           set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
           mkdir "$RUNNER_TEMP/input"
-          cp target/release/{suhina,suhina-cli,suhina-plugin-host,suhina-lua-runner} pressure-runtime/target/release/pressure-runtime "$RUNNER_TEMP/input/"
+          cp target/aarch64-apple-darwin/release/{suhina,suhina-cli,suhina-plugin-host,suhina-lua-runner} pressure-runtime/target/aarch64-apple-darwin/release/pressure-runtime "$RUNNER_TEMP/input/"
           python3 pressure-runtime/unix-package.py macos arm64 0.1.0 "$RUNNER_TEMP/input" "$RUNNER_TEMP/out" --dry-run
           cd "$RUNNER_TEMP/out"
           app="Pressure One.app"
           /usr/libexec/PlistBuddy -c 'Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:1 string p1proj' "$app/Contents/Info.plist"
           for f in "$app"/Contents/MacOS/*; do
             test "$(lipo -archs "$f")" = arm64
+            name="$(basename "$f")"
+            case "$name" in
+              Pressure) intel="$GITHUB_WORKSPACE/target/x86_64-apple-darwin/release/suhina" ;;
+              pressure-runtime) intel="$GITHUB_WORKSPACE/pressure-runtime/target/x86_64-apple-darwin/release/$name" ;;
+              *) intel="$GITHUB_WORKSPACE/target/x86_64-apple-darwin/release/$name" ;;
+            esac
+            lipo -create "$f" "$intel" -output "$RUNNER_TEMP/fat"
+            mv "$RUNNER_TEMP/fat" "$f"
+            chmod 755 "$f"
+            lipo -verify_arch arm64 x86_64 "$f"
             codesign --force --sign - "$f"
           done
           codesign --force --sign - "$app"
           codesign --verify --strict --deep "$app"
-          ditto -c -k --keepParent "$app" Pressure-One-macOS-arm64.zip
-          shasum -a 256 Pressure-One-macOS-arm64.zip
+          ditto -c -k --keepParent "$app" Pressure-One-macOS-universal.zip
+          shasum -a 256 Pressure-One-macOS-universal.zip
       - name: Verify extracted application and offline demo
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/verify/profile"
           cd "$RUNNER_TEMP/verify"
-          ditto -x -k "$RUNNER_TEMP/out/Pressure-One-macOS-arm64.zip" .
+          ditto -x -k "$RUNNER_TEMP/out/Pressure-One-macOS-universal.zip" .
           codesign --verify --strict --deep "Pressure One.app"
           bin="$PWD/Pressure One.app/Contents/MacOS"
           "$bin/suhina-cli" save --demo -o demo.suhina
@@ -61,7 +76,7 @@ jobs:
           kill -0 "$editor" || { tail -40 editor.log; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Pressure-One-macOS-arm64
-          path: ${{ runner.temp }}/out/Pressure-One-macOS-arm64.zip
+          name: Pressure-One-macOS-universal
+          path: ${{ runner.temp }}/out/Pressure-One-macOS-universal.zip
           if-no-files-found: error
           compression-level: 0
