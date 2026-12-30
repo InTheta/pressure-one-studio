@@ -6596,6 +6596,7 @@ dependencies = [
  "suhina-model",
  "suhina-project-file",
  "suhina-session",
+ "tempfile",
  "tokio",
 ]
 
