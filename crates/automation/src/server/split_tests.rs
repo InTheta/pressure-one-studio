@@ -306,16 +306,22 @@ fn with_own_settings(test: &str) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return true;
     }
-    let folder = std::env::temp_dir().join(format!("suhina-split-settings-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
+    // macOS has a long TMPDIR and a short sockaddr_un. Keep the socket root short
+    // even when the child has no desktop session or the test has a long name.
+    #[cfg(unix)]
+    let settings = {
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700)).tempdir_in("/tmp").unwrap()
+    };
+    #[cfg(not(unix))]
+    let settings = tempfile::tempdir().unwrap();
+    let folder = settings.path();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("server::split_tests::{test}"), "--include-ignored", "--nocapture"])
-        .envs(["APPDATA", "HOME", "XDG_CONFIG_HOME"].map(|name| (name, &folder)))
+        .envs(["APPDATA", "HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"].map(|name| (name, folder)))
         .env(CHILD, "1")
         .status()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&folder);
     assert!(status.success());
     false
 }

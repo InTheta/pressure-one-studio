@@ -3080,6 +3080,30 @@ fn a_device_lanes_fingerprint_survives_a_round_trip() {
 }
 
 #[test]
+fn faust_paths_round_trip_beside_a_bare_project_filename() {
+    let folder = Path::new("Song.suhina").parent().unwrap();
+    let source = std::env::current_dir().unwrap().join("Devices/gain.dsp");
+    let mut project = Project {
+        channels: vec![Channel {
+            devices: vec![
+                Device::new("Gain", DeviceKind::Faust { path: source.display().to_string() }),
+                Device::new("Outside", DeviceKind::Faust { path: "../hidden.dsp".into() }),
+            ],
+            ..Channel::new(ChannelId(1), "C")
+        }],
+        ..Project::default()
+    };
+    rebase_faust(&mut project, folder);
+    let DeviceKind::Faust { path } = &project.channels[0].devices[0].kind else { panic!() };
+    assert_eq!(path, "Devices/gain.dsp");
+    resolve_faust(&mut project, folder);
+    let DeviceKind::Faust { path } = &project.channels[0].devices[0].kind else { panic!() };
+    assert_eq!(Path::new(path), source);
+    let DeviceKind::Faust { path } = &project.channels[0].devices[1].kind else { panic!() };
+    assert_eq!(path, "../hidden.dsp");
+}
+
+#[test]
 fn faust_source_paths_are_relative_inside_the_project_folder() {
     let folder = std::env::temp_dir().join(format!("suhina-test-{}-faust-path", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
