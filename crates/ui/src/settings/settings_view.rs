@@ -628,6 +628,7 @@ impl Entry {
         }
         words.iter().all(|word| text.contains(word.as_str()))
             || (self.page == Page::Keys
+                && self.section == "Shortcuts"
                 && actions().iter().any(|a| action_matches(&a.label, &a.id, a.group, "", words)))
     }
 }
