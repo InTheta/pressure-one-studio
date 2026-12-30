@@ -270,6 +270,14 @@ are built when the slices below need them.
   export renders that much longer and drops it from the start, so the file's first frame is the
   project's (or the range's) first, as it plays. A plug-in's latency is the one it has with its
   saved settings ([plug-in delay compensation](plugin-delay-compensation.md) › Offline renders).
+  `suhina-cli render` and `project_render` take it out the same way, from the cue's file by the
+  cue's own latency and from a launch script's so that a step is heard at its time.
+- **AirLift's repeats are not cut.** The engine renders two seconds after an arrangement. With an
+  AirLift that is on, a render of the whole arrangement goes on for up to 3.375 s more (three
+  dotted eighths at 40 BPM) and the file ends at the last sound, never before the two seconds.
+  Other devices keep the two seconds; a range has `tail`.
+- **Audio not decoded yet is decoded for the export.** A project opened without audio output has
+  none decoded; `project.export` reads it from where opening it with audio would.
 - **Parallel.** An offline render may use every core: independent sources render at the same
   time, and a group sums its children once they are all done. Ranges render in parallel too,
   each starting with a pre-roll so reverb and delay state is warm — the range render of this

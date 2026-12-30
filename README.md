@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4"><strong>Get the 94-second demo with sound</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><strong>Download Windows x64 beta 2</strong></a> &nbsp; · &nbsp;
   <a href="https://www.pressureone.app/">Try the interactive EQ and A/B</a> &nbsp; · &nbsp; <a href="#mix-master-and-split-stems">Built-in mastering and stems</a> &nbsp; · &nbsp; <a href="#connect-an-agent">Connect an agent</a>
 </p>
 
@@ -15,7 +15,7 @@
 
 **Four club mixes in the desktop editor** · [Sunshine Motel](assets/pressure-one/native-desktop-4k.png) · [Switch It](assets/pressure-one/switch-it-4k.png) · [Spaceman](assets/pressure-one/spaceman-4k.png) · [Legends of Love](assets/pressure-one/legends-of-love-4k.png)
 
-These 4K captures show the actual edited sessions in the source build. The downloadable Windows beta 2 predates this interface.
+**Windows x64 beta 2** includes 20 built-in devices. The screenshots show the **source build** with 45 registered devices, Pressure Night, `.p1proj` projects, Cloud projects, the Splice folder browser and local separation. Those additions require a source build. macOS and Linux have test builds only. There are no public Pressure One installers for either platform.
 
 ### Watch the original session
 
@@ -63,8 +63,8 @@ nothing. Codex, Claude, T3 Code, OpenRouter, Suno and Splice are optional.
    copy and opens it in a new folder. Install the same third-party plug-ins
    and licences for matching playback.
 3. In Cloud Studio, open **Cloud projects**. Select a desktop project to
-   preview the arrangement or download the archive. Choose an editable web
-   mix for browser editing. These are separate versions.
+   see a read-only arrangement preview or download the archive. To edit in
+   the browser, open a separate web mix. Changes there leave the desktop copy intact.
 
 New editable files use `.p1proj`. Existing `.suhina` projects stay editable
 under their original filenames. A `.p1copy` is a portable archive with bundled
@@ -83,7 +83,7 @@ media. Keep the original until you have checked the restored copy.
 
 Cloud Studio offers 33 native Main effects. Save and preview the master to hear the chain, then choose Cloud WAV or FLAC on an eligible account. Browser playback and local WAV export include returns but skip Main inserts. NAM Amp Modeler and Cab Loader need external files and remain on desktop.
 
-Warp creates a separate, initially muted copy of the whole source. Pattern slice points stay editable after reopening. **Next on the roadmap** are per-clip warp, arrangement markers, editable desktop-to-cloud transfer and physical device checks. [Cloud Studio guide](docs/guide/cloud-studio.md) · [Setup and limits](accounts/MOBILE.md)
+Warp creates a separate, initially muted copy of the whole source. Pattern slice points stay editable after reopening. **Next on the roadmap** are per-clip warp, arrangement markers, editable desktop-to-cloud transfer and physical device checks. [Cloud Studio guide](docs/guide/cloud-studio.md)
 
 ## Pressure One and Ableton Live 12 Standard
 
@@ -95,7 +95,7 @@ Both support launching clips and arranging on a timeline. [Live](https://www.abl
 | External AI control | Attach an MCP client to the editor’s built-in server | [AbletonBridge](https://github.com/hidingwill/AbletonBridge) connects Claude through a third-party MCP server and Live Remote Script on Windows and Mac |
 | Add Suno audio | Connect Codex to Suno, then import available audio and stems | [Suno Bridge beta](https://help.suno.com/en/articles/14695169) uploads the project to Suno and places generated clips in Live 12+ on Mac only, with Premier and credits |
 | Find Splice samples | Browse locally synced WAVs | [Integrated catalog and Search with Sound](https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ) from Live 12.3 |
-| Separate stems | Frequency split or a compatible user-supplied ONNX model | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
+| Separate stems | [Low, Mid and High bands or source separation with a licensed local model](#split-a-recording-into-stems) | Native separation [requires Live 12.3 Suite or later](https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ) |
 
 **Preview before importing (source build).** In the Suno browser choose Play on one of your own songs. A cached copy plays locally. Otherwise the worker requests an already unlocked MP3, validates it and caches it before playback. The worker also caches available Suno cover artwork beside the audio for Image view. Refreshing the library can fill missing covers for existing downloads. Locked songs stay locked. This is a download, so allow time for the first play. In Splice, point the browser at your synced samples folder to preview or drag files into a project. No Splice subscription catalogue is bundled.
 
@@ -138,19 +138,20 @@ These effects are built in. Use them on any track or on Main, automate them, or 
 
 ### Split a recording into stems
 
-*Source build only.* Turn one audio clip into aligned **Drums**, **Bass**, **Other** and **Vocals** tracks. Separation runs on your processor, so the audio stays on your computer.
+**Windows beta 2** can load stems you already have. In the **source build**, stop playback, right-click an arrangement audio clip and choose **Separate stems…**
 
-1. Download the [supported HTDemucs file](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx) (166 MB). The publisher lists MIT terms, so read them first. No model ships with Pressure One.
-2. Install it once under **Options → Separation models…**
-3. Stop playback, right-click an audio clip in the arrangement and choose **Separate stems…** One undo takes it back.
+- **Frequency split** works offline without a model. It produces Low, Mid and High bands. A vocal can appear in all three.
+- **Four-source separation** estimates Drums, Bass, Other and Vocals on aligned tracks. Import a compatible ONNX file under **Options → Separation models…** only if you have permission for your intended use. Then select the model in **Separate stems…**.
 
-Clips can be up to 30 minutes long. Separation can take several times the length of the clip, and parts may bleed into each other. We tested the model with synthetic audio and have not rated its sound on real songs. Without a model, the built-in splitter makes Low, Mid and High bands, not instruments. [Full guide](docs/spec/stem-separation.md#htdemucs-four-stem-quick-start).
+Pressure One does not bundle or fetch weights. The [Demucs maintainer](https://github.com/facebookresearch/demucs/issues/327) limits the original HTDemucs weights to scientific purposes. The converter’s model card conflicts with that guidance. A successful file check confirms compatibility only. For music production, use separately authorised weights or stick to frequency bands and existing stems.
 
-### The same jobs in Ozone and FabFilter
+Local CPU separation can take several times the clip duration. Clips are limited to 30 minutes. Expect some bleed between parts. Testing used synthetic audio and did not assess real-song quality.
+
+### Mixing and mastering controls in Pressure One, Ozone and FabFilter
 
 [All 20 Ozone 12 modules and 14 FabFilter products](docs/spec/mastering-dsp.md#coverage-and-next-tests) are mapped to native workflows and missing controls. For example, the source build can use a kick to duck only the sides of the bass band. [Set up the route](docs/spec/multiband.md#duck-bass-from-a-kick).
 
-This compares documented features, not sound quality. The Pressure One column describes the source build.
+The table maps documented controls in the source build to related tasks in other products. It makes no claim of equivalent processing or sound quality.
 
 | Job | Pressure One | iZotope Ozone 12 | FabFilter |
 | --- | --- | --- | --- |
@@ -159,7 +160,7 @@ This compares documented features, not sound quality. The Pressure One column de
 | Adjust width | Three bands and Bass Mono. No live meter | [Imager](https://docs.izotope.com/ozone12/en/imager.html), up to four bands | No dedicated imager listed. Pro-Q 4 can EQ the sides |
 | Limit the final level | One true peak method with soft clipping | [Maximizer](https://docs.izotope.com/ozone12/en/maximizer.html) with several IRC modes and a LUFS target | [Pro-L 2](https://www.fabfilter.com/products/pro-l-2-limiter-plug-in) with eight algorithms, loudness metering and dithering |
 | Get a starting point | Built-in chain, or a Codex or Claude Code proposal | [Master Assistant](https://docs.izotope.com/ozone12/en/master-assistant.html) with genre and custom targets | Presets in each plug-in |
-| Work on parts of a stereo file | Editable tracks with optional Stem EQ and level controls from a model you install | [Stem EQ](https://docs.izotope.com/ozone12/en/stem-eq.html) inside the stereo mix, [Advanced edition only](https://izotope.com/products/ozone-advanced) | No stem separation listed |
+| Work on parts of a stereo file | Editable tracks with optional Stem EQ and level controls using an [authorised local model](#split-a-recording-into-stems) | [Stem EQ](https://docs.izotope.com/ozone12/en/stem-eq.html) inside the stereo mix, [Advanced edition only](https://izotope.com/products/ozone-advanced) | No stem separation listed |
 | Use it in another DAW | No | Yes | Yes |
 
 You can also load compatible Ozone or FabFilter plug-ins beside the built-in effects if you own them. We have not certified individual plug-ins. [See the full comparison](https://www.pressureone.app/#tools), including de-essing and reference checks. Checked 27 December 2026 against the linked pages. Pressure One is not affiliated with iZotope or FabFilter.
@@ -200,9 +201,9 @@ The [development build](https://github.com/InTheta/pressure-one-studio/tree/pres
 - **Connected clients.** Open the MCP count to disconnect one client by connection ID, even when several share the same name. The T3 Code handoff sends reviewed text to a chosen thread.
 - **Mastering and delivery.** Compare a mix and master at matched loudness. Check the exported WAV against streaming, Apple or club targets. The source build has 45 built-in devices, up from 20 in beta 2. New effects include a resonant [Vintage Filter](devices/vintage-filter/src/lib.rs) and the [mastering tools above](#mix-master-and-split-stems).
 - **Main and clip waveforms.** Toggle the Main lane to see the rendered mix change with mute, solo and Main processing. Turn on **Settings → Arrangement → RGB waveforms** to color clips by the sound of each track after effects and see the instrument waveform under MIDI notes. Audio clips retain their original waveform shape for editing. Markers and regions support names, lengths and colors.
-- **Four-stem separation.** [Install a model once](#split-a-recording-into-stems), then split a clip into drums, bass, other and vocals on your own computer.
+- **Four-stem separation.** [Import a model licensed for your use](#split-a-recording-into-stems) to split a clip into drums, bass, other and vocals on your own computer.
 - **SoundCloud private tracks (experimental).** In Mastering, **Prepare SoundCloud draft** renders a snapshot locally. Sign in and check the destination account before confirming an upload. This creates a private track. [Setup and limitations](pressure-runtime/soundcloud.md) cover credentials and what leaves the computer.
-- **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. Only unsigned fixture layouts have been tested here.
+- **Installer tooling.** [Package scripts](pressure-runtime/unix-package.md) stage Linux Debian packages and macOS installer packages. macOS and Linux builds are for testing. Signed installers are still pending.
 
 ### Cloud Studio screenshots
 
@@ -219,7 +220,7 @@ The [development build](https://github.com/InTheta/pressure-one-studio/tree/pres
 
 ### Connecting other music tools
 
-You can open, edit and export local projects without a Pressure One account. Export remains free offline. The [optional email account](accounts/README.md) is in source and awaits service activation. Connected services still use their own sign-in.
+You can open, edit and export local projects without a Pressure One account. Export remains free offline. An optional email account adds cloud projects. Its hosted service is developed separately and is not part of this repository. Connected services still use their own sign-in.
 
 - [Splice](pressure-runtime/splice.md) — In the source build, open **Browser → Splice** to search, preview and drag downloaded samples into a project. It looks in the usual places on Windows, macOS and Linux, or you choose the folder, and it lists what to install. Catalogue search, downloads and licensing stay in Splice.
 - [Ableton Live](pressure-runtime/ableton/README.md) — Import rendered audio or MIDI and scan compatible third-party plug-ins installed on this computer. Live devices stay in Live. The Windows bridge check reports whether a local Live MCP listener is available. It cannot control Live or stream audio.

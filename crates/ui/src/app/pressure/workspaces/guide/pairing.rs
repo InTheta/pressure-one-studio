@@ -65,7 +65,12 @@ impl Pairing {
         ui.label(&self.note);
         if self.token.is_empty() {
             ui.small("Paste the code from your Cloud Studio agent panel. Approve each request here.");
-            ui.add(egui::TextEdit::singleline(&mut self.code).password(true).hint_text("Pairing code").char_limit(32));
+            let label = ui.label("Pairing code");
+            crate::kit::widgets::text_input(
+                ui,
+                egui::TextEdit::singleline(&mut self.code).password(true).char_limit(32),
+            )
+            .labelled_by(label.id);
             if click(ui, "Pair desktop", self.code.len() == 32) {
                 self.send(ui, "agentPair");
             }

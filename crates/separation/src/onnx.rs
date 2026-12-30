@@ -14,20 +14,41 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path};
 use std::sync::Arc;
 
+use tract_linalg::multithread::{Executor, multithread_tract_scope};
 use tract_onnx::pb;
 use tract_onnx::prelude::*;
 use tract_onnx::tract_hir::infer::{Factoid, ShapeFactoid};
 use tract_onnx::tract_hir::internal::{DimLike, ToDim, bail};
 
 use crate::backend::{Backend, BackendError};
-use crate::manifest::{Architecture, ModelManifest};
+use crate::manifest::{Architecture, DEMUCS_WEIGHTS, ModelManifest};
 use crate::shape::ModelShape;
+
+/// The most threads one window runs on.
+const MAX_THREADS: usize = 8;
 
 /// Runs an ONNX model that works on samples.
 pub struct OnnxBackend {
     shape: ModelShape,
     model: Arc<TypedRunnableModel>,
     htdemucs: bool,
+    /// The threads the matrix products of a window are shared among. They are this backend's
+    /// own and end with it.
+    threads: Executor,
+}
+
+/// The physical cores but two, which stay free for the audio and the window: from one to
+/// [`MAX_THREADS`]. A second thread on a core adds nothing to matrix products.
+fn default_threads() -> usize {
+    num_cpus::get_physical().min(num_cpus::get()).saturating_sub(2).clamp(1, MAX_THREADS)
+}
+
+fn executor(threads: usize) -> Executor {
+    if threads < 2 {
+        return Executor::SingleThread;
+    }
+    // Making the pool panics when the system gives no threads; one thread does the same work.
+    catch_unwind(|| Executor::multithread_with_name(threads, "stem-separation")).unwrap_or_default()
 }
 
 impl std::fmt::Debug for OnnxBackend {
@@ -54,17 +75,31 @@ impl OnnxBackend {
         let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
         let shape = manifest.shape();
         let model = guarded("load the model", || build(&path, folder, &listed, &shape))?;
-        let htdemucs = needs_demucs_guard(&file.sha256)?;
-        Ok(OnnxBackend { shape, model, htdemucs })
+        let htdemucs = needs_demucs_guard(&file.sha256);
+        Ok(OnnxBackend { shape, model, htdemucs, threads: executor(default_threads()) })
+    }
+
+    /// Runs each window on `threads` threads instead of the number chosen for this computer. The
+    /// output is the same to the bit for any number.
+    #[must_use]
+    pub fn with_threads(mut self, threads: usize) -> Self {
+        self.threads = executor(threads);
+        self
+    }
+
+    /// How many threads a window runs on.
+    pub fn threads(&self) -> usize {
+        match &self.threads {
+            Executor::MultiThread(pool) => pool.current_num_threads(),
+            _ => 1,
+        }
     }
 }
 
 // Match the checked graph itself, even when imported under a custom manifest ID.
 // The smank/htdemucs-onnx six-source export can also amplify sparse windows.
-fn needs_demucs_guard(sha256: &str) -> Result<bool, BackendError> {
-    const SIX_SOURCE: &str = "82cd0479a55b6b4018b948c0bb620975f8cdc75f682f40ad1357d5eb834b438e";
-    let preset = ModelManifest::parse(include_bytes!("htdemucs-4.json")).map_err(|e| BackendError(e.to_string()))?;
-    Ok(sha256 == SIX_SOURCE || preset.files.first().is_some_and(|known| known.sha256 == sha256))
+fn needs_demucs_guard(sha256: &str) -> bool {
+    DEMUCS_WEIGHTS.contains(&sha256)
 }
 
 impl Backend for OnnxBackend {
@@ -82,7 +117,7 @@ impl Backend for OnnxBackend {
             output.fill(0.);
             return Ok(());
         }
-        guarded("run the model", || {
+        let work = || {
             let input = Tensor::from_shape(&[1, shape.channels, shape.window], input)?;
             let results = self.model.run(tvec!(input.into_tvalue()))?;
             let Some(result) = results.first() else { bail!("the model gave no output") };
@@ -96,7 +131,9 @@ impl Backend for OnnxBackend {
                 *o = s;
             }
             Ok(())
-        })?;
+        };
+        // The scope is outside the guard: it does not put the thread back after a panic.
+        multithread_tract_scope(self.threads.clone(), || guarded("run the model", work))?;
         if self.htdemucs {
             check_demucs_levels(input, output)?;
         }
@@ -256,8 +293,8 @@ fn guards_both_demucs_graphs_by_exact_digest() {
         "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a",
         "82cd0479a55b6b4018b948c0bb620975f8cdc75f682f40ad1357d5eb834b438e",
     ] {
-        assert!(needs_demucs_guard(digest).unwrap());
+        assert!(needs_demucs_guard(digest));
         let near_match = format!("{}0", &digest[..63]);
-        assert!(!needs_demucs_guard(&near_match).unwrap());
+        assert!(!needs_demucs_guard(&near_match));
     }
 }

@@ -40,6 +40,36 @@ class PublicGuides(unittest.TestCase):
             self.assertFalse((out / "mobile").exists())
             self.assertEqual(len({item["title"] for item in GUIDES}), len(GUIDES))
 
+    def test_public_release_and_handoff(self):
+        release = "https://github.com/InTheta/pressure-one-studio/releases/"
+        tag = "pressure-one-v0.1.0-beta.2"
+        for path in (SOURCE.parent / "README.md", SOURCE / "index.html"):
+            with self.subTest(path=path):
+                page = path.read_text(encoding="utf8")
+                self.assertIn(release + "tag/" + tag, page)
+                zips = re.findall(r'https://[^"\s)]+/Pressure-One-Windows-x64.zip', page)
+                self.assertEqual(set(zips), {release + f"download/{tag}/Pressure-One-Windows-x64.zip"})
+                self.assertIn("macOS and Linux", page)
+                self.assertIn("test builds only", page)
+                self.assertIn("read-only arrangement preview", page)
+                self.assertIn("web mix", page.lower())
+
+    def test_separation_and_cloud_guides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_guides(out)
+            cloud = (out / "cloud/index.html").read_text(encoding="utf8")
+            self.assertIn("read-only arrangement preview", cloud)
+            self.assertIn("Bring mix into Arrange", cloud)
+            for path in (out / "stem-splitter/index.html", SOURCE / "index.html", SOURCE.parent / "README.md"):
+                with self.subTest(path=path):
+                    page = path.read_text(encoding="utf8")
+                    self.assertIn("https://github.com/facebookresearch/demucs/issues/327", page)
+                    self.assertIn("scientific purposes", page)
+                    self.assertIn("Low, Mid and High", page)
+                    self.assertIn("without a model", page)
+                    self.assertNotRegex(page, r"(?i)htdemucs[^\s]*\.onnx|huggingface\.co/StemSplitio|\bMIT\b.{0,50}(?:model|weights)")
+
     def test_cloud_walkthroughs_are_packaged_with_captions(self):
         html = (SOURCE / "index.html").read_text(encoding="utf8")
         for stem in ("studio-rain", "studio-flow", "studio-zoom", "studio-split"):

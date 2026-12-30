@@ -113,6 +113,9 @@ impl PickField {
             Self::SeparationModel => &["onnx", "json"],
             Self::SunoAudio => &["wav", "mp3"],
             field if field.folder() => &[],
+            Self::OpenProject => {
+                &[suhina_session::PROJECT_EXTENSION, "suhina", "p1copy", "als", "flp", "dawproject", "zip"]
+            }
             _ => &[suhina_session::PROJECT_EXTENSION, "suhina", "als", "flp", "dawproject", "zip"],
         }
     }

@@ -91,6 +91,11 @@ Recommended Suhina behaviour now: **do not bundle, and do not auto-download.** S
 link out to the user's own installation, and record this audit. A SEPARATE, defensible option is
 a runtime user-supplied model path with no licence assertion.
 
+**Applied 2026-12-30.** The app, Windows Setup, the portable updater and `suhina-cli` offered a
+download of the StemSplitio HTDemucs re-upload under its card's MIT tag, against this audit. The
+offers are gone, and the model list gives those weights their author's terms
+([spec](../spec/stem-separation.md#htdemucs-weights-scientific-use-only)). Local import stays.
+
 ## Permission-request list
 
 Verified contact points (all checked 2026-10-13):

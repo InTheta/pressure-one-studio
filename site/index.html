@@ -39,7 +39,7 @@
 <div class="mast"><canvas id="field" width="1920" height="900" aria-hidden="true"></canvas>
 <section class="wrap hero" aria-label="Introduction">
 <div class="lead">
-<div class="status"><i></i>Open source <span>/</span> Windows beta</div>
+<div class="status"><i></i>Open source <span>/</span> Windows beta 2</div>
 <h1>Make music<br>with your<br><em>agent.</em></h1>
 <p>Bring stems into a free, open-source DAW. Ask Codex or Claude to cut a vocal, automate a filter or compare a master. Keep editing by hand and export locally without an account.</p>
 <div class="actions"><button class="primary" id="watch"><svg aria-hidden="true"><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
@@ -175,7 +175,7 @@
 </div>
 <div class="gallery" id="cloud-studio" aria-labelledby="cloud-title">
 <div class="gallery-head"><h3 id="cloud-title">Cloud Studio in the browser</h3>
-<p><a href="https://mobile.pressureone.app/">Open Cloud Studio</a> and choose Create. Write a song or ask Pressure Agent for a draft. Tap a waveform to listen, then rotate your phone to arrange and mix. On iPad and desktop, the timeline and mixer share one screen. <a href="#studio-flow">Watch the seven-stem walkthrough</a> · <a href="phone-stems.png">View the phone layout</a> · <a href="/cloud/">Follow the setup guide</a></p></div>
+<p><a href="https://mobile.pressureone.app/">Open Cloud Studio</a> and sign in with an email code. Google sign-in is limited to designated testers. Choose Create. Write a song or ask Pressure Agent for a draft. Tap a waveform to listen, then rotate your phone to arrange and mix. On iPad and desktop, the timeline and mixer share one screen. <a href="#studio-flow">Watch the seven-stem walkthrough</a> · <a href="phone-stems.png">View the phone layout</a> · <a href="/cloud/">Follow the setup guide</a></p></div>
 <div class="shot-grid">
 <figure class="shot"><a class="shot-frame" href="cloud-desktop-4k.png" aria-label="Open Cloud Studio at 4K"><img src="cloud-desktop-4k.png" alt="Five tracks from Sunshine Motel in the Cloud Studio timeline and mixer" width="3840" height="2160" loading="lazy" decoding="async"></a>
 <figcaption><strong>Sunshine Motel in Cloud Studio</strong>Five isolated track exports from the Full sun section of Velvet Club. This one-minute edit leaves out the desktop mastering plug-ins. The Main waveform follows the mix as you mute or solo parts.</figcaption></figure>
@@ -219,18 +219,18 @@
 <article class="cap">
 <span class="cap-kicker">05 · Stems &amp; Sources</span>
 <h3>Split a clip into editable tracks</h3>
-<p>Browse downloaded Splice samples or load your own stems. Split an audio clip into frequency bands, or install a compatible ONNX model to separate instruments.</p>
+<p>Browse downloaded Splice samples or load your own stems. Split an audio clip into frequency bands, or use a compatible ONNX model you have permission to run for source separation.</p>
 <div class="cap-meta">Beta 2: load your own stems<br>Source: Splice folder · frequency split · local ONNX models</div>
 </article>
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
 <h3>Pressure Night theme &amp; Device SDK</h3>
-<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. Explore 45 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<p>New profiles in the source build use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. The source registry includes 45 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
 <div class="cap-meta">Beta 2 · 20 devices / Source · 45 devices</div>
 </article>
 </div>
 <div class="measured">
-<h3>Measured on Windows x64</h3>
+<h3>Measured on Windows x64 · beta 2</h3>
 <dl>
 <div><dt>Median offline render</dt><dd><strong>42.91× real-time</strong>94.23 s of 48 kHz stereo float32 WAV in 2.20 s. Range 2.00–4.00 s, N=5. All 5 WAVs byte-identical.</dd></div>
 <div><dt>Median fresh CLI start</dt><dd><strong>102.32 ms</strong><code>suhina-cli --help</code>, launch to exit. Range 77.87–186.37 ms, N=5.</dd></div>
@@ -299,19 +299,19 @@
 </article>
 </div>
 <div class="splitter" id="stems">
-<div><h3>Pull a finished recording apart</h3>
-<p>Turn one audio clip into <b>Drums, Bass, Other</b> and <b>Vocals</b> on their own aligned tracks. Enable <b>Stem EQ &amp; Rebalance</b> to set each track’s level, lows, mids and highs. The split runs locally and the controls remain editable.</p>
+<div><h3>Split a clip by frequency or by instrument</h3>
+<p>The built-in frequency splitter makes Low, Mid and High bands without a model. A vocal can span all three. To estimate <b>Drums, Bass, Other</b> and <b>Vocals</b> on aligned tracks, you need a compatible local ONNX model.</p>
 <p class="cap-meta">Source build · Not in the beta 2 download</p></div>
 <ol>
-<li><strong>Add the model once</strong>Download the <a href="https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx">supported HTDemucs file</a> (166 MB) and install it under <b>Options → Separation models…</b> Pressure One checks the file before using it.</li>
-<li><strong>Split the clip</strong>Stop playback, right-click an audio clip in the arrangement and choose <b>Separate stems…</b></li>
-<li><strong>Edit the parts</strong>The original clip is muted unless you choose to keep it. Chop the vocal or replace the drums. One undo takes the split back.</li>
+<li><strong>Check permission first</strong>Pressure One does not bundle or fetch weights. The <a href="https://github.com/facebookresearch/demucs/issues/327">Demucs maintainer</a> limits the original HTDemucs weights to scientific purposes, despite conflicting terms on the converter’s card. Import only a file authorised for your use under <b>Options → Separation models…</b></li>
+<li><strong>Split the clip</strong>Stop playback, right-click an arrangement clip and choose <b>Separate stems…</b>. Select the frequency splitter or your imported model.</li>
+<li><strong>Edit the parts</strong>Keep the original muted while you audition the new tracks. With four-source separation, you can edit the vocal or replace the drums. One undo takes the split back.</li>
 </ol>
-<p class="scope">Clips can be up to 30 minutes long. Separation uses the CPU and can take several times the length of the clip. Expect some bleed between parts. We have tested the model with synthetic audio and have not rated its sound on real songs. The publisher lists MIT terms for the model, so read them before you download. Without a model, the built-in splitter makes Low, Mid and High bands, not instruments.</p>
+<p class="scope">Clips can be up to 30 minutes long. Separation uses the CPU and can take several times the length of the clip. Expect some bleed between parts. We have tested the model with synthetic audio and have not rated its sound on real songs.</p>
 </div>
 <section class="versus" aria-labelledby="versus-title">
-<h3 id="versus-title">The same jobs in Ozone and FabFilter</h3>
-<p>Already use one of these? Here is where each job lives and what Pressure One leaves out. This compares documented features, not sound quality.</p>
+<h3 id="versus-title">Mixing and mastering controls in Pressure One, Ozone and FabFilter</h3>
+<p>Already use one of these? Here is where each job lives and what Pressure One leaves out. The table maps documented controls in the source build. Similar controls can sound different.</p>
 <div class="table"><table aria-label="Mixing and mastering jobs in Pressure One, Ozone 12 and FabFilter">
 <thead><tr><th scope="col">Job</th><th scope="col">Pressure One</th><th scope="col"><a href="https://docs.izotope.com/ozone12/en/index-en.html">iZotope Ozone 12</a></th><th scope="col"><a href="https://www.fabfilter.com/products">FabFilter</a></th></tr></thead>
 <tbody>
@@ -322,7 +322,7 @@
 <tr><th scope="row">Limit the final level</th><td>True Peak Maximizer has one limiting method, with release and soft-clip controls.</td><td><a href="https://docs.izotope.com/ozone12/en/maximizer.html">Maximizer</a> offers several IRC modes, a True Peak option and gain learned from a LUFS target.</td><td><a href="https://www.fabfilter.com/products/pro-l-2-limiter-plug-in">Pro-L 2</a> has eight algorithms, true peak limiting, loudness metering and dithering.</td></tr>
 <tr><th scope="row">Get a starting point</th><td>Load a four-effect chain, or ask Codex or Claude Code to propose settings from measurements. It has no genre targets.</td><td><a href="https://docs.izotope.com/ozone12/en/master-assistant.html">Master Assistant</a> listens and builds a chain around a genre or custom target.</td><td>Presets in each plug-in. No assistant that builds a mastering chain is listed.</td></tr>
 <tr><th scope="row">Check your decision</th><td>Compare two renders at matched loudness, with a blind test. Check streaming, Apple and club targets. No codec preview.</td><td><a href="https://docs.izotope.com/ozone12/en/referencing.html">Referencing</a> loads up to 10 tracks. <a href="https://docs.izotope.com/ozone12/en/codec-preview.html">Codec Preview</a> auditions lossy formats.</td><td>Pro-L 2 can play at unity gain or let you hear only what the limiter changes.</td></tr>
-<tr><th scope="row">Work on parts of a stereo file</th><td>Split a clip into four editable tracks with a model you install.</td><td><a href="https://docs.izotope.com/ozone12/en/stem-eq.html">Stem EQ</a> adjusts vocals, bass, drums and other inside the stereo mix. <a href="https://izotope.com/products/ozone-advanced">Advanced edition only</a>.</td><td>No stem separation listed.</td></tr>
+<tr><th scope="row">Work on parts of a stereo file</th><td>Split a clip into four editable tracks with an <a href="#stems">authorised local model</a>.</td><td><a href="https://docs.izotope.com/ozone12/en/stem-eq.html">Stem EQ</a> adjusts vocals, bass, drums and other inside the stereo mix. <a href="https://izotope.com/products/ozone-advanced">Advanced edition only</a>.</td><td>No stem separation listed.</td></tr>
 <tr><th scope="row">Use it in another DAW</th><td>No. These effects run inside Pressure One.</td><td>Yes, as one plug-in or separate <a href="https://docs.izotope.com/ozone12/en/getting-started.html">component plug-ins</a>.</td><td>Yes, in VST, VST3, Audio Units, CLAP, AAX and AudioSuite.</td></tr>
 </tbody></table></div>
 <div class="caption">Own Ozone or FabFilter already? Pressure One can host compatible CLAP, VST3 and VST2 plug-ins, so you can mix them with the built-in effects. We have not certified individual plug-ins. The Pressure One column describes the source build. Checked 27 December 2026 against the linked manuals and product pages. Pressure One is not affiliated with iZotope or FabFilter.</div>
@@ -353,10 +353,10 @@
 <tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, browse your songs and import available audio or stems. The source build can preview cached or already unlocked MP3s.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
 <tr><th scope="row">Find Splice samples</th><td>Audition WAVs already synced to a local folder. Catalog search and licensing stay in Splice.</td><td>Live 12.3+ includes <a href="https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ">Splice search, preview and licensing</a>. Search with Sound recommends samples from your audio.</td><td>Ask Rheo to search the catalog. Create matches samples to the project’s key and tempo.</td><td>No integrated Splice catalog documented. Import your licensed audio files.</td></tr>
 <tr><th scope="row">Move a project into Live</th><td>Export tracks as WAV. Pressure One reads supported parts of a Live Set but cannot save one. The Windows listener check does not transfer audio.</td><td>Open the original <code>.als</code> Set. Use Collect All and Save to gather referenced samples.</td><td><a href="https://support.splice.com/en/articles/17907968-how-do-i-export-my-create-project-to-ableton-live">Export a Live Set</a> with clips, MIDI and automation on a paid plan. Requires Live 12+, or 12.2+ for Create’s new Auto Filter.</td><td><a href="https://help.suno.com/en/articles/13925249">Export WAV stems</a> from Studio and import them into Live.</td></tr>
-<tr><th scope="row">Split a recording</th><td>Split by frequency offline, or supply a compatible local ONNX model to separate sources. No weights bundled.</td><td><a href='https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ'>Native separation requires Suite 12.3+</a>. Standard can mix imported stems.</td><td><a href='https://support.splice.com/en/articles/18233829-how-does-create-use-ai'>Stem Separation</a> isolates vocals, drums, bass and melodic parts.</td><td>Split a clip into aligned tracks with Advanced Split or extract an instrument.</td></tr>
+<tr><th scope="row">Split a recording</th><td><a href="#stems">Split by frequency</a> offline or import an authorised model for source separation.</td><td><a href='https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ'>Native separation requires Suite 12.3+</a>. Standard can mix imported stems.</td><td><a href='https://support.splice.com/en/articles/18233829-how-does-create-use-ai'>Stem Separation</a> isolates vocals, drums, bass and melodic parts.</td><td>Split a clip into aligned tracks with Advanced Split or extract an instrument.</td></tr>
 <tr><th scope="row">Use existing plug-ins</th><td>Load compatible CLAP, VST3 and VST2 devices in a separate host process.</td><td>Load <a href='https://www.ableton.com/en/live-manual/12/working-with-instruments-and-effects/'>VST2 and VST3</a> plug-ins, plus Audio Units on Mac.</td><td>Load supported installed plug-ins alongside Create’s instruments and effects.</td><td>Use built-in or chat-designed effects. <a href='https://help.suno.com/en/articles/13670785'>Studio cannot host VST or AU</a> plug-ins.</td></tr>
 <tr><th scope="row">Export a mix</th><td>Render locally for free without an account. Choose the mix, a track or a group.</td><td><a href='https://www.ableton.com/en/live-manual/12/managing-files-and-sets/'>Render the Main output or individual tracks</a> locally under your Live license.</td><td>A <a href='https://support.splice.com/en/articles/17787804-splice-create-faq'>qualifying subscription</a> unlocks WAV mix and stem exports.</td><td>Studio requires Premier or Platinum. Download a WAV mix, a section or individual tracks.</td></tr>
-<tr><th scope="row">Where it runs</th><td>Windows x64 beta. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
+<tr><th scope="row">Where it runs</th><td>Windows x64 beta 2. macOS and Linux test builds only. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against the linked documentation and <a href="https://github.com/InTheta/pressure-one-studio/pull/32">Pressure One source</a>. <a href="https://support.splice.com/en/articles/8652855-what-is-splice-bridge">Splice Bridge</a> is a separate plug-in for tempo-synced sample previews. Ableton’s <a href="https://www.ableton.com/en/products/bridge/">The Bridge</a> connects Serato. Neither is the Claude integration.</div>
 <section class="bench" aria-labelledby="benchmarks" id="bench">
@@ -374,9 +374,9 @@
 <ul>
 <li><strong>RGB waveforms &amp; markers</strong>Solo a track to see its sound on Main. Turn on RGB waveforms to see the sound of an instrument behind its MIDI notes, including the effects on its track.</li>
 <li><strong>Four browser views</strong>Press <kbd>Ctrl+Alt+B</kbd> to switch between List, Detail, Wave and Image. Find a loop by its waveform, MIDI notes or local artwork.</li>
-<li><strong>Local stems &amp; Splice</strong>Browse synced Splice samples. <a href="#stems">Split a clip</a> into drums, bass, other and vocals with a model you install.</li>
+<li><strong>Local stems &amp; Splice</strong>Browse synced Splice samples. Split a clip into drums, bass, other and vocals with an <a href="#stems">authorised local model</a>.</li>
 <li><strong>SoundCloud preview</strong>Prepare a local arrangement render and confirm a private track upload. The account flow still needs live testing.</li>
-<li><strong>Desktop and cloud</strong>Sign in with the same email and open Web mixes to bring a saved mix into a new desktop tab. Send back a stereo MP3 for listening or up to eight aligned MP3 stems for mixing. <a href="/cloud/">Follow the transfer guide</a>.</li>
+<li><strong>Desktop and cloud</strong>Use File → Save to Cloud… to back up a desktop project. Cloud Studio shows a read-only arrangement preview. Restore the archive on desktop to edit the session. For browser editing, upload a separate web mix with one MP3 or up to eight aligned MP3 stems. <a href="/cloud/">Follow the transfer guide</a>.</li>
 <li><strong>Create &amp; Visuals</strong>Draft lyrics and styles, choose image or video settings from the Suno catalog and review the price before generation. Live generation still needs testing.</li>
 <li><strong>Playback review</strong>Check for overloads after stopping. Preview a phrase around a marker in a recorded set before making an edit.</li>
 <li><strong>Mastering checks</strong>Qualify the native mastering chain, including the <a href="#tools">True Peak Maximizer, Stereo Imager and De-Esser</a>, plus a resonant Vintage Filter.</li>
@@ -409,7 +409,7 @@
 <a href="/music-production/">Music production with MIDI, loops and automation <span aria-hidden="true">↗</span></a>
 <a href="/audio-plugins/">Using VST3, CLAP and native audio effects <span aria-hidden="true">↗</span></a>
 </div></section>
-<section id="get"><div class="wrap"><div><h2>Open your first session.</h2><p>Extract the beta 2 ZIP, run <b>Pressure.exe</b> and choose <b>2 min demo</b>. In the source build, open Night Signal from <b>Help</b>. The six stems run offline.</p></div>
+<section id="get"><div class="wrap"><div><h2>Open your first session.</h2><p>Extract the beta 2 ZIP, run <b>Pressure.exe</b> and choose <b>2 min demo</b>. In the source build, open Night Signal from <b>Help</b>. The six stems run offline. macOS and Linux have test builds only.</p></div>
 <div><a class="primary" href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.2/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download for Windows</a>
 <small>Unsigned x64 beta 2 · <a href="https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.2">Notes &amp; checksums</a></small></div></div></section>
 </main>

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::manifest::{COMPATIBLE_LICENSES, MANIFEST_FILE, ManifestError};
+use crate::manifest::{COMPATIBLE_LICENSES, DEMUCS_LICENSE, DEMUCS_WEIGHTS, MANIFEST_FILE, ManifestError};
 use crate::*;
 
 /// A folder of its own for one test, deleted at the end.
@@ -420,13 +420,13 @@ mod onnx {
 
     /// `[1, 2, W]` to `[1, 4, W]` by a convolution one frame wide: the first stem is a quarter
     /// of the input, the second the rest with its sides swapped.
-    fn convolution() -> pb::ModelProto {
+    fn convolution(window: usize) -> pb::ModelProto {
         let weights = [0.25, 0.0, 0.0, 0.25, 0.0, 0.75, 0.75, 0.0];
         model(pb::GraphProto {
             name: "convolution".into(),
             node: vec![node("Conv", &["mix", "weights"], "stems", Vec::new())],
             initializer: vec![floats("weights", &[4, 2, 1], &weights)],
-            input: vec![value("mix", &[Is(1), Is(2), Is(WINDOW)])],
+            input: vec![value("mix", &[Is(1), Is(2), Is(window)])],
             output: vec![value("stems", &[])],
             ..Default::default()
         })
@@ -485,7 +485,7 @@ mod onnx {
 
     #[test]
     fn stems_and_channels_in_one_dimension_come_out_in_order() {
-        let (folder, manifest) = written("onnx-conv", &convolution(), 2);
+        let (folder, manifest) = written("onnx-conv", &convolution(WINDOW), 2);
         let out = separated(&mut OnnxBackend::load(&manifest, &folder.0).unwrap()).unwrap();
         let source = source();
         let [left, right] = source.channels() else { panic!("the source is stereo") };
@@ -493,6 +493,52 @@ mod onnx {
         assert_scaled(&out.stems[0], 1, right, 0.25);
         assert_scaled(&out.stems[1], 0, right, 0.75);
         assert_scaled(&out.stems[1], 1, left, 0.75);
+    }
+
+    #[test]
+    fn any_number_of_threads_gives_the_same_output_to_the_bit() {
+        let window = 1 << 16;
+        let (folder, mut manifest) = written("onnx-threads", &convolution(window), 2);
+        (manifest.window, manifest.hop) = (window, window);
+        let mut backend = OnnxBackend::load(&manifest, &folder.0).unwrap();
+        assert!((1..=8).contains(&backend.threads()));
+        let input: Vec<f32> = (0..2 * window).map(|i| ((i * 7919) % 2003) as f32 / 2003.0 - 0.5).collect();
+        let mut run = |threads: usize| {
+            backend = OnnxBackend::load(&manifest, &folder.0).unwrap().with_threads(threads);
+            assert_eq!(backend.threads(), threads.max(1));
+            let mut output = vec![0.0; 4 * window];
+            backend.run(&input, &mut output).unwrap();
+            output
+        };
+        let one = run(1);
+        assert_eq!(one[0], 0.25 * input[0]);
+        for threads in [0, 2, 3, 8] {
+            assert!(run(threads).iter().zip(&one).all(|(a, b)| a.to_bits() == b.to_bits()), "{threads} threads");
+        }
+    }
+
+    #[test]
+    fn the_fixture_is_the_graph_written_here() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let graph = convolution(4096).encode_to_vec();
+        let mut manifest = splitter(vec![entry("two-stem.onnx", &graph)]);
+        manifest.id = "two-stem".into();
+        manifest.name = "Two-stem fixture".into();
+        manifest.architecture = Architecture::OnnxTimeDomain;
+        manifest.crossovers.clear();
+        (manifest.window, manifest.hop) = (4096, 3072);
+        for (stem, name) in manifest.stems.iter_mut().zip(["Quarter", "Swapped"]) {
+            stem.name = name.into();
+        }
+        manifest.license.spdx = "CC0-1.0".into();
+        manifest.license.source_url = "https://creativecommons.org/publicdomain/zero/1.0/".into();
+        if std::env::var_os("SUHINA_BLESS").is_some() {
+            std::fs::write(folder.join("two-stem.onnx"), &graph).unwrap();
+            std::fs::write(folder.join(MANIFEST_FILE), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        }
+        assert_eq!(std::fs::read(folder.join("two-stem.onnx")).unwrap(), graph);
+        assert_eq!(ModelManifest::read(&folder.join(MANIFEST_FILE)).unwrap(), manifest);
+        OnnxBackend::load(&manifest, &folder).unwrap();
     }
 
     #[test]
@@ -611,6 +657,45 @@ fn htdemucs_preset_checks_the_published_graph_before_installing() {
     assert!(matches!(error, RegistryError::Model(ManifestError::Unsupported(_))), "{error}");
     assert!(registry.add_model(&source.0.join("unrecognized.onnx")).is_err());
     assert!(!registry.root().exists());
+}
+
+#[test]
+fn demucs_weights_carry_their_authors_terms_and_never_mit() {
+    let json = include_str!("htdemucs-4.json");
+    let shipped: serde_json::Value = serde_json::from_str(json).unwrap();
+    let preset = ModelManifest::parse(json.as_bytes()).unwrap();
+    // The file itself says what `parse` enforces.
+    assert_eq!(shipped["license"], serde_json::to_value(&preset.license).unwrap());
+    assert_eq!(preset.license.spdx, DEMUCS_LICENSE);
+    assert!(preset.license.source_url.contains("facebookresearch/demucs/issues/327"));
+    assert_eq!(preset.files[0].sha256, DEMUCS_WEIGHTS[0]);
+    assert_eq!(preset.check_license(), Ok(()));
+
+    // A manifest an earlier version installed, or a user wrote, still says MIT.
+    let folder = Folder::new("demucs-license");
+    let registry = ModelRegistry::new(folder.0.join("models"));
+    for (id, sha256) in [("htdemucs-4", DEMUCS_WEIGHTS[0]), ("six", DEMUCS_WEIGHTS[1])] {
+        let mut old = preset.clone();
+        old.id = id.into();
+        old.files[0].sha256 = sha256.into();
+        old.license.spdx = "MIT".into();
+        let installed = registry.root().join(id);
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(MANIFEST_FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let read = ModelManifest::read(&installed.join(MANIFEST_FILE)).unwrap();
+        assert_eq!(read.license, preset.license);
+        assert_eq!(read.check_license(), Ok(()), "an installed copy keeps running");
+    }
+    for model in registry.list_models() {
+        assert_eq!(model.license, Some(preset.license.clone()));
+        // The license passes: only the graph itself is missing here.
+        #[cfg(feature = "onnx")]
+        assert!(model.unavailable.unwrap().contains("missing"));
+    }
+
+    // The terms open no door for other weights.
+    let error = refusal(|m| m.license = preset.license.clone());
+    assert!(matches!(&error, ManifestError::License(reason) if reason.contains(DEMUCS_LICENSE)), "{error}");
 }
 
 #[test]

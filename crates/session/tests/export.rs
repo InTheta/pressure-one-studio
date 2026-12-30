@@ -552,3 +552,103 @@ fn mastering_suite_reopens_with_latency_and_identical_export() {
     assert_eq!(latency(&restored), base + 480);
     assert!(before == render(&mut restored));
 }
+
+/// A click of one frame a quarter of a second into a one-second clip, at `bpm`, with AirLift on
+/// the track or on the main channel.
+fn click_through_airlift(bpm: f64, on_main: bool, effect: f64) -> (Project, suhina_engine::AudioPool) {
+    let mut samples = vec![0.0f32; SR as usize * 2];
+    samples[SR as usize / 2..SR as usize / 2 + 2].fill(0.5);
+    let mut pool = suhina_engine::AudioPool::new();
+    let data = suhina_engine::AudioData { sample_rate: SR, channels: 2, samples };
+    pool.files.insert("click.wav".into(), std::sync::Arc::new(data));
+    let mut project = one_track();
+    project.transport.tempo_bpm = bpm;
+    project.tracks[0].content = ContentKinds { notes: false, audio: true };
+    project.contents[0].length = bpm / 60.0;
+    project.contents[0].lanes =
+        vec![ContentLane { target: None, data: LaneData::Audio(AudioRegion::new("click.wav")) }].into();
+    project.arrangement.lanes[0].clips = vec![Clip::new(project.contents[0].id, 0.0, bpm / 60.0)];
+    let mut airlift = Device::new("airlift", DeviceKind::Builtin("airlift".into()));
+    airlift.params = vec![DeviceParam::new("effect", effect), DeviceParam::new("amount", 1.0)];
+    project.channels.push(Channel { role: ChannelRole::Master, ..Channel::new(ChannelId(2), "Main") });
+    project.channels[usize::from(on_main)].devices.push(airlift);
+    assert_eq!(project.assign_ids(), Ok(()));
+    (project, pool)
+}
+
+fn frame_peak(samples: &[f32], frame: usize) -> f32 {
+    samples.get(frame * 2..frame * 2 + 2).map_or(0.0, |f| f[0].abs().max(f[1].abs()))
+}
+
+/// Throw's third repeat is three dotted eighths after the sound: 3.375 s at 40 BPM, past the two
+/// seconds the engine renders after an arrangement.
+#[test]
+fn an_airlift_throw_keeps_all_its_repeats_and_its_place_in_an_export() {
+    for on_main in [false, true] {
+        for bpm in [40.0, 60.0, 120.0] {
+            let (project, pool) = click_through_airlift(bpm, on_main, 2.0);
+            let mut session = crate::support::toned(project);
+            session.set_audio(pool);
+            let path = temp_file("airlift", "wav");
+            run(&mut session, json!({ "path": path.display().to_string() })).unwrap();
+            let written = samples_of(&path);
+            let click = SR as usize / 4;
+            let level = frame_peak(&written, click);
+            assert!(level > 0.1, "{bpm} BPM, main {on_main}: the click is where the project has it");
+            for repeat in 1..=3 {
+                let at = click + repeat * (f64::from(SR) * 45.0 / bpm).round() as usize;
+                assert!(frame_peak(&written, at) > level * 0.1, "{bpm} BPM, main {on_main}: repeat {repeat} is lost");
+            }
+        }
+    }
+}
+
+/// What AirLift may add past the engine's own two seconds is only written when it is heard.
+#[test]
+fn an_airlift_that_has_rung_out_adds_nothing_to_an_export() {
+    let (project, pool) = click_through_airlift(120.0, true, 2.0);
+    let mut session = crate::support::toned(project);
+    session.set_audio(pool);
+    let path = temp_file("airlift-quiet", "wav");
+    let result = run(&mut session, json!({ "path": path.display().to_string() })).unwrap();
+    assert_eq!(result["seconds"], 3.0, "one second of clip and the engine's two");
+}
+
+/// A project opened without audio output has decoded nothing yet; the export decodes it.
+#[test]
+fn a_project_opened_without_its_audio_exports_what_it_plays() {
+    let (mut project, _) = click_through_airlift(120.0, true, 2.0);
+    let dir = crate::temp_dir::TempDir::new("export-undecoded");
+    let click = AudioRegion::new(dir.join("click.wav").display().to_string());
+    project.contents[0].lanes = vec![ContentLane { target: None, data: LaneData::Audio(click) }].into();
+    let spec =
+        hound::WavSpec { channels: 2, sample_rate: SR, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut writer = hound::WavWriter::create(dir.join("click.wav"), spec).unwrap();
+    for sample in 0..SR * 2 {
+        writer.write_sample(if sample / 2 == SR / 4 { 16_384i16 } else { 0 }).unwrap();
+    }
+    writer.finalize().unwrap();
+    let song = dir.join("song.suhina");
+    let mut saved = Session::new(project);
+    saved.execute("project.save", &json!({ "path": song })).unwrap();
+
+    let mut exported = Vec::new();
+    for audio in [false, true] {
+        let mut projects = suhina_session::Projects::new();
+        let (mut opened, warnings) = projects.open_path(&song, suhina_session::OpenOptions { audio }).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(opened.audio().files.is_empty(), !audio);
+        let path = dir.join(format!("mix-{audio}.wav"));
+        let result = run(&mut opened, json!({ "path": path.display().to_string() })).unwrap();
+        assert_eq!(result["warnings"], json!([]));
+        exported.push(samples_of(&path));
+    }
+    assert!(frame_peak(&exported[0], SR as usize / 4) > 0.1);
+    assert_eq!(exported[0], exported[1], "decoding on opening or on exporting is the same file");
+
+    // A file that is gone is still said, once.
+    std::fs::remove_file(dir.join("click.wav")).unwrap();
+    let mut projects = suhina_session::Projects::new();
+    let (mut opened, _) = projects.open_path(&song, suhina_session::OpenOptions { audio: false }).unwrap();
+    assert!(run(&mut opened, json!({ "path": dir.join("gone.wav").display().to_string() })).is_err());
+}

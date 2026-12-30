@@ -74,7 +74,7 @@ fn round_trip_local_fixture() {
 }
 
 #[test]
-#[ignore = "requires Node, MONGOD and installed accounts dependencies"]
+#[ignore = "requires PRESSURE_ACCOUNTS_DIR, Node and MONGOD"]
 fn multi_request_native_archive_round_trip() {
     use std::io::{BufRead, BufReader};
     let temp = tempfile::tempdir().unwrap();
@@ -91,7 +91,7 @@ fn multi_request_native_archive_round_trip() {
     let doc = json!({"format":"suhina","version":34,"project":{"contents":[{"file":"stem.wav"}]}});
     fs::write(&path, doc.to_string()).unwrap();
     let mut server = Command::new("node")
-        .args(["../accounts/archive-fixture.mjs", "rust-fixture"])
+        .args([&service_fixture("archive-fixture.mjs"), "rust-fixture"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -193,4 +193,79 @@ fn external_files_and_untrusted_archive_paths_are_never_followed() {
     malicious.extend_from_slice(doc.as_bytes());
     assert_eq!(unpack(dir.path(), &malicious), Err("invalid_project"));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn explicit_import_is_local_fresh_and_non_destructive() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song.p1proj");
+    let original = json!({"format":"suhina","version":34,"project":{"contents":[]}}).to_string();
+    fs::write(&source, &original).unwrap();
+    let archive = dir.path().join("Song.P1COPY");
+    let bytes = pack(&source).unwrap();
+    fs::write(&archive, &bytes).unwrap();
+    let mut request = json!({"path":archive});
+    assert_eq!(import_copy(&request, dir.path()), Err("invalid_project"));
+    assert!(!dir.path().join("Cloud copies").exists());
+    request["trusted"] = json!(true);
+    let restored = || import_copy(&request, dir.path()).unwrap()["path"].as_str().unwrap().to_owned();
+    let first = restored();
+    let second = restored();
+    assert_ne!(first, second);
+    assert_eq!(fs::read_to_string(first).unwrap(), original);
+    assert_eq!(fs::read_to_string(source).unwrap(), original);
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    fs::write(archive, b"bad").unwrap();
+    assert_eq!(import_copy(&request, dir.path()), Err("invalid_project"));
+}
+
+#[test]
+fn deletion_needs_an_exact_authenticated_receipt() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let id = "1234567890abcdef12345678";
+    let mut request = json!({"action":"cloud_delete","id":id});
+    let run = |req: &V, token: &str, base: &str| run_at(req, token, base, dir.path());
+    assert_eq!(run(&request, "test", ""), Err("forbidden"));
+    request["confirmed"] = json!(true);
+    assert_eq!(run(&request, "", ""), Err("forbidden"));
+    assert_eq!(run(&json!({"action":"cloud_delete","id":"../other","confirmed":true}), "test", ""), Err("missing"));
+    for (status, deleted, expected) in [
+        (200, id, None),
+        (200, "other", Some("delete_unknown")),
+        (404, id, Some("missing")),
+        (401, id, Some("expired")),
+        (503, id, Some("delete_unknown")),
+    ] {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let thread = std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
+            assert_eq!(lines.next().unwrap(), format!("DELETE /projects/{id} HTTP/1.1"));
+            assert!(
+                lines
+                    .take_while(|line| !line.is_empty())
+                    .any(|line| line.eq_ignore_ascii_case("Authorization: Bearer test"))
+            );
+            let body = json!({"deleted":deleted,"projects":[],"quota":{"usedBytes":0}}).to_string();
+            write!(stream,"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        });
+        let result = run(&request, "test", &url);
+        thread.join().unwrap();
+        if let Some(error) = expected {
+            assert_eq!(result, Err(error));
+        } else {
+            assert_eq!(result.unwrap(), json!({"state":"cloud_deleted","projects":[],"quota":{"usedBytes":0}}));
+        }
+    }
+}
+
+#[test]
+fn upload_admission_only_reports_known_codes() {
+    for code in ["copy_count_limit", "storage_limit", "file_too_large", "upload_rate_limit", "private"] {
+        let body = json!({"error":code}).to_string();
+        let mut reply = ureq::http::Response::builder().status(409).body(ureq::Body::builder().data(body)).unwrap();
+        assert_eq!(upload_reply(&mut reply), Err(if code == "private" { "upload_conflict" } else { code }));
+    }
 }

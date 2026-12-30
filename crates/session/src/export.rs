@@ -14,7 +14,7 @@ use suhina_engine::{RenderInputs, RenderOptions};
 
 use serde_json::{Value, json};
 use suhina_engine::Renderer;
-use suhina_engine::model::{Project, TrackId};
+use suhina_engine::model::{LaneData, Project, TrackId};
 use suhina_media::write::{self, AudioFileSpec, AudioFormat, BitDepth};
 use suhina_mp3::Mp3Rate;
 
@@ -169,7 +169,36 @@ impl ExportProgress {
 /// to the file `path` (or `output`, the same thing) says. Returns the summary scripts read:
 /// `{path, format, sample_rate, bit_depth, seconds, peak, misses, warnings}`.
 pub(crate) fn export(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    export_from(&session.export_data(), params)
+    let mut data = session.export_data();
+    decode_missing(session, &mut data);
+    export_from(&data, params)
+}
+
+/// Decodes the audio the project plays that the session has not: a project opened without audio
+/// output (the MCP server on its own) has decoded none. Read where opening it with audio would
+/// look; the session's own audio is not changed.
+fn decode_missing(session: &Session, data: &mut ExportData) {
+    let have = &data.audio.files;
+    let mut regions =
+        data.project.contents.iter().flat_map(|content| &content.lanes).filter_map(|lane| match &lane.data {
+            LaneData::Audio(region) if !region.file.is_empty() => Some(region),
+            _ => None,
+        });
+    let undecoded = regions.any(|region| !have.contains_key(region.pool_key().as_ref()))
+        || suhina_media::sampler_devices(&data.project)
+            .iter()
+            .any(|device| device.sample_file().is_some_and(|file| !have.contains_key(file)));
+    if !undecoded {
+        return;
+    }
+    let folder =
+        session.audio_folder().or_else(|| session.source().and_then(Path::parent)).unwrap_or_else(|| Path::new("."));
+    let decoded = suhina_media::decode_project_audio_found(&data.project, folder, &data.trusted);
+    for (key, audio) in decoded.pool.files {
+        data.audio.files.entry(key).or_insert(audio);
+    }
+    // The export names the files it cannot find itself (`missing_warnings`).
+    data.warnings.extend(decoded.warnings.into_iter().filter(|warning| !warning.ends_with(" not found")));
 }
 
 /// Everything an export renders from: what [`export_from`] reads from the session, cloned for
@@ -376,7 +405,9 @@ pub fn export_from_with_progress(
     // The samples are two f32 channels per frame, capped by bytes so a valid-looking ask at a
     // high sample rate cannot exhaust memory.
     const MAX_RENDER_BYTES: usize = 2 * 1024 * 1024 * 1024;
-    let bytes = total.saturating_mul(2).saturating_mul(size_of::<f32>());
+    // A slow AirLift Throw outlasts the engine's own tail. A range has its `tail` parameter.
+    let ring = if range.is_none() { suhina_engine::airlift_tail(&data.project, sample_rate) } else { 0 };
+    let bytes = total.saturating_add(ring).saturating_mul(2).saturating_mul(size_of::<f32>());
     if bytes > MAX_RENDER_BYTES {
         return Err(format!(
             "the export would be {:.1} GiB of samples; the cap is 2.0 GiB",
@@ -392,7 +423,7 @@ pub fn export_from_with_progress(
     if progress.cancelled() {
         return Err(EXPORT_CANCELLED.into());
     }
-    let render_frames = total.saturating_add(latency);
+    let render_frames = total.saturating_add(ring).saturating_add(latency);
     let mut out = vec![0.0f32; render_frames * 2];
     progress.begin_rendering(render_frames as u64);
     let mut rendered = 0u64;
@@ -412,6 +443,9 @@ pub fn export_from_with_progress(
     let skip = start_frame.saturating_add(latency).saturating_mul(2).min(out.len());
     out.drain(..skip);
     let mut written = out;
+    if ring > 0 {
+        suhina_engine::cut_silent_tail(&mut written, total);
+    }
     if written.is_empty() {
         return Err("the range holds no audio between its beats".into());
     }

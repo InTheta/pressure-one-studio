@@ -19,13 +19,14 @@ fn picking_a_model_only_fills_an_open_manager() {
 }
 
 #[test]
-fn separation_model_card_only_requests_a_browser_on_click() {
+fn separation_shows_the_weights_terms_and_opens_them_only_on_click() {
     use egui_kittest::{Harness, kittest::Queryable};
     let mut state = Manager { target: Some((1, 7)), ..Default::default() };
     state.set_models(
         vec![
             json!({"id":BANDS,"installed":true,"usable":true}),
             json!({"id":"htdemucs-4","name":"HTDemucs 4","installed":true,"usable":true,
+                "license":{"spdx":DEMUCS_LICENSE},
                 "stems":[{"name":"Drums"},{"name":"Bass"},{"name":"Other"},{"name":"Vocals"}]}),
         ],
         None,
@@ -39,10 +40,11 @@ fn separation_model_card_only_requests_a_browser_on_click() {
     );
     h.run();
     h.get_by_label("Drums · Bass · Other · Vocals");
+    h.get_by_label("The author provides these weights only for scientific purposes, not under the MIT license.");
     h.get_by_label("Separate stems");
     assert!(h.query_by_label("Split frequency bands").is_none());
     assert!(!h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))));
-    h.get_by_label("HTDemucs model card (Hugging Face)").click();
+    h.get_by_label("HTDemucs weights license (GitHub)").click();
     let mut urls = Vec::new();
     for _ in 0..4 {
         h.step();
@@ -52,7 +54,7 @@ fn separation_model_card_only_requests_a_browser_on_click() {
             }
         }
     }
-    assert_eq!(urls, [CARD]);
+    assert_eq!(urls, [TERMS]);
 }
 
 #[test]
@@ -114,7 +116,7 @@ fn separation_errors_are_readable_and_unavailable_models_cannot_split() {
     assert_eq!(harness.state().preferred.as_deref(), Some(BANDS));
     assert!(harness.query_by_label("Separate stems").is_none());
     harness.get_by_label(PATH_LABEL);
-    harness.get_by_label("HTDemucs model card (Hugging Face)");
+    harness.get_by_label("HTDemucs weights license (GitHub)");
 }
 
 #[test]
@@ -180,25 +182,152 @@ fn stem_mix_is_optional_and_follows_model_order() {
 }
 
 #[test]
-fn separation_download_requires_a_click_and_is_hidden_after_install() {
+fn separation_offers_a_local_import_and_no_download() {
     use egui_kittest::{Harness, kittest::Queryable};
     let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(340., 460.)).build_ui_state(
-        |ui, (manager, requested): &mut (Manager, bool)| {
+        |ui, state: &mut Manager| {
             crate::kit::theme::install(ui.ctx());
-            if matches!(manager.draw(ui, ui.max_rect()), Some(Choice::Download)) {
-                *requested = true;
-            }
+            let _ = state.draw(ui, ui.max_rect());
         },
-        (Manager::default(), false),
+        Manager::default(),
+    );
+    let import = "For drums, bass, other and vocals, install a model file you already have.";
+    h.state_mut().set_models(vec![json!({"id":BANDS,"installed":true,"usable":true})], None);
+    h.run();
+    h.get_by_label(import);
+    h.get_by_label("Install model");
+    assert!(h.query_by_label_contains("Download").is_none());
+    h.state_mut().set_models(vec![json!({"id":"htdemucs-4","installed":true,"usable":true})], None);
+    h.run();
+    assert!(h.query_by_label(import).is_none());
+}
+
+/// The dialog over an app with one audio clip, its split chosen and ready.
+fn ready_to_split() -> (egui_kittest::Harness<'static, App>, std::path::PathBuf) {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let id = COUNT.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("suhina-split-dialog-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let region = suhina_engine::model::AudioRegion::new("in.wav");
+    let project = suhina_test_support::ProjectBuilder::new()
+        .audio_track(1, "Source")
+        .audio(1, "Mix", 1.0, region)
+        .clip(1, suhina_engine::model::Clip::new(suhina_engine::model::ContentId(1), 0.0, 1.0))
+        .build();
+    let clip = project.arrangement.lanes[0].clips[0].id.0;
+    let mut session = Session::new(project);
+    session.save(&folder.join("song.suhina"), false).unwrap();
+    let mut audio = suhina_engine::AudioPool::default();
+    let data = suhina_engine::AudioData { sample_rate: 48000, channels: 1, samples: vec![0.25; 48000] };
+    audio.files.insert("in.wav".into(), Arc::new(data));
+    session.set_audio(audio);
+    let mut app = App::new();
+    let target = Some((session.studio_identity(), u64::from(clip)));
+    app.projects.add(session, None).unwrap();
+    app.separation = Manager { open: true, target, ..Default::default() };
+    app.separation.set_models(vec![json!({"id":BANDS,"installed":true,"usable":true})], None);
+    let harness =
+        egui_kittest::Harness::builder().allow_missing_glyphs().with_size(egui::vec2(500., 480.)).build_ui_state(
+            |ui, app: &mut App| {
+                crate::kit::theme::install(ui.ctx());
+                app.separation_dialog(ui, ui.max_rect());
+            },
+            app,
+        );
+    (harness, folder)
+}
+
+fn tracks(app: &App) -> usize {
+    app.session().unwrap().project().tracks.len()
+}
+
+#[test]
+fn separation_dialog_runs_a_split_to_its_end_and_adds_it() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, folder) = ready_to_split();
+    h.step();
+    h.get_by_label("Split frequency bands").click();
+    // The dialog asks for a frame while the worker runs; draw them as the window does.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while h.state().separation.open {
+        assert!(std::time::Instant::now() < deadline, "{}", h.state().separation.message);
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(h.state().separation.progress.load(Ordering::Relaxed), 100);
+    assert_eq!(tracks(h.state()), 4);
+    assert!(matches!(&h.state().status, Status::Done(done) if done == "Separated stems"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_canceled_split_stops_its_worker_and_adds_nothing_even_when_it_had_finished() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, folder) = ready_to_split();
+    // The work is here and not on a thread, so that the cancel surely comes first.
+    let app = h.state_mut();
+    let (_, clip) = app.separation.target.unwrap();
+    let params = app.separation.split_params(clip, json!(BANDS));
+    let job = |app: &App| app.session().unwrap().prepare_separation(&params).unwrap();
+    let (late, stopped) = (job(app), job(app));
+    let result = late.render(&AtomicBool::new(false), &mut |_, _| {}).unwrap();
+    assert_eq!(std::fs::read_dir(folder.join("Separated")).unwrap().count(), 3);
+    let (tx, rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    app.separation.worker = Some(rx);
+    app.separation.cancel = Some(cancel.clone());
+    app.separation.progress.store(LOADING, Ordering::Relaxed);
+    h.step();
+    h.get_by_label("Loading the model…");
+    h.get_by_label("Cancel separation").click();
+    h.step();
+    h.step();
+    assert!(!h.state().separation.open);
+    assert!(cancel.load(Ordering::Relaxed));
+    let error = stopped.render(&cancel, &mut |_, _| {}).err().unwrap();
+    assert!(error.to_string().contains("cancel"), "{error}");
+    tx.send(Ok(Reply::Stems(Box::new(result)))).unwrap();
+    h.step();
+    assert!(h.state().separation.worker.is_none());
+    assert_eq!(tracks(h.state()), 1);
+    assert_eq!(std::fs::read_dir(folder.join("Separated")).unwrap().count(), 0);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn separation_says_when_the_model_loads_and_when_a_canceled_one_still_stops() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let (_tx, rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = Manager {
+        open: true,
+        worker: Some(rx),
+        cancel: Some(cancel.clone()),
+        progress: Arc::new(AtomicUsize::new(LOADING)),
+        ..Default::default()
+    };
+    // A step a time: the dialog's own polling is not in `draw`, and nothing here settles.
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(340., 460.)).build_ui_state(
+        |ui, state: &mut Manager| {
+            crate::kit::theme::install(ui.ctx());
+            let _ = state.draw(ui, ui.max_rect());
+        },
+        state,
     );
     h.run();
-    assert!(!h.state().1);
-    h.get_by_label("Download & install (166 MB)").click();
+    h.get_by_label("Loading the model…");
+    h.get_by_label("Cancel separation");
+    h.state().progress.store(40, Ordering::Relaxed);
     h.run();
-    assert!(h.state().1);
-    h.state_mut()
-        .0
-        .set_models(vec![json!({"id":"htdemucs-4","installed":true,"usable":true})], Some("htdemucs-4".into()));
-    h.run();
-    assert!(h.query_by_label("Download & install (166 MB)").is_none());
+    h.get_by_label("Inference: 40%");
+
+    let mut app = App::new();
+    app.separation = std::mem::take(h.state_mut());
+    app.separation.open = false;
+    for (canceled, words) in [(false, "Waiting"), (true, "Canceling")] {
+        cancel.store(canceled, Ordering::Relaxed);
+        app.open_separation(None);
+        assert!(matches!(&app.status, Status::Hint(hint) if hint.starts_with(words)));
+        assert!(!app.separation.open);
+    }
 }

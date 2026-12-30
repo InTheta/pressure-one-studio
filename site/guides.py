@@ -46,7 +46,7 @@ def render(item, related, base):
     elif slug == "agentic-music-production":
         action = '<a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Connect an agent</a>'
     elif slug == "stem-splitter":
-        action = '<a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/spec/stem-separation.md">Model setup guide</a>'
+        action = '<a href="https://github.com/facebookresearch/demucs/issues/327">Demucs maintainer’s statement on weights</a>'
     preview_label = "Velvet Club excerpt in an isolated workspace" if image.startswith("cloud-") else "Desktop source preview with sample data"
     return f"""<!doctype html>
 <html lang="en"><head>

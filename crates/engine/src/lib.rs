@@ -19,6 +19,8 @@
 //! touches files and never loads a plug-in.
 
 mod ahead;
+mod airlift_tail;
+pub use airlift_tail::{airlift_tail, cut_silent_tail};
 pub use assets::DeviceAssets;
 pub use control_error::{ControlError, PluginNotTaken};
 /// What a plug-in's link waits for, handed to the engine to wait for several at once (#1256).
@@ -1099,6 +1101,12 @@ impl Renderer {
     /// render ([`RenderOptions::source`]) stops below the main channel, so its devices add nothing.
     pub fn latency(&self) -> u32 {
         self.graph.latency
+    }
+
+    /// How late the cue output is, in frames: as late as the latest cued track, before the main
+    /// channel's devices. With nothing cued, as late as the tracks reach the main channel.
+    pub fn cue_latency(&self) -> u32 {
+        u32::try_from(self.graph.click_cue_delay.frames()).unwrap_or(u32::MAX)
     }
 
     /// Keeps every track's sound after its devices and before its fader from here on, for

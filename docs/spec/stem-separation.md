@@ -7,8 +7,8 @@ last_verified: 2026-12-28
 covers:
   - crates/separation/**
   - crates/session/src/separation.rs
-  - crates/session/src/separation_download.rs
   - crates/session/src/commands/separation.rs
+  - crates/automation/src/server/split.rs
 ---
 
 # Stem separation
@@ -44,25 +44,42 @@ else (`.stem.mp4`, [`stems-format.md`](stems-format.md)), and nothing here is ca
 
 ## Models and their licences (implemented)
 
-### HTDemucs four-stem quick start
+No model ships with the app, and the app, its setup, its updater and `suhina-cli` download none.
+Listing, adding and running a model use local files only.
+
+### HTDemucs weights: scientific use only
+
+The [Demucs project](https://github.com/facebookresearch/demucs) publishes its code under MIT. Its
+author says the pretrained weights "are not covered by the MIT license, and are provided only for
+scientific purposes" ([issue 327](https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611)).
+Re-uploads and conversions whose cards say MIT do not change that
+([audit](../research/separation-weights-licence-audit.md)). Suhina therefore neither ships, links to
+nor fetches them. Whether a use is within those terms is for the person who supplies the file.
+
+- The built-in manifest and the model list give these weights the license id
+  `LicenseRef-Demucs-Weights-Scientific-Only` with that statement as its source. The dialog shows
+  **Scientific use only**, says why, and links to the statement.
+- The terms go with the file's SHA-256, not with what a manifest says. The four-source export and the
+  known six-source one get them under any id, also when an earlier version installed them with a
+  manifest that says MIT. Such an installed model stays listed and usable. No other weights may use
+  this license id.
+- `suhina-cli --install-stems`, which earlier versions used for the download, now only fails with the
+  reason.
+
+### Using an HTDemucs file you already have
 
 1. Open **Options → Separation models…** or right-click an audio clip and choose **Separate stems…**.
-   Review the model card, then choose **Download & install (166 MB)**. The app selects HTDemucs 4
-   after installation. Only the model download contacts Hugging Face. Audio stays local.
-2. You can also select the optional HTDemucs download at the end of Windows Setup, pass
-   `-InstallStems` to a full portable Windows update, or run `suhina-cli --install-stems`.
-   These options use the system's curl and skip an already verified copy. They are off by default.
-   For offline installation, keep the original [htdemucs_fp16weights.onnx filename](https://huggingface.co/StemSplitio/htdemucs-onnx/blob/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx)
-   and use **Browse… → Install model**. Both routes check the 165,612,636 bytes and SHA-256 against
-   the [built-in manifest](../../crates/separation/src/htdemucs-4.json). A different export needs its own accurate manifest.
+2. Use **Browse… → Install model** on the ONNX export under its original name,
+   `htdemucs_fp16weights.onnx`. Its 165,612,636 bytes and SHA-256 are checked against the
+   [built-in manifest](../../crates/separation/src/htdemucs-4.json). A different export needs its own
+   accurate manifest.
 3. Stop playback and recording, right-click one arrangement audio clip and choose **Separate stems…**.
    Check the selected model and whether the original clip should be muted. Run the split to create
    **Drums**, **Bass**, **Other** and **Vocals** in that order. Undo removes the edit in one step.
 
-The [Demucs project](https://github.com/adefossez/demucs) publishes its own checkpoints.
 This preset takes the single-file ONNX conversion, not a Python checkpoint or a safetensors file.
-The [export card](https://huggingface.co/StemSplitio/htdemucs-onnx) lists MIT terms.
-Model terms and training data terms are separate considerations. No weights ship in the installer.
+Projects do not depend on a model: separated stems are ordinary audio files, so a project that has
+them opens and plays without one.
 
 The Rust CPU backend was exercised with synthetic input. A full window is 7.8 seconds at 44.1 kHz.
 Silent windows return exact silence. For this particular graph, a sparse impulse produced very large
@@ -77,7 +94,8 @@ and four times the input peak. This check does not limit normal output or certif
   runs it), its stems (id, name, color), sample rate, channels, window, hop and weighting, each
   file with its SHA-256 and size, the rights holder's licence with its source URL and the date it
   was checked, the training data, and any credit it requires.
-- `ModelRegistry` rejects missing licences and licences outside its allowlist. Broken
+- `ModelRegistry` rejects missing licences and licences outside its allowlist, except for the known
+  Demucs weights under their own terms (above). Broken
   installations stay visible with the reason they cannot run. A file whose SHA-256 differs from its manifest is refused by name, and nothing is
   written.
 - Weights Suhina may ship one day are trained on permissively licensed or self-made audio; that is
@@ -151,13 +169,41 @@ nothing usable.
   `OnnxBackend` accepts input `[1, channels, window]` and output `[1, stems, channels, window]`
   or `[1, stems × channels, window]`. Installation checks metadata and files. Graph loading can
   still fail when separation starts. Spectrogram masking is unsupported.
+- **Threads (implemented).** The matrix products inside one window are shared among the physical
+  cores less two, from one to eight threads. The output is the same to the bit for any number.
+  Windows still run one after another, so memory does not grow with the threads. The threads belong
+  to the loaded model and end with it.
+- **No model is kept between splits.** Each split loads its model again and frees it at the end.
+
+Measured on 2026-12-30 with `cargo bench -p suhina-separation --bench inference` on an i9-10900K
+(10 cores, 20 threads), Windows 11, about 40 % busy with other programs, one process per model size.
+The graph is synthetic with random weights, so this shows how the runtime scales and says nothing
+about the time a real model takes:
+
+| 156 MiB graph, one 7.8 s window | Result |
+|---|---|
+| Load, first and second in one process | 2.43 s, 2.35 s |
+| Peak memory of the process while loading | 637 MiB |
+| One thread, median of 3 | 6.38 s, 409 MiB peak |
+| Eight threads, median of 3 | 1.42 s, 420 MiB peak |
+| Memory with the model loaded, and after freeing it | 362 MiB, 25 MiB |
+
+On a 70 MiB graph the medians were 2.90 s on 1 thread, 1.20 s on 2, 0.77 s on 4, 0.62 s on 8 and
+0.52 s on 16. Keeping this model loaded would hold about 340 MiB to save 2.4 s, so nothing is kept.
+A graph that takes much longer to load would change that balance; decide it on such a graph.
 
 ### Progress and cancellation
 
 Progress is windows done out of windows in total, over every pass, starting at 0. Cancel is
 checked before every window; a cancelled run keeps nothing, since resuming would mean keeping the
-sums (about the size of the stems). The editor starts a worker for the selected clip and checks the session identity and source before
-applying the result. Cancellation takes effect between windows, not during a single inference.
+sums (about the size of the stems). Cancellation takes effect between windows, not while the model
+loads or during a single inference. The dialog says **Loading the model…** until the first window
+starts, and that a canceled separation is still stopping when another is asked for meanwhile.
+
+The editor starts a worker for the selected clip. Before the result is applied, the project (the
+session and its file), the clip, its content and its decoded audio must be the ones the worker
+started from; otherwise nothing is added and the written files are deleted. Other edits made
+meanwhile are kept: the stems land in the project as it is now.
 
 ### Limits (implemented)
 
@@ -184,6 +230,30 @@ applying the result. Cancellation takes effect between windows, not during a sin
   named after the source and stem, with the stem color. The synchronous command returns
   `tracks` and `clips` arrays. It disables the original clip unless `muteSource` is false.
 
+### Attached agents (implemented)
+
+An agent attached to the window runs `separation.separate` and `separation.splitBands` with
+`command_run` or as steps of `command_batch`, and the window stays usable meanwhile:
+
+1. On a frame: the parameters, the write permission for the `Separated` folder and the stopped
+   transport are checked and the clip is taken. The split keeps this project when the person changes
+   tabs.
+2. On a worker: the model is loaded and run. Nothing is written yet.
+3. On a frame: the permission and the clip are checked again. While the project plays or records,
+   the call waits for it to stop.
+4. On a worker: the WAV files are written.
+5. On a frame, with the same checks and wait: the tracks are added as one undo step.
+
+The answer comes when the split has ended, which with a model takes minutes. When the client cancels
+the call, or the person disconnects it or closes the project, nothing is added and the worker stops
+at its next window. A client whose tool calls time out sooner cannot finish a model split; the clip's
+**Separate stems…** has no such limit. One split runs at a time for all agents, and another is
+refused until the worker has stopped. In a batch whose steps name no project, the steps after a
+split do not run when the active project has changed.
+
+A server with its own projects (`suhina-cli mcp`) has no window to block and runs the split in the
+call, as before.
+
 ## Planned
 
 Queued jobs and remote job IDs, progress queries and cancellation commands remain future work.
@@ -204,7 +274,16 @@ Queued jobs and remote job IDs, progress queries and cancellation commands remai
   count, and cancel at the first, a middle and the last window.
 - **(implemented)** Manifest, license, hash and registry checks, ONNX tests with self-authored
   graphs, session model management, stem placement, float WAVs and undo/redo.
-- **(planned)** Concurrent job requests, cancellation and closing a project mid-run.
+- **(implemented)** Attached agents, with the band splitter: the window runs other jobs during a split;
+  a deleted clip, a withdrawn folder permission, a closed project and a dropped call add nothing and
+  leave no files; one split at a time; a batch stops when the active project changed.
+- **(implemented)** One, two, three and eight threads give the same bits. An attached agent splits with
+  the hand-written model in `crates/separation/tests/fixtures`, in a process with its own settings
+  folder. A client's `notifications/cancelled` adds nothing. The dialog runs a split to its end, and a
+  canceled one adds nothing even when its stems were finished.
+- **(by hand)** `an_attached_agent_splits_with_the_model_named_in_the_environment` in
+  `crates/automation` runs a local model named by `SUHINA_SPLIT_MANIFEST` and prints the longest
+  frame. No run of a trained model is recorded.
 
 ## Not in v1
 

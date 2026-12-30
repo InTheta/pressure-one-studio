@@ -319,6 +319,13 @@ fn open_on_the_start_panel_shows_the_systems_dialog() {
     harness.get_by_label("Open a project").click();
     harness.run();
     assert_eq!(harness.state_mut().take_pick_request().map(|r| r.field), Some(PickField::OpenProject));
+    assert!(PickField::OpenProject.extensions().contains(&"p1copy"));
+    harness.state_mut().set_picked(PickField::OpenProject, "/music/Demo.p1copy".into());
+    harness.run();
+    harness.get_by_label("Trust and unpack");
+    assert!(harness.state_mut().take_open_request().is_none());
+    harness.get_by_label("Cancel").click();
+    harness.run();
     harness.state_mut().set_picked(PickField::OpenProject, "/music/Old jam.als".into());
     harness.run();
     assert_eq!(

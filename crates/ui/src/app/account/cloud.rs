@@ -13,6 +13,7 @@ pub(super) struct Cloud {
     projects: Option<Vec<Value>>,
     /// The storage limits, when the service gives them.
     quota: Value,
+    deleting: Option<String>,
     review: Option<(ProjectId, PathBuf)>,
     downloaded: Option<PathBuf>,
     /// The last upload was refused for audio outside the project's folder.
@@ -110,6 +111,7 @@ impl Cloud {
     /// Reviews end with the window that showed them.
     pub(super) fn withdraw_approval(&mut self) {
         self.review = None;
+        self.deleting = None;
         self.collect = false;
         self.mixes.withdraw_approval();
     }
@@ -120,10 +122,17 @@ impl Cloud {
             return true;
         }
         *message = match reply["state"].as_str() {
-            Some("cloud_list") => {
+            Some("cloud_list" | "cloud_deleted") => {
+                self.deleting = None;
                 self.projects = reply["projects"].as_array().cloned();
                 self.quota = reply["quota"].clone();
-                if self.projects.is_some() { "" } else { "Could not read the project list." }
+                if self.projects.is_none() {
+                    "Could not read the project list."
+                } else if reply["state"] == "cloud_deleted" {
+                    "Cloud copy deleted. Local files are unchanged."
+                } else {
+                    ""
+                }
             }
             Some("cloud_saved") => {
                 self.projects = None;
@@ -141,7 +150,19 @@ impl Cloud {
                 Some("missing") => "Copy unavailable. Refresh your list.",
                 Some("too_large") => "This project exceeds the cloud size limit.",
                 Some("digest") => "The transfer failed its integrity check. Refresh the list before retrying.",
-                Some("quota") => "Cloud storage is full. Local saving is still available.",
+                Some("quota" | "storage_limit") => {
+                    "Cloud storage is full. You can still download copies and save or export locally."
+                }
+                Some("copy_count_limit") => {
+                    "Cloud copy limit reached. Download a copy before deleting it to make room."
+                }
+                Some("file_too_large") => "This copy exceeds your account’s per-project size limit.",
+                Some("upload_rate_limit") => {
+                    "Upload limit reached. Try later. Downloads and local exports remain available."
+                }
+                Some("upload_conflict") => "Upload conflict. Refresh your list before trying again.",
+                Some("forbidden") => "You cannot delete this copy. Check your account and refresh.",
+                Some("delete_unknown") => "Could not confirm deletion. Refresh the list before trying again.",
                 Some("external_media") => {
                     "This project uses audio outside its folder. Collect and save copies it in, then upload."
                 }
@@ -197,6 +218,30 @@ impl Account {
         ui.separator();
         ui.strong("Save to Cloud");
         ui.small("Save writes to this computer only. A cloud copy is a separate snapshot you make by hand. Later edits are not uploaded until you save another.");
+        if let Some(id) = self.cloud.deleting.take() {
+            let project = self.cloud.projects.iter().flatten().find(|p| p["id"] == id).and_then(copy);
+            if let Some((_, name, date, bytes)) = project.filter(|_| self.signed_in()) {
+                ui.strong("Delete this cloud copy?");
+                ui.label(format!("{name} · {date} · {}", size(bytes)));
+                ui.label("This permanently removes this snapshot from your account. Local files and other copies stay unchanged.");
+                ui.horizontal_wrapped(|ui| {
+                    if button(ui, "Download first").clicked() {
+                        self.restore(&id, false);
+                    } else if button(ui, "Cancel").clicked() {
+                        self.message = "";
+                    } else if button(ui, "Delete permanently").clicked() {
+                        let mut request = self.cloud_request("cloud_delete");
+                        request["id"] = json!(id);
+                        request["confirmed"] = json!(true);
+                        self.cloud.projects = None;
+                        self.send(request, "Deleting cloud copy…");
+                    } else {
+                        self.cloud.deleting = Some(id);
+                    }
+                });
+                return None;
+            }
+        }
         if let Some(usage) = self.cloud.usage() {
             ui.small(usage);
         }
@@ -216,7 +261,7 @@ impl Account {
                     Some(max) => ui.label(format!("One project can be up to {}.", size(max.min(COPY_LIMIT)))),
                     None => ui.label("Size and storage limits apply."),
                 };
-                ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy and can’t be deleted from this window.");
+                ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy.");
                 ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
                 ui.horizontal_wrapped(|ui| {
                     if button(ui, "Upload new copy").clicked() {
@@ -284,6 +329,12 @@ impl Account {
                         if button_named(ui, "Download", &format!("Download {name} from {date}")).clicked() {
                             selected = Some((id.to_owned(), false));
                         }
+                        if id.len() == 24
+                            && id.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                            && button_named(ui, "Delete…", &format!("Delete {name} from {date}")).clicked()
+                        {
+                            self.cloud.deleting = Some(id.to_owned());
+                        }
                     });
                 });
             }
@@ -296,103 +347,5 @@ impl Account {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn approval_cannot_follow_a_tab_change_or_unsaved_edit() {
-        let path = std::env::temp_dir().join("fixture.suhina");
-        let mut cloud = Cloud::default();
-        for next in [None, Some((ProjectId(2), path.as_path()))] {
-            cloud.review = Some((ProjectId(1), path.clone()));
-            assert!(cloud.reviewed(Some((ProjectId(1), &path))));
-            assert!(!cloud.reviewed(next));
-            assert!(cloud.review.is_none());
-        }
-    }
-
-    #[test]
-    fn copies_are_bound_to_the_session_and_cleared_on_expiry() {
-        let mut account = Account::default();
-        account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
-        assert_eq!(
-            account.cloud_request("cloud_list"),
-            json!({"op":"account","action":"cloud_list","email":"test@example.invalid"})
-        );
-        account.apply(&json!({"state":"cloud_list","projects":[{"id":"one"}]}));
-        assert_eq!(account.cloud.projects.as_ref().unwrap().len(), 1);
-        account.apply(&json!({"error":"changed_account"}));
-        assert!(account.cloud.projects.is_none() && account.email.is_empty() && !account.session);
-    }
-
-    #[test]
-    fn download_is_never_automatically_opened() {
-        let mut app = App::new();
-        for file in ["relative.suhina", "wrong.zip"] {
-            app.account.apply(&json!({"state":"cloud_restored","path":file}));
-            assert!(app.account.cloud.downloaded.is_none());
-        }
-        let path = std::env::temp_dir().join("fixture.suhina");
-        app.account.apply(&json!({"state":"cloud_restored","path":path}));
-        assert_eq!(app.account.cloud.downloaded, Some(path.clone()));
-        assert!(app.open_request.is_none());
-
-        use egui_kittest::{Harness, kittest::Queryable};
-        for width in [360., 960.] {
-            let mut app = App::new();
-            app.account.open = true;
-            app.account.apply(&json!({"state":"signed_in","email":"test@example.invalid"}));
-            app.account.apply(&json!({"state":"cloud_restored","path":path}));
-            let mut h = Harness::builder().allow_missing_glyphs().with_size((width, 600.)).build_ui_state(
-                |ui, app: &mut App| {
-                    let _frame = crate::kit::native_css::frame_with_motion(ui, false);
-                    app.draw_account(ui.ctx());
-                },
-                app,
-            );
-            crate::kit::theme::install(&h.ctx);
-            h.run();
-            assert!(h.state().open_request.is_none());
-            h.get_by_label("Open in new tab").click();
-            h.run();
-            assert!(matches!(&h.state().open_request,Some((file,OpenAs::NewTab)) if file == &path));
-            assert!(!h.state().account.open);
-        }
-    }
-
-    #[test]
-    fn a_quota_is_optional_and_a_missing_number_is_never_called_unlimited() {
-        let list = |quota: Value| {
-            let mut cloud = Cloud::default();
-            cloud.apply(&json!({"state":"cloud_list","projects":[{"id":"one"}],"quota":quota}), &mut "");
-            cloud
-        };
-        assert_eq!(list(Value::Null).usage(), None);
-        assert!(!list(Value::Null).full());
-        for (quota, words, full) in [
-            (json!({}), "1 copy", false),
-            (json!({"maxCopies":1}), "1 of 1 copies", true),
-            (json!({"usedBytes":2048}), "1 copy · 2 KiB used", false),
-            (json!({"tier":"pro","usedBytes":1048576,"maxBytes":1048576}), "Pro · 1 copy · 1 MiB of 1 MiB used", true),
-            (
-                json!({"maxCopies":2,"usedBytes":0,"maxBytes":1610612736u64,"pendingCount":1,"pendingBytes":1024}),
-                "1 of 2 copies · 0 KiB of 1.5 GiB used · 1 unfinished (1 KiB held)",
-                true,
-            ),
-            (json!({"maxCopies":"many","usedBytes":-1,"tier":""}), "1 copy", false),
-        ] {
-            let cloud = list(quota.clone());
-            assert_eq!(cloud.usage().as_deref(), Some(words), "{quota}");
-            assert_eq!(cloud.full(), full, "{quota}");
-        }
-    }
-
-    #[test]
-    fn both_project_extensions_can_be_copied_and_restored() {
-        for (name, ok) in
-            [("a.p1proj", true), ("a.suhina", true), ("a.P1PROJ", true), ("a.p1copy", false), ("a", false)]
-        {
-            assert_eq!(native(&std::env::temp_dir().join(name)), ok, "{name}");
-        }
-    }
-}
+#[path = "cloud_tests.rs"]
+mod tests;

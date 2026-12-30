@@ -263,3 +263,63 @@ fn connections_are_offered_only_where_there_is_a_guide() {
     h.run();
     assert_eq!(h.state().1, Some(StartChoice::Connections));
 }
+
+/// At a first start the offline way comes first, and everything on the page stays inside it and
+/// apart, at each width and scale: narrower than the app allows, and as short as it allows.
+#[test]
+fn a_first_start_fits_every_width_and_scale() {
+    for (width, height) in [(420.0, 640.0), (600.0, 640.0), (640.0, 330.0), (777.0, 640.0), (1440.0, 900.0)] {
+        for scale in [1.0, 1.25, 1.5] {
+            let mut extras = cloud(AccountState::Offline, None);
+            extras.cloud.as_mut().unwrap().welcome = true;
+            let mut h = panel_of(lists(), Vec2::new(width, height) * scale, None, extras);
+            h.set_pixels_per_point(scale);
+            h.run();
+            // A scale set after the size divides it: the page is `width` points again.
+            assert!((h.ctx.content_rect().size() - Vec2::new(width, height)).length() < 1.0);
+            let at = format!("{width} × {height} pt at {scale}");
+            let order = [
+                "New project",
+                "Open a project",
+                "Connect agents and services",
+                DROP_HINT,
+                "Start offline, no account needed",
+                "Edit, save and export for free. A Pressure One account is optional and adds cloud projects.",
+                "AI agents and sound sources are separate. Connect them any time under Agents and services…",
+                "Continue offline",
+                "Sign in or create account",
+                "Recent projects",
+                "Audio settings",
+            ];
+            let rects: Vec<Rect> = order
+                .iter()
+                .map(|label| h.query_by_label(label).unwrap_or_else(|| panic!("{label} {at}")).rect())
+                .collect();
+            for (i, rect) in rects.iter().enumerate() {
+                assert!(rect.left() >= 0.0 && rect.right() <= width && rect.bottom() <= height, "{} {at}", order[i]);
+                for (j, other) in rects.iter().enumerate().skip(i + 1) {
+                    assert!(!rect.shrink(0.5).intersects(other.shrink(0.5)), "{} over {} {at}", order[i], order[j]);
+                }
+            }
+            let (offline, account) = (rects[7], rects[8]);
+            assert_eq!(offline.size(), account.size(), "{at}");
+            assert!(offline.left() < account.left() || offline.top() < account.top(), "{at}");
+            h.get_by_label("Open Night drive");
+            h.get_by_label("Continue offline").click();
+            h.run();
+            assert_eq!(h.state().1, Some(StartChoice::WorkOffline), "{at}");
+        }
+    }
+}
+
+/// Both buttons' words fit on the narrowest button the card gives them.
+#[test]
+fn the_first_start_buttons_words_are_not_cut() {
+    let mut h = Harness::builder().build_ui(|ui| {
+        for text in ["Continue offline", "Sign in or create account"] {
+            let width = widgets::text_width(ui, text, theme::ui_font(theme::TEXT));
+            assert!(width + 2.0 * PAD <= *WELCOME_BUTTON.start(), "{text}: {width}");
+        }
+    });
+    h.run();
+}

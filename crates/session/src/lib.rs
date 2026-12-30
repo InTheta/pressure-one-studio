@@ -107,7 +107,7 @@ mod scales;
 mod selection;
 mod sends;
 mod separation;
-pub use separation::{SeparationJob, SeparationResult};
+pub use separation::{SeparatedStems, SeparationJob, SeparationResult};
 pub mod shipped_scripts;
 mod soundmap;
 mod swing;

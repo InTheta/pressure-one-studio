@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-#[ignore = "requires Node with accounts dependencies and FFmpeg"]
+#[ignore = "requires PRESSURE_ACCOUNTS_DIR, Node and FFmpeg"]
 fn desktop_to_web_to_desktop_loopback() {
     use std::io::{BufRead, BufReader};
     let dir = tempfile::tempdir().unwrap();
@@ -30,7 +30,7 @@ fn desktop_to_web_to_desktop_loopback() {
             .success()
     );
     let mut server = Command::new("node")
-        .args(["../accounts/desktop-mixes.test.mjs", "rust-fixture"])
+        .args([&service_fixture("desktop-mixes.test.mjs"), "rust-fixture"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

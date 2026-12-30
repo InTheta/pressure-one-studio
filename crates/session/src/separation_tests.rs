@@ -43,16 +43,48 @@ fn separation_worker_rejects_stale_audio_edits_and_other_tabs() {
     s.add_audio("in.wav".into(), data());
     assert!(s.finish_separation(result).is_err());
     let result = render(&s);
-    s.project.tracks[0].name = "Edited".into();
+    s.project.contents[0].length = 0.5;
     assert!(s.finish_separation(result).is_err());
+    s.project.contents[0].length = 1.0;
+    let result = render(&s);
+    let clips = std::mem::take(&mut s.project.arrangement.lanes[0].clips);
+    assert!(s.finish_separation(result).is_err());
+    s.project.arrangement.lanes[0].clips = clips;
     assert!(!s.can_undo());
     assert_eq!(std::fs::read_dir(dir.0.join("Separated")).unwrap().count(), 0);
+    // An edit elsewhere meanwhile is kept, and the finished stems with it.
     let result = render(&s);
+    s.project.tracks[0].name = "Edited".into();
     s.finish_separation(result).unwrap();
+    assert_eq!(s.project.tracks[0].name, "Edited");
     assert_eq!(s.project.tracks.len(), 4);
     s.execute("edit.undo", &json!({})).unwrap();
     assert_eq!(s.project.tracks.len(), 1);
     assert!(!s.can_undo());
+}
+
+#[test]
+fn separation_checks_its_parameters_before_the_work() {
+    let project = ProjectBuilder::new()
+        .audio_track(1, "Source")
+        .audio(1, "Test", 1.0, AudioRegion::new("in.wav"))
+        .clip(1, Clip::new(ContentId(1), 0.0, 1.0))
+        .build();
+    let clip = project.arrangement.lanes[0].clips[0].id.0;
+    let mut s = Session::new(project);
+    s.add_audio("in.wav".into(), AudioData { sample_rate: 48000, channels: 1, samples: vec![0.25; 64] });
+    let bands = "separation.splitBands";
+    for (id, params) in [
+        ("separation.separate", json!({"clip": clip})),
+        ("separation.separate", json!({"clip": clip, "model": BUILTIN, "mute": true})),
+        (bands, json!({"clip": clip, "model": BUILTIN})),
+        (bands, Value::Null),
+        ("separation.models", json!({})),
+        ("no.command", json!({})),
+    ] {
+        assert!(s.prepare_separation_command(id, &params).is_err(), "{id} {params}");
+    }
+    assert_eq!(s.prepare_separation_command(bands, &json!({"clip": clip})).unwrap().params["model"], BUILTIN);
 }
 
 #[test]

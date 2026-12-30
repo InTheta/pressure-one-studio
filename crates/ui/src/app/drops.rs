@@ -360,6 +360,7 @@ impl App {
                 self.themes.import(path);
             } else if (is(&path, "als")
                 || is(&path, "flp")
+                || is(&path, "p1copy")
                 || is(&path, "dawproject")
                 || suhina_session::is_project_file(&path))
                 && !opened
@@ -367,7 +368,7 @@ impl App {
                 opened = true;
                 self.request_open(path);
             } else {
-                let what = "is not a sample, a MIDI file, a plug-in's preset, a project (.suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser";
+                let what = "is not a sample, a MIDI file, a plug-in's preset, a project (.p1copy, .p1proj, .suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser";
                 self.status = Status::Error(format!("{} {what}", path.display()));
             }
         }
@@ -572,7 +573,7 @@ impl App {
                 return;
             }
         }
-        let target = self.drop_target(&items, pointer);
+        let target = self.pointer_drop_target(ui, &items, pointer);
         // Samples on a MIDI track that holds clips, or MIDI files on such an audio track, are
         // refused, with the pointer saying so (#945).
         let refused = self.refused_drop(&items, target.clone());
@@ -830,7 +831,7 @@ impl App {
             self.system_separate = None;
             return;
         }
-        let target = self.drop_target(&items, pointer);
+        let target = self.pointer_drop_target(ui, &items, pointer);
         let separate = ui.input(|i| i.modifiers.command) != self.settings.drop_separate;
         if !dropped {
             self.system_separate = Some(separate);
@@ -860,6 +861,53 @@ impl App {
         self.session()
             .and_then(|s| s.project().channel_of_track(track).and_then(|ch| ch.devices.get(device)))
             .is_some_and(|d| matches!(&d.kind, suhina_engine::model::DeviceKind::Builtin(id) if id == "instrument"))
+    }
+
+    // Instruments have a fixed slot. Keep the normal command defaults for those and mixed
+    // selections. A run of effects must stay on its own side of the instrument.
+    fn effect_position(&self, track: TrackId, items: &[BrowserItem], slot: usize) -> Option<usize> {
+        let role = pad_item_role(items.first()?)?;
+        if role == PadItemRole::Instrument || items[1..].iter().any(|item| pad_item_role(item) != Some(role)) {
+            return None;
+        }
+        let session = self.session()?;
+        let devices = &session.project().channel_of_track(track)?.devices;
+        let midi = devices.iter().take_while(|device| model_midi_effect(device)).count();
+        if role == PadItemRole::MidiEffect {
+            return Some(slot.min(midi));
+        }
+        let instrument = session.device_is_instrument(track, &[midi]).unwrap_or(false);
+        Some(slot.max(midi + usize::from(instrument)))
+    }
+
+    /// Only a drop on the actual device list chooses a position. Elsewhere (including a
+    /// track header or an empty chain), keep the usual add-to-track behaviour.
+    fn pointer_drop_target(&self, ui: &Ui, items: &[BrowserItem], pointer: Option<Pos2>) -> Option<DropTarget> {
+        let target = self.drop_target(items, pointer)?;
+        if let DropTarget::Chain(track) | DropTarget::Track(track) = target
+            && items.iter().all(|item| item.kind.is_device())
+            && let Some(pointer) = pointer
+            && let Some(list) = drop::device_slots_under(ui.ctx(), track, pointer)
+            && list.pass == ui.ctx().cumulative_pass_nr()
+            && let Some(slot) = list.at(pointer)
+            && let Some(position) = self.effect_position(track, items, slot.max(list.host_floor.unwrap_or(0)))
+        {
+            let painter = ui.painter().with_clip_rect(list.area);
+            let color = crate::kit::element::DROP_TARGET.attribute("kind", "insert").look().color();
+            let stroke = egui::Stroke::new(2.0, color);
+            let before = list.slots.iter().find(|(i, _)| *i == position);
+            if let Some((_, rect)) = before.or_else(|| list.slots.last()) {
+                if list.vertical {
+                    let y = if before.is_some() { rect.top() } else { rect.bottom() };
+                    painter.hline(list.area.x_range(), y, stroke);
+                } else {
+                    let x = if before.is_some() { rect.left() } else { rect.right() };
+                    painter.vline(x, list.area.y_range(), stroke);
+                }
+            }
+            return Some(DropTarget::Insert { track, position });
+        }
+        Some(target)
     }
 
     /// The target the views found under the pointer, or the detail area's track for devices.
@@ -1952,6 +2000,7 @@ pub(super) fn drop_overlay(ui: &Ui, area: Rect) {
             files.iter().any(|f| {
                 is(f, "als")
                     || is(f, "flp")
+                    || is(f, "p1copy")
                     || is(f, "dawproject")
                     || f.path.as_deref().is_some_and(|p| suhina_session::is_project_file(p) && !is_theme_package(p))
             }),

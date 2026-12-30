@@ -1499,6 +1499,10 @@ impl App {
     /// Asks to open `path`, as a dropped file does: at once when nothing is open or the
     /// settings say how, otherwise after the user chose in the window.
     pub fn request_open(&mut self, path: PathBuf) {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("p1copy")) {
+            self.account.ask_import(path);
+            return;
+        }
         // A theme package opened with Suhina (a double-click on it) is brought in, not opened.
         if is_theme_package(&path) {
             self.status = Status::Hint(format!("Bringing in the theme {}", path.display()));

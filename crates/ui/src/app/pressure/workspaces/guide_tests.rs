@@ -24,12 +24,12 @@ fn invite_is_optional_persisted_and_reopenable() {
     assert!(!h.state().settings.studio_guide_seen);
     h.get_by_label("Skip guide").click();
     h.run();
-    assert!(h.query_by_label("Set up agents").is_none());
+    assert!(h.query_by_label("Set up connections").is_none());
     let settings = crate::settings::Settings::from_text(&h.state().settings.to_text()).0;
     assert!(settings.studio_guide_seen && !settings.agents);
     h.get_by_label("Setup guide").click();
     h.run();
-    h.get_by_label("Check writer status");
+    h.get_by_label("Pressure One works offline. Edit, save and export with no account and nothing connected.");
     h.key_press(egui::Key::Escape);
     h.run();
     assert!(!h.state().engineer.workspace.guide.open);
@@ -38,7 +38,7 @@ fn invite_is_optional_persisted_and_reopenable() {
 
 #[test]
 fn guide_opens_the_selected_agent_mode_without_consent_or_a_request() {
-    for (step, label, external) in [(0, "Open in-app prompt", false), (1, "Open external MCP", true)] {
+    for (step, label, external) in [(WRITER, "Open in-app prompt", false), (EXTERNAL, "Open external MCP", true)] {
         let mut h = app(290.);
         let w = &mut h.state_mut().engineer.workspace;
         w.guide.open = true;
@@ -61,9 +61,9 @@ fn guide_opens_the_selected_agent_mode_without_consent_or_a_request() {
 fn narrow_guide_reaches_a_draft_without_access_or_requests() {
     let mut h = app(290.);
     h.run();
-    h.get_by_label("Set up agents").click();
+    h.get_by_label("Set up connections").click();
     h.run();
-    for label in ["Choose a writer", "External MCP and T3 Code", "Connect Suno", "Add Splice samples"] {
+    for label in &STEPS[..STEPS.len() - 1] {
         h.get_by_label(label);
         assert!(h.get_by_label("Next").rect().right() <= 290.);
         h.get_by_label("Next").click();
@@ -82,12 +82,12 @@ fn jump_to_a_setup_topic_without_starting_a_provider() {
     let mut h = app(290.);
     h.state_mut().engineer.workspace.guide.open = true;
     h.run();
-    h.get_by_label("Setup topics Choose a writer").click();
+    h.get_by_label("Setup topics What you can connect").click();
     h.run();
     h.get_by_label("Connect Suno").click();
     h.run();
     h.get_by_label("Copy Suno command");
-    assert_eq!(h.state().engineer.workspace.guide.step, 2);
+    assert_eq!(h.state().engineer.workspace.guide.step, SUNO_STEP);
     assert!(h.state().engineer.workspace.guide.pending.is_none());
     assert!(!h.state().settings.agents);
 }
@@ -97,7 +97,7 @@ fn a_check_result_does_not_move_next_under_the_pointer() {
     let mut h = app(290.);
     let guide = &mut h.state_mut().engineer.workspace.guide;
     guide.open = true;
-    guide.step = 2;
+    guide.step = SUNO_STEP;
     h.run();
     let next = h.get_by_label("Next").rect();
     h.state_mut().engineer.workspace.guide.suno = Some(json!({"message": "Account details ".repeat(60)}));
@@ -113,7 +113,7 @@ fn failed_check_replaces_previous_success_without_starting_a_worker() {
     let mut h = app(740.);
     let g = &mut h.state_mut().engineer.workspace.guide;
     g.open = true;
-    g.step = 2;
+    g.step = SUNO_STEP;
     g.receive("suno_status", json!({"ok":true,"message":"Previous account"}));
     let (tx, rx) = channel();
     g.pending = Some(("suno_status", rx));
@@ -143,13 +143,14 @@ fn setup_links_and_commands_act_only_when_pressed() {
     let key = key_command();
     assert!(key.ends_with(" key") && key.contains("pressure-runtime"));
     for (step, label, wanted) in [
-        (0, "Get Codex", CODEX),
-        (0, "Get Claude Code", CLAUDE),
-        (0, "Get an OpenRouter key", OPENROUTER),
-        (0, "Copy key command", key.as_str()),
-        (1, "Get T3 Code", T3),
-        (2, "About Suno MCP", SUNO),
-        (2, "Copy Suno command", SUNO_ADD),
+        (WRITER, "Get Codex", CODEX),
+        (WRITER, "Get Claude Code", CLAUDE),
+        (WRITER, "Get an OpenRouter key", OPENROUTER),
+        (WRITER, "Copy key command", key.as_str()),
+        (EXTERNAL, "Get T3 Code", T3),
+        (SUNO_STEP, "About Suno MCP", SUNO),
+        (SUNO_STEP, "Copy Suno command", SUNO_ADD),
+        (SUNO_STEP, "Open Cloud Studio", CLOUD_STUDIO),
     ] {
         h.state_mut().engineer.workspace.guide.step = step;
         h.run();
@@ -168,6 +169,7 @@ fn fixture_status_distinguishes_keys_from_account_access() {
     let mut h = app(740.);
     let g = &mut h.state_mut().engineer.workspace.guide;
     g.open = true;
+    g.step = WRITER;
     g.receive(
         "status",
         json!({"Codex":"Connected · Codex","OpenRouter":"Connected · OpenRouter","Claude Code":"Check Claude login"}),
@@ -177,8 +179,115 @@ fn fixture_status_distinguishes_keys_from_account_access() {
     h.get_by_label("Key found locally. Balance and access unchecked.");
     h.get_by_label("CLI signed in at last check.");
     h.get_by_label("Sign-in or configuration unverified.");
-    h.state_mut().engineer.workspace.guide.step = 2;
+    h.state_mut().engineer.workspace.guide.step = SUNO_STEP;
     h.run();
     h.get_by_label("Connect Suno in Codex first.");
     assert!(h.state().engineer.workspace.guide.pending.is_none());
+}
+
+/// The overview tells the account, the agents and the sound sources apart, and its buttons only
+/// go to their topics.
+#[test]
+fn the_overview_leads_to_each_connection_without_starting_one() {
+    for width in [290., 600., 777., 1440.] {
+        for (label, step) in [
+            ("Set up a writer", WRITER),
+            ("Use an external agent", EXTERNAL),
+            ("Set up Suno", SUNO_STEP),
+            ("Set up Splice", SPLICE),
+        ] {
+            let mut h = app(width);
+            h.state_mut().engineer.workspace.guide.open = true;
+            h.run();
+            for part in ["Pressure One account", "AI agents", "Sound sources"] {
+                h.get_by_label(part);
+            }
+            h.get_by_label(label).scroll_to_me();
+            h.run();
+            assert!(h.get_by_label(label).rect().right() <= width, "{label} at {width}");
+            h.get_by_label(label).click();
+            h.run();
+            let guide = &h.state().engineer.workspace.guide;
+            assert_eq!(guide.step, step, "{label}");
+            assert!(guide.open && guide.pending.is_none() && !h.state().settings.agents);
+        }
+    }
+}
+
+#[test]
+fn only_the_account_button_opens_the_account_window() {
+    let mut h = app(740.);
+    h.state_mut().engineer.workspace.guide.open = true;
+    h.run();
+    assert!(!h.state().account.open);
+    h.get_by_label("Open account…").click();
+    h.run();
+    assert!(h.state().account.open && !h.state().engineer.workspace.guide.open);
+}
+
+/// Each answer of the worker leaves only the steps that can still help.
+#[test]
+fn a_suno_check_leaves_only_the_steps_still_to_do() {
+    for (reply, sign_in, codex, command) in [
+        (None, true, true, true),
+        (Some(json!({"ok":false,"code":"account_unknown","message":"m"})), true, true, true),
+        (Some(json!({"ok":false,"code":"provider_missing","message":"m"})), true, false, true),
+        (Some(json!({"ok":false,"code":"sign_in_required","message":"m"})), true, false, false),
+        (Some(json!({"ok":false,"code":"access_denied","message":"m"})), true, false, false),
+        (Some(json!({"ok":false,"code":"quota_exhausted","message":"m"})), false, false, false),
+        (Some(json!({"ok":true,"message":"m"})), false, false, false),
+    ] {
+        let mut h = app(740.);
+        let g = &mut h.state_mut().engineer.workspace.guide;
+        (g.open, g.step, g.suno) = (true, SUNO_STEP, reply.clone());
+        h.run();
+        h.get_by_label("Check Suno plan");
+        let shown = |label: &str| h.query_by_label(label).is_some();
+        assert_eq!(
+            (shown("Sign in to Suno"), shown("Get Codex"), shown("Copy Suno command")),
+            (sign_in, codex, command),
+            "{reply:?}"
+        );
+        let ok = reply.is_some_and(|v| v["ok"] == true);
+        assert_eq!(shown("Open Cloud Studio"), !ok);
+        assert_eq!(shown("Connected at last check. Find your songs in Browser → Suno."), ok);
+    }
+}
+
+#[test]
+fn the_pairing_code_field_has_a_name() {
+    let mut h = app(290.);
+    let g = &mut h.state_mut().engineer.workspace.guide;
+    (g.open, g.step) = (true, WRITER);
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::PasswordInput, "Pairing code");
+}
+
+/// Renders the guide's overview and Suno steps to `target/ui-snapshots`, with a made-up answer.
+#[test]
+#[ignore = "needs a GPU adapter; run with --ignored"]
+fn render_the_guide() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    std::fs::create_dir_all(&folder).unwrap();
+    let missing =
+        json!({"ok":false,"code":"provider_missing","message":"Connect Suno in Codex and check the account again."});
+    for (width, height) in [(600., 640.), (1280., 800.)] {
+        for (name, step, suno) in
+            [("overview", 0, None), ("suno", SUNO_STEP, None), ("suno-missing", SUNO_STEP, Some(missing.clone()))]
+        {
+            let mut app = App::new();
+            app.engineer.studio_enabled = true;
+            let guide = &mut app.engineer.workspace.guide;
+            (guide.open, guide.step, guide.suno) = (true, step, suno);
+            let mut h = Harness::builder()
+                .allow_missing_glyphs()
+                .with_size((width, height))
+                .with_pixels_per_point(1.25)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+            crate::kit::theme::install(&h.ctx);
+            h.run_steps(12);
+            h.render().unwrap().save(folder.join(format!("guide-{name}-{width}.png"))).unwrap();
+        }
+    }
 }

@@ -34,7 +34,6 @@ pub(super) struct Manager {
     path: String,
     message: String,
     confirm: bool,
-    downloading: bool,
     keep: bool,
     mix: Option<Vec<[f64; 4]>>,
     worker: Option<mpsc::Receiver<Outcome>>,
@@ -45,7 +44,6 @@ pub(super) struct Manager {
 enum Choice {
     Close,
     Split,
-    Download,
     Browse,
     Add,
     Remove,
@@ -59,7 +57,12 @@ impl CloseChoice for Choice {
 }
 
 const BANDS: &str = "band-splitter";
-const CARD: &str = "https://huggingface.co/StemSplitio/htdemucs-onnx";
+/// The HTDemucs weights' author on what they may be used for.
+const TERMS: &str = "https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611";
+/// The license id `crates/separation` gives those weights, whatever a re-upload says.
+const DEMUCS_LICENSE: &str = "LicenseRef-Demucs-Weights-Scientific-Only";
+/// [`Manager::progress`] until the model is loaded, which takes a minute or more.
+const LOADING: usize = usize::MAX;
 const PATH_LABEL: &str = "Local file path • htdemucs_fp16weights.onnx or manifest.json";
 
 fn unavailable(model: &Value) -> Option<&str> {
@@ -142,7 +145,6 @@ impl Manager {
             Err(e) => {
                 self.message = e.to_string();
                 self.cancel = None;
-                self.downloading = false;
             }
         }
     }
@@ -167,20 +169,6 @@ impl Manager {
         let mut list = local.execute("separation.models", &json!({})).map_err(String::from)?;
         let models = list["models"].as_array_mut().ok_or("Missing model list")?;
         Ok(Reply::List(std::mem::take(models), added))
-    }
-
-    fn download(&mut self) {
-        self.message = "Installing HTDemucs 4…".into();
-        self.downloading = true;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.cancel = Some(cancel.clone());
-        let progress = self.progress.clone();
-        progress.store(0, Ordering::Relaxed);
-        self.start(move || {
-            let mut local = Session::new(Default::default());
-            let id = local.install_stem_model(&cancel, |value| progress.store(value, Ordering::Relaxed))?;
-            Self::listed(&mut local, Some(id))
-        });
     }
 
     fn draw(&mut self, ui: &mut Ui, area: Rect) -> Option<Choice> {
@@ -213,26 +201,19 @@ impl Manager {
         if self.worker.is_some() {
             line(ui, &self.message);
             if self.cancel.is_some() {
-                let percent = self.progress.load(Ordering::Relaxed);
-                if self.downloading && percent == 100 {
-                    line(ui, "Verifying the model and saving it locally…");
-                    return None;
+                match self.progress.load(Ordering::Relaxed) {
+                    LOADING => line(ui, "Loading the model…"),
+                    percent => line(ui, &format!("Inference: {percent}%")),
                 }
-                let (task, cancel) =
-                    if self.downloading { ("Download", "Cancel download") } else { ("Inference", "Cancel separation") };
-                line(ui, &format!("{task}: {percent}%"));
-                if button(ui, cancel, false) {
+                if button(ui, "Cancel separation", false) {
                     return Some(Choice::Close);
                 }
             }
             return None;
         }
-        if !self.models.iter().any(|model| model["id"] == "htdemucs-4") {
-            line(ui, "Drums, bass, other and vocals • HTDemucs 4");
-            line(ui, "One download from Hugging Face. Your audio stays on this computer.");
-            if button(ui, "Download & install (166 MB)", true) {
-                return Some(Choice::Download);
-            }
+        if !self.models.iter().any(|model| model["id"] != BANDS) {
+            line(ui, "For drums, bass, other and vocals, install a model file you already have.");
+            line(ui, "No model is included or downloaded. Check its license first. Your audio stays on this computer.");
         }
         if self.models.len() > 1 {
             let (prev, next) = pair(ui, "Previous model", "Next model");
@@ -253,7 +234,10 @@ impl Manager {
         if let Some(model) = model {
             let id = model["id"].as_str().unwrap_or_default();
             let name = model["name"].as_str().unwrap_or(id);
-            let license = model["license"]["spdx"].as_str().unwrap_or("No license");
+            let license = match model["license"]["spdx"].as_str() {
+                Some(DEMUCS_LICENSE) => "Scientific use only",
+                license => license.unwrap_or("No license"),
+            };
             line(ui, &format!("Model {} of {}   {name}   ·   {license}", self.index + 1, self.models.len()));
             if id == BANDS {
                 line(ui, "Built-in frequency split • Low, Mid and High bands only");
@@ -268,6 +252,12 @@ impl Manager {
                 let kind = if id == "htdemucs-4" { "instrument stems" } else { "stems" };
                 line(ui, &format!("{id}   ·   {} {kind}", stems.len()));
                 line(ui, &stems.join(" · "));
+                if model["license"]["spdx"] == DEMUCS_LICENSE {
+                    line(
+                        ui,
+                        "The author provides these weights only for scientific purposes, not under the MIT license.",
+                    );
+                }
             }
         }
         let mut details = Vec::new();
@@ -357,8 +347,8 @@ impl Manager {
         if button(ui, "Refresh", false) {
             return Some(Choice::Refresh);
         }
-        if button(ui, "HTDemucs model card (Hugging Face)", false) {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(CARD));
+        if button(ui, "HTDemucs weights license (GitHub)", false) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(TERMS));
         }
         None
     }
@@ -367,7 +357,13 @@ impl Manager {
 impl App {
     pub(super) fn open_separation(&mut self, clip: Option<u64>) {
         if self.separation.worker.is_some() {
-            self.status = Status::Hint("Waiting for the previous separation task".into());
+            let canceling = self.separation.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed));
+            let hint = if canceling {
+                "Canceling the previous separation. Try again when it has stopped."
+            } else {
+                "Waiting for the previous separation task"
+            };
+            self.status = Status::Hint(hint.into());
             return;
         }
         let target = clip.and_then(|id| self.session().map(|s| (s.studio_identity(), id)));
@@ -388,7 +384,6 @@ impl App {
             if let Some(result) = outcome {
                 state.worker = None;
                 state.cancel = None;
-                state.downloading = false;
                 if !state.open {
                     return;
                 }
@@ -424,7 +419,6 @@ impl App {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
-            Some(Choice::Download) => state.download(),
             Some(Choice::Browse) => self.ask_pick(super::PickField::SeparationModel),
             Some(Choice::Add) => state.refresh(Some(("separation.addModel", json!({"path":state.path.trim()})))),
             Some(Choice::Remove) => state.refresh(Some(("separation.removeModel", json!({"model":model})))),
@@ -445,7 +439,7 @@ impl App {
                         let cancel = Arc::new(AtomicBool::new(false));
                         state.cancel = Some(cancel.clone());
                         let progress = state.progress.clone();
-                        progress.store(0, Ordering::Relaxed);
+                        progress.store(LOADING, Ordering::Relaxed);
                         state.start(move || {
                             job.render(&cancel, &mut |done, total| {
                                 progress.store(done.saturating_mul(100) / total.max(1), Ordering::Relaxed);

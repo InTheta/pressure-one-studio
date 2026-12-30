@@ -44,11 +44,14 @@ const MAX_BATCH_STEPS: usize = 256;
 mod export_tests;
 #[cfg(test)]
 mod preset_confine_tests;
+#[cfg(test)]
+mod split_tests;
 
 mod audio;
 mod knowledge;
 mod listen;
 mod policy;
+mod split;
 mod studio;
 mod studio_files;
 
@@ -498,6 +501,11 @@ impl SuhinaMcp {
             .await
             .map_err(|e| format!("export worker failed: {e}"))?;
         }
+        if split::is_split(&p.id)
+            && let Host::App(app) = &self.host
+        {
+            return split::run(app, p).await;
+        }
         let output = self.audio_output;
         let files = self.files();
         let target = p.project.map(ProjectId);
@@ -522,19 +530,40 @@ impl SuhinaMcp {
             return Ok(fail("Use command_run for each Studio action and inspect studio.state before the next action"));
         }
         if self.is_attached()
-            && p.steps.iter().any(|step| matches!(step.id.as_str(), "project.export" | "audio.analyze"))
+            && p.steps
+                .iter()
+                .any(|step| matches!(step.id.as_str(), "project.export" | "audio.analyze") || split::is_split(&step.id))
         {
             let mut results = Vec::new();
             let mut failed = false;
+            // Steps without a project run on the active one. A split leaves the person minutes to
+            // change tabs, and the steps after it must not land in another project.
+            let mut split_on = None;
             for step in p.steps {
                 let id = step.id.clone();
+                let active = match p.project {
+                    None if split_on.is_some() || split::is_split(&id) => {
+                        self.with_projects(|projects| Ok(projects.active())).await
+                    }
+                    _ => Ok(None),
+                };
+                let active = match active {
+                    Ok(active) if split_on.is_none_or(|on| active == Some(on)) => active,
+                    other => {
+                        failed = true;
+                        let error = other.err().unwrap_or_else(|| {
+                            "the active project changed during separation; this step and the ones after it did not run"
+                                .into()
+                        });
+                        results.push(json!({ "id": id, "ok": false, "error": error }));
+                        break;
+                    }
+                };
+                // Checked once, right after the split: later steps may change tabs themselves.
+                split_on = active.filter(|_| split::is_split(&id));
+                let project = split_on.map_or(p.project, |on| Some(on.0));
                 match self
-                    .run_command(RunParams {
-                        expected_target: None,
-                        id: step.id,
-                        params: step.params,
-                        project: p.project,
-                    })
+                    .run_command(RunParams { expected_target: None, id: step.id, params: step.params, project })
                     .await
                 {
                     Ok(value) => results.push(json!({ "id": id, "ok": true, "result": value })),
@@ -812,13 +841,14 @@ fn run_step(
     if let Some(why) = history_disk_refusal(projects, target, id) {
         return Err(why);
     }
-    if matches!(id, "separation.separate" | "separation.splitBands") {
+    if split::is_split(id) {
+        // Never minutes of work on the window's thread: an attached call goes through `split::run`.
+        if matches!(files, Files::PerProject) {
+            return Err(format!("{id} cannot run here; use command_run, or Separate stems in the clip's menu"));
+        }
         let session = projects.session_mut(target).map_err(String::from)?;
-        // Stem files go beside the project, even when no path was supplied by the caller.
-        let folder = session.source().and_then(Path::parent).ok_or("save the project before separating audio")?;
-        workspace.writable_folder(folder)?;
-        workspace.writable_new_folder(&folder.join("Separated").display().to_string())?;
-        if matches!(files, Files::Fixed(_)) && !output {
+        split::check_folder(&workspace, session)?;
+        if !output {
             session.load_separation_source(&params).map_err(String::from)?;
         }
     }
@@ -898,7 +928,15 @@ impl ServerHandler for SuhinaMcp {
                 return Err(McpError::invalid_params(format!("unknown argument `{key}` for {}", request.name), None));
             }
         }
-        self.tool_router.call(ToolCallContext::new(self, request, context)).await
+        // A client that gave up on a split must not get its edit minutes later.
+        let cancelled = (self.is_attached() && split::requests_split(&request)).then(|| context.ct.clone());
+        let call = self.tool_router.call(ToolCallContext::new(self, request, context));
+        let Some(cancelled) = cancelled else { return call.await };
+        tokio::select! {
+            biased;
+            result = call => result,
+            () = cancelled.cancelled() => Err(McpError::internal_error("the separation was cancelled", None)),
+        }
     }
 }
 

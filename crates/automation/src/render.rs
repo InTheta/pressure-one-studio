@@ -4,11 +4,11 @@
 //! Offline rendering to WAV files, shared by the CLI and the MCP server.
 
 use std::path::Path;
-use suhina_engine::{RenderInputs, RenderOptions, render_offline_from};
+use suhina_engine::{LaunchCommand, RenderInputs, RenderOptions};
 
 use serde_json::{Value, json};
 use suhina_engine::model::{Arrangement, ArrangementLane, Clip, ClipId, Project};
-use suhina_engine::{AudioPool, Plugins, Renderer, render_offline_with_cue};
+use suhina_engine::{AudioPool, Plugins, Renderer};
 use suhina_session::{CommandKind, FrozenFiles, OfflinePlugins, Player, PluginEnv, Session, commands, start_offline};
 
 use crate::workspace::Workspace;
@@ -69,7 +69,8 @@ pub fn render_wav(
 
 /// Like [`render_wav`], and, with `cue`, the cue bus beside the main mix to a second WAV file
 /// of the same length: the tracks whose cue is on, after their own volume and pan, at unity
-/// cue volume. The main mix is the same either way.
+/// cue volume. The main mix is the same either way. Both start at the project's first frame: the
+/// devices' latency is taken out, as an export takes it out (`docs/spec/export.md`).
 #[allow(clippy::too_many_arguments)]
 pub fn render_wavs(
     project: &Project,
@@ -87,15 +88,38 @@ pub fn render_wavs(
         .with_assets(assets)
         .with_plugins(std::mem::take(&mut started.plugins))
         .with_frozen(frozen);
-    let samples = match cue {
-        None => render_offline_from(project, inputs, sample_rate, 512, None).map_err(|e| e.to_string())?,
-        Some(cue_path) => {
-            let (main, cued) =
-                render_offline_with_cue(project, inputs, sample_rate, 512, 1.0, true).map_err(|e| e.to_string())?;
-            write_wav(cue_path, &cued, sample_rate)?;
-            main
+    let mut renderer =
+        Renderer::build(project, inputs, sample_rate, RenderOptions::PLAYING).map_err(|e| e.to_string())?;
+    renderer.set_offline(true);
+    // The whole arrangement, once: a render does not repeat the loop region.
+    renderer.set_follow_loop(false);
+    let length = usize::try_from(renderer.length()).map_err(|_| "the arrangement is too long to render")?;
+    let frames = length.saturating_add(suhina_engine::airlift_tail(project, sample_rate));
+    let latency = renderer.latency() as usize;
+    let cue_latency = renderer.cue_latency() as usize;
+    // Rendered on until the later of the two outputs has given all of its frames.
+    let lead = if cue.is_some() { latency.max(cue_latency) } else { latency };
+    let mut samples = vec![0.0f32; frames.saturating_add(lead).saturating_mul(2)];
+    let mut cued = Vec::new();
+    if cue.is_some() {
+        renderer.handle(LaunchCommand::SetCue { gain: Some(1.0), separate: Some(true) });
+        cued.resize(samples.len(), 0.0f32);
+        for (main, cue) in samples.chunks_mut(1024).zip(cued.chunks_mut(1024)) {
+            renderer.process_with_cue(main, cue);
         }
-    };
+    } else {
+        for block in samples.chunks_mut(1024) {
+            renderer.process(block);
+        }
+    }
+    samples.drain(..latency * 2);
+    samples.truncate(frames * 2);
+    suhina_engine::cut_silent_tail(&mut samples, length);
+    if let Some(cue_path) = cue {
+        cued.drain(..cue_latency * 2);
+        cued.truncate(samples.len());
+        write_wav(cue_path, &cued, sample_rate)?;
+    }
     write_wav(path, &samples, sample_rate)?;
     Ok(RenderSummary {
         seconds: samples.len() as f64 / 2.0 / f64::from(sample_rate),
@@ -133,8 +157,9 @@ pub struct LaunchStep {
 /// stopped and running each step's command when the render reaches its time, as if it were
 /// typed into a live session at that moment. Only transport and read commands may be used.
 /// `workspace`, when the caller has one, confines every step's paths the way a tool call's are
-/// confined, so the script's commands read and write only where its caller may. Returns the
-/// summary and each step's result.
+/// confined, so the script's commands read and write only where its caller may. The devices'
+/// latency is taken out, so a step is heard at its time in the file. Returns the summary and each
+/// step's result.
 #[allow(clippy::too_many_arguments)]
 pub fn render_launch_script(
     project: &Project,
@@ -202,23 +227,29 @@ pub fn render_launch_script(
     let mut writer = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
     let frame_of = |at: f64| (at * f64::from(sample_rate)).round() as u64;
     let total = frame_of(seconds);
+    let latency = u64::from(renderer.latency());
+    let end = total.saturating_add(latency);
     let mut block = vec![0.0f32; 2 * 512];
     let mut done = 0u64;
     let mut peak = 0.0f32;
     let mut results = Vec::new();
     let mut next = steps.into_iter().peekable();
-    while done < total {
-        while let Some(step) = next.next_if(|s| frame_of(s.at) <= done) {
+    while done < end {
+        // Past the script's end only what the devices still hold is rendered: no step runs.
+        while let Some(step) = next.next_if(|s| done < total && frame_of(s.at) <= done) {
             results.push(match session.execute(&step.id, &step.params) {
                 Ok(result) => json!({ "at": step.at, "id": step.id, "ok": true, "result": result }),
                 Err(e) => json!({ "at": step.at, "id": step.id, "ok": false, "error": e.message().to_owned() }),
             });
         }
-        let until = next.peek().map_or(total, |s| frame_of(s.at)).clamp(done + 1, total).min(done + 512);
+        let until =
+            if done < total { next.peek().map_or(total, |s| frame_of(s.at)).clamp(done + 1, total) } else { end }
+                .min(done + 512);
         let frames = usize::try_from(until - done).unwrap_or(512);
         let Some(out) = block.get_mut(..2 * frames) else { break };
         renderer.process(out);
-        for sample in out.iter() {
+        let late = usize::try_from(latency.saturating_sub(done)).unwrap_or(usize::MAX).saturating_mul(2);
+        for sample in out.iter().skip(late) {
             peak = peak.max(sample.abs());
             writer.write_sample(*sample).map_err(|e| format!("{}: {e}", path.display()))?;
         }
@@ -229,7 +260,7 @@ pub fn render_launch_script(
     }
     writer.finalize().map_err(|e| format!("{}: {e}", path.display()))?;
     let summary =
-        RenderSummary { seconds: done as f64 / f64::from(sample_rate), sample_rate, peak, plugins: started.notices };
+        RenderSummary { seconds: total as f64 / f64::from(sample_rate), sample_rate, peak, plugins: started.notices };
     Ok((summary, results))
 }
 

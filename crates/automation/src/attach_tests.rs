@@ -6,7 +6,12 @@ use super::*;
 #[tokio::test]
 async fn disabling_access_cancels_an_unfinished_handshake_even_after_reenable() {
     let (events, received) = mpsc::channel();
-    let shared = Arc::new(Shared { connections: Mutex::new(HashMap::new()), events, wake: Arc::new(|| {}) });
+    let shared = Arc::new(Shared {
+        connections: Mutex::new(HashMap::new()),
+        events,
+        wake: Arc::new(|| {}),
+        splitting: Default::default(),
+    });
     let (enabled, access) = watch::channel(true);
     let (_client, stream) = tokio::io::duplex(4096);
     let handshake = serve_agent(1, Box::new(stream), mpsc::channel().0, shared.clone(), access);
@@ -48,6 +53,7 @@ fn test_endpoints() -> (AppEndpoints, watch::Receiver<bool>, Arc<Notify>) {
             connections: Mutex::new(HashMap::new()),
             events: events_tx,
             wake: Arc::new(move || signal.notify_one()),
+            splitting: Default::default(),
         }),
         jobs,
         job_sender,
@@ -86,6 +92,7 @@ fn revocation_blocks_queued_edits_and_cleans_up_pending_work_once() {
                 jobs: app.job_sender.clone(),
                 wake: app.shared.wake.clone(),
                 consent,
+                splitting: Default::default(),
             }
         };
         let host = connect(1);
