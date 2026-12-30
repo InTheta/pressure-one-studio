@@ -1,0 +1,35 @@
+{
+  "id": "two-stem",
+  "name": "Two-stem fixture",
+  "architecture": "onnx_time_domain",
+  "stems": [
+    {
+      "id": "stem-0",
+      "name": "Quarter",
+      "color": "#40a0ff"
+    },
+    {
+      "id": "stem-1",
+      "name": "Swapped",
+      "color": "#40a0ff"
+    }
+  ],
+  "sample_rate": 8000,
+  "channels": 2,
+  "window": 4096,
+  "hop": 3072,
+  "weighting": "triangle",
+  "files": [
+    {
+      "path": "two-stem.onnx",
+      "sha256": "7cf1cdad16ca231dd30ee45fe350f898e25522bbee210152480ad2fdbdf36b8a",
+      "size": 148
+    }
+  ],
+  "license": {
+    "spdx": "CC0-1.0",
+    "source_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "checked_date": "2026-12-27"
+  },
+  "training_data": "none: written by hand"
+}

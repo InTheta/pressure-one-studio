@@ -7251,12 +7251,15 @@ dependencies = [
 name = "suhina-separation"
 version = "0.0.1"
 dependencies = [
+ "memory-stats",
+ "num_cpus",
  "prost",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "suhina-fs",
  "suhina-test-support",
+ "tract-linalg",
  "tract-onnx",
 ]
 
@@ -8158,6 +8161,7 @@ dependencies = [
  "minijinja",
  "num-traits",
  "pastey",
+ "rayon",
  "tract-data",
  "walkdir 3.1.1",
 ]

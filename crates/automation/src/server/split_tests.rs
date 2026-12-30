@@ -254,6 +254,126 @@ fn the_windows_thread_refuses_to_run_a_split_itself() {
     assert_eq!(w.files(), 0);
 }
 
+/// A client that cancels its call over the protocol, while the worker is held.
+#[test]
+fn a_call_the_client_cancels_adds_nothing() {
+    use std::sync::atomic::Ordering;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut w = Window::new("cancelled");
+    let before = w.tracks();
+    let host = w.endpoints.local_host();
+    let splitting = Arc::clone(&host.splitting);
+    let (client, server) = tokio::io::duplex(65536);
+    let service = w.runtime.spawn(async move {
+        SuhinaMcp::attached(host).serve(tokio::io::split(server)).await.unwrap().waiting().await.unwrap();
+    });
+    let (read, mut write) = tokio::io::split(client);
+    let mut lines = BufReader::new(read).lines();
+    let call = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "command_run",
+        "arguments": {"id": "separation.splitBands", "params": {"clip": w.clip}}}});
+    let mut send = |w: &Window, message: Value| {
+        w.runtime.block_on(write.write_all(format!("{message}\n").as_bytes())).unwrap();
+    };
+    send(
+        &w,
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+            "capabilities": {}, "clientInfo": {"name": "Test", "version": "1"}}}),
+    );
+    w.runtime.block_on(lines.next_line()).unwrap().unwrap();
+    send(&w, json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    send(&w, call);
+    w.frames(|ran| ran > 0);
+    assert!(splitting.load(Ordering::Acquire));
+
+    send(&w, json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}));
+    w.release();
+    // No frame runs until the worker has given up its turn, which only a dropped call lets it do:
+    // a live one keeps the turn and waits for the window.
+    let deadline = Instant::now() + WAIT;
+    while splitting.load(Ordering::Acquire) {
+        assert!(Instant::now() < deadline, "the cancelled split did not stop");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    w.endpoints.run_jobs(&mut w.projects);
+    assert_eq!((w.tracks(), w.files()), (before, 0));
+    service.abort();
+}
+
+/// Runs `test` again in a process of its own with a settings folder of its own, so that a model
+/// can be installed without touching the person's. `true` in that process.
+fn with_own_settings(test: &str) -> bool {
+    const CHILD: &str = "SUHINA_TEST_OWN_SETTINGS";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let folder = std::env::temp_dir().join(format!("suhina-split-settings-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("server::split_tests::{test}"), "--include-ignored", "--nocapture"])
+        .envs(["APPDATA", "HOME", "XDG_CONFIG_HOME"].map(|name| (name, &folder)))
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(status.success());
+    false
+}
+
+/// Installs the model of `manifest`, splits the window's clip with it as an attached agent does,
+/// and prints how long the split and its longest frame took. Returns the stems' tracks.
+fn split_with_model(w: &mut Window, manifest: &Path) -> usize {
+    let added = w.session().execute("separation.addModel", &json!({"path": manifest})).unwrap();
+    let before = w.tracks();
+    w.release();
+    let server = SuhinaMcp::attached(w.endpoints.local_host());
+    let params = json!({"clip": w.clip, "model": added["model"]});
+    let started = Instant::now();
+    let split = w.runtime.spawn(async move { server.run_command(run("separation.separate", params)).await });
+    let mut longest = Duration::ZERO;
+    while !split.is_finished() {
+        let frame = Instant::now();
+        w.endpoints.run_jobs(&mut w.projects);
+        longest = longest.max(frame.elapsed());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    println!("split: {:.2} s, longest frame: {:.2} ms", started.elapsed().as_secs_f64(), longest.as_secs_f64() * 1e3);
+    let result = w.runtime.block_on(split).unwrap().unwrap();
+    let made = result["tracks"].as_array().unwrap().len();
+    assert_eq!((w.tracks(), w.files()), (before + made, made));
+    made
+}
+
+#[test]
+fn an_attached_agent_splits_with_a_model_from_disk() {
+    if !with_own_settings("an_attached_agent_splits_with_a_model_from_disk") {
+        return;
+    }
+    let mut w = Window::new("model");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../separation/tests/fixtures/manifest.json");
+    assert_eq!(split_with_model(&mut w, &manifest), 2);
+    // The clip is mono, so the fixture's two sides are the same and its stems add up to it.
+    let session = w.session();
+    let data = |name: &str| session.audio().files.iter().find(|(key, _)| key.contains(name)).unwrap().1.samples.clone();
+    let (mix, quarter, swapped) = (data("mix.wav"), data("Quarter"), data("Swapped"));
+    assert_eq!((quarter.len(), swapped.len()), (mix.len(), mix.len()));
+    // 48 kHz audio passes the model's 8 kHz: the stems keep their proportion.
+    assert!(quarter.iter().zip(&swapped).all(|(q, s)| (3.0 * q - s).abs() < 1e-5));
+    assert!(quarter.iter().any(|v| v.abs() > 0.01));
+}
+
+/// For a check by hand: `SUHINA_SPLIT_MANIFEST` names the manifest of a local model, such as the
+/// one `cargo bench -p suhina-separation --bench inference -- --write <folder>` leaves.
+#[test]
+#[ignore = "needs a local model in SUHINA_SPLIT_MANIFEST"]
+fn an_attached_agent_splits_with_the_model_named_in_the_environment() {
+    if !with_own_settings("an_attached_agent_splits_with_the_model_named_in_the_environment") {
+        return;
+    }
+    let manifest = PathBuf::from(std::env::var_os("SUHINA_SPLIT_MANIFEST").unwrap());
+    assert!(split_with_model(&mut Window::new("local-model"), &manifest) > 0);
+}
+
 #[test]
 fn only_calls_with_a_split_are_dropped_on_cancellation() {
     let request = |value: Value| serde_json::from_value::<CallToolRequestParams>(value).unwrap();

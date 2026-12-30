@@ -169,6 +169,28 @@ nothing usable.
   `OnnxBackend` accepts input `[1, channels, window]` and output `[1, stems, channels, window]`
   or `[1, stems × channels, window]`. Installation checks metadata and files. Graph loading can
   still fail when separation starts. Spectrogram masking is unsupported.
+- **Threads (implemented).** The matrix products inside one window are shared among the physical
+  cores less two, from one to eight threads. The output is the same to the bit for any number.
+  Windows still run one after another, so memory does not grow with the threads. The threads belong
+  to the loaded model and end with it.
+- **No model is kept between splits.** Each split loads its model again and frees it at the end.
+
+Measured on 2026-12-30 with `cargo bench -p suhina-separation --bench inference` on an i9-10900K
+(10 cores, 20 threads), Windows 11, about 40 % busy with other programs, one process per model size.
+The graph is synthetic with random weights, so this shows how the runtime scales and says nothing
+about the time a real model takes:
+
+| 156 MiB graph, one 7.8 s window | Result |
+|---|---|
+| Load, first and second in one process | 2.43 s, 2.35 s |
+| Peak memory of the process while loading | 637 MiB |
+| One thread, median of 3 | 6.38 s, 409 MiB peak |
+| Eight threads, median of 3 | 1.42 s, 420 MiB peak |
+| Memory with the model loaded, and after freeing it | 362 MiB, 25 MiB |
+
+On a 70 MiB graph the medians were 2.90 s on 1 thread, 1.20 s on 2, 0.77 s on 4, 0.62 s on 8 and
+0.52 s on 16. Keeping this model loaded would hold about 340 MiB to save 2.4 s, so nothing is kept.
+A graph that takes much longer to load would change that balance; decide it on such a graph.
 
 ### Progress and cancellation
 
@@ -255,7 +277,13 @@ Queued jobs and remote job IDs, progress queries and cancellation commands remai
 - **(implemented)** Attached agents, with the band splitter: the window runs other jobs during a split;
   a deleted clip, a withdrawn folder permission, a closed project and a dropped call add nothing and
   leave no files; one split at a time; a batch stops when the active project changed.
-- **(planned)** A run of a real model graph from a local path.
+- **(implemented)** One, two, three and eight threads give the same bits. An attached agent splits with
+  the hand-written model in `crates/separation/tests/fixtures`, in a process with its own settings
+  folder. A client's `notifications/cancelled` adds nothing. The dialog runs a split to its end, and a
+  canceled one adds nothing even when its stems were finished.
+- **(by hand)** `an_attached_agent_splits_with_the_model_named_in_the_environment` in
+  `crates/automation` runs a local model named by `SUHINA_SPLIT_MANIFEST` and prints the longest
+  frame. No run of a trained model is recorded.
 
 ## Not in v1
 

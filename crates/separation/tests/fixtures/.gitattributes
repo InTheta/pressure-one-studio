@@ -1,0 +1,2 @@
+# Its SHA-256 is in the manifest: nothing converts it.
+*.onnx binary
