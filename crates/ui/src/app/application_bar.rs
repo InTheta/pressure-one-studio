@@ -19,6 +19,7 @@ pub(super) struct Pill {
 pub(super) struct Clicked {
     pub settings: bool,
     pub account: bool,
+    pub feedback: bool,
 }
 
 /// Below this width the account button is its icon alone.
@@ -44,8 +45,10 @@ pub(super) fn show(
     let controls_width = if custom_controls { 3.0 * CONTROL_WIDTH } else { 0.0 };
     let controls =
         Rect::from_min_max(egui::pos2((whole.right() - controls_width).max(whole.left()), whole.top()), whole.max);
+    // Give the project group room for its configured gaps on compact displays.
+    let desk_width = if whole.width() < PILL_WORDS { 96. } else { 112. };
     let desk = Rect::from_min_max(
-        egui::pos2((controls.left() - 112.0).max(whole.left()), whole.top()),
+        egui::pos2((controls.left() - desk_width).max(whole.left()), whole.top()),
         egui::pos2(controls.left(), whole.bottom()),
     );
     let clip = style_class.input_clip(whole).intersect(ui.clip_rect());
@@ -61,7 +64,42 @@ pub(super) fn show(
     };
     let pill_rect =
         Rect::from_min_max(egui::pos2((desk.left() - pill_width).max(whole.left()), row.top()), row.left_bottom());
-    let body = Rect::from_min_max(whole.min, egui::pos2(pill_rect.left(), whole.bottom()));
+    let report =
+        Rect::from_min_max(egui::pos2(pill_rect.left() - 28., row.top()), pill_rect.left_bottom() - egui::vec2(2., 0.))
+            .intersect(clip);
+    let feedback = if report.is_positive() {
+        let painter = ui.painter_at(report);
+        let label = "Report a bug or idea";
+        let button =
+            widgets::button_area(ui, report, egui::Id::unique("pressure-feedback"), label).on_hover_text(label);
+        let face = crate::kit::element::BUTTON.attribute("kind", "settings").response(&button).enter();
+        let ink = widgets::hover_face(ui, &painter, report, &face, &button, false, 6.);
+        drop(face);
+        let c = report.center();
+        let pen = egui::Stroke::new(1.4, ink);
+        let points = [(-7., -6.), (7., -6.), (7., 4.), (0., 4.), (-4., 7.), (-4., 4.), (-7., 4.), (-7., -6.)];
+        painter.add(egui::Shape::line(points.map(|(x, y)| c + egui::vec2(x, y)).to_vec(), pen));
+        for x in [-3., 0., 3.] {
+            painter.circle_filled(c + egui::vec2(x, -1.), 0.9, ink);
+        }
+        if button.has_focus() {
+            painter.rect_stroke(
+                report,
+                6.,
+                egui::Stroke::new(1.5, crate::kit::element::BUTTON.look().accent()),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if button.clicked() {
+            button.surrender_focus();
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    let body = Rect::from_min_max(whole.min, egui::pos2((pill_rect.left() - 30.).max(whole.left()), whole.bottom()));
     let account_clicked = match account.zip(words) {
         Some((pill, words)) if pill_rect.intersect(clip).is_positive() => {
             let name = format!("Pressure One account: {words}");
@@ -208,7 +246,7 @@ pub(super) fn show(
             group(ui, content, text.clone(), item.color());
         }
     }
-    let clicked = Clicked { settings: prefs_clicked, account: account_clicked };
+    let clicked = Clicked { settings: prefs_clicked, account: account_clicked, feedback };
     if !custom_controls {
         return clicked;
     }

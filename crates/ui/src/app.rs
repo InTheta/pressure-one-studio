@@ -17,6 +17,7 @@ pub mod closing_dialog;
 mod color_window;
 mod control_bar;
 mod detail_area;
+mod feedback;
 mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
@@ -522,6 +523,7 @@ struct SaveWorker {
 
 pub struct App {
     account: account::Account,
+    feedback: feedback::Dialog,
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
@@ -1056,6 +1058,7 @@ impl App {
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
             account: account::Account::default(),
+            feedback: feedback::Dialog::default(),
             engineer: pressure::Engineer::for_desktop(),
             pressure_was_visible: false,
             revision: 0,
@@ -4436,10 +4439,11 @@ impl App {
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
-        if !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
+        let feedback_keyboard = self.feedback.open || ui.memory(|m| m.has_focus(egui::Id::unique("pressure-feedback")));
+        if !feedback_keyboard && !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
             keys_for_shortcuts(ui.ctx());
         }
-        if !device_keyboard {
+        if !device_keyboard && !feedback_keyboard {
             self.launch_keys(ui, &mut actions);
         }
         self.launch_notes(ui.ctx());
@@ -4595,9 +4599,8 @@ impl App {
                 )
             })
             .unwrap_or_default();
-        // The application bar is the window's title bar where Suhina draws its own (Windows); where
-        // the system draws one, it would be a second.
-        if crate::kit::platform::current().draws_own_title_bar() {
+        // Keep Pressure actions available with native window controls too.
+        if crate::kit::platform::current().draws_own_title_bar() || account::enabled() {
             let bar = crate::kit::element::APPLICATION_BAR.enter();
             egui::Panel::top("application-bar")
                 .exact_size(bar_height(ui, &bar, 28.0))
@@ -4610,6 +4613,9 @@ impl App {
                         let pill = self.account_pill();
                         let clicked =
                             application_bar::show(ui, &bar, self.settings.view, &project_info, &timing, pill.as_ref());
+                        if clicked.feedback {
+                            self.open_feedback();
+                        }
                         self.settings_open |= clicked.settings;
                         if clicked.account {
                             self.show_account();
@@ -4617,6 +4623,7 @@ impl App {
                     })
                 });
         }
+        self.feedback.show(ui.ctx(), self.account_state() == start_panel::AccountState::SignedIn);
         if pressure::visible(ui.ctx()) && self.engineer.full() {
             self.engineer.show_arrangement();
         }
