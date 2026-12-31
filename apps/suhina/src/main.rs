@@ -1397,6 +1397,14 @@ fn with_audio(mut session: Session, choice: &OutputChoice) -> (Session, Vec<Stri
             session.attach_player(opened.player);
             (session, opened.notice.into_iter().collect())
         }
+        #[cfg(target_os = "linux")]
+        Err(e) => (
+            session,
+            vec![format!(
+                "No audio output. Open Settings → Audio and choose a driver and device. If none appears, check system sound settings and select List devices again. {e}"
+            )],
+        ),
+        #[cfg(not(target_os = "linux"))]
         Err(e) => (session, vec![format!("no audio output: {e}")]),
     }
 }
