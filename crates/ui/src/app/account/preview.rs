@@ -257,3 +257,6 @@ fn missing_device_is_named_without_loading_it() {
     suhina_project_file::write_file(&path, &project).unwrap();
     assert!(missing(&path).contains("Fixture Synth"));
 }
+
+#[cfg(test)]
+mod freeze;
