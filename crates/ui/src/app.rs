@@ -2786,8 +2786,10 @@ impl App {
                 }
             }
             own => {
-                let folder =
-                    own.as_deref().and_then(Path::parent).map_or_else(|| self.music_destination(), Path::to_path_buf);
+                let folder = own
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map_or_else(|| self.first_save_destination(), Path::to_path_buf);
                 let name = self.projects.name(id).unwrap_or("Untitled").to_string();
                 self.save_prompt = Some(SavePrompt {
                     template: false,

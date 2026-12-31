@@ -92,6 +92,14 @@ fn destination(last: Option<&Path>, music: impl FnOnce() -> Option<PathBuf>) -> 
 }
 
 impl App {
+    pub(super) fn first_save_destination(&self) -> PathBuf {
+        let custom = self.settings.projects_folder.trim();
+        if !custom.is_empty() {
+            return destination(Some(Path::new(custom)), || None).unwrap_or_default();
+        }
+        self.music_destination()
+    }
+
     pub(super) fn music_destination(&self) -> PathBuf {
         let last = self.settings.export_destination.as_ref().map(|(dir, _)| Path::new(dir));
         destination(last, music).unwrap_or_default()
