@@ -26,6 +26,12 @@ On **Stems**, tap any waveform to move the playhead for all tracks. Use **Mute**
 
 <img src="../../assets/pressure-one/phone-stems.png" width="260" alt="Phone Stems view with synced waveforms, mute and solo, transport and bottom navigation">
 
+## Sign in from the desktop
+
+In desktop Beta 4, open **Cloud projects**. Choose **Continue with Google** (test accounts), **Use password**, **Create account** or **Forgot password?** to open Cloud Studio in your default browser. Check the email and compare the eight characters in the browser with the desktop window before approving. Only approve a request you started. Return to the app and your projects load automatically. Start again if five minutes pass.
+
+For an email code, enter your address in the desktop app and choose **Email me a code**. Enter the eight digits from your inbox. This also works in Beta 3. Choose **Continue offline** to work locally without an account.
+
 ## Continue a project on another device
 
 - **Take a mix to desktop.** Save it in Cloud Studio. In desktop beta 3, sign in to the same account and choose **Web mixes → Refresh web mixes → Bring mix into Arrange**. Check the import notes, then choose **Open mix in new tab**. Supported master effects, sends, returns and sidechains follow the tracks.
