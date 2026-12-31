@@ -42,8 +42,8 @@ fn repair(code: &str) -> &'static str {
 }
 
 impl Studio {
-    pub(in crate::app::pressure) fn router_saved(&mut self) {
-        self.jobs.connections.key = Some(true);
+    pub(in crate::app::pressure) fn router_key(&mut self, saved: bool) {
+        self.jobs.connections.key = Some(saved);
     }
     pub(in crate::app::pressure) fn editor_access(&mut self, enabled: bool, pending: usize) {
         self.jobs.connections.editor = Some((enabled, pending));

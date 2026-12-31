@@ -512,6 +512,27 @@ pub fn show_unsaved(ui: &Ui, area: Rect, name: &str, doing: &str) -> Option<Unsa
 /// `0.0.1-nightly.20261013+a15ad35` (docs/releasing.md › Nightly).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The version as every window shows it: the published one the updater compares
+/// (`PRESSURE_ONE_VERSION`, stamped by the release), or the workspace's in a local build.
+pub fn version() -> &'static str {
+    static SHOWN: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| shown_version(suhina_update::version::pressure_version()));
+    &SHOWN
+}
+
+/// "0.1.0 Beta 4" for `0.1.0-beta.4`.
+pub(crate) fn shown_version(published: &str) -> String {
+    if published.is_empty() {
+        return VERSION.to_owned();
+    }
+    match published.split_once("-beta.") {
+        Some((number, beta)) if !beta.is_empty() && beta.bytes().all(|b| b.is_ascii_digit()) => {
+            format!("{number} Beta {beta}")
+        }
+        _ => published.to_owned(),
+    }
+}
+
 /// What this build was, from `build.rs`: `20261016+a15ad35`, the checked-out commit's date and
 /// abbreviated hash; a build with no git says `unknown` unless the release set the environment.
 pub const BUILD: &str = env!("SUHINA_BUILD");
@@ -527,7 +548,7 @@ pub enum AboutChoice {
 /// One line that names this build, to paste into a bug report:
 /// `Suhina 0.0.1 build 20261016+a15ad35 (linux x86_64)`.
 pub fn version_line() -> String {
-    format!("Pressure One {VERSION} build {BUILD} ({})", platform())
+    format!("Pressure One {} build {BUILD} ({})", version(), platform())
 }
 
 fn platform() -> String {
@@ -554,7 +575,7 @@ fn draw_about(ui: &mut Ui, dialog: &crate::kit::element::Entered, area: Rect) ->
     let mut closed: Option<AboutChoice> = None;
     let platform = platform();
     let facts = [
-        ("Version", VERSION),
+        ("Version", version()),
         ("Build", BUILD),
         ("Platform", platform.as_str()),
         ("License", "GPL-3.0-or-later, free software"),

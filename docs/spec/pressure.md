@@ -379,7 +379,8 @@ Browser** lists the downloaded samples as an ordinary folder; from then on the p
 them, with search, preview, waveforms and drag. **Choose folder…** uses another folder and is
 kept in the settings (`splice_folder`). On Windows, macOS and Linux it looks for the folder in
 the desktop app's preferences, the usual places and other drives, and an empty one does not
-hide one with samples. The buttons over the samples open detected Splice apps, browse Create
+hide one with samples. A folder without samples says so, and one that cannot be read is not
+offered to browse. The buttons over the samples open detected Splice apps, browse Create
 exports, scan for INSTRUMENT and Bridge, and add a scanned plug-in on a new track. **What to
 install** lists each part, whether it was found, and its official page, as the setup guide does.
 Splice handles catalogue search, licensing and downloads.
@@ -607,6 +608,37 @@ A review can request a named profile or a particular device on the existing
 host. Use local approval for every apply, including saved profiles. A device
 switch must not implicitly start capture. A saved profile must never be a
 fallback authorization for a different route.
+
+## First run
+
+The setup guide (`workspaces/guide.rs`) has three steps, each with one main action, and can be left
+and opened again from **Setup guide** at any point. Closing it stops nothing that is under way.
+
+1. **Music.** **Hear and edit the demo** makes Night Signal and opens it in Arrangement. A row over
+   the project then leads through three presses: play, mute the melody (`track.setMute`), undo. Any
+   edit of the person's own finishes the second step too. **Start my own song** uses the empty
+   project on screen or a new one, and offers a generated drum loop (CC0, 8 bars at 132 BPM). With no
+   sound output the row leads to Settings › Audio first.
+2. **Stem splitting.** The HTDemucs download is ticked, with its size and its author's terms beside
+   it. Only the button that accepts the terms starts it. It runs in the background with its progress,
+   **Cancel download** and, after a failure, a way to try again, in the guide and in a row over the
+   project while the guide is closed. Playback and editing go on.
+   **Split the demo** renders Night Signal to one stereo clip in a new project and splits it there.
+   The stems are added as one undo step once that project is stopped, never while it plays.
+3. **Connections.** One row each for Codex, Claude Code, OpenRouter, Suno and Splice: its state and
+   the one button that state needs. Opening the page asks the sibling worker once, with
+   `setup check --json`, or `status` on a worker without it. Commands for a terminal are under
+   **More ways to connect…** only.
+
+A step the engine marks `optional` is an extra: when it cannot be read it says **Not checked yet**,
+never that something is wrong.
+
+The OpenRouter page advises a separate key with a small monthly limit and an expiry, sends it to the
+worker's standard input, and drops it from the field at once. Afterwards it shows the limit and expiry
+from `key status --json`, warns when either is missing or the limit is used up, and removes the key after a second question. OpenRouter checks a key before it is stored, so saving one needs a connection. A
+management, revoked or spent key is refused, each with its own words.
+A worker without the setup engine is never asked for `key status` or `key remove`: it would read both
+as a request for a hidden prompt.
 
 ## Night Signal · offline listening guide
 

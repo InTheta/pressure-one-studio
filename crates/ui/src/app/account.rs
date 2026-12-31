@@ -138,11 +138,11 @@ impl App {
     pub(super) fn start_extras(&self) -> Extras {
         Extras {
             connections: self.studio_enabled(),
+            first_run: self.first_run(),
             cloud: enabled().then(|| {
                 let state = self.account_state();
                 CloudView {
                     state,
-                    welcome: !self.settings.cloud_choice_made && state == AccountState::Offline,
                     busy: self.account.busy(),
                     message: self.account.message,
                     rows: self.account.cloud.rows(),
@@ -156,9 +156,10 @@ impl App {
     pub(super) fn account_choice(&mut self, choice: StartChoice) {
         match choice {
             StartChoice::SignIn => self.show_account(),
-            StartChoice::WorkOffline => self.choose_offline(),
-            StartChoice::Connections => self.open_connections(),
-            StartChoice::StemModels => self.open_separation(None),
+            StartChoice::Demo => self.first_choice(true),
+            StartChoice::FirstSong => self.first_choice(false),
+            StartChoice::Connections => self.open_setup_guide(),
+            StartChoice::StemModels => self.open_stem_setup(),
             StartChoice::CheckCloud => self.account.check(),
             StartChoice::OpenCloud(key) => self.account.open_cloud(&key),
             _ => {}
