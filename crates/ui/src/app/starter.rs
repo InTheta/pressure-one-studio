@@ -102,10 +102,13 @@ mod tests {
             app.set_session(session, &[]);
             app.starter_opened();
             assert!(app.typing.on);
-            app.projects.live_input().send(LiveEvent::NoteOn { key, velocity: 0.8 });
+            // The first window frame routes MIDI to the newly attached output.
+            app.projects.poll_plugins();
+            let mut block = [0.; 2048];
+            renderer.process(&mut block);
+            assert!(app.projects.live_input().send(LiveEvent::NoteOn { key, velocity: 0.8 }));
             app.follow_midi_pads(&egui::Context::default());
             assert!(app.starter_hints.is_empty());
-            let mut block = [0.; 2048];
             renderer.process(&mut block);
             assert!(block.iter().any(|x| x.abs() > 0.001), "track {track} key {key}");
             assert!(block.iter().all(|x| x.abs() < 1.));
