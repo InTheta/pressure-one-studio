@@ -37,7 +37,7 @@ fn retry_preserves_the_saved_sign_in_and_codes_need_eight_digits() {
     assert!(h.query_by_label("Web mixes…").is_none());
     h.state_mut().apply(&json!({"state":"guest"}));
     h.run();
-    for label in ["Continue with Google", "Create account", "Use password", "Forgot password?", "Continue offline"] {
+    for label in ["Google (testers only)", "Create account", "Use password", "Forgot password?", "Continue offline"] {
         let rect = h.get_by_label(label).rect();
         assert!(rect.left() >= 0. && rect.right() <= 320. && rect.bottom() <= 600., "{label}: {rect:?}");
     }
