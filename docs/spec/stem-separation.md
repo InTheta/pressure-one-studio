@@ -189,7 +189,15 @@ nothing usable.
   cores less two, from one to eight threads. The output is the same to the bit for any number.
   Windows still run one after another, so memory does not grow with the threads. The threads belong
   to the loaded model and end with it.
-- **No model is kept between splits.** Each split loads its model again and frees it at the end.
+- The four-stem HTDemucs export unrolls a constant iSTFT window sum into 680 scatter operations.
+  For its exact verified bytes, sum the exported squared window in double precision in hop order.
+  Preserve the graph's final trimming, clipping and casts. All other graphs follow the ordinary path.
+- Only this pinned export may keep one runnable plan in memory. Check the license, file hashes and
+  shape again before reuse. No samples or execution state are cached. Poll every five seconds to
+  release the plan after three idle minutes or below 1 GiB available memory. Never evict a running
+  split. The dialog may start preparation on a dedicated low-priority worker with 3 GiB available.
+  Closing the dialog or changing models cancels preparation. A split can reuse preparation in progress.
+  No additional files are written.
 
 Measured on 2026-12-30 with `cargo bench -p suhina-separation --bench inference` on an i9-10900K
 (10 cores, 20 threads), Windows 11, about 40 % busy with other programs, one process per model size.
@@ -205,15 +213,16 @@ about the time a real model takes:
 | Memory with the model loaded, and after freeing it | 362 MiB, 25 MiB |
 
 On a 70 MiB graph the medians were 2.90 s on 1 thread, 1.20 s on 2, 0.77 s on 4, 0.62 s on 8 and
-0.52 s on 16. Keeping this model loaded would hold about 340 MiB to save 2.4 s, so nothing is kept.
-A graph that takes much longer to load would change that balance; decide it on such a graph.
+0.52 s on 16. Keeping this model loaded would hold about 340 MiB to save 2.4 s, so synthetic models are released.
+Compare the original and folded graphs with a locally installed, licensed model using
+`SUHINA_PROFILE_MODEL=/path/to/htdemucs-4 nice -n 10 cargo test --locked --release -p suhina-separation --lib profile_splitter -- --ignored --nocapture`.
 
 ### Progress and cancellation
 
 Progress is windows done out of windows in total, over every pass, starting at 0. Cancel is
 checked before every window; a cancelled run keeps nothing, since resuming would mean keeping the
-sums (about the size of the stems). Cancellation takes effect between windows, not while the model
-loads or during a single inference. The dialog says **Loading the model…** until the first window
+sums (about the size of the stems). Cancellation takes effect between model preparation passes and between
+windows. An individual pass or inference finishes first. The dialog says **Getting the splitter ready…** until the first window
 starts, and that a canceled separation is still stopping when another is asked for meanwhile.
 
 The editor starts a worker for the selected clip. Before the result is applied, the project (the
