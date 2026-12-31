@@ -17,6 +17,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 mod browser_login;
 mod cloud;
 mod import;
+mod preview;
 
 /// Whether this build has accounts at all: an offline build sets `PRESSURE_ACCOUNTS=0`.
 pub(super) fn enabled() -> bool {
@@ -37,6 +38,7 @@ impl App {
     pub(super) fn draw_account(&mut self, ctx: &egui::Context) {
         self.account.at_start = self.start_panel_open();
         self.account.poll(ctx);
+        self.poll_cloud_audio(ctx);
         self.account.draw_import(ctx);
         if let Some(signed_in) = self.account.known.take()
             && (self.settings.cloud_signed_in != signed_in || (signed_in && !self.settings.cloud_choice_made))
@@ -273,6 +275,18 @@ impl Account {
             }
             result => result.unwrap_or_default(),
         };
+        if let Some(stage) = reply["previewStage"].as_str() {
+            self.cloud.rendering = stage == "render";
+            self.message = if self.cloud.rendering {
+                "Cloud copy saved. Rendering MP3…"
+            } else {
+                "Cloud copy saved. Uploading MP3…"
+            };
+            ctx.request_repaint();
+            return;
+        }
+        self.cloud.progress = None;
+        self.cloud.rendering = false;
         self.pending = None;
         if reply["state"] == "browser_pending" {
             self.browser_pending(ctx, &reply);
@@ -287,11 +301,17 @@ impl Account {
     /// a copy asked for with Open.
     fn receive(&mut self, reply: Value) {
         let open = std::mem::take(&mut self.open_after);
+        if reply["ownerChanged"] == true {
+            self.apply(&json!({"error":"changed_account"}));
+        }
         self.apply(&reply);
         match reply["state"].as_str() {
             Some("signed_in") if self.signed_in() => self.list(),
             Some("cloud_list") if self.at_start && self.signed_in() => self.list_mixes(),
-            Some("cloud_restored") if open => self.ready = self.cloud.take_downloaded(),
+            Some("cloud_restored") if open && self.cloud.missing.is_empty() && self.cloud.listen.is_none() => {
+                self.ready = self.cloud.take_downloaded()
+            }
+            Some("cloud_restored") if open => self.open = true,
             _ => {}
         }
     }
@@ -320,8 +340,16 @@ impl Account {
             self.wire = Some((request, tx));
         }
         #[cfg(not(test))]
+        let progress = if request["action"] == "cloud_save" {
+            self.cloud.progress = Some(Default::default());
+            self.cloud.progress.clone()
+        } else {
+            None
+        };
+        #[cfg(not(test))]
         let _ = std::thread::Builder::new().name("pressure-account".into()).spawn(move || {
-            let _ = tx.send(super::pressure::review(request).unwrap_or_default());
+            let reply = preview::process(request, progress, &tx, super::pressure::review);
+            let _ = tx.send(reply);
         });
         rx
     }
@@ -429,6 +457,14 @@ impl Account {
                     self.draw_browser(ui);
                 } else if self.pending.is_some() {
                     ui.spinner();
+                    if let Some(progress) = &self.cloud.progress
+                        && self.cloud.rendering
+                    {
+                        ui.add(egui::ProgressBar::new(progress.snapshot().fraction()).show_percentage());
+                        if button(ui, "Cancel preview").clicked() {
+                            progress.cancel();
+                        }
+                    }
                 } else if self.session {
                     if self.email.is_empty() {
                         if button(ui, "Retry sign-in check").clicked() {
