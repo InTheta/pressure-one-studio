@@ -50,6 +50,7 @@
 
 mod callback;
 pub mod devices;
+mod diagnostic;
 #[cfg(windows)]
 mod exclusive;
 mod input;
@@ -115,6 +116,7 @@ pub struct Progress {
     stream_error: AtomicBool,
     /// Why the device reported its error ([`Failure`] as a number; 0 before one).
     failure: AtomicU8,
+    backend_error: diagnostic::Diagnostic,
     /// Frames the device asked for in its last callback.
     callback_frames: AtomicUsize,
     /// The last measured latency, engine to speaker, in microseconds.
@@ -1272,14 +1274,7 @@ fn tell_once(told: &AtomicBool, notice: Option<String>) -> Option<String> {
     notice.filter(|_| !told.swap(true, Ordering::Relaxed))
 }
 
-/// Opens the device for `choice` and its stream: as chosen, then without a buffer size of its
-/// own, then shared instead of exclusive, then the default output, saying why in the notices. A
-/// driver can refuse a size it declared — an ASIO range with a step its sizes have to sit on,
-/// which cpal's range cannot tell us about — and the device is not given up over it. The stream
-/// does not play yet.
-fn open_fitting(choice: &OutputChoice) -> Result<(Output, DeviceStream, rtrb::Producer<f32>, Arc<Progress>), String> {
-    // Each try with whether the device is asked for no buffer size at all. With no size chosen
-    // an ASIO driver is still asked for the size it prefers, so it gets that retry too.
+fn output_attempts(choice: &OutputChoice) -> Vec<(OutputChoice, bool)> {
     let mut tries = vec![(choice.clone(), false)];
     let asio = choice.host.as_deref().is_some_and(|host| devices::same_name(host, "ASIO"));
     if choice.buffer_frames.is_some() || asio {
@@ -1290,8 +1285,24 @@ fn open_fitting(choice: &OutputChoice) -> Result<(Output, DeviceStream, rtrb::Pr
     }
     // The default output keeps the cue's settings; it may have the cue's pair too.
     if choice.device_only() != OutputChoice::default() {
-        tries.push((OutputChoice::default().with_cue_of(choice), false));
+        let default = OutputChoice::default().with_cue_of(choice);
+        if choice.buffer_frames.is_some() && (choice.host.is_some() || choice.device.is_some()) {
+            tries.push((OutputChoice { buffer_frames: choice.buffer_frames, ..default.clone() }, false));
+        }
+        tries.push((default, false));
     }
+    tries
+}
+
+/// Opens the device for `choice` and its stream: as chosen, then without a buffer size of its
+/// own, then shared instead of exclusive, then the default output, saying why in the notices. A
+/// driver can refuse a size it declared — an ASIO range with a step its sizes have to sit on,
+/// which cpal's range cannot tell us about — and the device is not given up over it. The stream
+/// does not play yet.
+fn open_fitting(choice: &OutputChoice) -> Result<(Output, DeviceStream, rtrb::Producer<f32>, Arc<Progress>), String> {
+    // Each try with whether the device is asked for no buffer size at all. With no size chosen
+    // an ASIO driver is still asked for the size it prefers, so it gets that retry too.
+    let tries = output_attempts(choice);
     let mut notices = Vec::new();
     let mut last = String::from("no audio output");
     for (i, (attempt, keeps_size)) in tries.iter().enumerate() {
@@ -1520,6 +1531,7 @@ impl LiveOutput for Live {
     }
 
     fn info(&self) -> OutputInfo {
+        self.progress.backend_error.trace();
         let mut info = OutputInfo {
             requested_sample_rate: self.requested_sample_rate,
             requested_buffer_frames: self.requested_buffer_frames,
@@ -1737,31 +1749,7 @@ fn in_place_of(choice: &OutputChoice, host: &str, device: &str) -> bool {
         || choice.device.as_deref().is_some_and(|d| !devices::same_name(d, device))
 }
 
-/// Whether the host and device `choice` names can be found now. Only names are read, no
-/// formats, so it is quick; an ASIO host is not looked at while an ASIO stream is open (one
-/// driver at a time). Runs on a thread of its own ([`DeviceOutput::chosen_present`]).
-fn chosen_device_present(choice: &OutputChoice) -> bool {
-    let id = match &choice.host {
-        Some(name) => match cpal::available_hosts().into_iter().find(|h| devices::same_name(h.name(), name)) {
-            Some(id) => id,
-            None => return false,
-        },
-        None => devices::default_host_id(),
-    };
-    let Some(device) = &choice.device else { return true };
-    if id.name() == "ASIO" && ASIO_OPEN.load(Ordering::Acquire) {
-        return false;
-    }
-    let Ok(host) = cpal::host_from_id(id) else { return false };
-    host.output_devices().is_ok_and(|mut list| list.any(|d| devices::named(&d, device)))
-}
-
-/// The background look for the chosen device: one at a time, its answer kept for the next ask.
-#[derive(Default)]
-struct Watch {
-    looking: bool,
-    answer: Option<(OutputChoice, bool)>,
-}
+mod recovery;
 
 /// How long after a look for the devices' names the next one starts.
 const NAMES_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1785,7 +1773,7 @@ impl NamesWatch {
 /// and opening a project on the device chosen.
 #[derive(Default)]
 pub struct DeviceOutput {
-    watch: Arc<std::sync::Mutex<Watch>>,
+    watch: Arc<std::sync::Mutex<recovery::Watch>>,
     names: Arc<std::sync::Mutex<NamesWatch>>,
 }
 
@@ -1808,26 +1796,15 @@ impl AudioSystem for DeviceOutput {
         choice: &OutputChoice,
         previous: Option<Player>,
     ) -> Result<Opened, String> {
-        open_chosen(project, audio, assets, choice, previous)
+        let opened = open_chosen(project, audio, assets, choice, previous)?;
+        if let Ok(mut watch) = self.watch.lock() {
+            watch.opened(choice, opened.player.output_info().is_some_and(|info| info.fallback));
+        }
+        Ok(opened)
     }
 
-    /// Gives the answer of the last look for `choice`'s device, once, and starts the next look
-    /// on a thread of its own, so the caller never waits for the system's device list.
     fn chosen_present(&self, choice: &OutputChoice) -> Option<bool> {
-        let Ok(mut watch) = self.watch.lock() else { return None };
-        let answer = watch.answer.take().filter(|(asked, _)| asked == choice).map(|(_, present)| present);
-        if !watch.looking {
-            let (shared, choice) = (Arc::clone(&self.watch), choice.clone());
-            let look = move || {
-                let present = chosen_device_present(&choice);
-                if let Ok(mut watch) = shared.lock() {
-                    watch.answer = Some((choice, present));
-                    watch.looking = false;
-                }
-            };
-            watch.looking = std::thread::Builder::new().name("suhina-device-watch".into()).spawn(look).is_ok();
-        }
-        answer
+        recovery::Watch::poll(&self.watch, choice)
     }
 
     /// Gives the answer of the last look, once, and starts the next one when it is due, on a thread
@@ -1912,16 +1889,7 @@ where
                 }
                 on_data.callbacks.finish(timing, callback_frames, sample_rate);
             },
-            move |err: cpal::Error| match err.kind() {
-                // The driver was late (an ASIO overload): heard as a dropout, counted as one.
-                cpal::ErrorKind::Xrun => {
-                    on_error.underruns.fetch_add(1, Ordering::Relaxed);
-                }
-                // Rerouted to the new default device, or no real-time rights: it plays on.
-                cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
-                // A reset the driver asked for, a device gone: the output is opened again.
-                _ => on_error.fail_because(Failure::of(&err)),
-            },
+            move |err: cpal::Error| on_error.stream_failed(&err),
             None,
         )
         .map_err(|e| format!("could not open audio output {device}: {e}"))
