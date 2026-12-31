@@ -1,7 +1,7 @@
-name: Pressure One Beta 3 macOS universal
+name: Pressure One Beta 4 macOS universal
 on:
   push:
-    branches: [build/beta3-mac-arm64]
+    branches: [build/beta4-mac-universal]
 permissions:
   contents: read
 jobs:
@@ -10,9 +10,9 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 240
     env:
-      PRESSURE_ONE_VERSION: 0.1.0-beta.3
+      PRESSURE_ONE_VERSION: 0.1.0-beta.4
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      SOURCE: 17857fbd52b023fb513188fa5b72fa0a811294e0
+      SOURCE: 39f1ba60eec8d059e033529c620b01e27bf4e40e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
