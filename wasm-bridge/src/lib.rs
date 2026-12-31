@@ -20,7 +20,6 @@ const MAX_INPUT: usize = 256 * 1024 * 1024;
 #[derive(Default)]
 struct Bridge {
     session: Option<Session>,
-    pending: Option<Session>,
     input: Vec<u8>,
     output: Vec<u8>,
     sound: Vec<f32>,
@@ -73,7 +72,6 @@ mod exports {
     pub extern "C" fn open_project(limit: usize) -> u32 {
         with(|bridge| {
             bridge.session = None;
-            bridge.pending = None;
             let document = std::mem::take(&mut bridge.input);
             match Session::open(&document, limit) {
                 Ok(session) => {
@@ -95,24 +93,26 @@ mod exports {
         });
     }
 
-    /// Prepare the next playback window off the audio callback. Subsequent loads
-    /// populate this window. An invalid document cancels staging, keeping playback.
+    #[cfg(target_arch = "wasm32")]
     #[unsafe(no_mangle)]
-    pub extern "C" fn prepare_window(limit: usize) -> u32 {
+    pub extern "C" fn register_source(index: usize, frames: usize, page: usize) -> u32 {
+        u32::from(session(|s| s.register(index, frames, page)))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[unsafe(no_mangle)]
+    pub extern "C" fn supply(index: usize, first: usize) -> u32 {
         with(|bridge| {
-            let document = std::mem::take(&mut bridge.input);
-            bridge.pending = Session::open(&document, limit).ok();
-            u32::from(bridge.pending.is_some())
+            let bytes = std::mem::take(&mut bridge.input);
+            let Some(cache) = bridge.session.as_ref().and_then(|s| s.cache(index)) else { return 0 };
+            u32::from(decode::decode(bytes, "flac", 32 << 20).is_ok_and(|data| cache.supply(first, data)))
         })
     }
 
-    /// Commit a complete window between render calls. Returns zero on failure.
+    #[cfg(target_arch = "wasm32")]
     #[unsafe(no_mangle)]
-    pub extern "C" fn commit_window() -> u32 {
-        with(|bridge| {
-            let Some(next) = bridge.pending.take() else { return 0 };
-            u32::from(bridge.session.as_mut().is_some_and(|s| s.replace_window(next)))
-        })
+    pub extern "C" fn missing(index: usize, field: u32) -> usize {
+        session(|s| s.cache(index).map_or(0, |c| if field == 0 { c.misses().0 } else { c.misses().1 }))
     }
 
     /// Loads sample `index` from the input (kind 1 WAV, 2 MP3, 3 FLAC) and puts its overview in
@@ -127,12 +127,7 @@ mod exports {
                 2 => "mp3",
                 _ => "flac",
             };
-            match bridge
-                .pending
-                .as_mut()
-                .or(bridge.session.as_mut())
-                .map(|session| session.load(index, extension, bytes))
-            {
+            match bridge.session.as_mut().map(|session| session.load(index, extension, bytes)) {
                 Some(Ok(overview)) => {
                     bridge.output = overview;
                     0

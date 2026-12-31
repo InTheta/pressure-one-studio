@@ -33,11 +33,11 @@ frames, or -1 for failure. Process 512-frame blocks including the extra latency 
 This proof does not implement plug-in freezing, additional export tail trimming, an undo
 stack or a complete session command runtime.
 
-For linear audio windows, prepare_window(bytesBudget) consumes a temporary project
-document and returns 1 if accepted. Use load_sample for every referenced source and
-commit_window() between render blocks. Preparation and commit belong on the worker,
-never in the audio callback. The old and new pools coexist during a swap. Each window
-needs a separate budget. Keep the original authoring document. When rebasing a file origin,
-the engine carries the file position of active events with the same arrangement lane,
-placement index and content lane. A new clip ID alone does not change this key.
-Provide preroll covering the clip click guard and a trailing frame for interpolation.
+For single-thread Wasm direct arrangement playback, call register_source(index, frames,
+pageFrames) once per stereo 48 kHz source before building. Submit independent FLAC pages
+using input then supply(index, firstFrame) between blocks. Preload previous, current and
+next pages for interpolation and loop boundaries. Each file has three slots selected by
+page number modulo three. The last page can be shorter. missing(index, 0) is the cumulative
+missing sample count and missing(index, 1) the most recent missing page start. Missing
+samples return silence. Keep decoding on the worker. Stretched and sampler assets still
+need resident sources.

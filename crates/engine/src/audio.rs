@@ -321,6 +321,8 @@ pub(crate) struct AudioEvent {
     rate: f64,
     map: TimeMap,
     data: Arc<AudioData>,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) ranges: Option<Arc<suhina_model::FrameCache>>,
     gain_left: f32,
     gain_right: f32,
     fades: Fades,
@@ -375,6 +377,8 @@ impl AudioEvent {
             rate,
             map,
             data,
+            #[cfg(target_arch = "wasm32")]
+            ranges: None,
             gain_left: gains.0 * gain,
             gain_right: gains.1 * gain,
             fades,
@@ -436,6 +440,14 @@ impl AudioEvent {
         }
     }
 
+    fn read_source(&self, seconds: f64) -> (f32, f32) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(cache) = &self.ranges {
+            return cache.stereo_at(seconds);
+        }
+        self.data.stereo_at(seconds)
+    }
+
     /// The stereo sample at frame `position`, which must be inside `start..end`.
     pub(crate) fn sample(&self, position: u64) -> (f32, f32) {
         let since_start = position.saturating_sub(self.start) as f64;
@@ -448,7 +460,7 @@ impl AudioEvent {
         };
         let fade = self.fades.gain_at(since_start, until_end, extra);
         let seconds = self.map.seconds(self.clip_beat(self.elapsed(position))) + self.shift;
-        let (left, right) = self.data.stereo_at(seconds);
+        let (left, right) = self.read_source(seconds);
         (left * self.gain_left * fade, right * self.gain_right * fade)
     }
 
@@ -462,7 +474,7 @@ impl AudioEvent {
         }
         let fade = self.fades.gain(elapsed_frames, until_end);
         let seconds = self.map.seconds(self.clip_beat(elapsed_frames / self.frames_per_beat));
-        let (left, right) = self.data.stereo_at(seconds);
+        let (left, right) = self.read_source(seconds);
         (left * self.gain_left * fade, right * self.gain_right * fade)
     }
 }

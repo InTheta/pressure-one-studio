@@ -125,22 +125,29 @@ impl Session {
         true
     }
 
-    /// Install a prepared playback window without stopping the transport. The host
-    /// keeps the authoring project separately and supplies absolute timeline positions.
-    pub fn replace_window(&mut self, mut next: Session) -> bool {
-        if next.wanted.values().any(|file| !next.pool.files.contains_key(file)) {
+    #[cfg(target_arch = "wasm32")]
+    pub fn register(&mut self, index: usize, frames: usize, page: usize) -> bool {
+        let Some(file) = self.wanted.get(&index) else { return false };
+        let Some(size) = std::num::NonZeroUsize::new(page) else { return false };
+        let budget = page.saturating_mul(24);
+        if self.player.is_some()
+            || frames == 0
+            || self.pool.files.contains_key(file)
+            || budget > self.limit.saturating_sub(self.used)
+        {
             return false;
         }
-        let Some(player) = self.player.as_mut() else { return false };
-        let previous = Arc::clone(player.controller.audio());
-        player.controller.set_audio(Arc::new(next.pool.clone()));
-        if player.controller.update(&next.project).is_err() {
-            player.controller.set_audio(previous);
-            return false;
-        }
-        next.player = self.player.take();
-        *self = next;
+        self.used += budget;
+        self.pool.ranges.insert(file.clone(), Arc::new(FrameCache::new(frames, size)));
+        self.pool
+            .files
+            .insert(file.clone(), Arc::new(AudioData { channels: 2, sample_rate: 48000, samples: vec![0.; 2] }));
         true
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn cache(&self, index: usize) -> Option<&FrameCache> {
+        self.pool.ranges.get(self.wanted.get(&index)?).map(Arc::as_ref)
     }
 
     /// Renders the next block of interleaved stereo.
