@@ -11,6 +11,8 @@ pub struct Peer {
     input: ChildStdin,
     rx: mpsc::Receiver<String>,
     seq: u64,
+    /// Gives up waiting for an answer when true. Unset once an answer may follow an edit.
+    pub given_up: Option<Box<dyn Fn() -> bool + Send>>,
 }
 impl Drop for Peer {
     fn drop(&mut self) {
@@ -31,7 +33,7 @@ impl Peer {
                 }
             }
         });
-        Ok(Self { child, input, rx, seq: 0 })
+        Ok(Self { child, input, rx, seq: 0, given_up: None })
     }
     pub fn notify(&mut self, method: &str, p: V) -> R<()> {
         writeln!(self.input, "{}", json!({"jsonrpc":"2.0","method":method,"params":p}))?;
@@ -44,7 +46,16 @@ impl Peer {
         self.input.flush()?;
         let start = std::time::Instant::now();
         loop {
-            let line = self.rx.recv_timeout(Duration::from_secs(80).saturating_sub(start.elapsed()))?;
+            let left = Duration::from_secs(80).saturating_sub(start.elapsed());
+            let line = match self.rx.recv_timeout(left.min(Duration::from_millis(50))) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if !left.is_zero() && !self.given_up.as_ref().is_some_and(|given_up| given_up()) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
             let reply: V = serde_json::from_str(&line)?;
             if reply.get("id").is_none() {
                 continue;

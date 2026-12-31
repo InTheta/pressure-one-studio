@@ -172,6 +172,7 @@ fn ended(status: &str, cause: Option<&str>) -> &'static str {
     match cause {
         Some("permission" | "disconnected") => "Not permitted",
         Some("blocked") => "Edit not allowed",
+        Some("refused") => "Action declined",
         Some("discovery" | "unused" | "bridge") => "Studio tools not reached",
         Some("signin") => "Sign-in needed",
         Some("changed") => "Project changed",
@@ -201,7 +202,14 @@ fn run(
     progress: std::sync::mpsc::SyncSender<String>,
 ) -> Result<Value, String> {
     let dir = std::env::temp_dir().join(format!("pressure-task-{request}"));
-    if !dir.is_absolute() || std::fs::create_dir(&dir).is_err() {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    if !dir.is_absolute() || builder.create(&dir).is_err() {
         return Err("Could not create task folder".into());
     }
     let result = (|| {
@@ -305,7 +313,7 @@ impl Workspace {
         let tab = target.0;
         let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
         let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
-        let mut payload = json!({"op":"control","review_actions":matches!(provider,"Codex"|"Claude Code"),"task_key":key,"request_id":request,"consent":true,"provider":provider,
+        let mut payload = json!({"op":"control","review_actions":matches!(provider,"Codex"|"Claude Code"),"task_key":key,"keyed":true,"request_id":request,"consent":true,"provider":provider,
             "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
         let mut settings = if let Some(options) = &self.cli_options {
             let model = options.model(provider)?;

@@ -50,7 +50,7 @@ impl Session {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        self.stop("permission", id, "Action declined or expired".into())
+        self.stop("refused", id, "Action declined or expired".into())
     }
     pub(super) fn review_step(&mut self, a: &V) -> R<Permit> {
         let id = a["id"].as_str().ok_or("Missing command")?;
