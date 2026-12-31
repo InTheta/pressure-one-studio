@@ -42,7 +42,7 @@ class PublicGuides(unittest.TestCase):
 
     def test_public_release_and_handoff(self):
         release = "https://github.com/InTheta/pressure-one-studio/releases/"
-        tag = "pressure-one-v0.1.0-beta.3"
+        tag = "pressure-one-v0.1.0-beta.4"
         assets = {
             "Pressure-One-Windows-x64.zip": ("Windows x64", "Unsigned portable", "Get-FileHash"),
             "Pressure-One-macOS-universal.zip": ("Apple silicon", "not notarized", "shasum -a 256"),
@@ -50,7 +50,7 @@ class PublicGuides(unittest.TestCase):
         }
         html = (SOURCE / "index.html").read_text(encoding="utf8")
         schema = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
-        self.assertEqual(schema["softwareVersion"], "0.1.0-beta.3")
+        self.assertEqual(schema["softwareVersion"], "0.1.0-beta.4")
         self.assertIn('aria-labelledby="get-title"', html)
         self.assertIn('id="get-title"', html)
         self.assertIn("Pressure-One-Sunshine-Motel.mp4", html)
@@ -106,6 +106,25 @@ class PublicGuides(unittest.TestCase):
                 self.assertTrue((SOURCE / f"{stem}.vtt").read_text(encoding="utf8").startswith("WEBVTT"))
                 self.assertEqual((SOURCE / f"{stem}.mp4").read_bytes()[4:8], b"ftyp")
                 self.assertTrue((SOURCE / f"{stem}.jpg").read_bytes().startswith(b"\xff\xd8"))
+
+    def test_routes_and_agent_accounts_are_explained(self):
+        html = (SOURCE / "index.html").read_text(encoding="utf8")
+        ids = re.findall(r'\bid="([^"]+)"', html)
+        self.assertEqual(len(ids), len(set(ids)))
+        for target in re.findall(r'(?:href="#|aria-controls="|aria-labelledby="|aria-describedby="|data-reel=")([^"]+)"', html):
+            self.assertIn(target, ids)
+        # The first route is on the page without the script. The tab bar appears with it.
+        self.assertRegex(html, r'role="tablist"[^>]* hidden>')
+        self.assertNotRegex(html, r'class="route"[^>]* hidden')
+        self.assertLess(html.index('id="deck"'), html.index('id="anywhere"'))
+        agents = html[html.index('id="agents"'):html.index('<section id="session"')]
+        for text in ("API-key sign-ins don’t work here", "Desktop generates · Cloud Studio drafts",
+                     "No video track on either timeline", "haven’t finished testing paid Suno, Lyria and video"):
+            self.assertIn(text, agents)
+        anywhere = html[html.index('id="anywhere"'):html.index('id="agents"')]
+        for text in ("8 copies, up to 192 MiB each and 1 GiB", "read-only preview", "without end-to-end encryption",
+                     "haven’t finished the same check on a Mac"):
+            self.assertIn(text, anywhere)
 
     def test_custom_host_is_consistent(self):
         with tempfile.TemporaryDirectory() as tmp:

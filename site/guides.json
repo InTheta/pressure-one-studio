@@ -1,8 +1,46 @@
 [
   {
+    "slug": "get-started",
+    "title": "Get started with Pressure One",
+    "edition": "Desktop beta 4",
+    "image": "night-arrangement",
+    "anchor": "anywhere",
+    "summary": "Install the desktop beta, play a demo, make one edit and export a WAV. Then connect an agent or continue on another computer.",
+    "sections": [
+      [
+        "Install the desktop app",
+        "Download the build for your computer and compare its hash with SHA256SUMS. Stop if they differ. Extract the whole folder and keep its files together. The Windows app is unsigned and the Mac app is not notarized, so your system may warn you or block it. Leave system protections on."
+      ],
+      [
+        "Play the demo",
+        "Choose Continue offline, then Help → Open Night Signal demo. The demo opens in Mastering. Select Arrangement to see six tracks: Kick, Snare, Hats, Sub bass, Cloud keys and Signal. Press Space to play. If you hear nothing, check your output under Options → Settings → Audio."
+      ],
+      [
+        "Ask an agent for one change",
+        "Turn on AI agents edit projects under Options → Settings → Agents and updates. It is off by default. Open Setup guide → Choose a writer and check your Codex or Claude Code sign-in, or add an OpenRouter key. Choose Agents, then In-app. Type “Lower Hats by 6 dB and leave other tracks unchanged”. Select Allow this task and send it. Play the result."
+      ],
+      [
+        "Undo it",
+        "Choose Edit → Undo. Undo reverses the latest edit, whoever made it. A task with several edits can need several undos. Look at the tracks before you repeat a task that stopped partway."
+      ],
+      [
+        "Save and export",
+        "Choose File → Save as… and pick a new folder. Choose File → Collect and save to copy the demo audio into it. Use File → Export… to make a WAV. None of this needs an account."
+      ],
+      [
+        "Continue on another computer",
+        "Choose File → Save to Cloud…, sign in and select Upload new copy. On the other computer, install the same version and any plug-ins the project uses. Sign in to the same account, open File → Cloud projects… and select Open. Each upload is a separate copy. Later edits stay on your computer until you upload again."
+      ],
+      [
+        "What will it cost?",
+        "The desktop app is free and open source. Codex and Claude Code use your own plan and its limits. OpenRouter charges for each request. Suno uses your Suno plan and credits. You can edit, save and export without any of them."
+      ]
+    ]
+  },
+  {
     "slug": "open-source-daw",
     "title": "Free open-source desktop DAW",
-    "edition": "Desktop beta 3",
+    "edition": "Desktop beta 4",
     "image": "night-arrangement",
     "anchor": "editor",
     "summary": "Record, arrange and mix in a native Rust digital audio workstation. Export locally without a subscription or a Pressure One account.",
@@ -30,12 +68,16 @@
     "title": "Agentic music production with MCP",
     "edition": "Desktop · MCP",
     "image": "night-agents",
-    "anchor": "session",
+    "anchor": "agents",
     "summary": "Connect an AI assistant such as Codex or Claude to Pressure One. Give it a specific section to edit, then audition and revise the result in the DAW.",
     "sections": [
       [
         "Define what can change",
         "Save a copy. Identify the track, bar range and any automation that must stay. Connect an MCP client to the running editor, review the access request and ask it to confirm the active project and tempo before editing."
+      ],
+      [
+        "Choose an account",
+        "Codex uses your ChatGPT sign-in and Claude Code uses your Claude account, within that plan’s limits. OpenRouter bills each request separately. In T3 Code, the thread’s own model, permissions and billing apply. The in-app prompt sends track names, levels, devices and clip timing, not audio."
       ],
       [
         "Try a dub breakdown",
@@ -54,9 +96,9 @@
   {
     "slug": "create-ai-music",
     "title": "Create AI music with Suno and a DAW",
-    "edition": "Cloud beta · Desktop beta 3",
+    "edition": "Cloud beta · Desktop beta 4",
     "image": "night-create",
-    "anchor": "sessions",
+    "anchor": "agents",
     "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and Pressure One fit into the process.",
     "sections": [
       [
@@ -72,15 +114,19 @@
         "In the mobile beta, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop or import an authorized MP3 or WAV into the mixer to cut, balance and export."
       ],
       [
+        "Use Lyria or make a video",
+        "Desktop can request one Lyria 4 MP3 at a time through OpenRouter. The final cost is not known before you submit. Cloud Studio only drafts Lyria prompts. For video, Cloud Studio can make a silent 720p clip through OpenRouter and shows its price first. Desktop requests a Suno quote. Neither timeline has a video track. Paid Suno, Lyria and video requests from the app still need live testing."
+      ],
+      [
         "Does the free DAW include Suno credits?",
-        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop beta 3 can preview an eligible unlocked download after caching it."
+        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop beta 4 can preview an eligible unlocked download after caching it."
       ]
     ]
   },
   {
     "slug": "ai-mastering",
     "title": "AI-assisted mastering and loudness checks",
-    "edition": "Desktop beta 3",
+    "edition": "Desktop beta 4",
     "image": "night-master",
     "anchor": "tools",
     "summary": "Compare a mix and master at matched loudness. Use native EQ, dynamics and metering to test an agent’s recommendations before exporting.",
@@ -95,7 +141,7 @@
       ],
       [
         "Build a short chain",
-        "Beta 3 has dynamic EQ, three-band dynamics and a sample-peak limiter. It also includes six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
+        "Beta 4 has dynamic EQ, three-band dynamics and a sample-peak limiter. It also includes six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
       ],
       [
         "How do I check the ceiling?",
@@ -106,10 +152,10 @@
   {
     "slug": "stem-splitter",
     "title": "Local AI stem splitter with HTDemucs",
-    "edition": "Desktop beta 3",
+    "edition": "Desktop beta 4",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop beta 3.",
+    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop beta 4.",
     "sections": [
       [
         "Choose a splitter",
@@ -197,7 +243,7 @@
       ],
       [
         "Continue on desktop",
-        "Save your mix in Cloud Studio. In desktop beta 3, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
+        "Save your mix in Cloud Studio. In desktop beta 4, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
       ],
       [
         "Send a mix back to the browser",
@@ -205,7 +251,7 @@
       ],
       [
         "Keep the desktop session",
-        "In desktop beta 3, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
+        "In desktop beta 4, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
       ],
       [
         "Hear the saved master",
@@ -216,14 +262,14 @@
   {
     "slug": "sample-browser",
     "title": "Splice samples, drum slicing and breakbeats",
-    "edition": "Desktop beta 3",
+    "edition": "Desktop beta 4",
     "image": "night-artwork",
     "anchor": "editor",
     "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or the cloud Pattern editor.",
     "sections": [
       [
         "Find the right sound",
-        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop beta 3, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop beta 4, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
       ],
       [
         "Align the first hit",
@@ -242,7 +288,7 @@
   {
     "slug": "music-production",
     "title": "Music production with MIDI, loops and automation",
-    "edition": "Desktop beta 3",
+    "edition": "Desktop beta 4",
     "image": "night-arrangement",
     "anchor": "engine",
     "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
@@ -253,7 +299,7 @@
       ],
       [
         "Move into the arrangement",
-        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 3 supports tempo detection and warping. Check the suggested key against the bass line by ear."
+        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 4 supports tempo detection and warping. Check the suggested key against the bass line by ear."
       ],
       [
         "Draw the transition",
@@ -261,7 +307,7 @@
       ],
       [
         "How can I check a busy arrangement?",
-        "In desktop beta 3, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
+        "In desktop beta 4, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
       ]
     ]
   },
