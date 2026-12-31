@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 The Suhina contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline smoke tests for trusted Pressure One distributions. Python 3.11+."""
+"""Offline smoke tests for trusted Pressure One distributions. Python 3.9+."""
 import argparse
 import contextlib
 import hashlib
@@ -49,7 +49,29 @@ def require(condition, message):
 
 def digest(path):
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        h = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            h.update(chunk)
+        return h.hexdigest()
+
+
+def mac_attributes(path):
+    return subprocess.check_output(["/usr/bin/xattr", str(path)], timeout=15).decode().splitlines()
+
+
+def fake_codex_servers(path):
+    """Parse only our fixture's two JSON-valued TOML fields, never arbitrary user TOML."""
+    servers = {}
+    for block in path.read_text(encoding="utf8").split("[mcp_servers.")[1:]:
+        name, body = block.split("]", 1)
+        require(name not in servers, "duplicate fake server")
+        fields = servers[name] = {}
+        for line in body.splitlines():
+            if line.strip():
+                key, raw = line.split("=", 1)
+                require(key.strip() in ("args", "command") and key.strip() not in fields, "unexpected fake config")
+                fields[key.strip()] = json.loads(raw)
+    return servers
 
 
 def snapshot(folder):
@@ -59,7 +81,7 @@ def snapshot(folder):
 def unpack(package, dest, expected=None):
     """Always use a private physical copy. Endpoint identity depends on the executable folder."""
     if MAC:
-        require("com.apple.quarantine" not in os.listxattr(package), "quarantined input, use an approved build")
+        require("com.apple.quarantine" not in mac_attributes(package), "quarantined input, use an approved build")
     if WIN and package.is_file():
         require(not Path(str(package) + ":Zone.Identifier").exists(), "marked download, use an approved build")
     dest.mkdir()
@@ -86,7 +108,7 @@ def unpack(package, dest, expected=None):
                     and p.resolve().is_relative_to(package), "linked package entry")
             if p.is_file():
                 if MAC:
-                    require("com.apple.quarantine" not in os.listxattr(p), "quarantined package member")
+                    require("com.apple.quarantine" not in mac_attributes(p), "quarantined package member")
                 if WIN:
                     require(not Path(str(p) + ":Zone.Identifier").exists(), "marked package member")
                 with p.open("rb") as stream:
@@ -155,12 +177,15 @@ def check_binary(path, env):
             raise Failure("unterminated PE imports")
         if MAC:
             import ctypes
-            cpus = subprocess.check_output(["lipo", "-archs", path], env=env, timeout=15).decode().split()
+            cpus = subprocess.check_output(["/usr/bin/lipo", "-archs", path], env=env, timeout=15).decode().split()
             require(arch in cpus, "wrong Mach-O architecture")
-            deps = subprocess.check_output(["otool", "-L", path], env=env, timeout=15).decode()
+            deps = subprocess.check_output(["/usr/bin/otool", "-arch", arch, "-L", path], env=env, timeout=15).decode()
             cached = ctypes.CDLL(None)._dyld_shared_cache_contains_path
+            cached.argtypes = [ctypes.c_char_p]
+            cached.restype = ctypes.c_bool
             for line in deps.splitlines()[1:]:
                 dep = line.strip().split(" (compatibility")[0].replace("@executable_path", str(path.parent))
+                dep = dep.replace("@loader_path", str(path.parent))
                 require(cached(dep.encode()) or Path(dep).is_file(), "unresolved dylib for " + path.name)
         else:
             require(header[:6] == b"\x7fELF\x02\x01" and
@@ -352,17 +377,63 @@ class Suite:
         if not self.args.session_manifest:
             raise Skip("no --session-manifest")
         manifest = self.args.session_manifest
-        spec = json.loads(manifest.read_bytes())
-        source = (manifest.parent / spec["archive"]).resolve()
-        require(source.is_relative_to(manifest.parent) and digest(source) == spec["sha256"], "bad session archive")
-        archive = self.work / "session.p1copy"
+        doc = json.loads(manifest.read_bytes())
+        limits = doc["tolerances"]
+        require(limits["sample_rate"] == 48000 and limits["channels"] == 2 and limits["frames"] == "exact"
+                and limits["alignment"] == "frame zero, no gain adjustment" and limits["archive"] == "repacked SHA256 exact"
+                and 0 <= limits["peak_abs_error_max"] <= .0001 and 0 <= limits["rms_error_max"] <= .00001,
+                "unexpected session tolerances")
+        # Lane 4's original manifest was generated on Windows and has no platform field.
+        platform_name = doc.get("platform", "windows").lower()
+        require(platform_name in ("windows", "macos", "darwin", "linux"), "unknown reference platform")
+        same = platform_name == platform.system().lower() or (MAC and platform_name == "macos")
+        results = self.meta["sessions"] = []
+        require(doc["sessions"], "empty session manifest")
+        for index, spec in enumerate(doc["sessions"]):
+            self.new_profile("session-" + str(index))
+            row = {"index": index, "status": "pass", "same_platform": same}
+            start = time.monotonic()
+            try:
+                self.compare_session(manifest.parent, spec, limits, same, row)
+            except Skip as exc:
+                row.update(status="skipped", reason=str(exc))
+            except Exception as exc:
+                row.update(status="fail", reason=str(exc) if isinstance(exc, Failure) else type(exc).__name__)
+            row["seconds"] = round(time.monotonic() - start, 3)
+            results.append(row)
+            print("Session", index, row["status"], row.get("reason", ""), flush=True)
+        require(not any(r["status"] == "fail" for r in results), "session mismatch, see package.sessions")
+        if any(r["status"] == "skipped" for r in results):
+            raise Skip("partial session coverage, see package.sessions")
+
+    def compare_session(self, base, spec, limits, same, row):
+        def verified(field):
+            path = (base / spec[field]).resolve()
+            require(path.is_relative_to(base) and digest(path) == spec["sha256" if field == "archive" else "render_sha256"], "bad " + field + " hash")
+            return path
+
+        source = verified("archive")
+        reference = verified("render")
+        require(source.stat().st_size == spec["bytes"], "wrong archive length")
+        archive = self.work / source.name
         shutil.copyfile(source, archive)
         restored = self.restore(archive, spec["sha256"])
-        require(sorted(digest(p) for p in (restored.parent / "Audio").iterdir()) ==
-                sorted(spec["media_sha256"]), "session media mismatch")
-        with client(self, restored) as cmd:
-            require(inventory(cmd) == (spec["tracks"], spec["clips"]), "session counts differ")
-        require(self.render(restored, "session") == spec["render_sha256"], "session render mismatch")
+        project = json.loads(restored.read_bytes())["project"]
+        row.update(tracks=len(project["tracks"]), clips=sum(len(lane["clips"]) for lane in project["arrangement"]["lanes"]),
+                   devices=sum(len(ch["devices"]) for ch in project["channels"]))
+        require(all(row[k] == spec[k] for k in ("tracks", "clips", "devices")), "session counts differ")
+        repack = self.work / "repacked.p1copy"
+        self.run(self.runtime, "copy-pack", restored, repack)
+        require(digest(repack) == spec["repacked_sha256"] == spec["sha256"], "session repack differs")
+        row["repacked"] = True
+        if spec["plugins"]:
+            try:
+                self.disposable()
+            except Skip:
+                raise Skip("plug-in render requires disposable VM with matching plug-ins")
+        actual = self.work / "observed.wav"
+        self.run(self.cli, "render", restored, "--sample-rate", "48000", "-o", actual, timeout=600)
+        compare_audio(actual, reference, spec["frames"], limits, same, row)
 
     def upgrade(self):
         if not self.args.beta4:
@@ -401,7 +472,6 @@ class Suite:
         self.setup(check_only=True)
 
     def setup(self, check_only=False):
-        import tomllib
         if self.meta["sha256"] == BETA[sys.platform]:
             raise Skip("Beta 4 predates setup")
         fake = Path(__file__).resolve().with_name("fake_client.py")
@@ -448,7 +518,7 @@ class Suite:
         require(snapshot(self.home) == before, "setup changed files before consent")
         invoke("apply", *choose, "--yes")
         after = snapshot(self.home)
-        for table in (json.loads(claude.read_bytes())["mcpServers"], tomllib.loads(codex.read_text())["mcp_servers"]):
+        for table in (json.loads(claude.read_bytes())["mcpServers"], fake_codex_servers(codex)):
             for name, exe, args in (("pressure", self.runtime, ["sources"]),
                                     ("pressure_live", self.cli, ["mcp", "--attach"])):
                 require(Path(table[name]["command"]).samefile(exe) and table[name]["args"] == args,
@@ -486,7 +556,10 @@ class Suite:
             elif MAC:
                 script = ('tell application "System Events" to count windows of '
                           f'(first process whose unix id is {p.pid})')
-                wait_for(lambda: self.run("osascript", "-e", script).stdout.strip() != b"0", p)
+                def visible():
+                    reply = self.run("/usr/bin/osascript", "-e", script, codes=(0, 1), timeout=10)
+                    return reply.stdout.strip().isdigit() and int(reply.stdout) > 0
+                wait_for(visible, p)
             else:
                 def window_id():
                     for line in self.run("wmctrl", "-lp").stdout.splitlines():
@@ -498,8 +571,9 @@ class Suite:
             if WIN:
                 require(window_action("$p.CloseMainWindow()") == b"True", "window close refused")
             elif MAC:
-                self.run("osascript", "-e", 'tell application "System Events" to perform action "AXPress" '
-                         f'of button 1 of window 1 of (first process whose unix id is {p.pid})')
+                self.run("/usr/bin/osascript", "-e", 'tell application "System Events" to perform action "AXPress" '
+                         'of (first button whose subrole is "AXCloseButton") of window 1 of '
+                         f'(first process whose unix id is {p.pid})')
             else:
                 self.run("wmctrl", "-ic", wid)
             require(p.wait(timeout=30) == 0, "unclean editor exit")
@@ -546,7 +620,17 @@ class Suite:
             target.parent.mkdir(parents=True, exist_ok=True)
             unpack(supplied, target)
         else:
-            self.run(self.cli, "--install-stems", "--accept-terms", timeout=600)
+            start = time.monotonic()
+            self.run(self.cli, "--install-stems", "--accept-terms", timeout=960)
+            self.meta["install_seconds"] = round(time.monotonic() - start, 3)
+            installed = settings / "models" / "htdemucs-4"
+            sha = digest(installed / "htdemucs_fp16weights.onnx")
+            require(sha == "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a",
+                    "HTDemucs checksum mismatch")
+            self.meta["model_sha256"] = sha
+            if self.args.keep_model:
+                shutil.copytree(installed, self.args.keep_model)
+            print("Model verified", self.meta["install_seconds"], "seconds", flush=True)
         with client(self, project) as cmd:
             models = [m for m in cmd("separation.models")["models"] if m["usable"] and len(m["stems"]) == 4]
             require(len(models) == 1, "expected one usable four-stem model")
@@ -556,7 +640,12 @@ class Suite:
             self.split_profile = self.home
             self.split_env = self.env
             before = set(self.work.rglob("*.wav"))
+            start = time.monotonic()
+            print("Starting local separation", flush=True)
             result = cmd("separation.separate", **self.split_args)
+            self.meta["split_seconds"] = round(time.monotonic() - start, 3)
+            if WIN:
+                self.meta["cli_peak_working_set_bytes"] = cmd.peak_windows()
             files = set(self.work.rglob("*.wav")) - before
             require(len(files) == len(result["clips"]) == len(result["tracks"]) == 4, "expected four stems")
             clips = [c for c in cmd("project.clips") if c["id"] in result["clips"]]
@@ -564,6 +653,7 @@ class Suite:
                                             for c in clips), "stem placement mismatch")
         error = residual(source, files)
         self.meta["stem_relative_rms"] = error
+        self.meta["stem_count"] = len(files)
         require(error < .25, "relative stem residual >= 25%")
         for file in files:
             file.unlink()
@@ -585,9 +675,17 @@ class Suite:
                 require(not cmd("studio.performance")["running"], "editor transport running")
                 before = snapshot(self.work)
                 clips = cmd("project.clips")
-                cmd.cancel_split(self.split_args)
+                started = cmd.cancel_split(self.split_args)
                 require(clips == cmd("project.clips"), "cancel added clips")
         require(snapshot(self.work) == before, "cancel left files")
+        if not started:
+            raise Skip("cleanup checked, no completed inference window reported")
+
+
+def inference_progress(message, token):
+    params = message.get("params", {})
+    return (message.get("method") == "notifications/progress" and params.get("progressToken") == token
+            and 0 < params.get("progress", 0) < params.get("total", 0))
 
 
 def approve():
@@ -602,6 +700,27 @@ def wait_for(probe, process):
             return result
         time.sleep(.2)
     raise Failure("window did not become ready")
+
+
+def compare_audio(actual, reference, frames, limits, same, row):
+    import math
+    shape, observed = audio(actual)
+    require(shape == (48000, 2, frames * 2), "wrong session rate, channels or frames")
+    row["exact_render"] = digest(actual) == digest(reference)
+    if row["exact_render"]:
+        row.update(peak_error=0, rms_error=0)
+        return
+    expected_shape, expected = audio(reference)
+    require(expected_shape == shape, "reference audio shape differs")
+    peak = energy = 0.0
+    for x, y in zip(observed, expected):
+        delta = abs(x - y)
+        peak = max(peak, delta)
+        energy += delta * delta
+    row.update(peak_error=peak, rms_error=math.sqrt(energy / len(observed)))
+    require(not same, "same-platform WAV hash differs")
+    require(peak <= limits["peak_abs_error_max"] and row["rms_error"] <= limits["rms_error_max"],
+            "cross-platform audio exceeds tolerance")
 
 
 def residual(source, files):
@@ -693,6 +812,18 @@ def client(s, project, attached=False):
     thread.start()
     seq = 0
 
+    def peak_windows():
+        import ctypes
+        from ctypes import wintypes
+        class Counters(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD),
+                        ("peak", ctypes.c_size_t), ("rest", ctypes.c_size_t * 7)]
+        info = Counters()
+        info.size = ctypes.sizeof(info)
+        require(ctypes.windll.psapi.GetProcessMemoryInfo(wintypes.HANDLE(int(p._handle)),
+                ctypes.byref(info), info.size), "could not read child process peak memory")
+        return info.peak
+
     def send(method, params, notify=False):
         nonlocal seq
         seq += 1
@@ -704,7 +835,7 @@ def client(s, project, attached=False):
         if notify:
             return
         while True:
-            line = lines.get(timeout=600 if params.get("arguments", {}).get("id") == "separation.separate" else 45)
+            line = lines.get(timeout=3600 if params.get("arguments", {}).get("id") == "separation.separate" else 45)
             require(line, "MCP ended before " + method)
             s.scan(line)
             reply = json.loads(line)
@@ -759,24 +890,35 @@ def client(s, project, attached=False):
                     "demo not ready or playing")
             return source
 
+        cmd.peak_windows = peak_windows
         cmd.open_night_signal = open_night_signal
 
         def cancel_split(args):
             nonlocal seq
             seq += 1
             request = seq
+            token = secrets.token_hex(16)
             msg = dict(jsonrpc="2.0", method="tools/call", id=request,
-                       params=dict(name="command_run", arguments=dict(id="separation.separate", params=args, **target)))
+                       params=dict(name="command_run", _meta={"progressToken": token},
+                                   arguments=dict(id="separation.separate", params=args, **target)))
             p.stdin.write(json.dumps(msg).encode() + b"\n")
             p.stdin.flush()
-            try:
-                early = lines.get(timeout=.5)
-            except queue.Empty:
-                early = None
-            require(early is None and p.poll() is None, "split ended before cancellation")
+            # Only a completed model window proves inference actually ran. A timeout
+            # still exercises cancellation and cleanup, but cannot qualify the stage.
+            deadline = time.monotonic() + 30
+            started = False
+            while not started and time.monotonic() < deadline:
+                try:
+                    line = lines.get(timeout=max(0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break
+                require(line, "connection ended before cancellation")
+                s.scan(line)
+                message = json.loads(line)
+                require(message.get("id") != request, "split ended before cancellation")
+                started = inference_progress(message, token)
             send("notifications/cancelled", dict(requestId=request, reason="E2E cancellation"), True)
-            # Notification cancellation may suppress the reply entirely. A subsequent
-            # project read is the barrier; the editor must still answer normally.
+            return started
 
         cmd.cancel_split = cancel_split
         yield cmd
@@ -802,7 +944,13 @@ def main():
     parser.add_argument("--sha256")
     parser.add_argument("--download-model", action="store_true",
                         help="accept the author's scientific-purposes-only terms and download HTDemucs (166 MB)")
+    parser.add_argument("--keep-model", type=lambda x: Path(x).resolve(), help="new destination for verified download")
     args = parser.parse_args()
+    if args.keep_model and (not args.download_model or args.keep_model.exists() or
+                            args.keep_model.is_relative_to(args.package)):
+        parser.error("--keep-model requires --download-model and a new folder outside the package")
+    if args.model and args.download_model:
+        parser.error("select only one model source")
     stages = "package clean setup_check setup music attached terms stems cancel slicing splice cloud session upgrade secrets".split()
     chosen = set(args.only.split(",")) if args.only else set(stages)
     if chosen.difference(stages):

@@ -76,6 +76,92 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(run.Failure, "frame count"):
             run.residual(source, [stem] * 3 + [write("short", 1000, 100)])
 
+    def test_macos_distribution(self):
+        from unittest.mock import patch, Mock
+        from types import SimpleNamespace
+        import ctypes
+        # Model a universal Mach-O with a dependency in the system's shared cache.
+        package = self.root / "Pressure One.app" / "Contents"
+        binary = package / "MacOS"
+        resources = package / "Resources"
+        binary.mkdir(parents=True)
+        resources.mkdir()
+        for name in run.PROGRAMS:
+            path = binary / name
+            path.write_bytes(b"Mach-O fixture")
+            path.chmod(0o700)
+        for name in ("LICENSE", "NOTICE", "notices", "faust"):
+            (resources / name).write_bytes(b"fixture")
+        suite = run.Suite(SimpleNamespace(package=package.parent, sha256=None, disposable_vm=True), self.root)
+        attrs = []
+        def stub(argv, **kwargs):
+            if argv[0] == "/usr/bin/xattr":
+                attrs.append(argv[1])
+                return b"com.apple.FinderInfo\n"
+            if argv[0] == "/usr/bin/lipo":
+                return b"x86_64 arm64\n"
+            self.assertEqual(argv[:4], ["/usr/bin/otool", "-arch", "arm64", "-L"])
+            return b"Pressure:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0)\n"
+        cache = Mock(return_value=True)
+        lib = SimpleNamespace(_dyld_shared_cache_contains_path=cache)
+        with patch.multiple(run, MAC=True, WIN=False, EXE=""), patch.object(run.platform, "machine", return_value="arm64"), \
+                patch.object(ctypes, "CDLL", return_value=lib), patch.object(subprocess, "check_output", side_effect=stub), \
+                patch.object(suite, "run", return_value=SimpleNamespace(stdout=b"suhina-cli 0.0.1\n")) as invoke:
+            suite.package()
+            self.assertEqual(cache.call_count, len(run.PROGRAMS))
+            self.assertIn(str(binary / "Pressure"), attrs)
+            cache.return_value = False
+            with self.assertRaisesRegex(run.Failure, "unresolved dylib"):
+                run.check_binary(binary / "Pressure", suite.env)
+            invoke.return_value.stdout = b"1\n"
+            with patch.object(subprocess, "Popen") as launch:
+                proc = launch.return_value
+                proc.pid = 123
+                proc.poll.side_effect = [None, 0]
+                proc.wait.return_value = 0
+                suite.clean()
+                self.assertIn("unix id is 123", invoke.call_args.args[-1])
+                self.assertIn("AXCloseButton", invoke.call_args.args[-1])
+                proc.kill.assert_not_called()
+        with patch.multiple(run, MAC=True, WIN=False), patch.object(subprocess, "check_output",
+                                                                    return_value=b"com.apple.quarantine\n"):
+            with self.assertRaisesRegex(run.Failure, "quarantined"):
+                run.unpack(package, self.root / "blocked")
+
+    def test_platform_tolerances(self):
+        import struct
+        def signal(filename, delta):
+            p = self.root / filename
+            data = struct.pack("<4f", .5, .5, .5, .5 + delta)
+            p.write_bytes(struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ",
+                                      16, 3, 2, 48000, 384000, 8, 32, b"data", len(data)) + data)
+            return p
+        limits = {"peak_abs_error_max": .0001, "rms_error_max": .00001}
+        ref = signal("ref", 0)
+        near = signal("near", .00001)
+        run.compare_audio(near, ref, 2, limits, False, {})
+        with self.assertRaisesRegex(run.Failure, "same-platform"):
+            run.compare_audio(near, ref, 2, limits, True, {})
+        with self.assertRaisesRegex(run.Failure, "tolerance"):
+            run.compare_audio(signal("far", .00005), ref, 2, limits, False, {})
+        with self.assertRaisesRegex(run.Failure, "frames"):
+            run.compare_audio(ref, ref, 3, limits, True, {})
+
+    def test_inference_progress(self):
+        params = {"progressToken": "test", "progress": 0, "total": 14}
+        event = {"method": "notifications/progress", "params": params}
+        self.assertFalse(run.inference_progress(event, "test"))
+        params["progress"] = 1
+        self.assertFalse(run.inference_progress(event, "unrelated"))
+        self.assertTrue(run.inference_progress(event, "test"))
+        params["progress"] = 14
+        self.assertFalse(run.inference_progress(event, "test"))
+
+    def test_minimal_codex_config(self):
+        path = self.root / "config.toml"
+        path.write_text('# keep\n[mcp_servers.pressure]\ncommand = "worker"\nargs = ["sources"]\n', encoding="utf8")
+        self.assertEqual(run.fake_codex_servers(path)["pressure"], {"command": "worker", "args": ["sources"]})
+
 
 if __name__ == "__main__":
     unittest.main()
