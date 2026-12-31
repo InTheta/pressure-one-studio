@@ -79,3 +79,46 @@ fn timeout_stops_the_probe() -> R<()> {
     assert!(start.elapsed() < Duration::from_secs(10));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn dotfile_link_preserves_target_mode_and_rejects_unsafe_links() -> R<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempfile::tempdir()?;
+    for name in [".claude.json", "config.toml"] {
+        let link = root.path().join(name);
+        let file = root.path().join("target");
+        symlink("target", &link)?;
+        assert!(config::resolve(&link).is_err());
+        fs::write(&file, "{}")?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640))?;
+        let target = config::resolve(&link)?;
+        assert_eq!(target, file.canonicalize()?);
+        config::save(&target, Some("{}"), "new")?;
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&link)?, "new");
+        assert_eq!(file.metadata()?.permissions().mode() & 0o777, 0o640);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o666))?;
+        assert!(config::resolve(&link).is_err());
+        fs::remove_file(&file)?;
+        fs::create_dir(&file)?;
+        assert!(config::resolve(&link).is_err());
+        fs::remove_dir(&file)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn diagnostics_do_not_include_raw_errors() {
+    for (error, detail) in [
+        ("malformed", "Malformed"),
+        ("readonly", "read-only"),
+        ("changed", "changed while"),
+        ("timeout", "timed out"),
+        ("command failed", "command failed"),
+    ] {
+        let result = failed("codex.cli", error.into());
+        assert!(result["detail"].as_str().unwrap().contains(detail));
+    }
+    assert!(!failed("codex.cli", "planted-secret".into()).to_string().contains("planted-secret"));
+}

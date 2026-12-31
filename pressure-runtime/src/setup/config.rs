@@ -15,7 +15,42 @@ pub(super) fn path(client: &str) -> R<PathBuf> {
     if !file.is_absolute() {
         return Err("relative profile".into());
     }
-    Ok(file)
+    resolve(&file)
+}
+
+// Follow only a regular, user-owned target. Replace beside the resolved file so
+// atomic writes preserve the link itself, including relative dotfile links.
+pub(super) fn resolve(file: &Path) -> R<PathBuf> {
+    if !file.is_symlink() {
+        return Ok(file.to_owned());
+    }
+    let target = fs::canonicalize(file).map_err(|_| "broken link")?;
+    let meta = fs::symlink_metadata(&target).map_err(|_| "broken link")?;
+    if !meta.is_file() {
+        return Err("link type".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // An anonymous file gets the effective user's uid even if HOME is
+        // redirected. Avoid trusting user-controlled UID/HOME values.
+        let uid = tempfile::tempfile().and_then(|f| f.metadata()).map_err(|_| "link owner")?.uid();
+        if meta.uid() != uid || meta.nlink() != 1 || meta.mode() & 0o6022 != 0 {
+            return Err("link owner".into());
+        }
+    }
+    #[cfg(windows)]
+    {
+        let shell = PathBuf::from(env::var_os("SystemRoot").ok_or("link owner")?)
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        let mut cmd = subscription_command(&shell);
+        // Read the resolved target, never interpolate a file name into script.
+        let target_name = target.to_str().ok_or("link owner")?;
+        cmd.env("PRESSURE_LINK_TARGET", target_name.strip_prefix(r"\\?\").unwrap_or(target_name));
+        cmd.args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop'; $acl=Get-Acl -LiteralPath $env:PRESSURE_LINK_TARGET; if ($acl.AreAccessRulesProtected -or $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {exit 1}"#]);
+        crate::run(cmd, "", 5).map_err(|_| "link owner")?;
+    }
+    Ok(target)
 }
 
 pub(super) fn read(p: &Path) -> R<Option<String>> {
@@ -37,9 +72,12 @@ pub(super) fn save(p: &Path, old: Option<&str>, new: &str) -> R<()> {
     if old.is_none() {
         f.persist_noclobber(p)?;
     } else {
-        if fs::metadata(p)?.permissions().readonly() {
+        let permissions = fs::metadata(p)?.permissions();
+        if permissions.readonly() {
             return Err("read only".into());
         }
+        #[cfg(unix)]
+        f.as_file().set_permissions(permissions)?;
         f.persist(p)?;
     }
     Ok(())

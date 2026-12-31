@@ -40,17 +40,27 @@ fn valid_key(value: String) -> Option<String> {
     let value = value.trim();
     (!value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic())).then(|| value.to_owned())
 }
-#[cfg(test)]
 fn resolve_key(stored: impl FnOnce() -> R<Vec<u8>>, variable: Option<String>, env_first: bool) -> R<String> {
-    let variable = variable.and_then(valid_key);
-    if env_first && let Some(value) = variable {
+    use zeroize::Zeroizing;
+    let variable = variable.map(Zeroizing::new);
+    let from_env = || {
+        variable
+            .as_ref()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic()))
+            .map(str::to_owned)
+    };
+    if env_first && let Some(value) = from_env() {
         return Ok(value);
     }
     stored()
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(valid_key)
-        .or(variable)
+        .map(Zeroizing::new)
+        .and_then(|bytes| {
+            let v = std::str::from_utf8(&bytes).ok()?.trim();
+            (!v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic())).then(|| v.to_owned())
+        })
+        .or_else(from_env)
         .ok_or_else(|| "No usable OpenRouter key. Run pressure-runtime key or set OPENROUTER_API_KEY.".into())
 }
 fn key() -> R<zeroize::Zeroizing<String>> {

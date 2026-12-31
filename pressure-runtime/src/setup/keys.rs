@@ -7,28 +7,31 @@ const ENDPOINT: &str = "https://openrouter.ai/api/v1/key";
 const ADVICE: &str = "Use a separate Pressure One key with a small monthly limit and an expiry.";
 
 pub(crate) fn local() -> Result<(Zeroizing<String>, &'static str), &'static str> {
-    let variable = env::var("OPENROUTER_API_KEY").ok().map(Zeroizing::new);
-    let from_env =
-        || variable.as_deref().and_then(|s| router_secret(s)).map(|s| (Zeroizing::new(s.to_owned()), "environment"));
-    if cfg!(windows)
-        && let Some(k) = from_env()
-    {
-        return Ok(k);
+    let mut source = "environment";
+    let mut failure = "not_saved";
+    let key = resolve_key(
+        || {
+            let e = entry().inspect_err(|_| failure = "store_unavailable")?;
+            let bytes = e.get_secret().inspect_err(|e| {
+                failure = if matches!(e, keyring::Error::NoEntry) { "not_saved" } else { "store_unavailable" }
+            })?;
+            if std::str::from_utf8(&bytes).ok().and_then(router_secret).is_none() {
+                drop(Zeroizing::new(bytes));
+                failure = "invalid_key";
+                return Err("invalid key".into());
+            }
+            source = "store";
+            Ok(bytes)
+        },
+        env::var("OPENROUTER_API_KEY").ok(),
+        cfg!(windows),
+    )
+    .map_err(|_| failure)?;
+    let key = Zeroizing::new(key);
+    if router_secret(&key).is_none() {
+        return Err("invalid_key");
     }
-    let stored = entry()
-        .map_err(|_| "store_unavailable")
-        .and_then(|e| {
-            e.get_secret().map_err(|e| match e {
-                keyring::Error::NoEntry => "not_saved",
-                _ => "store_unavailable",
-            })
-        })
-        .and_then(|bytes| {
-            let bytes = Zeroizing::new(bytes);
-            let s = std::str::from_utf8(&bytes).ok().and_then(router_secret).ok_or("invalid_key")?;
-            Ok((Zeroizing::new(s.to_owned()), "store"))
-        });
-    stored.or_else(|e| from_env().ok_or(e))
+    Ok((key, source))
 }
 
 fn report(source: &str, warning: &str) -> V {
@@ -75,6 +78,9 @@ fn check(endpoint: &str, k: &str, source: &str) -> V {
         out["expires_at"] = json!(date)
     }
     out["checked"] = json!(true);
+    if out["remaining_usd"].as_f64() == Some(0.0) {
+        out["warnings"] = json!(["limit_reached"])
+    }
     for (key, w) in [("limit_usd", "no_limit"), ("expires_at", "no_expiry")] {
         if out[key].is_null() {
             out["warnings"].as_array_mut().unwrap().push(json!(w))
@@ -207,6 +213,11 @@ mod tests {
                 200,
                 json!({"limit":null,"limit_remaining":null,"is_management_key":false,"expires_at":planted,"limit_reset":planted}),
                 json!(["no_limit", "no_expiry"]),
+            ),
+            (
+                200,
+                json!({"limit":5,"limit_remaining":0,"expires_at":"2029-12-01T00:00:00Z","is_management_key":false}),
+                json!(["limit_reached"]),
             ),
             (200, json!({"is_management_key":true}), json!(["management_key"])),
             (200, json!({"is_provisioning_key":true}), json!(["management_key"])),

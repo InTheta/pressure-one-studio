@@ -52,7 +52,13 @@ pub(super) fn invoke(exe: &Path, args: &[&str], stage: Option<&Path>, secs: u64)
             .env_remove("NO_PROXY")
             .env_remove("no_proxy");
     }
-    let mut child = cmd.current_dir(tmp.path()).args(args).stdin(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+    let mut child = cmd
+        .current_dir(tmp.path())
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "command failed")?;
     let (tx, rx) = std::sync::mpsc::channel();
     let streams: [Box<dyn Read + Send>; 2] =
         [Box::new(child.stdout.take().ok_or("pipe")?), Box::new(child.stderr.take().ok_or("pipe")?)];
@@ -69,7 +75,9 @@ pub(super) fn invoke(exe: &Path, args: &[&str], stage: Option<&Path>, secs: u64)
         if let Some(status) = child.try_wait()? {
             let mut output = [String::new(), String::new()];
             for _ in 0..2 {
-                let (i, s) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))?;
+                let (i, s) = rx
+                    .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .map_err(|_| "timeout")?;
                 output[i] = s;
             }
             let [stdout, stderr] = output;
@@ -170,4 +178,48 @@ impl Server<'_> {
         }
         Err("unexpected registration".into())
     }
+}
+
+// Check only exact user registrations. Never log in or return account details.
+pub(super) fn auth(server: &Server, exe: &Path) -> R<Option<bool>> {
+    if server.name == "suno" {
+        let mut cmd = subscription_command(&env::current_exe()?);
+        let tmp = tempfile::tempdir()?;
+        cmd.current_dir(tmp.path());
+        let reply: V = serde_json::from_str(&crate::run(cmd, r#"{"op":"suno_status"}"#, 15)?)?;
+        return Ok(if reply["ok"] == true {
+            Some(true)
+        } else if reply["needs_login"] == true || reply["code"] == "sign_in_required" {
+            Some(false)
+        } else {
+            None
+        });
+    }
+    if server.client == "codex" {
+        let (ok, out, _) = invoke(exe, &["mcp", "list", "--json"], None, 12)?;
+        if !ok {
+            return Ok(None);
+        }
+        let servers: Vec<V> = serde_json::from_str(&out)?;
+        let Some(row) = servers
+            .iter()
+            .find(|r| r["name"] == server.name && r["enabled"] == true && r["transport"]["url"] == server.target)
+        else {
+            return Ok(None);
+        };
+        return Ok(match row["auth_status"].as_str() {
+            Some("oauth" | "o_auth" | "bearer_token" | "bearerToken") => Some(true),
+            Some("not_logged_in" | "notLoggedIn") => Some(false),
+            _ => None,
+        });
+    }
+    let (ok, out, _) = invoke(exe, &["mcp", "get", server.name], None, 12)?;
+    let status = out.lines().find_map(|s| s.trim().strip_prefix("Status:")).unwrap_or_default().trim();
+    Ok(if ok && matches!(status, "Connected" | "✓ Connected" | "✔ Connected") {
+        Some(true)
+    } else if status.ends_with("Needs authentication") || status.ends_with("Needs auth") {
+        Some(false)
+    } else {
+        None
+    })
 }

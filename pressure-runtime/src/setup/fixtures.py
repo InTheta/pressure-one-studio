@@ -24,6 +24,31 @@ def fake():
     if args == ["login", "status"]:
         print("Logged in using ChatGPT", file=sys.stderr)
         return
+    auth = os.environ.get("FIXTURE_AUTH", "oauth")
+    if args == ["app-server"]:
+        for line in sys.stdin:
+            req = json.loads(line)
+            if "id" not in req:
+                continue
+            method = req["method"]
+            if method == "initialize":
+                result = {}
+            elif method == "mcpServerStatus/list":
+                result = {"data": [{"name":"suno", "authStatus":"notLoggedIn" if auth == "not_logged_in" else "oAuth",
+                                   "tools":{"account-usage":{}}}]}
+            elif method == "thread/start":
+                result = {"thread":{"id":"fixture"}}
+            else:
+                assert method == "mcpServer/tool/call" and req["params"]["tool"] == "account-usage"
+                result = {"structuredContent":{"suno_account":{"plan":{"name":"synthetic-private-output"}}}}
+            print(json.dumps({"id":req["id"],"result":result}), flush=True)
+        return
+    if args == ["mcp", "list", "--json"]:
+        print(json.dumps([dict(name="openrouter",enabled=True,transport={"url":"https://mcp.openrouter.ai/mcp"},auth_status=auth)]))
+        return
+    if args == ["mcp", "get", "openrouter"]:
+        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}[auth])
+        return
     assert args[0] == "mcp"
     operation = args[1]
     rest = args[2:]
@@ -93,6 +118,8 @@ def test(root):
         states = {s["id"]: s["state"] for s in report["steps"]}
         assert result.returncode == code, (result.returncode, states)
         assert report["schema"] == 1
+        assert report["ok"] == (code == 0)
+        run.steps = {s["id"]: s for s in report["steps"]}
         return states
 
     def snapshot():
@@ -110,6 +137,25 @@ def test(root):
     assert all(planted.encode() not in v[0] for v in saved.values())
     assert run(*opts) == states
     assert saved == snapshot()
+    env["SUHINA_DATA"] = str(root)
+    (root / "settings.txt").write_bytes(b"agents = on\n")
+    remotes = ("codex.suno", "codex.openrouter_mcp", "claude.openrouter_mcp")
+    checked = run("check", code=0)
+    assert all(checked[k] == "ready" for k in remotes), checked
+    assert all(run.steps[k]["optional"] for k in ("cloud.account","openrouter.key","stems.model"))
+    env["FIXTURE_AUTH"] = "not_logged_in"
+    checked = run("check")
+    assert all(checked[k] == "needs_person" for k in remotes), checked
+    env["FIXTURE_AUTH"] = "unknown"
+    run("check", code=0)
+    assert all(run.steps[k]["optional"] for k in remotes[1:])
+    current = codex.read_bytes()
+    codex.write_bytes(originals[codex])
+    run("check")
+    assert "restart" in run.steps["codex.pressure"]["detail"]
+    codex.write_bytes(current)
+    (root / "settings.txt").unlink()
+    del env["SUHINA_DATA"]
     # Reproduce interruption immediately after the atomic profile replacement.
     journal = root / ".pressure-one/setup.json"
     data = json.loads(journal.read_bytes())
@@ -142,13 +188,32 @@ def test(root):
     assert b"elsewhere" in codex.read_bytes() and b"--changed" in codex.read_bytes()
     codex.write_bytes(b"[broken")
     run("apply", "--yes", "--clients", "codex", code=1)
+    assert "Malformed" in run.steps["codex.cli"]["detail"]
     assert codex.read_bytes() == b"[broken"
     codex.write_bytes(b"# read only")
     codex.chmod(0o444)
     try:
         run("apply", "--yes", "--clients", "codex", code=1)
+        assert "read-only" in run.steps["codex.pressure"]["detail"]
     finally:
         codex.chmod(0o600)
+    target = root / "dotfiles"
+    codex.rename(target)
+    try:
+        codex.symlink_to(target.name)
+    except OSError:
+        if not windows:
+            raise
+        print("Windows link creation unavailable")
+    else:
+        result = run("apply", "--yes", "--clients", "codex")
+        assert result["codex.pressure"] == "ready", result
+        assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
+        run("undo", code=0)
+        assert codex.is_symlink() and target.read_bytes() == b"# read only"
+        target.unlink()
+        assert run("plan","--clients","codex")["codex.cli"] == "needs_person"
+        codex.unlink()
     if windows:
         (tools / "codex.cmd").unlink()
         assert run("plan", "--clients", "codex")["codex.cli"] == "missing"

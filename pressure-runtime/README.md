@@ -31,8 +31,10 @@ Review the plan before applying. Including `stems` with `--yes` accepts the
 for the 166 MB HTDemucs 4 weights from Hugging Face. Omit it to skip the download.
 Without options, plan and apply select both clients and no extras. Omit `--yes` for a dry run.
 All four commands accept `--json` for a single schema 1 object. Exit 0 means complete,
-1 means a failure and 2 means a person needs to act or confirm. Check includes optional
-connections. Missing optional services do not prevent offline editing.
+1 means a failure and 2 means a person needs to act or confirm. Check excludes steps marked `optional: true` from both the exit code and `ok`.
+These include the app key, cloud account, stem model, absent optional servers and sign-ins
+the client could not confirm. A configured server reporting signed out needs attention.
+Explicit choices in plan and apply count towards the result. Run check after signing in.
 
 Check reads saved settings and local credential presence. Subscription probes run
 `claude auth status --json` and `codex login status`. They make no model requests.
@@ -42,7 +44,11 @@ The running editor may have unsaved settings or a different data folder.
 Setup uses the [Claude Code](https://code.claude.com/docs/en/mcp) and
 [Codex](https://developers.openai.com/codex/mcp) user formats. It runs their own
 `mcp add` and `mcp remove` in temporary user profiles and applies only the verified entry
-to your user file. It avoids health checks that might start servers. Close other settings
+to your user file. Only check probes configured HTTP connections. Suno uses the worker’s read-only account
+status route. OpenRouter uses Codex’s MCP listing and Claude’s server status. If a client
+loses a previously installed entry, close it, reapply setup and restart the client.
+Setup follows safe user-owned configuration links and preserves Unix file modes.
+Close other settings
 editors during changes. Setup serializes its own writes and checks for intervening edits.
 A changed entry stays untouched. After moving the app, review `setup undo`, then apply
 again from the new folder. Undo affects all unchanged registrations created by setup,
@@ -50,8 +56,8 @@ including optional servers. It leaves credentials, models and editor settings al
 The private record under `~/.pressure-one` contains hashes and ownership flags.
 
 For Suno use `codex mcp login suno`. For OpenRouter use `codex mcp login openrouter`
-or enter `/mcp` inside Claude Code and authenticate the openrouter server. Setup reports
-browser sign-ins as manual steps and does not request tokens. Inference may cost money.
+or `claude mcp login openrouter`. Setup reports
+browser sign-ins as manual steps and checks status without starting sign-in. Inference may cost money.
 
 ### OpenRouter app key
 
@@ -59,7 +65,7 @@ Use a separate Pressure One key with a small monthly limit and an expiry. Run
 `pressure-runtime key` and type it at the hidden prompt. Never send it to an agent.
 Use `pressure-runtime key status --json` to check the active source, limit, remaining
 credit, reset and expiry through [GET /api/v1/key](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key).
-No inference runs during verification. Saving and inference require successful verification
+An exhausted limit produces `limit_reached`. No inference runs during verification. Saving and inference require successful verification
 of a regular API key. Management keys are refused. If offline, retry verification later.
 `pressure-runtime key remove` deletes and verifies removal from the system store.
 It leaves environment variables and the provider's key intact. Revoke exposed keys at OpenRouter.

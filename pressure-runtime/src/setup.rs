@@ -32,8 +32,38 @@ fn action(mut v: V, kind: &str, value: &str) -> V {
     v["action"] = json!({"kind":kind,"value":value});
     v
 }
-fn failed(id: &str) -> V {
-    step(id, "failed", "Check the client, file permissions and configuration. No automatic retry.")
+fn failed(id: &str, error: Box<dyn std::error::Error>) -> V {
+    let detail = match error.to_string().as_str() {
+        "link owner" => {
+            return step(
+                id,
+                "needs_person",
+                "Cannot verify a safe, user-owned configuration link target. Review ownership and permissions.",
+            );
+        }
+        "link type" => return step(id, "needs_person", "The configuration link must point to a regular file."),
+        "broken link" => {
+            return step(id, "needs_person", "The configuration link is broken or inaccessible. Repair it first.");
+        }
+        "timeout" | "Provider timeout" => "The client command timed out.",
+        "readonly" | "read only" => "Configuration is read-only. Check file permissions.",
+        "changed" | "concurrent change" | "verify" => {
+            "Configuration changed while setup was running. Check again before retrying."
+        }
+        "command failed" | "unexpected registration" | "bad entry" => {
+            "The client command failed or did not produce the expected entry."
+        }
+        "malformed" => "Malformed client configuration. Correct it before running setup.",
+        "record" => "Malformed ownership record. Review setup history before making changes.",
+        "busy" => "Another setup operation is running. Wait for it to finish.",
+        "unsafe profile" => "Cannot safely read this configuration. Check the file type, size and permissions.",
+        "installer" => "The stem installer failed or the model did not verify.",
+        _ if error.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::PermissionDenied) => {
+            "Configuration access denied. Check permissions."
+        }
+        _ => "Cannot read or update setup files. Check the profile and available space.",
+    };
+    step(id, "failed", detail)
 }
 struct Options<'a> {
     verb: &'a str,
@@ -114,16 +144,16 @@ impl Records {
                 .read(true)
                 .write(true)
                 .open(root.join("setup.lock"))?;
-            f.try_lock()?;
+            f.try_lock().map_err(|_| "busy")?;
             Some(f)
         } else {
             None
         };
         let file = root.join("setup.json");
         let original = config::read(&file)?;
-        let data: V = serde_json::from_str(original.as_deref().unwrap_or("{}"))?;
+        let data: V = serde_json::from_str(original.as_deref().unwrap_or("{}")).map_err(|_| "record")?;
         if !data.is_object() {
-            return Err("bad record".into());
+            return Err("record".into());
         }
         Ok(Self { file, original, data, _lock: lock })
     }
@@ -143,7 +173,7 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
     let key = format!("{profile}.{id}");
     let original = config::read(&path)?;
     let text = original.as_deref().unwrap_or(if server.client == "claude" { "{}" } else { "" });
-    let p = Profile::parse(server.client, text, server.name)?;
+    let p = Profile::parse(server.client, text, server.name).map_err(|_| "malformed")?;
     let record = records.data[&key].clone();
     let owned = p.raw().is_ok_and(|raw| {
         record["hash"] == digest(raw) && (record["pending"].is_null() || record["pending"] == digest(text))
@@ -151,25 +181,49 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
     let same = p.value.as_ref().is_some_and(|v| server.matches(v));
     let remote = server.args.is_empty();
     let ready = || {
-        if remote {
-            let command =
-                if server.client == "claude" { "/mcp".to_owned() } else { format!("codex mcp login {}", server.name) };
-            action(
-                step(
-                    id,
-                    "needs_person",
-                    if server.client == "claude" {
-                        "In Claude Code, run /mcp and select Authenticate."
-                    } else {
-                        "Complete browser sign-in if needed."
-                    },
-                ),
-                "command",
-                &command,
-            )
-        } else {
-            step(id, "ready", "Registered at user scope.")
+        if !remote {
+            return step(id, "ready", "Registered at user scope.");
         }
+        let command = format!("{} mcp login {}", server.client, server.name);
+        if o.verb == "check" {
+            let result = cli::auth(server, exe);
+            match result {
+                Ok(Some(true)) => {
+                    return step(
+                        id,
+                        "ready",
+                        if server.client == "claude" {
+                            "Claude reports the server is connected."
+                        } else {
+                            "The client reports a signed-in connection."
+                        },
+                    );
+                }
+                Ok(Some(false)) => {
+                    return action(step(id, "needs_person", "Sign in through your browser."), "command", &command);
+                }
+                _ => {
+                    let timed =
+                        result.err().is_some_and(|e| matches!(e.to_string().as_str(), "timeout" | "Provider timeout"));
+                    let mut v = action(
+                        step(
+                            id,
+                            "needs_person",
+                            if timed {
+                                "Sign-in check timed out. Verify in the client."
+                            } else {
+                                "The client could not confirm sign-in. Verify in the client."
+                            },
+                        ),
+                        "command",
+                        &command,
+                    );
+                    v["optional"] = json!(true);
+                    return v;
+                }
+            }
+        }
+        action(step(id, "needs_person", "Sign in if needed, then run setup check."), "command", &command)
     };
     if o.undo() {
         if record.is_null() {
@@ -180,6 +234,9 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
                 return Ok(step(id, "changed", "Entry edited since setup. Left unchanged."));
             }
             server.stage(exe, Some(p.raw()?))?;
+            if config::path(server.client)? != path {
+                return Err("changed".into());
+            }
             let next = p.remove(records.data[&profile]["container"] == true, record["newline"] == true)?;
             if Profile::parse(server.client, &next, server.name)?.value.is_some() {
                 return Err("undo".into());
@@ -217,6 +274,13 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
         }
         return Ok(step(id, "changed", "Another entry uses this name. Left unchanged."));
     }
+    if o.verb == "check" && !record.is_null() {
+        return Ok(step(
+            id,
+            "missing",
+            "A setup entry disappeared. Close the client, apply setup again, then restart the client.",
+        ));
+    }
     if !remote && !Path::new(server.target).is_file() {
         return Ok(step(id, "missing", "Install the complete Pressure One package first."));
     }
@@ -227,6 +291,9 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
         return Ok(step(id, "missing", "Setup can add this user registration."));
     }
     let raw = server.stage(exe, None)?;
+    if config::path(server.client)? != path {
+        return Err("changed".into());
+    }
     let next = p.insert(&raw)?;
     let parsed = Profile::parse(server.client, &next, server.name)?;
     if !parsed.value.as_ref().is_some_and(|v| server.matches(v)) || parsed.raw()? != raw {
@@ -258,8 +325,10 @@ fn settings() -> R<PathBuf> {
     } else {
         env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
     };
+    const LEGACY: &str = "Loopwerk"; // rename_suhina: keep
+    const LEGACY_UNIX: &str = "loopwerk"; // rename_suhina: keep
     let (name, old) =
-        if cfg!(windows) || cfg!(target_os = "macos") { ("Suhina", "Loopwerk") } else { ("suhina", "loopwerk") };
+        if cfg!(windows) || cfg!(target_os = "macos") { ("Suhina", LEGACY) } else { ("suhina", LEGACY_UNIX) };
     Ok(if !root.join(name).exists() && root.join(old).exists() { root.join(old) } else { root.join(name) })
 }
 fn stems(o: &Options, cli: &Path) -> R<V> {
@@ -279,7 +348,7 @@ fn stems(o: &Options, cli: &Path) -> R<V> {
         if cli::invoke(cli, &["--install-stems", "--accept-terms"], None, 900)?.0 && installed()? {
             "ready"
         } else {
-            "failed"
+            return Err("installer".into());
         }
     } else {
         "missing"
@@ -347,19 +416,27 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
         }
         let id = format!("{client}.cli");
         let exe = cli::find(client);
-        let profile = config::path(client)?;
+        let profile = match config::path(client) {
+            Ok(path) => path,
+            Err(e) => {
+                steps.push(failed(&id, e));
+                continue;
+            }
+        };
         let prefix = format!("{}.", digest(profile.to_str().ok_or("profile")?));
         if o.undo() && !records.data.as_object().unwrap().keys().any(|k| k.starts_with(&prefix)) {
             continue;
         }
-        let valid = config::read(&profile)
-            .and_then(|s| {
-                Profile::parse(client, s.as_deref().unwrap_or(if client == "claude" { "{}" } else { "" }), "pressure")
-                    .map(|_| ())
-            })
-            .is_ok();
+        let valid = config::read(&profile).and_then(|s| {
+            Profile::parse(client, s.as_deref().unwrap_or(if client == "claude" { "{}" } else { "" }), "pressure")
+                .map(|_| ())
+                .map_err(|_| "malformed".into())
+        });
+        if let Err(e) = valid {
+            steps.push(failed(&id, e));
+            continue;
+        }
         let login = match &exe {
-            _ if !valid => failed(&id),
             Err(_) => step(&id, "missing", "Install this client to register servers."),
             Ok(_) if o.undo() => step(&id, "ready", "Client found."),
             Ok(path) => match cli::login(client, path) {
@@ -369,7 +446,7 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
                     "command",
                     if client == "claude" { "claude auth login --claudeai" } else { "codex login" },
                 ),
-                Err(_) => failed(&id),
+                Err(e) => failed(&id, e),
             },
         };
         let blocked = login["state"] == "failed";
@@ -391,7 +468,7 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
             let server = Server { client, name, target, args };
             steps.push(match &exe {
                 Ok(path) if !blocked => {
-                    registration(o, &mut records, &server, path, &id).unwrap_or_else(|_| failed(&id))
+                    registration(o, &mut records, &server, path, &id).unwrap_or_else(|e| failed(&id, e))
                 }
                 _ => step(&id, "skipped", "Check this client first."),
             });
@@ -422,7 +499,17 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
         });
     }
     if !o.undo() && o.selected("stems") {
-        steps.push(stems(o, &cli).unwrap_or_else(|_| failed("stems.model")))
+        steps.push(stems(o, &cli).unwrap_or_else(|e| failed("stems.model", e)))
+    }
+    if o.verb == "check" {
+        for s in &mut steps {
+            if matches!(s["id"].as_str(), Some("openrouter.key" | "cloud.account" | "stems.model"))
+                || matches!(s["id"].as_str(), Some("codex.suno" | "codex.openrouter_mcp" | "claude.openrouter_mcp"))
+                    && s["state"] == "missing"
+            {
+                s["optional"] = json!(true)
+            }
+        }
     }
     Ok(steps)
 }
@@ -433,7 +520,7 @@ pub(super) fn run(args: &[String]) -> i32 {
         Some(o) => env::current_exe()
             .map_err(Into::into)
             .and_then(|p| inspect(o, &p))
-            .unwrap_or_else(|_| vec![failed("app.files")]),
+            .unwrap_or_else(|e| vec![failed("app.files", e)]),
         None => vec![step(
             "app.files",
             "failed",
@@ -442,9 +529,9 @@ pub(super) fn run(args: &[String]) -> i32 {
     };
     let code = if options.as_ref().is_some_and(|o| o.verb == "apply" && !o.yes) {
         2
-    } else if steps.iter().any(|s| s["state"] == "failed") {
+    } else if steps.iter().any(|s| s["optional"] != true && s["state"] == "failed") {
         1
-    } else if steps.iter().any(|s| !matches!(s["state"].as_str(), Some("ready" | "skipped"))) {
+    } else if steps.iter().any(|s| s["optional"] != true && !matches!(s["state"].as_str(), Some("ready" | "skipped"))) {
         2
     } else {
         0
@@ -457,9 +544,10 @@ pub(super) fn run(args: &[String]) -> i32 {
     } else {
         for s in steps {
             println!(
-                "{} [{}] {} {}",
+                "{} [{}{}] {} {}",
                 s["title"].as_str().unwrap_or_default(),
                 s["state"].as_str().unwrap_or_default(),
+                if s["optional"] == true { ", optional" } else { "" },
                 s["detail"].as_str().unwrap_or_default(),
                 s["action"]["value"].as_str().unwrap_or_default()
             );
