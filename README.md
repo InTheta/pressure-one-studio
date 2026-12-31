@@ -49,6 +49,7 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 Run the command for your download in PowerShell or Terminal before extraction. Compare the result with the matching filename in SHA256SUMS. Stop if it differs.
 
 - **[Windows x64](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-Windows-x64.zip)** — Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it. Verify with `Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip`.
+- **[macOS · Apple silicon and Intel](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-macOS-universal.zip)** — Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled. Verify with `shasum -a 256 Pressure-One-macOS-universal.zip`.
 - **[Linux x86_64 · Ubuntu 24.04](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-Linux-x86_64.tar.gz)** — Extract the tar.gz in a new folder. Run `./Pressure-One-Linux-x86_64/Pressure` and keep its support files together. Verify with `sha256sum Pressure-One-Linux-x86_64.tar.gz`.
 
 1. Select an audio output. Work on copies of your projects.
