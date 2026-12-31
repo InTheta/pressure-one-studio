@@ -33,9 +33,16 @@ pub(super) async fn prepare(
     target: Option<u32>,
     params: Value,
     grant: Option<Weak<()>>,
+    expected: Option<Value>,
 ) -> Result<(suhina_session::ExportData, Value), String> {
     let mut request = ExportRequest { target: target.map(ProjectId), params, pending: None };
     app.poll(move |projects, cancelled| {
+        if let Some(expected) = &expected
+            && let Err(error) = check_target(projects, request.target, expected)
+        {
+            request.cancel(projects);
+            return Some(Err(error));
+        }
         if cancelled || grant.as_ref().is_some_and(|g| g.strong_count() == 0) {
             request.cancel(projects);
             return Some(Err("audio request cancelled".into()));
@@ -122,7 +129,7 @@ impl SuhinaMcp {
             .await
             .map_err(|e| format!("preview worker failed: {e}"))??
         } else {
-            let (data, params) = prepare(app, Some(id.0), params, Some(grant.clone())).await?;
+            let (data, params) = prepare(app, Some(id.0), params, Some(grant.clone()), None).await?;
             let worker = grant.clone();
             let reply = tokio::task::spawn_blocking(move || {
                 let preview = suhina_session::excerpt::listen(data, &params, || worker.strong_count() > 0)

@@ -22,7 +22,23 @@ and claude directly. It searches absolute PATH entries first, then ~/.local/bin,
   macOS Keychain or Linux Secret Service. If the store is unavailable or empty, set OPENROUTER_API_KEY
   in the worker environment. On Windows this variable retains precedence over the saved key.
 * The session subcommand serves a single task. A frozen review has only current_mix.
-  Live tasks expose studio_context and studio_command. The editor must have agent access enabled.
+  The editor must have agent access enabled. Codex and Claude Code tasks expose
+  `studio_context`, `studio_command`, `command_list`, `command_run`, `command_batch`,
+  `project_inspect` and `agent_knowledge`. Start with context or inspection. The worker takes
+  command schemas from the attached editor and narrows them for the current task.
+  Use `include_restricted: true` on command_list to audit unavailable commands.
+  Read-only local analysis returns measurements. Audio sharing, saving, exports, other
+  tabs, provider actions, arbitrary files and loading external code require separate workflows.
+  OpenRouter uses the smaller single-plan command set.
+
+  In Arrangement, use beatGrid to measure attacks, then trim and move selected clips together.
+  Recheck the same source transient with the same search window. Receipts check each clip's
+  start and duration. Batches preflight permissions, then recheck the project and consent for
+  each step. They stop on error and keep prior edits. Additional whole-project edits use the
+  native undo counter and a fresh snapshot. This verifies an undo step, not musical quality.
+  With a time selection, add section markers, colour fully contained clips or automate existing
+  AirLift FX and Dub Roll devices in range. To add devices, select their track or clear focus.
+  Use a matching worker and editor build. Older editors reject the new undo receipt target.
   On Windows, Allow this task and Run issue a random single-use key for the selected project.
   The editor accepts it for up to 220 seconds while the task is pending, only through the sibling
   CLI launched by the sibling worker. The key goes through worker stdin and its temporary scope,

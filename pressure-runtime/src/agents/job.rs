@@ -143,7 +143,13 @@ pub(super) fn report(v: &V, base: &Path, cancelled: bool, result: R<String>) -> 
         actions
             .push_str("\nConcurrent changes detected outside the requested edit. Check the project before continuing.");
     }
-    json!({"status":status,"cause":cause,"message":message,"actions":actions,"ok":status=="complete","receipts":records,
+    let reads: Vec<V> = fs::read_to_string(base.join("reads"))
+        .unwrap_or_default()
+        .lines()
+        .take(128)
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    json!({"reads":reads,"status":status,"cause":cause,"message":message,"actions":actions,"ok":status=="complete","receipts":records,
         "provider":v["provider"],"project":v["project"],"request_id":v["request_id"]})
 }
 

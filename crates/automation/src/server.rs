@@ -476,7 +476,8 @@ impl SuhinaMcp {
         if p.id == "audio.analyze"
             && let Host::App(app) = &self.host
         {
-            let (data, params) = listen::prepare(app, p.project, p.params.unwrap_or_else(|| json!({})), None).await?;
+            let (data, params) =
+                listen::prepare(app, p.project, p.params.unwrap_or_else(|| json!({})), None, p.expected_target).await?;
             return tokio::task::spawn_blocking(move || {
                 suhina_session::excerpt::analyze(data, &params).map_err(String::from)
             })
@@ -510,8 +511,21 @@ impl SuhinaMcp {
         let files = self.files();
         let target = p.project.map(ProjectId);
         self.with_projects(move |projects| {
-            if let Some(expected) = p.expected_target {
+            if let Some(mut expected) = p.expected_target {
+                // An older bridge rejects this extended target before dispatch. Never repeat
+                // a write after a missing receipt. Count the undo step in this same job.
+                let receipt = expected.get("studio_receipt") == Some(&Value::Bool(true));
+                if receipt {
+                    expected.as_object_mut().ok_or("Invalid target")?.remove("studio_receipt");
+                }
                 check_target(projects, target, &expected)?;
+                if receipt {
+                    let before = projects.session_mut(target).map_err(String::from)?.undo_steps().1;
+                    let result = run_step(projects, &files, target, output, &p.id, p.params)?;
+                    check_target(projects, target, &expected)?;
+                    let after = projects.session_mut(target).map_err(String::from)?.undo_steps().1;
+                    return Ok(json!({"result":result,"undo_before":before,"undo_after":after}));
+                }
             }
             run_step(projects, &files, target, output, &p.id, p.params)
         })

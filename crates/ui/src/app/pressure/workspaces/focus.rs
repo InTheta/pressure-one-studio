@@ -161,8 +161,8 @@ impl Focus {
                 Some(_) => "Can change: its parameters, on or off",
                 None => "Can change: on or off. Its parameters are not shared.",
             },
-            Self::Clips(_) => "Can change: these clips on or off",
-            Self::Time { .. } => "Can change: clips inside this range on or off",
+            Self::Clips(_) => "Can change: clip timing, names, colours and enabled state",
+            Self::Time { .. } => "Range: markers, FX automation and whole clips inside it. Clear focus to add effects.",
             Self::Lane { .. } => "Can change: points on this lane",
         }
     }

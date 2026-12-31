@@ -581,7 +581,11 @@ fn every_offered_command_runs_and_verifies_in_the_editor() {
         let context = json!({"type":"object","properties":{},"additionalProperties":false});
         let command = json!({"type":"object","properties":{"id":{"type":"string"},"params":{"type":"object"}},
             "required":["id","params"],"additionalProperties":false});
-        assert_eq!(shape, [(&json!("studio_context"), &context), (&json!("studio_command"), &command)]);
+        assert_eq!(shape[..2], [(&json!("studio_context"), &context), (&json!("studio_command"), &command)]);
+        assert_eq!(
+            shape[2..].iter().map(|(name, _)| name.as_str().unwrap()).collect::<Vec<_>>(),
+            ["command_list", "command_run", "command_batch", "project_inspect", "agent_knowledge"]
+        );
         let mut expected: std::collections::BTreeSet<_> = commands.iter().map(|(id, _)| (*id).to_owned()).collect();
         expected.extend(base.iter().cloned());
         assert_eq!(offered(tools[1]["description"].as_str().unwrap()), expected, "test every offered command here");
@@ -621,6 +625,48 @@ fn every_offered_command_runs_and_verifies_in_the_editor() {
         drop(stop_engine);
         audio.join().unwrap();
     }
+}
+
+/// The attached registry supplies the schemas. Both batch steps pass through the same
+/// receipt path as individual commands, including when the provider repeats a correction.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
+fn scoped_discovery_analysis_and_grouped_commands() {
+    let Some(folder) = beside_the_package("scoped_discovery_analysis_and_grouped_commands") else { return };
+    let endpoints = start(&folder);
+    endpoints.set_enabled(true);
+    let mut projects = blank_projects();
+    projects.execute("clip.create", &json!({"track":1,"start":0.0,"length":8.0})).unwrap();
+    let before = projects.execute("project.clips", &json!({})).unwrap();
+    let clip = &before[0]["id"];
+    let mut worker = Worker::start(&folder, "grouped", &mut projects, |_| {});
+    worker.send("project_inspect", json!({}));
+    let connection = asked(&endpoints, &mut projects);
+    endpoints.answer(connection, true);
+    assert!(!is_error(&worker.reply(&endpoints, &mut projects)));
+    for id in ["clip.beatGrid", "audio.analyze", "clip.trimMany", "clip.moveMany", "marker.add"] {
+        worker.send("command_list", json!({"filter":id}));
+        let specs: Value = serde_json::from_str(&text(&worker.reply(&endpoints, &mut projects))).unwrap();
+        assert_eq!(specs[0]["id"], id);
+        assert!(specs[0]["params"]["properties"].is_object());
+    }
+    let trim = json!({"id":"clip.trimMany","params":{"clips":[{"clip":clip}],"edge":"start","by":0.25}});
+    worker.send("command_batch",json!({"steps":[trim,{"id":"clip.moveMany","params":{"clips":[{"clip":clip}],"beats":-0.25}},{"id":"project.clips"}]}));
+    let reply = worker.reply(&endpoints, &mut projects);
+    assert!(!is_error(&reply), "{reply}");
+    let data: Value = serde_json::from_str(&text(&reply)).unwrap();
+    assert_eq!(data["calls"], 2);
+    assert_eq!(data["steps"][2]["result"][0]["length"], 7.75);
+    assert_eq!(data["steps"][2]["result"][0]["start"], 0.0);
+    worker.send("command_run", trim);
+    assert!(is_error(&worker.reply(&endpoints, &mut projects)));
+    assert_eq!(worker.journal().len(), 2);
+    worker.finish();
+    for _ in 0..2 {
+        projects.execute("edit.undo", &json!({})).unwrap();
+    }
+    assert_eq!(projects.execute("project.clips", &json!({})).unwrap(), before);
 }
 
 /// A task without a current grant for exactly this project reads and changes nothing.
