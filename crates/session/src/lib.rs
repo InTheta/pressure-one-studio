@@ -48,6 +48,7 @@ mod clip_shape;
 mod clipboards;
 pub mod colors;
 mod commands;
+mod portable;
 mod demo;
 mod device_files;
 mod device_groups;

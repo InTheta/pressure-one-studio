@@ -541,10 +541,7 @@ fn set_volume(session: &mut Session, params: &Value) -> Result<Value, CommandErr
     let mut off = false;
     for (_, id) in &channels {
         if let Some(channel) = session.project.channel_mut(*id) {
-            channel.volume = gain;
-            off |= crate::automation::override_lane(&mut channel.automation, |l| {
-                l.param == suhina_model::automation::VOLUME
-            });
+            off |= crate::portable::set_gain(channel, gain);
         }
     }
     // A fader move, nothing else: a playing engine takes it as a message where it can (a lane

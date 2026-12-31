@@ -636,14 +636,4 @@ pub(crate) fn list(session: &mut Session, params: &Value) -> Result<Value, Comma
     Ok(json!({ "mixer": lanes(&channel.automation, true), "devices": devices }))
 }
 
-/// A manual change to a parameter that follows a lane turns the lane off, so the value set by
-/// hand holds until `automation.setEnabled` turns it on again. Returns whether it did.
-pub(crate) fn override_lane(lanes: &mut [AutomationLane], matches: impl Fn(&AutomationLane) -> bool) -> bool {
-    match lanes.iter_mut().find(|l| matches(l) && l.enabled && !l.points.is_empty()) {
-        Some(lane) => {
-            lane.enabled = false;
-            true
-        }
-        None => false,
-    }
-}
+pub(crate) use crate::portable::override_lane;

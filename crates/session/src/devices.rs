@@ -2741,13 +2741,7 @@ pub(crate) fn set_param_free(
     let mut off = false;
     let mut all_live = true;
     for (param_index, id, value) in edits {
-        // A project may hold duplicate ids; the reading and engine keep the last, so the edit
-        // must reach that one.
-        match device.params.iter_mut().rev().find(|p| p.id == id) {
-            Some(stored) => stored.value = value,
-            None => device.params.push(DeviceParam::new(id.clone(), value)),
-        }
-        off |= crate::automation::override_lane(&mut device.automation, |l| l.param == id);
+        off |= crate::portable::set_value(device, &id, value);
         match live.and_then(|live| live.edit(track, param_index, value)) {
             Some(edit) => messages.push(edit),
             None => all_live = false,

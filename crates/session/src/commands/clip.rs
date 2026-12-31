@@ -2406,9 +2406,7 @@ fn move_clip(session: &mut Session, params: &Value) -> Result<Value, CommandErro
     }
     // A moved clip is the same clip: it keeps its id, on whichever track it lands.
     let clip_id = clip.id;
-    clips.push(clip);
-    clips.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let new_index = clips.iter().position(|c| c.id == clip_id).unwrap_or_default();
+    let new_index = crate::portable::insert_moved(&mut clips, clip);
     p.arrangement.lanes.get_mut(to_lane).ok_or("the lane is missing")?.clips = clips;
     crate::take_carry::carry(p, &spans, false);
     if let Some((from, end, lanes)) = carried {

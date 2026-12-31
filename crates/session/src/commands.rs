@@ -955,25 +955,7 @@ fn set_loop(session: &mut Session, params: &Value) -> Result<Value, CommandError
     Ok(loop_value(&session.project))
 }
 
-/// A set command's answer, saying `"automation": "off"` when the change turned the parameter's
-/// lane off (#395).
-pub(crate) fn with_override(mut answer: Value, off: bool) -> Value {
-    if off && let Some(map) = answer.as_object_mut() {
-        map.insert("automation".into(), json!("off"));
-    }
-    answer
-}
-
-/// The loudest a track's volume can be, in dB, and the floor `track.adjustVolume` stops at
-/// (silence starts below it).
-pub(crate) const MAX_VOLUME_DB: f64 = 6.0;
-
-const MIN_VOLUME_DB: f64 = -150.0;
-
-/// A volume in dB as a linear gain: silence at or below [`MIN_VOLUME_DB`].
-pub(crate) fn gain_of_db(db: f64) -> f64 {
-    if db < MIN_VOLUME_DB { 0.0 } else { 10f64.powf(db / 20.0) }
-}
+pub(crate) use crate::portable::{MAX_VOLUME_DB, MIN_VOLUME_DB, gain_of_db, with_override};
 
 /// The ids in `params.tracks`, each resolved like a track parameter.
 pub(crate) fn track_list(p: &Project, params: &Value) -> Result<Vec<TrackId>, CommandError> {
@@ -1539,54 +1521,12 @@ pub(crate) fn track_or_main_id(p: &Project, params: &Value) -> Result<TrackId, C
 
 /// [`track_or_main_id`] for `params[key]`.
 pub(crate) fn track_or_main_at(p: &Project, params: &Value, key: &str) -> Result<TrackId, CommandError> {
-    let main = p.main_channel().is_some();
-    match Args::new(params).value(key) {
-        Some(Value::Number(n)) if main && n.as_u64() == Some(u64::from(TrackId::MAIN.0)) => Ok(TrackId::MAIN),
-        Some(Value::String(name))
-            if main
-                && name.eq_ignore_ascii_case("main")
-                && !p.tracks.iter().any(|t| t.name.eq_ignore_ascii_case(name)) =>
-        {
-            Ok(TrackId::MAIN)
-        }
-        _ => track_at(p, params, key),
-    }
+    crate::portable::resolve_track_or_main(p, Args::new(params).value(key), key).map_err(Into::into)
 }
 
 /// Resolves the track id or name in `params[key]`.
 pub(crate) fn track_at(p: &Project, params: &Value, key: &str) -> Result<TrackId, CommandError> {
-    match Args::new(params).value(key) {
-        Some(Value::Number(n)) => {
-            let id = n.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("track id must be a whole number")?;
-            p.tracks
-                .iter()
-                .find(|t| t.id.0 == id)
-                .map(|t| t.id)
-                .ok_or_else(|| format!("track {id} does not exist").into())
-        }
-        Some(Value::String(name)) => {
-            // A name as the views show it ("2 MIDI" for "# MIDI", #946) or as it is written.
-            let names: Vec<(TrackId, String, &str)> =
-                p.tracks.iter().map(|t| (t.id, p.shown_track_name(t.id), t.name.as_str())).collect();
-            let found = |same: &dyn Fn(&str) -> bool| -> Vec<TrackId> {
-                let mut ids: Vec<TrackId> =
-                    names.iter().filter(|(_, shown, written)| same(shown) || same(written)).map(|n| n.0).collect();
-                ids.dedup();
-                ids
-            };
-            let exact = found(&|n: &str| n == name.as_str());
-            let matches = if exact.is_empty() { found(&|n: &str| n.eq_ignore_ascii_case(name)) } else { exact };
-            match matches.as_slice() {
-                [id] => Ok(*id),
-                [] => Err(format!("no track named {name:?}; project.tracks lists them").into()),
-                ids => {
-                    let ids: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
-                    Err(format!("several tracks are named {name:?} (ids {}); use the track id", ids.join(", ")).into())
-                }
-            }
-        }
-        _ => Err(format!("{key} must be a track id or name").into()),
-    }
+    crate::portable::resolve_track(p, Args::new(params).value(key), key).map_err(Into::into)
 }
 
 pub(crate) fn channel_param<'a>(session: &'a mut Session, params: &Value) -> Result<&'a mut Channel, CommandError> {
@@ -1612,10 +1552,7 @@ fn channel_of<'a>(p: &'a Project, track: &Track) -> Option<&'a Channel> {
     p.channel(id)
 }
 
-/// Linear gain to decibels, rounded to 0.01 dB; `None` (JSON null) for silence.
-pub(crate) fn to_db(gain: f64) -> Option<f64> {
-    (gain > 0.0).then(|| (20.0 * gain.log10() * 100.0).round() / 100.0)
-}
+pub(crate) use crate::portable::to_db;
 
 /// The clip id or name in `value`: an id from `project.clips` or `project.launcher`, or a name
 /// (its content's) that only one clip has.
