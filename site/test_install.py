@@ -3,7 +3,9 @@
 """Run the install scripts against made-up releases on a local server, in a temporary home.
 
 On Windows this tests install.ps1 with Windows PowerShell and, when present, PowerShell 7. On Linux
-it tests install.sh. The macOS branch needs a real Mac: its tools are not imitated here.
+and macOS it tests install.sh. The made-up Mac app is compiled with cc, signed ad hoc and packed with
+ditto. It is marked as downloaded like a real one, so no test starts the installed copy: a stand-in
+from outside the app plays the running editor. Works with Python 3.9.
 """
 import functools
 import hashlib
@@ -12,6 +14,7 @@ import io
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import subprocess
@@ -26,8 +29,12 @@ from zipfile import ZipFile
 SITE = Path(__file__).resolve().parent
 SKILL = SITE.parent / "skills/pressure-one-setup"
 WINDOWS = os.name == "nt"
-ASSET = "Pressure-One-Windows-x64.zip" if WINDOWS else "Pressure-One-Linux-x86_64.tar.gz"
-TOP = "Pressure One" if WINDOWS else "Pressure-One-Linux-x86_64"
+MAC = sys.platform == "darwin"
+ASSET = ("Pressure-One-Windows-x64.zip" if WINDOWS else "Pressure-One-macOS-universal.zip" if MAC
+         else "Pressure-One-Linux-x86_64.tar.gz")
+TOP = "Pressure One" if WINDOWS else "Pressure One.app" if MAC else "Pressure-One-Linux-x86_64"
+# Only versions with the setup command know this address. The scripts look for it.
+KNOWS_SETUP = "https://mcp.openrouter.ai/mcp"
 EXE = ".exe" if WINDOWS else ""
 PROGRAMS = [n + EXE for n in ("Pressure", "pressure-runtime", "suhina-cli", "suhina-lua-runner", "suhina-plugin-host")]
 CSC = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
@@ -35,9 +42,33 @@ CSC = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Microsoft.NET/Framewor
 STUB = """using System; class P { static int Main(string[] a) {
  if (a.Length > 0 && a[0] == "wait") { System.Threading.Thread.Sleep(120000); return 0; }
  if (a.Length > 1 && a[0] == "setup") {
-  if (System.IO.File.Exists(AppDomain.CurrentDomain.BaseDirectory + "old-runtime")) { Console.Error.WriteLine("Use recover"); return 1; }
+  if (a[1] == "undo") {
+   string code = Environment.GetEnvironmentVariable("FAKE_UNDO") ?? "0";
+   System.IO.File.WriteAllText(Environment.GetEnvironmentVariable("HOME") + "/undo-ran", string.Join(" ", a));
+   Console.WriteLine(UNDO); return int.Parse(code); }
   Console.WriteLine("fake setup check"); return 2; }
- return 0; } }"""
+ return 0; }
+ const string UNDO = "{\\"ok\\":false,\\"steps\\":[{\\"action\\":{\\"kind\\":\\"none\\"},\\"id\\":\\"codex.pressure\\",\\"state\\":\\"ready\\"},"
+  + "{\\"action\\":{\\"kind\\":\\"none\\"},\\"id\\":\\"claude.pressure\\",\\"state\\":\\"changed\\"}]}";
+}"""
+# The same for macOS. The mark makes each version's programs differ.
+STUB_C = r"""#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+const char mark[] = MARK;
+int main(int n, char **a) {
+  if (n > 1 && !strcmp(a[1], "wait")) sleep(120);
+  if (n > 2 && !strcmp(a[1], "setup")) { puts("fake setup check"); return 2; }
+  return mark[0] == 0;
+}
+"""
+
+
+def temporary(test, **options):
+    """TemporaryDirectory(ignore_cleanup_errors=True), which Python 3.9 does not have."""
+    folder = tempfile.mkdtemp(**options)
+    test.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    return Path(folder).resolve()
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -57,24 +88,23 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
 
-@unittest.skipUnless(WINDOWS and CSC.is_file() or sys.platform == "linux", "needs Windows or Linux")
+@unittest.skipUnless(WINDOWS and CSC.is_file() or MAC and shutil.which("cc") or sys.platform == "linux",
+                     "needs Windows, Linux or macOS with the command line tools")
 class Install(unittest.TestCase):
     shell = "powershell.exe"
 
     @classmethod
     def setUpClass(cls):
-        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        cls.addClassCleanup(temp.cleanup)
-        cls.shared = Path(temp.name)
+        cls.shared = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.shared, ignore_errors=True)
+        cls.stubs = {}
         if WINDOWS:
             (cls.shared / "stub.cs").write_text(STUB)
             subprocess.run([CSC, "-nologo", f"-out:{cls.shared / 'stub.exe'}", cls.shared / "stub.cs"], check=True)
             cls.stub = (cls.shared / "stub.exe").read_bytes()
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(prefix="p1 test ", ignore_cleanup_errors=True)
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        self.root = temporary(self, prefix="p1 test ")
         self.feed = self.root / "feed"
         self.feed.mkdir()
         self.home = self.root / "a home"
@@ -88,22 +118,70 @@ class Install(unittest.TestCase):
         if WINDOWS:
             self.place = self.home / "Local App/Programs/Pressure One"
             self.entry = self.home / "Roaming App/Microsoft/Windows/Start Menu/Programs/Pressure One.lnk"
+        elif MAC:
+            self.place = self.home / "Library/Application Support/Pressure One Installer"
+            self.entry = None
         else:
             self.place = self.home / "data dir/pressure-one"
             self.entry = self.home / "data dir/applications/pressure-one.desktop"
-        self.app = self.place / "app"
+        self.app = self.home / "Applications/Pressure One.app" if MAC else self.place / "app"
+        self.bin = self.app / "Contents/MacOS" if MAC else self.app
+        self.files = self.app / "Contents/Resources" if MAC else self.app
 
     # Made-up releases
 
-    def program(self, name, mark):
+    def mac_stub(self, mark):
+        """A small program, compiled once for each version."""
+        if mark not in self.stubs:
+            source, target = self.shared / "stub.c", self.shared / ("stub " + mark.replace("/", "_"))
+            source.write_text(STUB_C)
+            subprocess.run(["cc", "-DMARK=" + json.dumps(mark), "-o", target, source], check=True)
+            self.stubs[mark] = target
+        return self.stubs[mark]
+
+    def mac_archive(self, version, extra, skip):
+        folder = temporary(self) / TOP
+        programs, resources = folder / "Contents/MacOS", folder / "Contents/Resources"
+        programs.mkdir(parents=True)
+        (resources / "faust").mkdir(parents=True)
+        (resources / "README.md").write_text(version)
+        (resources / "faust/all lib.txt").write_text("lib")
+        (folder / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": "Pressure", "CFBundleIdentifier": "test.pressure-one.installer",
+            "CFBundleName": "Pressure One", "CFBundlePackageType": "APPL"}))
+        for name in PROGRAMS:
+            if name not in skip:
+                shutil.copy(self.mac_stub(self.mark(version)), programs / name)
+                if name != "Pressure":
+                    subprocess.run(["codesign", "--force", "--sign", "-", programs / name], check=True, capture_output=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", folder], check=True, capture_output=True)
+        packed = folder.parent / "app.zip"
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", folder, packed], check=True)
+        if extra:
+            with ZipFile(packed, "a") as pack:
+                for name, data in dict(extra).items():
+                    pack.writestr(name, data)
+        return packed.read_bytes()
+
+    def mark(self, version):
+        return version if version in ("0.1.0-beta.3", "0.1.0-beta.4") else version + " " + KNOWS_SETUP
+
+    def program(self, name, version):
+        mark = self.mark(version)
         if WINDOWS:
             return self.stub + f"{name} {mark}".encode()
         if name == "Pressure" and mark != "script":
             return Path("/bin/sleep").read_bytes() + mark.encode()
-        text = 'if [ "$1" = setup ]; then echo "fake setup check"; exit 2; fi'
+        undo = {"ok": False, "steps": [{"action": {"kind": "none"}, "id": "codex.pressure", "state": "ready"},
+                                       {"action": {"kind": "none"}, "id": "claude.pressure", "state": "changed"}]}
+        text = (f"""if [ "$2" = undo ]; then echo "$*" >"$HOME/undo-ran"; echo '{json.dumps(undo, separators=(",", ":"))}'; """
+                """exit "${FAKE_UNDO:-0}"; fi\n"""
+                'if [ "$1" = setup ]; then echo "fake setup check"; exit 2; fi')
         return f"#!/bin/sh\n# {name} {mark}\n{text}\n".encode()
 
     def archive(self, version, extra=(), skip=()):
+        if MAC:
+            return self.mac_archive(version, extra, skip)
         members = {f"{TOP}/{n}": self.program(n, version) for n in PROGRAMS if n not in skip}
         members |= {f"{TOP}/README.md": version.encode(), f"{TOP}/faust/all lib.txt": b"lib",
                     f"{TOP}/pressure-one.png": b"png"} | dict(extra)
@@ -156,11 +234,15 @@ class Install(unittest.TestCase):
     def run_script(self, *args, code=0, patch=None, **env):
         """Options are written the Linux way: --dry-run becomes -DryRun."""
         text = (SITE / ("install.ps1" if WINDOWS else "install.sh")).read_text(encoding="utf8")
+        if WINDOWS:
+            # An editor someone has open on this computer is not part of the test.
+            line = "$paths += @(Get-Process -Name Pressure -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })"
+            patch = [*(patch or ()), (line, "")]
         for old, new in patch or ():
             self.assertIn(old, text)
             text = text.replace(old, new)
         script = self.root / "script.txt"
-        script.write_text(text, encoding="utf8", newline="\n")
+        script.write_bytes(text.encode("utf8"))
         if WINDOWS:
             words = []
             for arg in args:
@@ -190,11 +272,13 @@ class Install(unittest.TestCase):
                 if p.is_file() and p.relative_to(folder).parts[0] != "AppData"}
 
     def installed(self):
-        return (self.app / "README.md").read_text()
+        return (self.files / "README.md").read_text()
 
     def start(self, program):
         args = ["wait"] if WINDOWS else ["120"]
-        process = subprocess.Popen([program, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # On a Mac the stand-in runs from outside the app under the installed program's name.
+        process = subprocess.Popen([str(program), *(["wait"] if MAC else args)], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, executable=str(self.mac_stub("editor")) if MAC else None)
 
         def stop():
             process.kill()
@@ -214,9 +298,13 @@ class Install(unittest.TestCase):
         self.assertFalse(self.place.exists())
         output = self.run_script()
         self.assertEqual(self.installed(), "0.1.0-beta.10")
-        self.assertTrue((self.app / "faust/all lib.txt").is_file())
-        self.assertTrue(self.entry.is_file())
-        if "sudo apt install" not in output:
+        self.assertTrue((self.files / "faust/all lib.txt").is_file())
+        if self.entry:
+            self.assertTrue(self.entry.is_file())
+        if MAC:
+            self.assertNotIn("fake setup check", output)
+            self.assertIn("setup check", output)
+        elif "sudo apt install" not in output:
             self.assertIn("fake setup check", output)
         self.assertFalse((self.place / "staging").exists())
         before = self.snapshot()
@@ -240,7 +328,10 @@ class Install(unittest.TestCase):
         project.parent.mkdir()
         project.write_text("song")
         self.run_script("--version", "0.1.0-beta.4")
-        (self.app / "mine.p1proj").write_text("mine")
+        mine = self.app / "mine.p1proj"
+        # Nobody saves into a Mac app, and a file there would break its signature.
+        if not MAC:
+            mine.write_text("mine")
         self.run_script("--version", "pressure-one-v0.1.0-beta.5")
         self.assertEqual(self.installed(), "0.1.0-beta.5")
         self.assertIn("beta.4 is back", self.run_script("--rollback"))
@@ -251,20 +342,89 @@ class Install(unittest.TestCase):
         self.assertEqual(self.installed(), "0.1.0-beta.6")
         kept = [p for p in self.place.iterdir() if p.is_dir() and p.name not in ("app", "current")]
         self.assertEqual(len(kept), 1, kept)
-        self.assertEqual((self.app / "mine.p1proj").read_text(), "mine")
+        if not MAC:
+            self.assertEqual(mine.read_text(), "mine")
         before = self.snapshot()
         self.run_script("--uninstall", "--dry-run")
         self.assertEqual(before, self.snapshot())
         self.run_script("--uninstall")
-        self.assertEqual((self.app / "mine.p1proj").read_text(), "mine")
-        self.assertEqual([p.name for p in self.app.iterdir()], ["mine.p1proj"])
         self.assertEqual(project.read_text(), "song")
-        self.assertFalse(self.entry.exists())
-        self.run_script()
-        self.assertEqual(self.installed(), "0.1.0-beta.6")
-        (self.app / "mine.p1proj").unlink()
-        self.run_script("--uninstall")
+        if not MAC:
+            self.assertEqual(mine.read_text(), "mine")
+            self.assertEqual([p.name for p in self.app.iterdir()], ["mine.p1proj"])
+            self.assertFalse(self.entry.exists())
+            self.run_script()
+            self.assertEqual(self.installed(), "0.1.0-beta.6")
+            mine.unlink()
+            self.run_script("--uninstall")
         self.assertFalse(self.place.exists())
+        self.assertFalse(self.app.exists())
+
+    def test_old_versions_are_not_told_to_run_the_setup_check(self):
+        self.publish("0.1.0-beta.4")
+        output = self.run_script()
+        self.assertNotIn("setup check with", output)
+        self.assertNotIn("fake setup check", output)
+        if "sudo apt install" not in output:
+            self.assertIn("no setup check", output)
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux needs system libraries")
+    def test_missing_libraries_are_the_last_thing_said(self):
+        self.publish("0.1.0-beta.5")
+        patch = [("known=$(PATH=\"$PATH:/sbin:/usr/sbin\" ldconfig -p 2>/dev/null)", "known=none")]
+        for args in ((), ("--quiet",)):
+            lines = self.run_script(*args, patch=patch, code=2).rstrip().splitlines()
+            self.assertRegex(lines[-1], r"^  sudo apt install libasound2t64 .*libxkbcommon-x11-0 \S.*\S$")
+            self.assertIn("ONE MORE STEP", "\n".join(lines[-6:]))
+
+    # Removing agent connections
+
+    def removed(self, *args, code=0, **env):
+        """Install, uninstall and say whether setup undo ran."""
+        ran = self.home / "undo-ran"
+        if ran.exists():
+            ran.unlink()
+        self.run_script()
+        output = self.run_script("--uninstall", *args, code=code, **env)
+        self.assertEqual(self.app.exists(), code != 0, output)
+        return output, ran.read_text().strip() if ran.exists() else None
+
+    @unittest.skipIf(MAC, "the made-up app cannot be approved, so it may not run")
+    def test_uninstall_removes_agent_connections_first(self):
+        self.publish("0.1.0-beta.5")
+        output, ran = self.removed()
+        self.assertEqual(ran, "setup undo --json")
+        self.assertNotIn("mcp remove", output)
+        output, ran = self.removed(FAKE_UNDO="2")
+        self.assertRegex(output, r"they were left: claude\.pressure\s")
+        output, ran = self.removed(code=1, FAKE_UNDO="1")
+        self.assertIn("Nothing was removed", output)
+        output, ran = self.removed("--agents", "keep")
+        self.assertIsNone(ran)
+        self.assertIn("claude mcp remove", output)
+
+    def test_uninstall_prints_commands_when_setup_cannot_run(self):
+        # On a Mac nobody has approved this app. Elsewhere, Beta 4 has no setup command.
+        self.publish("0.1.0-beta.5" if MAC else "0.1.0-beta.4")
+        output, ran = self.removed()
+        self.assertIsNone(ran)
+        self.assertIn("claude mcp remove", output)
+
+    def test_uninstall_asks_first_when_another_copy_is_there(self):
+        self.publish("0.1.0-beta.5")
+        self.run_script()
+        there = self.root / "second copy"
+        self.run_script("--dir", there)
+        app = there / (TOP if MAC else "app")
+        before = self.snapshot(there)
+        output = self.run_script("--uninstall", "--dir", there, code=2)
+        self.assertIn("Another copy of Pressure One is at", output)
+        self.assertEqual(before, self.snapshot(there))
+        self.assertFalse((self.home / "undo-ran").exists())
+        self.run_script("--uninstall", "--dir", there, "--agents", "remove")
+        self.assertFalse(app.exists())
+        self.assertEqual((self.home / "undo-ran").exists(), not MAC)
+        self.assertEqual(self.installed(), "0.1.0-beta.5")
 
     def failing(self, message, *args, **options):
         before = self.snapshot()
@@ -342,7 +502,7 @@ class Install(unittest.TestCase):
         self.publish("0.1.0-beta.4")
         self.run_script()
         self.publish("0.1.0-beta.5")
-        editor = self.start(self.app / PROGRAMS[0])
+        editor = self.start(self.bin / PROGRAMS[0])
         for args in ((), ("--uninstall",)):
             self.failing("Pressure One is open", *args, code=2)
         self.assertIsNone(editor.poll())
@@ -390,7 +550,8 @@ class Install(unittest.TestCase):
         shutil.copytree(folder, there)
         output = self.run_script("--archive", there / ASSET, "--quiet", "--dir", self.root / "else where",
                                  PRESSURE_ONE_TEST_FEED="http://127.0.0.1:9")
-        self.assertTrue((self.root / "else where/app" / PROGRAMS[0]).is_file())
+        inside = f"{TOP}/Contents/MacOS" if MAC else "app"
+        self.assertTrue((self.root / "else where" / inside / PROGRAMS[0]).is_file())
         if "sudo apt" not in output:
             self.assertEqual(len(output.strip().splitlines()), 1, output)
         (there / "SHA256SUMS").unlink()
@@ -402,6 +563,8 @@ class Install(unittest.TestCase):
         (self.app / "Pressure.txt").write_text("another copy")
         self.assertIn("did not install", self.run_script(code=1))
         self.assertEqual((self.app / "Pressure.txt").read_text(), "another copy")
+        if MAC:
+            return
         shutil.rmtree(self.place)
         self.entry.parent.mkdir(parents=True, exist_ok=True)
         if WINDOWS:
@@ -415,6 +578,15 @@ class Install(unittest.TestCase):
         self.run_script("--uninstall")
         self.assertEqual(self.entry.read_bytes(), before)
 
+    @unittest.skipUnless(MAC, "only macOS marks downloads this way")
+    def test_mac_app_carries_the_download_mark_and_a_whole_signature(self):
+        self.publish("0.1.0-beta.4")
+        self.run_script()
+        for path in (self.app, *(self.bin / name for name in PROGRAMS)):
+            mark = subprocess.check_output(["xattr", "-p", "com.apple.quarantine", path], text=True)
+            self.assertRegex(mark, "^0181;")
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", self.app], check=True)
+
     def test_skill_installs_for_both_agents(self):
         shutil.copytree(SKILL, self.feed / "skill")
         self.run_script("--skill", "all")
@@ -425,7 +597,7 @@ class Install(unittest.TestCase):
                     self.assertEqual(copy.read_bytes(), source.read_bytes())
         self.assertFalse(self.place.exists())
 
-    @unittest.skipIf(WINDOWS, "desktop entries are a Linux matter")
+    @unittest.skipUnless(sys.platform == "linux", "desktop entries are a Linux matter")
     def test_desktop_entry_quotes_the_path(self):
         self.publish("0.1.0-beta.4")
         self.run_script()
@@ -437,7 +609,7 @@ class InstallWithPowerShell7(Install):
     shell = "pwsh"
 
 
-@unittest.skipUnless(sys.platform == "linux" and shutil.which("bash"), "needs Linux")
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("bash"), "sh is bash on macOS")
 class InstallWithBash(Install):
     shell = "bash"
 

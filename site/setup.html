@@ -36,7 +36,7 @@
 <h3>Mac and Ubuntu</h3>
 <p>Open Terminal, paste this and press Enter. You need macOS 13 or later, or Ubuntu 24.04 on an Intel or AMD processor.</p>
 <pre tabindex="0">curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh</pre>
-<p>The script checks that the download is complete and unchanged. It installs for you alone and never asks for administrator rights. On Ubuntu it tells you if a sound or graphics library is missing.</p>
+<p>The script checks that the download is complete and unchanged. It installs for you alone and never asks for administrator rights. A standard Ubuntu desktop has everything it needs. If something is missing, the last line tells you what to run.</p>
 </div></section>
 
 <section id="first-launch"><h2>Open it the first time</h2><div>
@@ -46,9 +46,9 @@
 <li>Check that the app is <b>Pressure.exe</b>, then choose <b>Run anyway</b>.</li></ol>
 <p>If Smart App Control blocks it, this beta can’t run on that PC. Leave Smart App Control on.</p>
 <h3>Mac</h3>
-<ol><li>Open Pressure One from Applications in your home folder. When macOS says it could not verify the app, choose <b>Done</b>.</li>
-<li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b> and choose <b>Open Anyway</b>. The button stays for about an hour.</li>
-<li>Confirm with your password or Touch ID.</li></ol>
+<ol><li>Open Pressure One from Applications in your home folder. macOS says it cannot check the app. Close that message, but don’t move the app to the Trash.</li>
+<li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b> and choose <b>Open</b> beside the note about Pressure One. Then choose <b>Open Anyway</b>. Do this within about an hour.</li>
+<li>Enter your login password when asked.</li></ol>
 <h3>Ubuntu</h3>
 <p>There is no warning. Open Pressure One from your applications.</p>
 </div></section>
@@ -64,11 +64,11 @@
 <p>Paste this into Claude Code or Codex.</p>
 <pre tabindex="0">Read https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/skills/pressure-one-setup/SKILL.md and set up Pressure One for me.</pre>
 <p>It shows you one plan and waits for your yes. You still open the app the first time, finish any sign-ins in your browser and turn on agent access in the app. It should never ask for a password or key in the chat.</p>
-<p>Automatic connection to Claude Code, Codex, Suno and OpenRouter needs Beta 5. With Beta 4, your agent adds the connections one by one.</p>
+<p>It can connect Claude Code, Codex, Suno and OpenRouter for you.</p>
 </div></section>
 
 <section id="stems"><h2>Add stem splitting if you want it</h2><div>
-<p>Needs Beta 5. The HTDemucs 4 model is a separate 166 MB download. Its author allows it for scientific purposes only. You see the size and terms before you accept.</p>
+<p>The HTDemucs 4 model is a separate 166 MB download. Its author allows it for scientific purposes only. You see the size and terms before you accept.</p>
 </div></section>
 
 <section id="openrouter"><h2>Use a separate OpenRouter key</h2><div>
@@ -78,7 +78,7 @@
 
 <section id="plugins"><h2>Bring your plug-ins</h2><div>
 <p>Third-party plug-ins, such as VST3, run in the desktop app only. Install each one on every computer where you open the project. Built-in effects travel with the project.</p>
-<p>Needs Beta 5: in the cloud, you hear third-party plug-ins through the mix saved with your song. You can play that mix but not change the plug-ins in it.</p>
+<p>In the cloud, you hear third-party plug-ins through the mix saved with your song. You can play that mix but not change the plug-ins in it.</p>
 <p>Planned: bouncing single tracks for the cloud, and editing a desktop session in the browser.</p>
 </div></section>
 

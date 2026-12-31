@@ -38,13 +38,15 @@ param(
     [switch]$Rollback,
     # Remove the app, and leave projects and settings alone.
     [switch]$Uninstall,
+    # With -Uninstall: remove or keep the agent connections that setup added.
+    [ValidateSet('', 'remove', 'keep')][string]$Agents = '',
     # Only install the agent skill.
     [ValidateSet('', 'claude', 'codex', 'all')][string]$Skill = ''
 )
 
 # Everything runs in a child scope, so `irm | iex` leaves nothing behind in the person's session.
 $outcome = & {
-    param($Version, $InstallDir, $Archive, $Checksums, $Launch, $DryRun, $Quiet, $Rollback, $Uninstall, $Skill)
+    param($Version, $InstallDir, $Archive, $Checksums, $Launch, $DryRun, $Quiet, $Rollback, $Uninstall, $Agents, $Skill)
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
@@ -329,8 +331,16 @@ $outcome = & {
         } catch { Result "Could not check the Start menu entry: $shortcut" }
     }
 
-    function Invoke-SetupCheck {
-        $start = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $app 'pressure-runtime.exe'), 'setup check'
+    # Whether this version has the setup command, without running it: only those know this address.
+    function Test-Setup {
+        $path = Join-Path $app 'pressure-runtime.exe'
+        (Test-Path -LiteralPath $path) -and
+            [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($path)).Contains('https://mcp.openrouter.ai/mcp')
+    }
+
+    # Run pressure-runtime and return its answer and exit code. 124 is a timeout, 125 did not start.
+    function Invoke-Setup([string]$Arguments) {
+        $start = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $app 'pressure-runtime.exe'), $Arguments
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $true
         $start.RedirectStandardInput = $true
@@ -344,15 +354,28 @@ $outcome = & {
             $null = $process.StandardError.ReadToEndAsync()
             if (!$process.WaitForExit(60000)) {
                 $process.Kill()
-                Say 'The setup check took too long and was stopped.'
-            } elseif ($text.Result.Trim()) {
-                Say $text.Result.TrimEnd()
-            } else {
-                Say 'This version has no setup check. It comes with Beta 5.'
+                return [pscustomobject]@{ Code = 124; Text = '' }
             }
-        } catch {
-            Say "The setup check could not start: $($_.Exception.Message)"
-        }
+            [pscustomobject]@{ Code = $process.ExitCode; Text = $text.Result.TrimEnd() }
+        } catch { [pscustomobject]@{ Code = 125; Text = '' } }
+    }
+
+    function Invoke-SetupCheck {
+        if (!(Test-Setup)) { Say 'This version has no setup check. It comes with Beta 5.'; return }
+        $answer = Invoke-Setup 'setup check'
+        if ($answer.Text) { Say $answer.Text } else { Say 'The setup check did not finish.' }
+    }
+
+    # Another copy in the usual place, or the one the Start menu opens, or one that is running.
+    function Find-OtherCopy {
+        $paths = @(Join-Path $env:LOCALAPPDATA 'Programs\Pressure One\app\Pressure.exe')
+        try {
+            if (Test-Path -LiteralPath $shortcut) { $paths += (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath }
+        } catch { Write-Verbose 'Cannot read the Start menu entry.' }
+        $paths += @(Get-Process -Name Pressure -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
+        $paths | Where-Object {
+            $_ -and (Split-Path -Leaf $_) -eq 'Pressure.exe' -and $_ -ne (Join-Path $app 'Pressure.exe') -and (Test-Path -LiteralPath $_)
+        } | Select-Object -First 1
     }
 
     # Unpack into staging and describe it. Everything that can fail happens before the swap.
@@ -420,8 +443,31 @@ $outcome = & {
             $users = @(Get-Process -Name suhina-cli, pressure-runtime -ErrorAction SilentlyContinue |
                     Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) })
             if ($users.Count) { Stop-Install 'An agent is still connected to Pressure One. Close Claude Code, Codex and similar apps, then run this again. Nothing was changed.' 2 }
-            if ($DryRun) { Result "Would remove $app, the version kept for rollback and the Start menu entry. Projects and settings stay."; return 0 }
+            # setup undo covers the whole account, so another copy's connections would go too.
+            $other = if (!$Agents -and (Test-Setup)) { Find-OtherCopy }
+            if ($other) {
+                Stop-Install ("Another copy of Pressure One is at $(Split-Path -Parent $other)`n" +
+                    "Removing this one can also remove the agent connections setup made for that copy. Nothing was changed.`n" +
+                    "Run this again with one of these:`n" +
+                    "  -Uninstall -Agents remove   remove the connections too`n" +
+                    '  -Uninstall -Agents keep     leave the connections alone') 2
+            }
+            $undo = $Agents -ne 'keep' -and (Test-Setup)
+            if ($DryRun) {
+                Result "Would remove $app, the version kept for rollback and the Start menu entry. Projects and settings stay."
+                if ($undo) { Result 'Would first remove the Claude Code and Codex connections that setup added.' }
+                return 0
+            }
             if (!$lock) { $lock = Open-Root }
+            $left = @()
+            if ($undo) {
+                $answer = Invoke-Setup 'setup undo --json'
+                if ($answer.Code -ne 0 -and $answer.Code -ne 2) {
+                    Stop-Install ("Could not remove the agent connections that setup added. Nothing was removed.`n" +
+                        'Close Claude Code and Codex and try again, or leave the connections alone with -Uninstall -Agents keep')
+                }
+                $left = @(($answer.Text | ConvertFrom-Json).steps | Where-Object { $_.state -eq 'changed' } | ForEach-Object { $_.id })
+            }
             Remove-Shortcut
             if (Test-Path -LiteralPath $app) {
                 # Copies the app's own updater moved aside, and connection notes.
@@ -435,9 +481,15 @@ $outcome = & {
             }
             if ($gone) { [IO.File]::Delete($currentFile) } else { Result "Left files that are not part of Pressure One in $root" }
             Result 'Removed Pressure One. Your projects, settings, saved keys and stem model are still here.'
-            Say 'If you connected an agent, remove the entries too:'
-            Say '  claude mcp remove pressure_live; claude mcp remove pressure'
-            Say '  codex mcp remove pressure_live; codex mcp remove pressure'
+            if (!$undo) {
+                Say 'If you connected an agent, remove the entries too:'
+                Say '  claude mcp remove pressure_live; claude mcp remove pressure'
+                Say '  codex mcp remove pressure_live; codex mcp remove pressure'
+            } elseif ($left.Count) {
+                Result "These agent connections were changed after setup, so they were left: $($left -join ' ')"
+            } else {
+                Say 'Removed the agent connections that setup added.'
+            }
             return 0
         }
 
@@ -502,10 +554,10 @@ $outcome = & {
         $need = $size * 5
         $free = Get-FreeByte $root
         if ($free -lt $need) {
-            Stop-Install ('Not enough disk space: {0:n0} MB needed, {1:n0} MB free. Nothing was changed.' -f ($need / 1MB), ($free / 1MB))
+            Stop-Install ('Not enough disk space: {0:n0} MB needed, {1:n0} MB free. Nothing was changed.' -f ($need / 1e6), ($free / 1e6))
         }
         if ($DryRun) {
-            Result ('Would install Pressure One {0} ({1:n0} MB download) in {2}.' -f $Version, ($size / 1MB), $app)
+            Result ('Would install Pressure One {0} ({1:n0} MB download) in {2}.' -f $Version, ($size / 1e6), $app)
             if ($current) { Result "Would keep $($current.version) for -Rollback." }
             return 0
         }
@@ -516,7 +568,7 @@ $outcome = & {
         if (!$Archive) {
             $Archive = Join-Path $staging $asset
             $Checksums = Join-Path $staging 'SHA256SUMS'
-            Say ('Downloading Pressure One {0}, {1:n0} MB...' -f $Version, ($size / 1MB))
+            Say ('Downloading Pressure One {0}, {1:n0} MB...' -f $Version, ($size / 1e6))
             try {
                 Get-Web "$files/pressure-one-v$Version/SHA256SUMS" $Checksums
                 Get-Web "$files/pressure-one-v$Version/$asset" $Archive
@@ -574,7 +626,7 @@ The first time you open it
             if (!@(Get-ChildItem -LiteralPath $root -Force).Count) { [IO.Directory]::Delete($root) }
         }
     }
-} $Version $InstallDir $Archive $Checksums $Launch $DryRun $Quiet $Rollback $Uninstall $Skill
+} $Version $InstallDir $Archive $Checksums $Launch $DryRun $Quiet $Rollback $Uninstall $Agents $Skill
 
 $global:LASTEXITCODE = $outcome
 # `exit` would close the window of someone who pasted the one-line command.

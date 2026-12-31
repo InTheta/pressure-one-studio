@@ -1,6 +1,19 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict'
+// Put this computer's download first. Phones and tablets get told to open the page on a computer.
+{
+  const agent = navigator.userAgent, name = navigator.userAgentData?.platform || navigator.platform || ''
+  const tablet = /mac/i.test(name) && navigator.maxTouchPoints > 1
+  const phone = tablet || navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/.test(agent)
+  const system = phone || /CrOS/.test(agent) ? '' : /win/i.test(name) ? 'windows' : /mac/i.test(name) ? 'mac' : /linux/i.test(name) ? 'linux' : ''
+  document.documentElement.classList.add(phone ? 'phone' : 'desktop')
+  const mine = system && document.querySelector(`.systems [data-system=${system}]`)
+  if (mine) {
+    mine.classList.add('mine')
+    mine.parentNode.prepend(mine)
+  }
+}
 const $ = s => document.querySelector(s)
 const deck = $('#deck'), video = $('#deck video'), canvas = $('#visual'), ctx = canvas.getContext('2d')
 const seek = $('#seek'), pp = $('#pp'), mute = $('#mute')

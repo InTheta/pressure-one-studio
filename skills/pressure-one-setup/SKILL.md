@@ -54,21 +54,30 @@ The programs are in:
 
 Below, `pressure-runtime` means the program in that folder, by full path.
 
-Ask the person to open Pressure One now. Pass on the first-launch steps the installer printed. On macOS wait until they have opened it, because the companion programs are blocked until then.
+Ask the person to open Pressure One now. Pass on the first-launch steps the installer printed.
+
+**On macOS, stop here until they say it opened.** Until then macOS blocks `pressure-runtime` and `suhina-cli` too, with no output and a prompt left waiting. Do not run either before that. Then test once, giving up after 15 seconds:
+
+```sh
+P="$HOME/Applications/Pressure One.app/Contents/MacOS"
+"$P/suhina-cli" --version & p=$!; (sleep 15; kill $p 2>/dev/null) & wait $p; echo "exit $?"
+```
+
+A version and `exit 0` mean you can go on. Anything else means macOS still blocks the companion programs. Say so, do not try again and do not work around it. The app itself works without an agent. See [troubleshooting](references/troubleshooting.md).
 
 ## 3. Connect
 
 *Needs Beta 5. For Beta 4, use [Connect without the setup engine](references/troubleshooting.md).*
 
 ```text
-pressure-runtime setup check --json
+pressure-runtime setup check --clients claude,codex --json
 pressure-runtime setup plan  --clients claude,codex --with suno,openrouter-mcp,stems --json
 pressure-runtime setup apply --clients claude,codex --with suno,openrouter-mcp,stems --yes --json
 ```
 
 Pass only the clients and extras they agreed to. Leave out `--with` if there are none. Before `apply`, compare the plan with what they agreed. Ask again only if it differs, such as a new size, new terms or a `changed` step.
 
-Exit codes: 0 done, 1 failed, 2 needs a person. Steps with `"optional": true` never count. On exit 0 you are done: mention optional steps once, as extras, and do not run `check` again to clear them. Ignore steps for an agent the person did not choose. Exit 2 right after `apply` is normal: it lists what the person still has to do.
+Exit codes: 0 done, 1 failed, 2 needs a person. Steps with `"optional": true` never count. On exit 0 you are done: mention optional steps once, as extras, and do not run `check` again to clear them. Exit 2 right after `apply` is normal: it lists what the person still has to do.
 
 Handle each required step by its `state`:
 
@@ -110,4 +119,4 @@ If a request is interrupted, read the state before anything else. Never repeat a
 
 ## 6. Report
 
-Run `setup check --json` once more. If an entry you added is gone, a running agent wrote its settings over it: ask them to close that agent, run `apply` again and restart it. Tell them in a few lines what is ready, what they skipped, what still needs them, whether they heard the edit, and that a new agent session will show the `pressure_live` and `pressure` tools. To go back a version or remove the app, run the installer with `-Rollback` or `-Uninstall` (`--rollback`, `--uninstall`). Before removing it, run `pressure-runtime setup undo`. Projects stay either way.
+Run `setup check --json` once more. If an entry you added is gone, a running agent wrote its settings over it: ask them to close that agent, run `apply` again and restart it. Tell them in a few lines what is ready, what they skipped, what still needs them, whether they heard the edit, and that a new agent session will show the `pressure_live` and `pressure` tools. To go back a version or remove the app, run the installer with `-Rollback` or `-Uninstall` (`--rollback`, `--uninstall`). Uninstall also removes the connections setup added. If it stops because another copy is installed, ask the person whether to add `-Agents remove` or `-Agents keep` (`--agents`). Projects stay either way.

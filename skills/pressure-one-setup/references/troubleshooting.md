@@ -8,11 +8,13 @@ Find the symptom, do the step, then run `setup check` again. Retry an install or
 | --- | --- |
 | Pressure One is open | Ask the person to save and close it. Never end the process |
 | An agent is still connected (uninstall) | Ask them to close Claude Code, Codex and similar apps |
+| Another copy of Pressure One is at (uninstall) | Ask whether to remove the agent connections too, then add `-Agents remove` or `-Agents keep` (`--agents`) |
+| Could not remove the agent connections | Nothing was removed. Ask them to close Claude Code and Codex, then retry once. Or use `-Agents keep` |
 | Could not reach GitHub | Check the connection. GitHub also limits anonymous requests per hour. A known version needs no lookup: `-Version 0.1.0-beta.4` or `--version 0.1.0-beta.4` |
 | Does not match its published SHA-256 | Try once more. If it repeats, stop. Do not install the file another way |
 | Not enough disk space | Ask them to free the amount shown, or choose a folder with `-InstallDir` or `--dir` |
 | Something this script did not install | Another copy is there. Ask before moving it, or choose another folder |
-| Lacks libraries (Linux) | The app is installed. Give them the `sudo apt install` line it printed |
+| ONE MORE STEP (Linux) | The app is installed. Give them the `sudo apt install` line it printed |
 | Older than the build needs (Linux) | The build needs glibc 2.39, as in Ubuntu 24.04. It cannot run on that system |
 
 `irm` missing or script errors in a Command Prompt: run it in PowerShell.
@@ -21,8 +23,8 @@ Find the symptom, do the step, then run `setup check` again. Retry an install or
 
 - **Windows protected your PC.** More info → Run anyway. The publisher shows as unknown because this beta is not signed.
 - **Smart App Control blocked it.** The beta cannot run on that PC. Do not suggest turning Smart App Control off.
-- **macOS could not verify the app.** Choose Done, then System Settings → Privacy & Security → Open Anyway beside Pressure One, within about an hour of trying to open it. On a managed Mac or PC, the administrator decides.
-- **A companion program is blocked on macOS.** The person has to open Pressure One itself first. If one stays blocked afterwards, stop and report it. Do not remove the quarantine mark.
+- **macOS could not verify the app.** Close the message without moving the app to the Trash. Then, within about an hour: System Settings → Privacy & Security → Open beside Pressure One → Open Anyway. On a managed Mac or PC, the administrator decides.
+- **A companion program is blocked on macOS.** It prints nothing, does not finish and may leave a prompt on screen. The person has to open Pressure One itself first. Whether that also frees the companion programs is not confirmed. If one stays blocked, tell the person to close the prompt, say that agents cannot connect on this Mac with this beta, and stop. Do not remove the quarantine mark.
 
 ## Setup steps
 

@@ -22,11 +22,11 @@ Parts marked **Needs Beta 5** do not work in Beta 4.
 | --- | --- |
 | Windows | 64-bit Windows 10 or 11 on an Intel or AMD processor. Arm PCs are untested. Nothing else to install |
 | macOS | macOS 13 or later, Apple silicon or Intel. Nothing else to install |
-| Ubuntu / Linux | x86_64 with glibc 2.39 or later, such as Ubuntu 24.04. A desktop session, and the audio and graphics libraries below |
+| Ubuntu / Linux | x86_64 with glibc 2.39 or later, such as Ubuntu 24.04, and a desktop session. A standard Ubuntu desktop needs nothing else |
 
 Allow about 500 MB of free disk space on Windows and Linux, and 800 MB on a Mac. The first download is 80 to 165 MB.
 
-On Ubuntu 24.04, this installs every library the app opens. Most are already on a desktop install:
+WSL, minimal images and custom Linux desktops can lack audio or graphics libraries. The install script names the missing ones and ends with the command to run. This is the full list for Ubuntu 24.04:
 
 ```sh
 sudo apt install libasound2t64 libdbus-1-3 libssl3t64 libgcc-s1 libegl1 libgl1 libfontconfig1 \
@@ -80,11 +80,13 @@ If Smart App Control blocks the app, this beta cannot run on that PC. Leave Smar
 
 ### macOS
 
-1. Open Pressure One. macOS says it could not verify the app. Choose **Done**.
-2. Open **System Settings → Privacy & Security**. Scroll down to **Security** and choose **Open Anyway** beside Pressure One. The button stays for about an hour after you try to open the app.
-3. Confirm with your password or Touch ID.
+1. Open Pressure One. macOS says it cannot check the app. The wording depends on your version. Close the message, but do not move the app to the Trash.
+2. Within about an hour, open **System Settings → Privacy & Security** and scroll down to **Security**. Choose **Open** beside the note about Pressure One, then **Open Anyway**.
+3. Enter your login password when asked.
 
-A new version asks again. Your agent cannot use the companion programs until you have done this.
+Apple [advises against](https://support.apple.com/guide/mac-help/mh40617/mac) opening apps this way unless you trust where they came from. If you are not sure, stop here.
+
+A new version asks again. Until you have done this, macOS also blocks the companion programs that agents use, without an error message.
 
 ### Linux
 
@@ -206,7 +208,9 @@ An older version may not open projects saved by a newer one, so keep copies befo
 
 ## Remove it
 
-If you used the setup command, run `pressure-runtime setup undo` first. Then close Pressure One and your agents, and run the same command as above with `-Uninstall` (Windows) or `--uninstall` (macOS and Linux).
+Close Pressure One and your agents. Run the same command as above with `-Uninstall` (Windows) or `--uninstall` (macOS and Linux).
+
+**Needs Beta 5.** This also removes the Claude Code and Codex connections that the setup command added. An entry you changed yourself stays, and the script names it. If another copy of Pressure One is on the computer, the script stops and asks you to add `-Agents remove` or `-Agents keep` (`--agents` on macOS and Linux), because the connections may belong to that copy. In Beta 4, or on a Mac where you never approved the app, the script prints the commands to remove them yourself.
 
 This removes the app, the kept version and the menu entry. Your projects, settings, saved keys and stem model stay.
 
@@ -218,6 +222,7 @@ This removes the app, the kept version and the menu entry. Your projects, settin
 | `-Version 0.1.0-beta.4` | `--version 0.1.0-beta.4` | Install that version |
 | `-InstallDir FOLDER` | `--dir FOLDER` | Install somewhere else. Use it again for later runs |
 | `-Archive FILE` | `--archive FILE` | Install a release archive you already have, with SHA256SUMS beside it |
+| `-Agents keep` | `--agents keep` | With uninstall: leave the agent connections. `remove` takes them out |
 | `-Launch` | `--launch` | Open the app when done |
 | `-Quiet` | `--quiet` | Print only problems and the result |
 
@@ -227,6 +232,6 @@ For other messages, see the skill's [troubleshooting page](../../skills/pressure
 
 ## Sources
 
-- Apple: [Safely open apps on your Mac](https://support.apple.com/en-us/102445)
+- Apple: [Safely open apps on your Mac](https://support.apple.com/en-us/102445), [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)
 - OpenAI: [Codex skills](https://developers.openai.com/codex/skills)
 - OpenRouter: [MCP server](https://openrouter.ai/docs/guides/overview/mcp-server), [limits](https://openrouter.ai/docs/api/reference/limits)

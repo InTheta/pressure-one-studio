@@ -10,9 +10,9 @@ import subprocess
 
 
 if __package__:
-    from .guides import HOST, build_guides
+    from .guides import HOST, build_guides, fill
 else:
-    from guides import HOST, build_guides
+    from guides import HOST, build_guides, fill
 
 
 def domain_name(value):
@@ -48,7 +48,7 @@ def stage_film(video, output, stem):
     ], check=True)
 
 
-def build(video, output, domain=None, reels=None, setup=False):
+def build(video, output, domain=None, reels=None):
     source = Path(__file__).resolve().parent
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
     if digest != "832dd0861d2394d52b8eddebb4ba8cc69c9eb894d8bc6cb1c822e88514783a4e":
@@ -57,6 +57,8 @@ def build(video, output, domain=None, reels=None, setup=False):
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
                  "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
+    page = output / "index.html"
+    page.write_bytes(fill(page.read_bytes().decode("utf8")).encode("utf8"))
     for asset in ("codex.png", "native-desktop-4k.png", "switch-it-4k.png", "spaceman-4k.png",
                   "legends-of-love-4k.png", "night-arrangement.png", "night-create.png", "night-agents.png",
                   "night-master.png", "night-wave.png", "night-artwork.png",
@@ -80,7 +82,7 @@ def build(video, output, domain=None, reels=None, setup=False):
                         "-af", f"atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS,afade=t=in:ns=96,afade=t=out:ss={end-start-96}:ns=96",
                         "-c:a", "pcm_s16le", str(output / (name + ".wav"))], check=True)
     (output / ".nojekyll").touch()
-    build_guides(output, domain or HOST, setup)
+    build_guides(output, domain or HOST)
     if domain:
         set_domain(output, domain)
 
@@ -92,7 +94,5 @@ if __name__ == "__main__":
     parser.add_argument("--domain", type=domain_name,
                         help="write CNAME and use this host for og:image, such as pressureone.app")
     parser.add_argument("--reels", type=Path, help="folder of verified beta 1 MP4s (default: beside video)")
-    # Left out until the release it describes is published.
-    parser.add_argument("--setup", action="store_true", help="include the setup page (setup.html)")
     args = parser.parse_args()
-    build(args.video, args.output, args.domain, args.reels, args.setup)
+    build(args.video, args.output, args.domain, args.reels)

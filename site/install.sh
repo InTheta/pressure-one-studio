@@ -35,6 +35,7 @@ Install Pressure One for the current user. No administrator rights are needed.
   --quiet           print only problems and the result
   --rollback        go back to the version installed before this one
   --uninstall       remove the app, and leave projects and settings alone
+  --agents WHAT     with --uninstall: remove or keep the agent connections setup added
   --skill WHO       only install the agent skill, for claude, codex or all
 
 Exit codes: 0 done, 1 failed, 2 something needs you first (the message says what).
@@ -137,8 +138,9 @@ intact() {
 
 editor_running() {
     if [ "$system" = macos ]; then
-        # comm is the program's full path here, spaces and all.
-        ps -axo comm= | grep -Fxq -e "$bin/Pressure"
+        # comm is the path it was started by. lsof also finds one started another way.
+        ps -axo comm= | grep -Fxq -e "$bin/Pressure" ||
+            [ -n "$(/usr/sbin/lsof -t -a -d txt -- "$bin/Pressure" 2>/dev/null)" ]
     else
         for link in /proc/[0-9]*/exe; do
             [ "$(readlink "$link" 2>/dev/null)" != "$bin/Pressure" ] || return 0
@@ -298,46 +300,64 @@ missing_libraries() {
     done
 }
 
-setup_check() {
-    if [ "$system" = macos ] && mark=$(xattr -p com.apple.quarantine "$bin/pressure-runtime" 2>/dev/null); then
-        # 0x40 in the first field means the person has approved it.
-        if [ $((0x${mark%%;*} & 0x40)) = 0 ]; then
-            say "Open Pressure One once, then check the setup with: \"$bin/pressure-runtime\" setup check"
-            return 0
-        fi
-    fi
-    out="$root/staging-check"
-    "$bin/pressure-runtime" setup check >"$out" 2>/dev/null </dev/null &
+# Whether this version has the setup command, without running it: only those know this address.
+has_setup() { LC_ALL=C grep -aFq 'https://mcp.openrouter.ai/mcp' "$bin/pressure-runtime" 2>/dev/null; }
+
+# macOS blocks the companion programs, silently and with a prompt left waiting, until the person
+# has approved the app. 0x40 in the first field of the mark on the app means they have.
+approved() {
+    [ "$system" = macos ] || return 0
+    mark=$(xattr -p com.apple.quarantine "$app" 2>/dev/null) || return 0
+    [ $((0x${mark%%;*} & 0x40)) != 0 ]
+}
+
+# Run pressure-runtime with the arguments after FILE, its answer in FILE. 124 is a timeout.
+run_setup() {
+    out=$1
+    shift
+    "$bin/pressure-runtime" "$@" >"$out" 2>/dev/null </dev/null &
     child=$!
     waited=0
-    while kill -0 "$child" 2>/dev/null && [ "$waited" -lt 60 ]; do
+    while kill -0 "$child" 2>/dev/null; do
+        if [ "$waited" -ge 60 ]; then
+            kill "$child" 2>/dev/null
+            wait "$child" 2>/dev/null
+            return 124
+        fi
         sleep 1
         waited=$((waited + 1))
     done
-    kill "$child" 2>/dev/null && say "The setup check took too long and was stopped."
-    wait "$child" 2>/dev/null
-    if [ -s "$out" ]; then
-        [ "$quiet" = 1 ] || cat "$out"
-    else
+    wait "$child"
+}
+
+setup_check() {
+    if ! has_setup; then
         say "This version has no setup check. It comes with Beta 5."
+    elif [ "$system" = macos ]; then
+        say "After you have opened Pressure One once, check the setup with:"
+        say "  \"$bin/pressure-runtime\" setup check"
+    else
+        run_setup "$root/setup-output" setup check
+        [ $? != 124 ] || say "The setup check took too long and was stopped."
+        [ "$quiet" = 1 ] || cat "$root/setup-output"
+        rm -f "$root/setup-output"
     fi
-    rm -f "$out"
 }
 
 first_launch() {
-    if [ "$system" = macos ]; then
-        cat <<EOF
+    [ "$system" = macos ] || return 0
+    cat <<EOF
 
 The first time you open it
-  This beta is not notarized by Apple, so macOS stops it once. That is expected.
-  1. Open Pressure One from $(dirname "$app"). macOS says it could not verify the app. Choose Done.
-  2. Open System Settings, then Privacy & Security. Scroll down to Security and choose Open Anyway
-     beside Pressure One. The button is there for about an hour.
-  3. Confirm with your password or Touch ID.
+  This beta is not notarized by Apple, so macOS stops it until you approve it. That is expected.
+  1. Open Pressure One from $(dirname "$app"). macOS says it cannot check the app. Close that
+     message. Do not move the app to the Trash.
+  2. Within about an hour, open System Settings, then Privacy & Security. Scroll down to Security.
+     Choose Open beside the note about Pressure One, then Open Anyway.
+  3. Enter your login password when asked.
   The download matched the SHA-256 published with the release. If you would rather not go on, run
   this script again with --uninstall.
 EOF
-    fi
 }
 
 open_app() {
@@ -386,20 +406,66 @@ uninstall() {
         return 0
     }
     stop_if_running
+    # setup undo covers the whole account, so another copy's connections would go too.
+    if [ -z "$agents" ] && has_setup && other=$(another_copy); then
+        needs_you "Another copy of Pressure One is at $other
+Removing this one can also remove the agent connections setup made for that copy. Nothing was changed.
+Run this again with one of these:
+  --uninstall --agents remove   remove the connections too
+  --uninstall --agents keep     leave the connections alone"
+    fi
     if [ "$dry" = 1 ]; then
         result "Would remove $app, the version kept for rollback and the menu entry. Projects and settings stay."
+        [ "$agents" = keep ] || ! has_setup || result "Would first remove the Claude Code and Codex connections that setup added."
         return 0
     fi
     lock
+    by_hand=1
+    left=''
+    if [ "$agents" != keep ] && has_setup && approved; then
+        run_setup "$root/setup-output" setup undo --json
+        code=$?
+        left=$(tr '{' '\n' <"$root/setup-output" | grep '"state": *"changed"' | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | tr '\n' ' ')
+        rm -f "$root/setup-output"
+        case "$code" in
+            0 | 2) by_hand=0 ;;
+            *) die "Could not remove the agent connections that setup added. Nothing was removed.
+Close Claude Code and Codex and try again, or leave the connections alone with --uninstall --agents keep" ;;
+        esac
+    fi
     [ "$system" = macos ] || desktop_entry remove
     remove_listed "$app" "$root/current/files"
     remove_listed "$root/previous/app" "$root/previous/files"
     [ -d "$app" ] && [ "$system" = linux ] || rm -rf "$root/current"
     [ -d "$root/previous/app" ] || rm -rf "$root/previous"
     result "Removed Pressure One. Your projects, settings, saved keys and stem model are still here."
-    say "If you connected an agent, remove the entries too:"
-    say "  claude mcp remove pressure_live; claude mcp remove pressure"
-    say "  codex mcp remove pressure_live; codex mcp remove pressure"
+    if [ "$by_hand" = 1 ]; then
+        say "If you connected an agent, remove the entries too:"
+        say "  claude mcp remove pressure_live; claude mcp remove pressure"
+        say "  codex mcp remove pressure_live; codex mcp remove pressure"
+    elif [ -n "$left" ]; then
+        result "These agent connections were changed after setup, so they were left: $left"
+    else
+        say "Removed the agent connections that setup added."
+    fi
+}
+
+# Another copy in a usual place, or the one the application menu opens.
+another_copy() {
+    if [ "$system" = macos ]; then
+        set -- "/Applications/Pressure One.app" "$HOME/Applications/Pressure One.app"
+    else
+        entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/pressure-one.desktop"
+        set -- /usr/lib/pressure-one "${XDG_DATA_HOME:-$HOME/.local/share}/pressure-one/app" \
+            "$(sed -n 's|^Exec="\{0,1\}\(/.*\)/Pressure"\{0,1\}\( .*\)\{0,1\}$|\1|p' "$entry" 2>/dev/null | head -n 1)"
+    fi
+    for copy; do
+        [ -n "$copy" ] && [ -d "$copy" ] || continue
+        [ "$(cd "$copy" && pwd -P)" != "$(cd "$app" 2>/dev/null && pwd -P)" ] || continue
+        printf '%s\n' "$copy"
+        return 0
+    done
+    return 1
 }
 
 rollback() {
@@ -497,7 +563,7 @@ install_app() {
     fi
     check_space "$size"
     if [ "$dry" = 1 ]; then
-        result "Would install Pressure One $version ($((size / 1048576)) MB download) in $app."
+        result "Would install Pressure One $version ($((size / 1000000)) MB download) in $app."
         [ -z "$installed" ] || result "Would keep $installed for --rollback."
         return 0
     fi
@@ -507,7 +573,7 @@ install_app() {
     if [ -z "$archive" ]; then
         archive="$root/staging/$asset"
         checksums="$root/staging/SHA256SUMS"
-        say "Downloading Pressure One $version, $((size / 1048576)) MB…"
+        say "Downloading Pressure One $version, $((size / 1000000)) MB…"
         fetch "$FILES/pressure-one-v$version/SHA256SUMS" "$checksums" &&
             fetch "$FILES/pressure-one-v$version/$asset" "$archive" ||
             die "The download did not finish. Nothing was changed."
@@ -549,11 +615,11 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
 }
 
 main() {
-    version='' dir='' archive='' checksums='' skill='' action=install
+    version='' dir='' archive='' checksums='' skill='' agents='' action=install
     launch=0 dry=0 quiet=0 pinned=0 locked=0 missing=''
     while [ $# -gt 0 ]; do
         case "$1" in
-            --version | --dir | --archive | --checksums | --skill)
+            --version | --dir | --archive | --checksums | --skill | --agents)
                 [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value."
                 case "$1" in
                     --version) version=${2#pressure-one-v} pinned=1 ;;
@@ -561,6 +627,7 @@ main() {
                     --archive) archive=$2 ;;
                     --checksums) checksums=$2 ;;
                     --skill) skill=$2 action=skill ;;
+                    --agents) agents=$2 ;;
                 esac
                 shift
                 ;;
@@ -574,6 +641,7 @@ main() {
         esac
         shift
     done
+    case "$agents" in '' | remove | keep) ;; *) die "Choose --agents remove or keep." ;; esac
     case "$version" in *[!0-9A-Za-z.-]*) die "That is not a version: $version" ;; esac
 
     protocols='=https'
@@ -639,9 +707,12 @@ main() {
         uninstall) uninstall; exit 0 ;;
     esac
     if [ -n "$missing" ]; then
-        needs_you "Pressure One is installed but this computer lacks libraries it needs. On Ubuntu 24.04, run:
-  sudo apt install $missing
-On other systems, install the packages that provide the same libraries."
+        needs_you "
+ONE MORE STEP: Pressure One will not start until this computer has some missing libraries.
+On Ubuntu, copy this line and run it. Other systems name the packages differently.
+
+  sudo apt install ${missing% }
+"
     fi
     if [ "$launch" = 1 ] && [ "$dry" = 0 ]; then open_app; fi
 }

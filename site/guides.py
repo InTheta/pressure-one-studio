@@ -8,7 +8,36 @@ import re
 
 SOURCE = Path(__file__).parent
 HOST = "www.pressureone.app"
-GUIDES = json.loads((SOURCE / "guides.json").read_text(encoding="utf8"))
+REPO = "https://github.com/InTheta/pressure-one-studio/releases/"
+FILES = {"windows": "Pressure-One-Windows-x64.zip", "mac": "Pressure-One-macOS-universal.zip",
+         "linux": "Pressure-One-Linux-x86_64.tar.gz"}
+
+
+def fill(text, release=None):
+    """Put the version, links and sizes from release.json into a page.
+
+    `installer` says whether the one-line installer and the setup page are public. A page can hold
+    two versions of a passage: <!--installer-->public<!--else-->not yet<!--end-->.
+    """
+    release = release or json.loads((SOURCE / "release.json").read_text(encoding="utf8"))
+    version = release["version"]
+    values = {"version": version, "beta": re.sub(r"^.*-(beta|rc)\.", r"\1 ", version),
+              "notes": REPO + "tag/pressure-one-v" + version}
+    base = REPO + "download/pressure-one-v" + version + "/"
+    values["sums"] = base + "SHA256SUMS"
+    for system, name in FILES.items():
+        values[system] = base + name
+        values[system + "_size"] = f"{release['bytes'][name] / 1e6:.0f} MB"
+    text = re.sub(r"<!--installer-->(.*?)<!--else-->(.*?)<!--end-->",
+                  lambda m: m[1] if release["installer"] else m[2], text, flags=re.S)
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], text)
+
+
+def installer_is_public():
+    return json.loads((SOURCE / "release.json").read_text(encoding="utf8"))["installer"]
+
+
+GUIDES = json.loads(fill((SOURCE / "guides.json").read_text(encoding="utf8")))
 CAPTIONS = {
     "night-arrangement": "MIDI tracks and clips on the arrangement grid",
     "night-agents": "A mix request in the agent workspace",
@@ -75,7 +104,9 @@ def render(item, related, base):
 """
 
 
-def build_guides(output, host=HOST, setup=False):
+def build_guides(output, host=HOST, setup=None):
+    # The setup page goes public together with the installer it describes.
+    setup = installer_is_public() if setup is None else setup
     base = "https://" + host + "/"
     slugs = [g["slug"] for g in GUIDES]
     if len(set(slugs)) != len(slugs) or any(not re.fullmatch("[a-z0-9-]+", s) for s in slugs):
@@ -89,7 +120,7 @@ def build_guides(output, host=HOST, setup=False):
         slugs.append("setup")
         page = (SOURCE / "setup.html").read_text(encoding="utf8")
         (output / "setup").mkdir(exist_ok=True)
-        (output / "setup/index.html").write_text(page.replace(f"https://{HOST}/", base), encoding="utf8")
+        (output / "setup/index.html").write_text(fill(page).replace(f"https://{HOST}/", base), encoding="utf8")
     urls = [base] + [base + slug + "/" for slug in slugs]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
     xml += "".join(f"  <url><loc>{url}</loc></url>\n" for url in urls)
