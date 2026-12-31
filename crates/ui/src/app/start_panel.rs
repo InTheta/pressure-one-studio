@@ -155,6 +155,8 @@ pub enum StartChoice {
     WorkOffline,
     /// The guide that connects agents and services.
     Connections,
+    /// The stem models, with the optional download.
+    StemModels,
     /// Check the saved sign-in and list the cloud projects.
     CheckCloud,
     /// Download, verify and open a cloud project.
@@ -215,14 +217,18 @@ pub fn show(
         ("From a template", "From a template", None),
         ("Open…", "Open a project", Some(StartChoice::Browse)),
         ("Agents and services…", "Connect agents and services", Some(StartChoice::Connections)),
+        ("Stem splitting…", "Set up stem splitting", Some(StartChoice::StemModels)),
     ] {
         if chosen == Some(StartChoice::Connections) && !extras.connections {
             continue;
         }
-        if x > content.left() && x + ACTION.x > content.right() {
+        // Keep the project list reachable even in a short window. Short labels like Open
+        // need less space than Agents and services, so five actions can share a 640 pt row.
+        let width = (widgets::text_width(ui, text, theme::ui_font(theme::TEXT)) + 3.0 * PAD).clamp(80.0, ACTION.x);
+        if x > content.left() && x + width > content.right() {
             (x, y) = (content.left(), y + ACTION.y + PAD);
         }
-        let rect = Rect::from_min_size(Pos2::new(x, y), ACTION);
+        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, ACTION.y));
         if button(ui, &painter, rect, text, label) {
             match chosen {
                 Some(chosen) => choice = Some(chosen),

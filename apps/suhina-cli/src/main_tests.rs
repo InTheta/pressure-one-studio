@@ -406,13 +406,16 @@ fn a_named_project_renders_the_audio_it_uses_from_outside_its_folder() {
 }
 
 #[test]
-fn the_removed_separation_download_explains_itself_and_is_not_offered() {
+fn the_stem_model_download_needs_its_terms_accepted_by_name() {
     let install = subcommand("--install-stems").unwrap();
-    for args in [vec![], vec!["unexpected".to_string()]] {
-        let error = install(&args).unwrap_err();
-        assert!(error.contains("only for scientific purposes") && error.contains("local file"), "{error}");
+    // None of these reaches the settings or the network.
+    let terms = install(&[]).unwrap_err();
+    assert!(terms.contains("only for scientific purposes") && terms.contains("--accept-terms"), "{terms}");
+    for args in [vec!["--yes"], vec!["--accept-terms", "extra"]] {
+        let args: Vec<String> = args.into_iter().map(String::from).collect();
+        assert_eq!(install(&args).unwrap_err(), "usage: suhina-cli --install-stems --accept-terms");
     }
-    assert!(!USAGE.contains("--install-stems") && !USAGE.contains("Hugging Face"));
-    // Windows Setup must not offer it either.
+    assert!(USAGE.contains("--install-stems --accept-terms") && USAGE.contains("scientific purposes only"));
+    // A setup cannot accept the terms for the person who installs.
     assert!(!include_str!("../../../packaging/windows/suhina.iss").contains("--install-stems"));
 }

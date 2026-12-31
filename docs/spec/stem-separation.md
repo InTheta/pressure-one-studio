@@ -44,8 +44,9 @@ else (`.stem.mp4`, [`stems-format.md`](stems-format.md)), and nothing here is ca
 
 ## Models and their licences (implemented)
 
-No model ships with the app, and the app, its setup, its updater and `suhina-cli` download none.
-Listing, adding and running a model use local files only.
+No model ships with the app, its setup or its updater. The app and `suhina-cli` can download one,
+HTDemucs 4, when a person accepts its terms (below). Listing, adding and running a model use local
+files only.
 
 ### HTDemucs weights: scientific use only
 
@@ -53,8 +54,8 @@ The [Demucs project](https://github.com/facebookresearch/demucs) publishes its c
 author says the pretrained weights "are not covered by the MIT license, and are provided only for
 scientific purposes" ([issue 327](https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611)).
 Re-uploads and conversions whose cards say MIT do not change that
-([audit](../research/separation-weights-licence-audit.md)). Suhina therefore neither ships, links to
-nor fetches them. Whether a use is within those terms is for the person who supplies the file.
+([audit](../research/separation-weights-licence-audit.md)). Suhina therefore does not ship them, and
+says these terms where it offers them. Whether a use is within them is for the person who accepts.
 
 - The built-in manifest and the model list give these weights the license id
   `LicenseRef-Demucs-Weights-Scientific-Only` with that statement as its source. The dialog shows
@@ -63,8 +64,23 @@ nor fetches them. Whether a use is within those terms is for the person who supp
   known six-source one get them under any id, also when an earlier version installed them with a
   manifest that says MIT. Such an installed model stays listed and usable. No other weights may use
   this license id.
-- `suhina-cli --install-stems`, which earlier versions used for the download, now only fails with the
-  reason.
+
+### Downloading HTDemucs 4 (optional)
+
+It is the same on Windows, macOS and Linux, and in every package, as it is in the app and not in a setup.
+
+1. **Stem splitting…** on the start page, **Options → Separation models…** or **Separate stems…** on a
+   clip opens the dialog. While HTDemucs 4 is not installed it shows the offer, whatever else is.
+2. The dialog says what it is, its size, its terms and where it comes from, above **Accept terms and
+   download (166 MB)**. Nothing is fetched before that button. Closing cancels the transfer. Once verification
+   and installation start, they finish in the background.
+3. The file comes from one pinned revision of
+   [StemSplitio/htdemucs-onnx](https://huggingface.co/StemSplitio/htdemucs-onnx) on Hugging Face, over
+   HTTPS through the system's `curl`. It is installed only when its size and SHA-256 are those of the
+   built-in manifest. A failed or canceled download leaves nothing, and an installed model is kept.
+
+`suhina-cli --install-stems` says the terms and downloads nothing; `--accept-terms` after it accepts them
+and downloads. The session and MCP interfaces do not expose this download.
 
 ### Using an HTDemucs file you already have
 

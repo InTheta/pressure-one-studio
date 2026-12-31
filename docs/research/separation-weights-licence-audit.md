@@ -96,6 +96,10 @@ download of the StemSplitio HTDemucs re-upload under its card's MIT tag, against
 offers are gone, and the model list gives those weights their author's terms
 ([spec](../spec/stem-separation.md#htdemucs-weights-scientific-use-only)). Local import stays.
 
+**Optional download candidate, 2026-12-31.** The app and `suhina-cli` offer the download again,
+against the recommendation above, whose findings stand. It is opt-in: the author's terms are shown and
+accepted first, the weights are never called MIT, and no setup or updater offers them.
+
 ## Permission-request list
 
 Verified contact points (all checked 2026-10-13):
