@@ -158,6 +158,7 @@ impl App {
             StartChoice::SignIn => self.show_account(),
             StartChoice::WorkOffline => self.choose_offline(),
             StartChoice::Connections => self.open_connections(),
+            StartChoice::StemModels => self.open_separation(None),
             StartChoice::CheckCloud => self.account.check(),
             StartChoice::OpenCloud(key) => self.account.open_cloud(&key),
             _ => {}

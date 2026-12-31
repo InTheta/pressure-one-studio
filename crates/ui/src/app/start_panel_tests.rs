@@ -264,6 +264,18 @@ fn connections_are_offered_only_where_there_is_a_guide() {
     assert_eq!(h.state().1, Some(StartChoice::Connections));
 }
 
+/// A fresh install of any package shows the way to the optional stem model.
+#[test]
+fn stem_splitting_is_offered_on_the_start_page_of_every_build() {
+    for extras in [Extras::default(), cloud(AccountState::Offline, None)] {
+        let mut h = panel_of(lists(), Vec2::new(900.0, 600.0), None, extras);
+        h.run();
+        h.get_by_label("Set up stem splitting").click();
+        h.run();
+        assert_eq!(h.state().1, Some(StartChoice::StemModels));
+    }
+}
+
 /// At a first start the offline way comes first, and everything on the page stays inside it and
 /// apart, at each width and scale: narrower than the app allows, and as short as it allows.
 #[test]
@@ -282,6 +294,7 @@ fn a_first_start_fits_every_width_and_scale() {
                 "New project",
                 "Open a project",
                 "Connect agents and services",
+                "Set up stem splitting",
                 DROP_HINT,
                 "Start offline, no account needed",
                 "Edit, save and export for free. A Pressure One account is optional and adds cloud projects.",
@@ -301,7 +314,8 @@ fn a_first_start_fits_every_width_and_scale() {
                     assert!(!rect.shrink(0.5).intersects(other.shrink(0.5)), "{} over {} {at}", order[i], order[j]);
                 }
             }
-            let (offline, account) = (rects[7], rects[8]);
+            let offline = h.get_by_label("Continue offline").rect();
+            let account = h.get_by_label("Sign in or create account").rect();
             assert_eq!(offline.size(), account.size(), "{at}");
             assert!(offline.left() < account.left() || offline.top() < account.top(), "{at}");
             h.get_by_label("Open Night drive");

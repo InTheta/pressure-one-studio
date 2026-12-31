@@ -26,6 +26,7 @@ usage: suhina-cli render (<project.als> | --demo) -o <out.wav> [--cue <cue.wav>]
        suhina-cli play (<project.als> | --demo) [--scene <n> | --launcher] [<fm>] [<output>]
        suhina-cli fm-synth voices <file.syx>
        suhina-cli theme (pack <theme-folder> [-o <out.theme.suhina>] | validate (<file.theme.suhina> | <folder>))
+       suhina-cli --install-stems --accept-terms    (HTDemucs 4, 166 MB, scientific purposes only)
        suhina-cli commands [--markdown]
        suhina-cli mcp [--read-root <dir>] [--write-root <dir>] [--audio]
        suhina-cli mcp --attach
@@ -234,13 +235,33 @@ fn subcommand(name: &str) -> Option<Subcommand> {
     })
 }
 
-/// The download earlier versions had. Older setups and scripts still call it, so it says why it
-/// is gone instead of printing the usage.
-fn install_stems(_: &[String]) -> Result<(), String> {
-    Err("the HTDemucs download was removed: the weights' author provides them only for scientific purposes, \
-         not under the MIT license. A model you already have can be added from a local file in the app \
-         (Options > Separation models)"
-        .into())
+/// `suhina-cli --install-stems --accept-terms`. Without the second flag it only says the terms, so
+/// a script written for an earlier version cannot accept them for anyone.
+fn install_stems(args: &[String]) -> Result<(), String> {
+    match args {
+        [accept] if accept == "--accept-terms" => {}
+        [] => {
+            return Err("the HTDemucs weights' author provides them only for scientific purposes, not under the \
+                 MIT license: https://github.com/facebookresearch/demucs/issues/327\n\
+                 To accept these terms and download the model (166 MB, from Hugging Face), run:\n\
+                 suhina-cli --install-stems --accept-terms"
+                .into());
+        }
+        _ => return Err("usage: suhina-cli --install-stems --accept-terms".into()),
+    }
+    eprintln!("Checking HTDemucs 4. If missing, downloading 166 MB from Hugging Face.");
+    let mut last = 0;
+    suhina_session::Session::new(Default::default()).install_stem_model(
+        &std::sync::atomic::AtomicBool::new(false),
+        |percent| {
+            if percent >= last + 10 {
+                eprintln!("{percent}% downloaded");
+                last = percent;
+            }
+        },
+    )?;
+    println!("HTDemucs 4 is installed and verified.");
+    Ok(())
 }
 
 /// `suhina-cli commands [--markdown]`.

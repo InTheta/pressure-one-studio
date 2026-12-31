@@ -182,24 +182,65 @@ fn stem_mix_is_optional_and_follows_model_order() {
 }
 
 #[test]
-fn separation_offers_a_local_import_and_no_download() {
+fn separation_offers_the_download_under_its_terms_until_it_is_installed() {
     use egui_kittest::{Harness, kittest::Queryable};
-    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(340., 460.)).build_ui_state(
-        |ui, state: &mut Manager| {
+    let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(340., 560.)).build_ui_state(
+        |ui, (state, asked): &mut (Manager, bool)| {
             crate::kit::theme::install(ui.ctx());
-            let _ = state.draw(ui, ui.max_rect());
+            *asked |= matches!(state.draw(ui, ui.max_rect()), Some(Choice::Download));
         },
-        Manager::default(),
+        (Manager::default(), false),
     );
-    let import = "For drums, bass, other and vocals, install a model file you already have.";
-    h.state_mut().set_models(vec![json!({"id":BANDS,"installed":true,"usable":true})], None);
+    let terms = "Terms: its author provides the model only for scientific purposes, not under the MIT license.";
+    let bands = json!({"id":BANDS,"installed":true,"usable":true});
+    // Another model does not hide the offer.
+    let other = json!({"id":"duo","installed":true,"usable":true,"stems":[1,2]});
+    h.state_mut().0.set_models(vec![bands.clone(), other], None);
     h.run();
-    h.get_by_label(import);
+    let (terms_at, button) = (h.get_by_label(terms).rect(), h.get_by_label(DOWNLOAD));
+    let source = h.get_by_label("HTDemucs weights license (GitHub)").rect();
+    assert!(
+        terms_at.bottom() <= source.top() && source.bottom() <= button.rect().top(),
+        "the terms and link come before the button"
+    );
     h.get_by_label("Install model");
-    assert!(h.query_by_label_contains("Download").is_none());
-    h.state_mut().set_models(vec![json!({"id":"htdemucs-4","installed":true,"usable":true})], None);
+    assert!(!h.state().1, "opening the dialog downloads nothing");
+    h.get_by_label(DOWNLOAD).click();
     h.run();
-    assert!(h.query_by_label(import).is_none());
+    assert!(h.state().1);
+    h.state_mut().0.set_models(vec![bands, json!({"id":HTDEMUCS,"installed":true,"usable":true})], None);
+    h.run();
+    assert!(h.query_by_label(DOWNLOAD).is_none() && h.query_by_label(terms).is_none());
+}
+
+#[test]
+fn a_download_shows_its_progress_and_closing_cancels_it() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, folder) = ready_to_split();
+    let (tx, rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let state = &mut h.state_mut().separation;
+    (state.worker, state.cancel, state.downloading) = (Some(rx), Some(cancel.clone()), true);
+    state.progress.store(40, Ordering::Relaxed);
+    h.step();
+    h.get_by_label("Download: 40%");
+    // The last part is the check and the copy, which are not stopped half way.
+    h.state().separation.progress.store(100, Ordering::Relaxed);
+    h.step();
+    h.get_by_label("Checking the model and saving it on this computer…");
+    assert!(h.query_by_label("Cancel download").is_none());
+    h.state().separation.progress.store(60, Ordering::Relaxed);
+    h.step();
+    h.get_by_label("Cancel download").click();
+    h.step();
+    h.step();
+    assert!(cancel.load(Ordering::Relaxed) && !h.state().separation.open);
+    h.state_mut().open_separation(None);
+    assert!(matches!(&h.state().status, Status::Hint(hint) if hint.starts_with("Canceling the model download")));
+    tx.send(Err("Download canceled".into())).unwrap();
+    h.step();
+    assert!(h.state().separation.worker.is_none() && !h.state().separation.downloading);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The dialog over an app with one audio clip, its split chosen and ready.
