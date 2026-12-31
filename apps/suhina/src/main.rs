@@ -36,6 +36,8 @@
 mod crash_log;
 mod data_folder;
 mod gpu_watch;
+#[cfg(target_os = "linux")]
+mod linux_display;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
@@ -343,11 +345,14 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    #[cfg(target_os = "linux")]
+    let Ok(display) = linux_display::window(renderer) else { return ExitCode::FAILURE };
     let options = eframe::NativeOptions {
         viewport,
         renderer,
         wgpu_options: wgpu_options(),
-        event_loop_builder: x11_first(),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: Some(display),
         persistence_path,
         ..Default::default()
     };
@@ -1415,31 +1420,6 @@ fn open_project_with_audio(app: &mut App, session: Session, mut warnings: Vec<St
         Err(error) => app.set_status(Status::Error(error.to_string())),
     }
     true
-}
-
-/// The main window's native handle, for plug-in editors to float above it (ADR 0006): a Win32
-/// `HWND` or an X11 window id; `None` elsewhere (Wayland, macOS), where the plug-in host cannot
-/// open editors yet.
-/// On Linux the window opens as an X11 one whenever an X server is there (`DISPLAY`): the
-/// desktop's own, or XWayland on a Wayland desktop, which every distribution ships. Plug-in
-/// editors are X11 windows (the hosts open them with `DISPLAY` too), and only an X11 window
-/// can own them or embed them (ADR 0006); a Wayland window could do neither. Without
-/// `DISPLAY` winit chooses as usual (Wayland), and editors do not open: the host opens them
-/// only as X11 windows, so they need an X server.
-#[cfg(target_os = "linux")]
-fn x11_first() -> Option<eframe::EventLoopBuilderHook> {
-    use winit::platform::x11::EventLoopBuilderExtX11;
-    let display = std::env::var("DISPLAY").is_ok_and(|d| !d.is_empty());
-    display.then(|| {
-        Box::new(|builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
-            builder.with_x11();
-        }) as eframe::EventLoopBuilderHook
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn x11_first() -> Option<eframe::EventLoopBuilderHook> {
-    None
 }
 
 // An X11 window id is a `c_ulong`: 32 bits on Windows, 64 on Linux, where `u64::from` changes
