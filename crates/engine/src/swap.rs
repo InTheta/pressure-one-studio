@@ -989,8 +989,9 @@ fn apply_param(graph: &mut Graph, change: ParamChange) {
                 slot.params.set(id, change.value);
             }
         } else if change.device == crate::MIXER_NESTED {
-            let (group, branch, device, param) = crate::nested_of_param(change.param);
-            chain.set_nested_param(group, branch, device, param, change.value);
+            if let Some((group, branch, device, param)) = crate::nested_of_param(change.param) {
+                chain.set_nested_param(group, branch, device, param, change.value);
+            }
         } else if change.device == crate::MIXER_PAD_SEND
             && let Some((group, pad, return_index)) = crate::pad_send_of_param(change.param)
         {
@@ -1113,6 +1114,10 @@ impl Controller {
         value: f64,
     ) -> Result<(), crate::ControlError> {
         let updater = &mut self.updater;
+        #[cfg(target_pointer_width = "32")]
+        if device == crate::MIXER_NESTED && crate::nested_of_param(param).is_none() {
+            return Err(crate::ControlError::NeedsGraph("the nested device parameter"));
+        }
         // A fader move ([`crate::MIXER_VOLUME`]) only reaches a track whose chain can take it.
         if device == crate::MIXER_VOLUME && !updater.live_volumes.contains(&track) {
             return Err(crate::ControlError::NeedsGraph("the track's volume"));

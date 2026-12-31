@@ -574,8 +574,63 @@ fn a_grouped_devices_parameter_moves_while_the_group_plays_without_a_new_graph()
 #[test]
 fn a_nested_parameter_names_its_group_branch_device_and_parameter() {
     use crate::{nested_of_param, nested_param};
-    for parts in [(0, 0, 0, 0), (3, 15, 2, 339), ((1 << 20) - 1, 4095, 4095, 65_535)] {
-        assert_eq!(nested_of_param(nested_param(parts.0, parts.1, parts.2, parts.3)), parts);
+    #[cfg(target_pointer_width = "64")]
+    let cases = [(0, 0, 0, 0), (3, 15, 2, 339), ((1 << 20) - 1, 4095, 4095, 65_535)];
+    #[cfg(target_pointer_width = "32")]
+    let cases = [(0, 0, 0, 0), (3, 15, 2, 39), (511, 131, 511, 123)];
+    for parts in cases {
+        assert_eq!(nested_of_param(nested_param(parts.0, parts.1, parts.2, parts.3)), Some(parts));
+    }
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn oversized_nested_edit_needs_a_graph_and_leaves_the_queue_usable() {
+    use crate::{ControlError, MIXER_NESTED, compact_nested, nested_param};
+
+    let song = project(vec![note(0.0, 8.0, 69)], 8.0, vec![]);
+    let mut renderer = crate::Renderer::build(
+        &song,
+        RenderInputs::new(suhina_device_registry::factory()),
+        SR,
+        RenderOptions::PLAYING,
+    )
+    .unwrap();
+    let mut controller = renderer.controller();
+    let overflow = nested_param(0, 0, 0, compact_nested::PARAMS);
+    assert!(matches!(
+        controller.set_device_param(TrackId(1), MIXER_NESTED, overflow, -12.0),
+        Err(ControlError::NeedsGraph(_))
+    ));
+    controller.update(&song).unwrap();
+    blocks(&mut renderer, 2, 480);
+}
+
+#[test]
+fn compact_nested_parameters_round_trip_and_reject_overflow() {
+    use crate::compact_nested::{PARAMS, decode, encode};
+    use suhina_model::{MAX_DEVICES, MAX_DRUM_PADS, MAX_RETURNS};
+
+    let branches = MAX_DRUM_PADS + MAX_RETURNS;
+    for group in [0, MAX_DEVICES - 1] {
+        for branch in [0, MAX_DRUM_PADS - 1, MAX_DRUM_PADS, branches - 1] {
+            for device in [0, MAX_DEVICES - 1] {
+                for param in [0, PARAMS - 1] {
+                    assert_eq!(decode(encode(group, branch, device, param)), Some((group, branch, device, param)));
+                }
+            }
+        }
+    }
+    for invalid in [
+        encode(MAX_DEVICES, 0, 0, 0),
+        encode(0, branches, 0, 0),
+        encode(0, 0, MAX_DEVICES, 0),
+        encode(0, 0, 0, PARAMS),
+        encode(usize::MAX, usize::MAX, usize::MAX, usize::MAX),
+        MAX_DEVICES * branches * MAX_DEVICES * PARAMS,
+        u32::MAX as usize,
+    ] {
+        assert_eq!(decode(invalid), None);
     }
 }
 
