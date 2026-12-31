@@ -61,7 +61,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use suhina_engine::{RenderInputs, RenderOptions};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use suhina_engine::model::Project;
 use suhina_engine::{AudioPool, Controller, LaunchCommand, Plugins, Renderer};
