@@ -3,6 +3,7 @@
 //! Public progress and cancellation live outside the private MCP scope and journal.
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct Job(PathBuf);
 
 impl Job {

@@ -11,7 +11,7 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
-const KEY: &str = "one-use-key";
+const KEY: &str = "b3a3ee04d0bd4ba5a62d0ebd11cad038";
 const REQUEST: &str = "Re-colour the tracks to match the sound";
 
 fn main() {
@@ -76,6 +76,15 @@ impl Mcp {
 /// What a model would do in each scenario. Returns its last message.
 fn agent(exe: &str, args: &V, prompt: &str) -> String {
     note("agent.log", "ran");
+    assert!(env::var_os("STUDIO_FIXTURE_SECRET").is_none());
+    assert!(!prompt.contains(KEY));
+    assert!(env::args().all(|arg| !arg.contains(KEY)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let base = Path::new(args[1].as_str().unwrap()).parent().unwrap();
+        assert_eq!(base.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
     assert!(prompt.ends_with(REQUEST) && prompt.contains("one track.setColor call"), "{prompt}");
     let answer =
         |complete: bool, count: V, note: &str| json!({"complete":complete,"count":count,"note":note}).to_string();
@@ -92,6 +101,8 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
         "initialize",
         json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
     );
+    let scope = fs::read_to_string(args[1].as_str().unwrap()).unwrap();
+    assert!(!scope.contains(KEY), "the agent's side never holds the task's key");
     let tools = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     let expected = [
         "studio_context",
@@ -120,6 +131,21 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
             return answer(false, json!(0), "The editor refused me.");
         }
     };
+    if scenario.starts_with("review-") {
+        let step = json!({"id":"track.setVolume","params":{"tracks":[1],"db":-9}});
+        let reply = mcp.call("command_run", step);
+        let answer = if scenario == "review-allowed" {
+            let reply = reply.unwrap();
+            assert_eq!(reply["acknowledged"], true);
+            answer(true, reply["calls"].clone(), "Kick is lower.")
+        } else {
+            assert!(reply.unwrap_err().contains("You declined an action"));
+            assert!(mcp.color(&[1], "#aa3300").is_err(), "a declined task stays closed");
+            answer(false, json!(0), "")
+        };
+        mcp.close();
+        return answer;
+    }
     let specs = mcp.call("command_list", json!({"filter":"clip."})).unwrap();
     assert_eq!(specs.as_array().unwrap().len(), 2);
     assert_eq!(specs[0]["params"]["properties"]["around"]["type"], "number");
@@ -139,6 +165,13 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
         rows.iter().filter(fits).map(|t| t["id"].as_u64().unwrap()).collect()
     };
     assert_eq!(context["tracks"][0]["plays"], "audio");
+    if scenario == "second" {
+        // Another server started for the same task shares neither the connection nor the approval.
+        let mut other = Mcp::start(exe, args);
+        assert!(other.call("studio_context", json!({})).is_err());
+        assert!(other.color(&[4], "#ffffff").is_err());
+        other.close();
+    }
     let reply = match scenario.as_str() {
         "decline" => answer(false, json!(0), "The names do not say what plays."),
         "matches" => answer(true, json!(0), "Colors already match."),
@@ -151,6 +184,12 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
             let why = mcp.call("studio_command", json!({"id":"track.delete","params":{"tracks":[1]}})).unwrap_err();
             assert!(why.contains("does not allow"), "{why}");
             answer(false, json!(0), "I could not delete it.")
+        }
+        "late" => {
+            // The project changed after the approval: the edit is refused, not only the start.
+            fs::write(folder().join("switched"), "1").unwrap();
+            assert!(mcp.color(&named(&["Bass"]), "#3344cc").is_err());
+            answer(false, json!(0), "")
         }
         "refused" => {
             assert!(mcp.color(&[1, 2], "#aa3300").is_err());
@@ -183,15 +222,35 @@ fn after<'a>(args: &'a [String], flag: &str) -> &'a str {
     &args[args.iter().position(|a| a == flag).unwrap_or_else(|| panic!("no {flag}")) + 1]
 }
 
+fn record_probe() {
+    assert!(env::var_os("STUDIO_FIXTURE_SECRET").is_none());
+    note("probe.log", "checked");
+    if scenario() == "disconnect-during-status" {
+        fs::write(folder().join("disconnected"), "1").unwrap();
+    }
+    if scenario() == "switch-during-status" {
+        fs::write(folder().join("switched"), "1").unwrap();
+    }
+}
+
 fn codex() {
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["login", "status"] {
+        record_probe();
         println!("{}", if scenario() == "signedout" { "Not logged in" } else { "Logged in using ChatGPT" });
         return;
     }
     assert_eq!(args[0], "exec");
     assert_eq!(after(&args, "--sandbox"), "read-only");
-    for flag in ["--ignore-user-config", "--ignore-rules", "--ephemeral"] {
+    for flag in [
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--ephemeral",
+        "features.shell_tool=false",
+        "features.unified_exec=false",
+        "features.apps=false",
+        r#"web_search="disabled""#,
+    ] {
         assert!(args.iter().any(|a| a == flag), "{flag}");
     }
     assert!(!args.iter().any(|a| a.contains("dangerously") || a == "--approve-for-me"));
@@ -222,6 +281,7 @@ fn codex() {
 fn claude() {
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["auth", "status", "--json"] {
+        record_probe();
         println!("{}", json!({"loggedIn":scenario() != "signedout","authMethod":"claude.ai"}));
         return;
     }
@@ -253,14 +313,19 @@ fn editor() {
         let request: V = serde_json::from_str(&line.unwrap()).unwrap();
         let Some(id) = request.get("id") else { continue };
         let result = if request["method"] == "initialize" {
-            // Only Windows can attest the worker, so only there it sends the grant.
-            if cfg!(windows) {
-                assert_eq!(request["params"]["clientInfo"]["name"], format!("studio-task:{KEY}"));
+            let name = request["params"]["clientInfo"]["name"].as_str().unwrap();
+            if name == "Pressure One" {
+                note("clients.log", "ordinary");
+            } else {
+                assert!(name == format!("studio-task:{KEY}"));
+                note("clients.log", "keyed");
             }
             json!({})
         } else {
             let args = &request["params"]["arguments"];
-            let reply = if request["params"]["name"] == "command_list" {
+            let reply = if args["filter"] == "track.setVolume" {
+                Ok(json!([{"id":"track.setVolume","effect":"edit"}]))
+            } else if request["params"]["name"] == "command_list" {
                 Ok(json!([
                     {"id":"clip.beatGrid","effect":"read","params":{"properties":{"around":{"type":"number"}}}},
                     {"id":"clip.moveMany","effect":"edit","params":{"properties":{"toTrack":{},"beats":{}}}},
@@ -279,14 +344,22 @@ fn editor() {
 }
 
 fn run(state: &Path, mode: &str, id: &str, args: &V) -> Result<V, &'static str> {
-    if mode == "deny" {
+    if mode == "deny" || folder().join("disconnected").exists() {
         return Err("the person did not allow this connection");
+    }
+    if mode == "waits" {
+        // The person has not answered yet.
+        note("asked.log", id);
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        return Err("no answer");
     }
     let mut tracks: V = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
     note("commands.log", id);
     let p = &args["params"];
     match id {
-        "project.list" => Ok(json!({"active":if mode == "switched" { 8 } else { 7 }})),
+        "project.list" => {
+            Ok(json!({"active":if mode == "switched" || folder().join("switched").exists() { 8 } else { 7 }}))
+        }
         "project.info" => Ok(info()),
         "clip.beatGrid" => {
             assert_eq!(args["params"], json!({"clip":34,"around":12}));
@@ -310,6 +383,24 @@ fn run(state: &Path, mode: &str, id: &str, args: &V) -> Result<V, &'static str> 
             if mode != "ignores" {
                 fs::write(state, tracks.to_string()).unwrap();
             }
+            Ok(json!({"changed":true}))
+        }
+        "studio.reviewTask" => {
+            // Only the worker holds the key, and the person sees the exact action.
+            assert_eq!(p["key"], KEY);
+            assert_eq!(p["nonce"].as_str().unwrap().len(), 32);
+            assert_eq!((&p["action"], &p["params"]), (&json!("track.setVolume"), &json!({"tracks":[1],"db":-9})));
+            let asked = folder().join("reviewing");
+            if !asked.exists() {
+                fs::write(asked, "1").unwrap();
+                return Ok(json!({"waiting":true}));
+            }
+            Ok(json!({"allow":mode != "declines"}))
+        }
+        "track.setVolume" => {
+            assert_eq!(args["expected_target"]["identity"], 100);
+            tracks[0]["volume_db"] = p["db"].clone();
+            fs::write(state, tracks.to_string()).unwrap();
             Ok(json!({"changed":true}))
         }
         _ => Err("Unknown command"),
@@ -362,13 +453,62 @@ fn tests() {
             change: |request, _| request["focus"] = json!({"kind":"track","track":1,"label":"Kick"}),
             ..idle("refused", "", "failed", "blocked", "(track.setColor)")
         },
-        idle("recolor", "deny", "failed", "permission", "did not accept this task"),
-        idle("recolor", "switched", "failed", "changed", "another tab"),
+        // The agent never starts for a task the editor does not accept.
+        Case { runs: false, ..idle("recolor", "deny", "failed", "permission", "did not accept this task") },
+        Case { runs: false, ..idle("recolor", "switched", "failed", "changed", "another tab") },
+        Case { runs: false, ..idle("recolor", "waits", "cancelled", "cancelled", "0 verified edits retained") },
+        Case { runs: false, ..idle("switch-during-status", "", "failed", "changed", "another tab") },
+        Case {
+            runs: false,
+            ..idle("disconnect-during-status", "", "failed", "disconnected", "permission was withdrawn")
+        },
+        // Older editors omit the flag. Windows already supported one-use keys.
+        Case {
+            change: |request, _| {
+                request.as_object_mut().unwrap().remove("keyed");
+            },
+            status: "partial",
+            says: "Audio 4 is unknown.",
+            ..base
+        },
+        Case {
+            runs: false,
+            change: |request, _| {
+                request.as_object_mut().unwrap().remove("keyed");
+            },
+            ..idle("recolor", "deny", "failed", "permission", "did not accept this task")
+        },
+        Case { status: "partial", says: "Audio 4 is unknown.", agent: "second", ..base },
+        idle("late", "", "failed", "changed", "another tab"),
+        // One action outside the standard grant, approved or declined in the editor.
+        Case {
+            change: |request, _| request["review_actions"] = json!(true),
+            ..idle("review-allowed", "", "acknowledged", "", "1 individually approved")
+        },
+        Case {
+            change: |request, _| request["review_actions"] = json!(true),
+            ..idle("review-declined", "declines", "failed", "refused", "You declined an action")
+        },
         idle("refused", "ignores", "partial", "mismatch", "0 edits verified"),
         idle("undiscovered", "", "failed", "discovery", "did not find the Studio tools"),
         idle("unused", "", "failed", "unused", "did not read the project"),
         idle("crash", "", "failed", "provider", "stopped with an error"),
         Case { runs: false, ..idle("signedout", "", "failed", "signin", "not signed in") },
+        Case {
+            runs: false,
+            change: |request, _| request["task_key"] = V::Null,
+            ..idle("recolor", "", "failed", "permission", "Nothing was sent")
+        },
+        Case {
+            runs: false,
+            change: |request, _| request["keyed"] = json!(false),
+            ..idle("recolor", "", "failed", "permission", "Nothing was sent")
+        },
+        Case {
+            runs: false,
+            change: |request, _| request["task_key"] = json!("bad"),
+            ..idle("recolor", "", "failed", "permission", "Nothing was sent")
+        },
         Case {
             runs: false,
             change: |request, _| request["consent"] = json!(false),
@@ -380,6 +520,13 @@ fn tests() {
             check(provider, index, case);
             println!("ok {provider}: {} {} {}", case.agent, case.editor, case.cause);
         }
+    }
+    // OpenRouter bills each request, so only the tasks that must end before one are run.
+    for (index, case) in
+        cases.iter().enumerate().filter(|(_, c)| !c.runs && c.cause != "signin" && !c.agent.ends_with("-during-status"))
+    {
+        check("OpenRouter", index, case);
+        println!("ok OpenRouter: {} {} {}", case.agent, case.editor, case.cause);
     }
 }
 
@@ -408,7 +555,7 @@ fn check(provider: &str, index: usize, case: &Case) {
         track(4, "Audio 4", None)
     ]);
     let mut request = json!({"op":"control","task_key":KEY,"request_id":id,"job_dir":job,"consent":true,
-        "provider":provider,"request":REQUEST,"project":7,"editor":"editor","identity":100,"source":"song.suhina"});
+        "provider":provider,"keyed":true,"request":REQUEST,"project":7,"editor":"editor","identity":100,"source":"song.suhina"});
     (case.change)(&mut request, &mut tracks);
     let count = tracks.as_array().unwrap().len();
     let state = home.join("project.json");
@@ -418,6 +565,13 @@ fn check(provider: &str, index: usize, case: &Case) {
         // No real sign-in or installed CLI can be found from here.
         .envs(["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TMP", "TEMP", "TMPDIR"].map(|k| (k, &home)))
         .env_remove("PRESSURE_REAL_APPDATA")
+        // If a task ever got as far as a request, it would meet a false key and a dead proxy.
+        .envs([
+            ("OPENROUTER_API_KEY", "none"),
+            ("HTTPS_PROXY", "http://127.0.0.1:9"),
+            ("ALL_PROXY", "http://127.0.0.1:9"),
+        ])
+        .env("STUDIO_FIXTURE_SECRET", "fixture")
         .env("FIXTURE_AGENT", case.agent)
         .env("FIXTURE_EDITOR", case.editor)
         .stdin(Stdio::piped())
@@ -425,6 +579,13 @@ fn check(provider: &str, index: usize, case: &Case) {
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(request.to_string().as_bytes()).unwrap();
+    if case.editor == "waits" {
+        while !home.join("asked.log").exists() {
+            assert!(child.try_wait().unwrap().is_none(), "the worker must wait for the answer");
+            std::thread::yield_now();
+        }
+        fs::write(job.join("cancel"), "").unwrap();
+    }
     let out = child.wait_with_output().unwrap();
     let reply: V = serde_json::from_slice(&out.stdout).unwrap();
     let context = format!("{provider} {} {}: {reply}", case.agent, case.editor);
@@ -443,8 +604,20 @@ fn check(provider: &str, index: usize, case: &Case) {
     assert_eq!(now.as_array().unwrap().len(), count);
     let log = |name: &str| fs::read_to_string(home.join(name)).unwrap_or_default();
     assert_eq!(!log("agent.log").is_empty(), case.runs, "{context}");
-    if case.cause == "permission" || !case.runs {
+    assert!(!reply.to_string().contains(KEY));
+    if !case.runs && case.cause != "signin" && !case.agent.ends_with("-during-status") {
+        assert!(log("probe.log").is_empty(), "approval comes before even the status command");
+    }
+    if case.cause == "permission" {
         assert!(log("commands.log").is_empty(), "nothing runs without permission: {context}");
     }
+    // One connection, so one approval, and none for a task that ends before it is needed.
+    let expected = match case.cause {
+        "permission" if case.editor.is_empty() => "",
+        _ if request["keyed"] == true || cfg!(windows) => "keyed\n",
+        _ => "ordinary\n",
+    };
+    assert_eq!(log("clients.log"), expected, "{context}");
     assert!(!log("commands.log").contains("track.delete"), "{context}");
+    assert_eq!(log("commands.log").contains("track.setVolume"), case.agent == "review-allowed", "{context}");
 }

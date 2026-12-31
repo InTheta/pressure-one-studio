@@ -83,6 +83,19 @@ fn command(path: &Path) -> Command {
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     c
 }
+
+/// Subscription probes and agent tasks both use the CLI's own login. Never pass another
+/// integration's credential through the environment.
+fn subscription_command(path: &Path) -> Command {
+    let mut c = command(path);
+    for (key, _) in env::vars_os() {
+        let upper = key.to_string_lossy().to_ascii_uppercase();
+        if ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|s| upper.contains(s)) {
+            c.env_remove(key);
+        }
+    }
+    c
+}
 fn run(c: Command, text: &str, secs: u64) -> R<String> {
     run_until(c, text, secs, || false)
 }
@@ -121,7 +134,7 @@ fn status(name: &str) -> R<&'static str> {
         return Ok("Connected · OpenRouter");
     }
     let dir = tempfile::tempdir()?;
-    let mut c = command(&binary(name)?);
+    let mut c = subscription_command(&binary(name)?);
     c.current_dir(dir.path());
     if name == "Codex" {
         return paired::signed_in(name).then_some("Connected · Codex").ok_or_else(|| "Sign in with ChatGPT".into());
