@@ -37,6 +37,7 @@ For linear audio windows, prepare_window(bytesBudget) consumes a temporary proje
 document and returns 1 if accepted. Use load_sample for every referenced source and
 commit_window() between render blocks. Preparation and commit belong on the worker,
 never in the audio callback. The old and new pools coexist during a swap. Each window
-needs a separate budget. Keep authored IDs in the source document. When rebasing file
-origins, assign fresh transient clip IDs or the engine preserves the old file position.
+needs a separate budget. Keep the original authoring document. When rebasing a file origin,
+the engine carries the file position of active events with the same arrangement lane,
+placement index and content lane. A new clip ID alone does not change this key.
 Provide preroll covering the clip click guard and a trailing frame for interpolation.
