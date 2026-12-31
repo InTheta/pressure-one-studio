@@ -17,6 +17,7 @@ probe = []
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+suhina-model = { path = "../crates/model" }
 suhina-device-sdk = { path = "../crates/device-sdk" }
 suhina-device-api = { path = "../crates/device-api" }
 suhina-device-registry = { path = "../crates/device-registry" }

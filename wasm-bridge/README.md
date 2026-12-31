@@ -30,8 +30,17 @@ until the next call. Never decode, rebuild the graph or perform I/O in a render 
 Use a worker to isolate such operations. For a CLI-style offline render, call start_export
 instead. It starts playing, enables implicit tones and returns the latency to discard in
 frames, or -1 for failure. Process 512-frame blocks including the extra latency at the end.
-This proof does not implement plug-in freezing, additional export tail trimming, an undo
-stack or a complete session command runtime.
+This proof does not implement plug-in freezing or additional export tail trimming.
+
+For stopped edits, unload_player releases the renderer while retaining the document
+and history. Pass an object with id and params via input, call execute_command() and
+read the JSON reply from output. The return value is 1 on success, 0 on refusal.
+save_document() writes a newly serialized project document to output. No host paths
+are accepted. Supported commands are clip.move for an unobstructed move in the same
+lane, track.setVolume, device.setParam for a top-level built-in, edit.undo and
+edit.redo. More complex placement, automation and asset edits require the native
+host. The portable host keeps up to 64 snapshot edits. It does not run desktop
+selection, automation capture, disk undo or plug-in callbacks.
 
 For single-thread Wasm direct arrangement playback, call register_source(index, frames,
 pageFrames) once per stereo 48 kHz source before building. Submit independent FLAC pages

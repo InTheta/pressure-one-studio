@@ -36,6 +36,7 @@ struct Player {
 
 pub struct Session {
     project: Project,
+    history: crate::commands::History,
     pool: AudioPool,
     player: Option<Player>,
     /// Bytes of decoded audio held, and the most allowed.
@@ -46,6 +47,21 @@ pub struct Session {
 }
 
 impl Session {
+    pub(crate) fn execute(&mut self, request: &Value) -> Result<Value, &'static str> {
+        if self.player.is_some() {
+            return Err("stop-renderer-first");
+        }
+        self.history.execute(&mut self.project, request)
+    }
+
+    pub(crate) fn unload_player(&mut self) {
+        self.player = None;
+    }
+
+    pub(crate) fn document(&self) -> String {
+        suhina_project_file::to_json(&self.project)
+    }
+
     pub fn open(document: &[u8], limit: usize) -> Result<Self, OpenError> {
         if document.len() > MAX_DOCUMENT {
             return Err(OpenError::Invalid);
@@ -65,7 +81,7 @@ impl Session {
         })?;
         project.assign_ids().map_err(|_| OpenError::Invalid)?;
         let wanted = wanted(&project);
-        Ok(Self { project, pool: AudioPool::new(), player: None, used: 0, limit, wanted })
+        Ok(Self { history: Default::default(), project, pool: AudioPool::new(), player: None, used: 0, limit, wanted })
     }
 
     /// The project for the page. The length is the engine's own once [`Session::start`] ran.
@@ -175,6 +191,11 @@ impl Session {
 
     /// Repeats `from` to `to` in beats, or plays through.
     pub fn repeat(&mut self, range: Option<(f64, f64)>) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(player) = self.player.as_mut() {
+            return player.renderer.set_direct_loop(range);
+        }
+        let original = self.project.transport.clone();
         let transport = &mut self.project.transport;
         match range.map(|(start, end)| LoopRange { start, end }) {
             Some(range) if !range.is_valid_region() => return false,
@@ -184,7 +205,10 @@ impl Session {
             }
             None => transport.loop_enabled = false,
         }
-        self.update()
+        // A playback loop must not change the authoring document or its revision.
+        let applied = self.update();
+        self.project.transport = original;
+        applied
     }
 
     /// Changes a strip as the desktop does: a move by hand holds, so it turns the strip's

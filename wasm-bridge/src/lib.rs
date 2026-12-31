@@ -4,7 +4,10 @@
 //! The page writes into the buffer `input` returns, calls a function, and reads the buffer that
 //! `output` and `output_length` describe. The module has no files, no network and no threads:
 //! the worker answers every system call it could make.
+mod commands;
 pub mod decode;
+#[path = "../../crates/session/src/portable.rs"]
+mod portable;
 pub mod session;
 pub mod view;
 
@@ -113,6 +116,36 @@ mod exports {
     #[unsafe(no_mangle)]
     pub extern "C" fn missing(index: usize, field: u32) -> usize {
         session(|s| s.cache(index).map_or(0, |c| if field == 0 { c.misses().0 } else { c.misses().1 }))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn execute_command() -> u32 {
+        with(|bridge| {
+            let input = std::mem::take(&mut bridge.input);
+            let result = serde_json::from_slice(&input)
+                .map_err(|_| "invalid-request")
+                .and_then(|request| bridge.session.as_mut().ok_or("no-session")?.execute(&request));
+            let ok = result.is_ok();
+            bridge.output = match result {
+                Ok(value) => value.to_string(),
+                Err(error) => serde_json::json!({"error":error}).to_string(),
+            }
+            .into_bytes();
+            u32::from(ok)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn save_document() -> u32 {
+        with(|bridge| {
+            bridge.output = bridge.session.as_ref().map(|s| s.document().into_bytes()).unwrap_or_default();
+            u32::from(!bridge.output.is_empty())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn unload_player() {
+        session(|s| s.unload_player());
     }
 
     /// Loads sample `index` from the input (kind 1 WAV, 2 MP3, 3 FLAC) and puts its overview in
