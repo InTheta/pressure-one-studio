@@ -67,12 +67,11 @@ impl OnnxBackend {
     /// Loads the model `manifest` describes, with its files in `folder`, after every check of
     /// the manifest, the license and the files.
     pub fn load(manifest: &ModelManifest, folder: &Path) -> Result<Self, BackendError> {
-        manifest.check(folder).map_err(|e| BackendError(e.to_string()))?;
-        Self::load_checked(manifest, folder, &AtomicBool::new(false))
+        Self::load_cancellable(manifest, folder, &AtomicBool::new(false))
     }
 
-    /// [`Self::load`] once [`ModelManifest::check`] has passed.
-    pub(crate) fn load_checked(
+    /// [`Self::load`] with a cancellation flag.
+    pub(crate) fn load_cancellable(
         manifest: &ModelManifest,
         folder: &Path,
         cancel: &AtomicBool,
@@ -87,6 +86,7 @@ impl OnnxBackend {
         fast: bool,
         mut mark: impl FnMut(&'static str),
     ) -> Result<Self, BackendError> {
+        manifest.check_metadata().map_err(|e| BackendError(e.to_string()))?;
         if manifest.architecture != Architecture::OnnxTimeDomain {
             return Err(BackendError("the model is not one that works on samples (onnx_time_domain)".into()));
         }
@@ -94,8 +94,21 @@ impl OnnxBackend {
         let path = file.locate(folder).map_err(|e| BackendError(e.to_string()))?;
         let listed: HashSet<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
         let shape = manifest.shape();
-        let pinned = fast && file.sha256 == DEMUCS_WEIGHTS[0];
-        let mut build_model = || {
+        let pinned = fast && file.sha256 == DEMUCS_WEIGHTS[0] && file.size == 165_612_636;
+        // Verify every listed file on every load. Keep the exact graph bytes for
+        // specialisation so a cold start never has to read and hash them twice.
+        let mut verified = Vec::new();
+        for item in &manifest.files {
+            let result = if pinned && item.path == file.path {
+                verified.reserve(file.size as usize);
+                item.copy_checked(folder, &mut verified)
+            } else {
+                item.copy_checked(folder, &mut std::io::sink())
+            };
+            result.map_err(|e| BackendError(e.to_string()))?;
+        }
+        mark("verify");
+        let build_model = || {
             guarded("load the model", || {
                 let mut stage = |name| {
                     mark(name);
@@ -106,10 +119,9 @@ impl OnnxBackend {
                 };
                 let onnx = tract_onnx::onnx();
                 let mut proto = if pinned {
-                    // Only specialise the exact bytes we checked, even if the file was replaced.
-                    let mut bytes = Vec::with_capacity(file.size.min(166_000_000) as usize);
-                    file.copy_checked(folder, &mut bytes)?;
-                    pb::ModelProto::decode(bytes.as_slice())?
+                    let proto = pb::ModelProto::decode(verified.as_slice())?;
+                    drop(verified);
+                    proto
                 } else {
                     onnx.proto_model_for_path(&path)?
                 };
@@ -133,7 +145,7 @@ impl OnnxBackend {
         if let Ok(model) = registry.model("htdemucs-4")
             && model.manifest.onnx_file().is_ok_and(|file| file.sha256 == DEMUCS_WEIGHTS[0])
         {
-            let _ = Self::load_checked(&model.manifest, &model.folder, cancel);
+            let _ = Self::load_cancellable(&model.manifest, &model.folder, cancel);
         }
     }
 

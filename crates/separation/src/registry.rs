@@ -78,6 +78,10 @@ impl InstalledModel {
             return Err(BackendError("separation canceled".into()));
         }
         let manifest = &self.manifest;
+        #[cfg(feature = "onnx")]
+        if manifest.architecture == Architecture::OnnxTimeDomain {
+            return Ok(Box::new(crate::onnx::OnnxBackend::load_cancellable(manifest, &self.folder, cancel)?));
+        }
         manifest.check(&self.folder).map_err(|e| BackendError(e.to_string()))?;
         match manifest.architecture {
             Architecture::BandSplitter => Ok(Box::new(BandSplitter::new(
@@ -88,10 +92,6 @@ impl InstalledModel {
                 manifest.weighting,
                 &manifest.crossovers,
             )?)),
-            #[cfg(feature = "onnx")]
-            Architecture::OnnxTimeDomain => {
-                Ok(Box::new(crate::onnx::OnnxBackend::load_checked(manifest, &self.folder, cancel)?))
-            }
             // `check` has refused these with a better reason.
             _ => Err(BackendError("this version of Suhina cannot run the model".into())),
         }

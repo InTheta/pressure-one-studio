@@ -70,8 +70,6 @@ fn profile_splitter() {
                     );
                     last = now;
                 };
-                manifest.check(folder).unwrap();
-                mark("verify");
                 let mut backend = OnnxBackend::prepare(&manifest, folder, &stop, fast, &mut mark).unwrap();
                 mark("plan");
                 backend.run(&input, &mut output).unwrap();
