@@ -148,6 +148,7 @@ impl ExportDialog {
     /// own default for it is 24). An extension neither the format row nor the command knows
     /// leaves both as they stand, for the command to refuse in its own words.
     pub fn accept_pick(&mut self, path: &Path) {
+        self.overwrite = false;
         self.path = path.display().to_string();
         let Some(ext) = Path::new(&self.path).extension().and_then(|ext| ext.to_str()) else { return };
         let ext = ext.to_ascii_lowercase();
@@ -306,6 +307,7 @@ fn draw_export(
     );
     let focus = std::mem::take(&mut state.focus);
     let mut file_cell = widgets::cell(ui, input, enabled);
+    let before = state.path.clone();
     let edit = file_cell.put(input, egui::TextEdit::singleline(&mut state.path).font(small.clone()));
     edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, enabled, "File to export to"));
     if focus && enabled {
@@ -459,6 +461,9 @@ fn draw_export(
         state.mp3_rate = chosen_mp3;
     }
 
+    if state.path != before {
+        state.overwrite = false;
+    }
     // Normalize, dither and overwrite on one row; dither grays out where the depth takes none.
     let checks = Rect::from_min_size(Pos2::new(panel.left(), y), Vec2::new(panel.width(), LINE));
     let at = |left: f32, width: f32| {
@@ -500,6 +505,8 @@ fn draw_export(
         (said.to_string(), fault, None)
     } else if empty {
         ("Name the file to write".to_string(), hint, None)
+    } else if !path.is_absolute() {
+        ("Choose a folder with Browse…".to_owned(), hint, None)
     } else if state.resolved_format().is_none() {
         ("The file name decides: .wav, .flac, .ogg or .mp3".to_string(), hint, None)
     } else if path.exists() && !state.overwrite {
@@ -573,6 +580,9 @@ fn draw_export(
     }
     if state.busy {
         return None;
+    }
+    if (clicked == Some("Export") || entered) && !path.is_absolute() {
+        return Some(ExportChoice::Browse);
     }
     let chosen = state.job().filter(|_| clicked == Some("Export") || entered);
     chosen.map(ExportChoice::Export)

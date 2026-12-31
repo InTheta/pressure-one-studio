@@ -23,6 +23,7 @@ use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
 mod account;
+mod destination;
 pub mod export_dialog;
 mod exports;
 pub mod folder_drop_dialog;
@@ -930,6 +931,8 @@ pub struct App {
     recovery: Vec<suhina_session::backup::Leftover>,
     recovery_open: Option<suhina_session::backup::Leftover>,
     reveal: Option<PathBuf>,
+    export_receipt: Option<PathBuf>,
+    play_export: Option<PathBuf>,
     /// The program's RAM (resident), as last measured, and when to measure again: the control
     /// bar shows it and once a second is often enough for a number that moves that slowly.
     ram: Option<u64>,
@@ -1199,6 +1202,8 @@ impl App {
             recovery: Vec::new(),
             recovery_open: None,
             reveal: None,
+            export_receipt: None,
+            play_export: None,
             ram: None,
             held_cpu: None,
             next_ram: None,
@@ -2782,7 +2787,7 @@ impl App {
             }
             own => {
                 let folder =
-                    own.as_deref().and_then(Path::parent).map_or_else(|| self.projects_folder(), Path::to_path_buf);
+                    own.as_deref().and_then(Path::parent).map_or_else(|| self.music_destination(), Path::to_path_buf);
                 let name = self.projects.name(id).unwrap_or("Untitled").to_string();
                 self.save_prompt = Some(SavePrompt {
                     template: false,
@@ -2799,7 +2804,12 @@ impl App {
 
     /// The project's own native file, once it has been saved or was opened from one.
     fn own_file(&self, id: ProjectId) -> Option<PathBuf> {
-        self.projects.get(id)?.source().filter(|s| suhina_session::is_project_file(s)).map(Path::to_path_buf)
+        let session = self.projects.get(id)?;
+        let path = session.source().filter(|s| suhina_session::is_project_file(s))?;
+        if self.engineer.is_staged_demo(id.0, session, path) {
+            return None;
+        }
+        Some(path.to_owned())
     }
 
     /// Asks for a name to save the active project as a template under.
@@ -4583,7 +4593,6 @@ impl App {
                     );
                 });
         }
-        self.starter_hint(ui);
         let project_info = self
             .projects
             .active()
@@ -4637,6 +4646,8 @@ impl App {
         if self.session().is_some() {
             let project_info = self.engineer.preview_title(ui.ctx()).unwrap_or(&project_info);
             self.studio_navigation(ui, project_info, &timing);
+            self.starter_hint(ui);
+            self.show_export_receipt(ui);
         } else {
             self.start_guide(ui);
         }

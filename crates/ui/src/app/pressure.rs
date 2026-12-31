@@ -476,6 +476,13 @@ impl Suno {
 }
 
 impl Engineer {
+    /// A Save As changes the source even while the demo tab remains open.
+    pub(super) fn is_staged_demo(&self, id: u32, session: &Session, path: &std::path::Path) -> bool {
+        self.demo.active(Some(id), session)
+            && path.ends_with("Night Signal.p1proj")
+            && path.parent().and_then(std::path::Path::parent).is_some_and(|p| p.ends_with("Pressure Demos"))
+    }
+
     pub(super) fn for_desktop() -> Self {
         let enabled = std::env::var_os("PRESSURE_STUDIO").is_some() || studio_worker().is_ok_and(|p| p.is_file());
         Self {
@@ -1166,6 +1173,17 @@ impl Engineer {
 #[cfg(test)]
 mod suno_tests {
     use super::*;
+
+    #[test]
+    fn demo_destination_only_prompts_for_the_original_staging_file() {
+        let session = Session::new(suhina_session::blank_project());
+        let mut engineer = Engineer::default();
+        engineer.demo.owner = Some((7, session.studio_identity()));
+        let staged = std::path::Path::new("Pressure Demos/Night Signal abc/Night Signal.p1proj");
+        assert!(engineer.is_staged_demo(7, &session, staged));
+        assert!(!engineer.is_staged_demo(8, &session, staged));
+        assert!(!engineer.is_staged_demo(7, &session, std::path::Path::new("Music/Pressure One/Night Signal.p1proj")));
+    }
 
     #[test]
     fn suno_drag_starts_a_browser_audio_drop() {

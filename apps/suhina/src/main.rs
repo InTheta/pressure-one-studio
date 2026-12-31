@@ -692,6 +692,11 @@ impl Window {
             }
         }
         self.answer_agents();
+        if let Some(audio) = self.app.take_export_play_request()
+            && let Err(e) = theme_files::reveal(&audio, false)
+        {
+            self.app.set_status(Status::Error(e));
+        }
         if let Some(backup) = self.app.take_reveal_request()
             && let Err(e) = theme_files::reveal(&backup, true)
         {

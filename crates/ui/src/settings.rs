@@ -510,6 +510,8 @@ pub struct Settings {
     /// Where new projects are saved and templates are kept; empty for the defaults the app gives
     /// (`App::set_default_folders`).
     pub projects_folder: String,
+    /// Last successful window export (folder and audio extension).
+    pub export_destination: Option<(String, String)>,
     pub templates_folder: String,
     /// Where the NAM devices' models and IRs list from
     /// ([docs/spec/nam-amp-and-cab.md]); empty for the defaults the app gives.
@@ -675,6 +677,7 @@ impl Default for Settings {
             plugin_window_shortcuts: true,
             theme: crate::kit::theme::BUILT_IN.into(),
             projects_folder: String::new(),
+            export_destination: None,
             templates_folder: String::new(),
             nam_models_folder: String::new(),
             themes_folder: String::new(),
@@ -916,6 +919,7 @@ impl Settings {
             + &lines(fields::FIELDS)
             + &self.view.to_text()
             + &lines(fields::LATER)
+            + &format!("export_destination = {}\n", serde_json::json!(self.export_destination))
             + &format!("trusted_launchers = {}\n", serde_json::json!(self.trusted_launchers))
             + &format!("mcp_write_folders = {}\n", serde_json::json!(self.mcp_write_folders))
             + &lines(fields::LAST)
@@ -957,6 +961,9 @@ impl Settings {
                 // `play_start` since the selected clip became the default; the old key, which
                 // every file got written with "marker" while that was the default, is left alone.
                 ("play_from", "marker" | "clip") => {}
+                ("export_destination", value) => {
+                    settings.export_destination = serde_json::from_str(value).unwrap_or_default();
+                }
                 ("trusted_launchers", value) => match serde_json::from_str::<Vec<String>>(value) {
                     Ok(keys) => settings.trusted_launchers = keys,
                     Err(_) => warnings.push(format!("settings line {}: expected local launcher keys", number + 1)),
