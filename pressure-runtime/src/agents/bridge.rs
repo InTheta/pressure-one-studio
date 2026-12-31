@@ -565,6 +565,41 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Exercise the agent's schema filter against a standalone CLI without an editor or provider.
+    #[test]
+    #[ignore = "provide PRESSURE_CLI and PRESSURE_BLANK"]
+    fn discovers_drum_synth_alongside_pressure_effects() -> R<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::copy(env::var("PRESSURE_BLANK")?, root.join("blank.suhina"))?;
+        let mut peer = crate::checks::app(Path::new(&env::var("PRESSURE_CLI")?), root)?;
+        let project = crate::checks::launch(&mut peer, "blank.suhina")?;
+        let mut session = Session::new(json!({"project":project}), root)?;
+        session.peer = Some(peer);
+        let catalog = session.discover(&json!({"filter":"device."}))?;
+        let commands = catalog.as_array().ok_or("Missing device commands")?;
+        for id in ["device.list", "device.add"] {
+            assert!(commands.iter().any(|row| row["id"] == id), "{id}");
+        }
+        // Standalone MCP has no attached-editor target. Query its native registry directly.
+        let list = session
+            .peer
+            .as_mut()
+            .ok_or("Missing peer")?
+            .call("command_run", json!({"project":project,"id":"device.list","params":{}}))?;
+        let devices = list.as_array().ok_or("Missing devices")?;
+        for (id, role) in
+            [("drum-synth", "instrument"), ("drum-enhancer", "effect"), ("airlift", "effect"), ("dub-roll", "effect")]
+        {
+            let matches: Vec<_> = devices.iter().filter(|row| row["id"] == id).collect();
+            assert_eq!(matches.len(), 1, "{id}");
+            assert_eq!(matches[0]["role"], role);
+        }
+        assert!(!allowed("device.add", &json!({"track":1,"id":"drum-synth"})));
+        Ok(())
+    }
+
     #[test]
     fn section_actions_stay_within_the_selected_range_and_tracks() {
         let scope = json!({"kind":"time","tracks":[12],"start":8,"end":24});
