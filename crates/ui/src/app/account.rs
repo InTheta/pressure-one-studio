@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+mod browser_login;
 mod cloud;
 mod import;
 
@@ -186,6 +187,7 @@ pub(super) struct Account {
     email: String,
     code: String,
     sent: bool,
+    browser: Option<browser_login::Login>,
     session: bool,
     cloud: cloud::Cloud,
     last_mp3: Option<PathBuf>,
@@ -246,6 +248,7 @@ impl Account {
     /// approval to upload do not. A running worker cannot be cancelled: its receiver stays, so
     /// another operation cannot start before it has finished.
     fn close(&mut self) {
+        self.cancel_browser();
         self.open = false;
         self.saving = false;
         self.code.clear();
@@ -260,6 +263,7 @@ impl Account {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        self.poll_browser(ctx);
         let Some(rx) = &self.pending else { return };
         let reply = match rx.try_recv() {
             Err(TryRecvError::Empty) => {
@@ -269,7 +273,12 @@ impl Account {
             result => result.unwrap_or_default(),
         };
         self.pending = None;
-        self.receive(reply);
+        if reply["state"] == "browser_pending" {
+            self.browser_pending(ctx, &reply);
+        } else {
+            self.browser = None;
+            self.receive(reply);
+        }
         ctx.request_repaint();
     }
 
@@ -359,6 +368,7 @@ impl Account {
                     self.email.clear();
                     "Session changed or expired. Sign in again."
                 }
+                Some("browser_expired") => "Browser sign-in ended. Start again to connect.",
                 Some("code") => "Invalid or expired code. Try again or request a new one.",
                 Some("email") => "Enter a valid email address.",
                 Some("limit") => "Too many attempts. Try again later.",
@@ -389,22 +399,34 @@ impl Account {
             .collapsible(false)
             .resizable(false)
             .default_width(width)
+            .id(egui::Id::unique(("pressure-account", self.session, self.sent, self.browser.is_some())))
             .max_height((size.y - 76.).max(100.))
-            .vscroll(true)
+            .vscroll(self.session || size.y < 520.)
             .show(ctx, |ui| {
                 ui.set_width(width);
                 if !self.session {
-                    ui.label(if self.saving {
-                        "Sign in to save this project to the cloud. It stays open, and its file stays on this computer."
+                    ui.spacing_mut().item_spacing.y = 7.;
+                    ui.add_space(6.);
+                    ui.heading(if self.saving {
+                        "Save to Cloud"
+                    } else if self.sent {
+                        "Check your email"
                     } else {
-                        "Work offline for free: save, edit and export with no account. Sign in to keep cloud copies and open them on your other computers."
+                        "Open your studio"
                     });
+                    ui.label(if self.saving {
+                        "Sign in to keep a cloud copy. Your local file stays here."
+                    } else {
+                        "Use your Cloud Studio account to open projects on any computer."
+                    });
+                    ui.add_space(8.);
                 }
-                ui.separator();
                 if !self.message.is_empty() {
                     ui.label(self.message);
                 }
-                if self.pending.is_some() {
+                if self.browser.is_some() {
+                    self.draw_browser(ui);
+                } else if self.pending.is_some() {
                     ui.spinner();
                 } else if self.session {
                     if self.email.is_empty() {
@@ -441,23 +463,27 @@ impl Account {
                         }
                     });
                 } else {
-                    let label = ui.label("Email address");
-                    text_input(ui, egui::TextEdit::singleline(&mut self.email).char_limit(254)).labelled_by(label.id);
-                    ui.label("Verifying your email creates an account if you’re new.");
-                    if button_if(ui, "Sign in or sign up by email", !self.email.trim().is_empty()).clicked() {
-                        self.start("request");
-                    }
+                    self.login_options(ui);
                 }
+                ui.add_space(5.);
                 let offline = !self.session && self.pending.is_none();
-                if button(ui, if offline { "Continue offline" } else { "Close" }).clicked() {
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 30.],
+                        egui::Button::new(if offline { "Continue offline" } else { "Close" }),
+                    )
+                    .clicked()
+                {
                     open = false;
                     if offline {
                         self.want = Some(Want::Offline);
                     }
                 }
-                if self.guide {
+                if self.guide && self.session {
                     ui.separator();
-                    ui.small("Codex, Claude, external MCP, Suno and Splice connect separately. None needs this account.");
+                    ui.small(
+                        "Codex, Claude, external MCP, Suno and Splice connect separately. None needs this account.",
+                    );
                     if button(ui, "Agents and services…").clicked() {
                         self.want = Some(Want::Connections);
                     }

@@ -5,11 +5,11 @@
 
 use super::*;
 
-/// Where marker `index` shows, at `beat` in the project: where a drag has it now, on the clip grid
+/// Where marker `id` shows, at `beat` in the project: where a drag has it now, on the clip grid
 /// (`free`, with Alt: off it).
-fn shown_beat(timeline: &Timeline, state: &ArrangementViewState, free: bool, index: usize, beat: f64) -> f64 {
+fn shown_beat(timeline: &Timeline, state: &ArrangementViewState, free: bool, id: u64, beat: f64) -> f64 {
     match state.gesture.marker().copied() {
-        Some((i, raw)) if i == index => {
+        Some((i, raw)) if i == id => {
             let bar_beats = if timeline.bar_beats > 0.0 { timeline.bar_beats } else { 4.0 };
             ruler_beat(raw, arrangement_grid(state.grid, state.beat_width, bar_beats), free)
         }
@@ -27,7 +27,7 @@ pub(super) fn shown_markers(
     let free = ui.input(|input| input.modifiers.alt);
     let mut markers = timeline.markers.clone();
     for marker in &mut markers {
-        marker.beat = shown_beat(timeline, state, free, marker.index, marker.beat);
+        marker.beat = shown_beat(timeline, state, free, marker.id, marker.beat);
     }
     markers
 }
@@ -47,18 +47,17 @@ pub(super) fn marker_flags(
     let painter = ui.painter_at(row);
     let font = theme::ui_font(theme::TEXT_SMALL);
     let free = ui.input(|input| input.modifiers.alt);
-    let shown_beat =
-        |state: &ArrangementViewState, index: usize, beat: f64| shown_beat(timeline, state, free, index, beat);
+    let shown_beat = |state: &ArrangementViewState, id: u64, beat: f64| shown_beat(timeline, state, free, id, beat);
     // A marker a double-click added: the last one on that beat, where new ones go.
     if let Some(beat) = state.marker_added
         && let Some(marker) = timeline.markers.iter().rev().find(|m| m.beat == beat)
     {
         state.marker_added = None;
-        state.marker_edit = Some(MarkerEdit { index: marker.index, name: marker.name.clone(), focused: false });
+        state.marker_edit = Some(MarkerEdit { id: marker.id, name: marker.name.clone(), focused: false });
     }
     // The regions first, so no band covers another marker's flag.
     for marker in timeline.markers.iter().filter(|m| m.length > 0.0) {
-        let beat = shown_beat(state, marker.index, marker.beat);
+        let beat = shown_beat(state, marker.id, marker.beat);
         let span = egui::Rangef::new(x_of(beat), x_of(beat + marker.length)).intersection(row.x_range());
         if span.span() <= 0.0 {
             continue;
@@ -67,11 +66,14 @@ pub(super) fn marker_flags(
         painter.rect_filled(Rect::from_x_y_ranges(span, row.y_range()), 0.0, ink.gamma_multiply(0.25));
         painter.hline(span, row.bottom() - 1.0, Stroke::new(2.0, ink));
     }
+    // A deleted or scrolled-away marker no longer paints its popup. Retire that popup and
+    // its draft even though there is no response left to tell us it closed.
+    let previous = state.marker_popup.take();
     for (n, marker) in timeline.markers.iter().enumerate() {
-        let beat = shown_beat(state, marker.index, marker.beat);
+        let beat = shown_beat(state, marker.id, marker.beat);
         let x = x_of(beat).round() + 0.5;
         // The tag ends where the next marker starts, so names never cover each other.
-        let next = timeline.markers.get(n + 1).map_or(f32::INFINITY, |m| x_of(shown_beat(state, m.index, m.beat)));
+        let next = timeline.markers.get(n + 1).map_or(f32::INFINITY, |m| x_of(shown_beat(state, m.id, m.beat)));
         let width = (widgets::text_width(ui, &marker.name, font.clone()) + 2.0 * 3.0 + 2.0)
             .clamp(MARKER.x, MARKER_TAG_MAX)
             .min((next - x - 1.0).max(MARKER.x));
@@ -79,15 +81,15 @@ pub(super) fn marker_flags(
         if tag.right() < row.left() || tag.left() > row.right() {
             continue;
         }
-        if state.marker_edit.as_ref().is_some_and(|e| e.index == marker.index) {
+        if state.marker_edit.as_ref().is_some_and(|e| e.id == marker.id) {
             let field = Rect::from_min_size(tag.min, Vec2::new(MARKER_TAG_MAX, tag.height()));
             marker_name_field(ui, field, marker, state, actions);
             continue;
         }
-        let id = Id::unique(("arrangement-marker", marker.index));
+        let id = Id::unique(("arrangement-marker", marker.id));
         let response = ui.interact(tag.expand2(Vec2::new(2.0, 0.0)), id, Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Marker {}", marker.name)));
-        let dragged = state.gesture.marker().is_some_and(|&(i, _)| i == marker.index);
+        let dragged = state.gesture.marker().is_some_and(|&(i, _)| i == marker.id);
         // `marker`, `[checked]` while it is dragged: its tag's background, its line's border
         // color and its name's color.
         let el = crate::kit::element::MARKER.response(&response).attr(crate::kit::element::Checked, dragged).enter();
@@ -115,7 +117,7 @@ pub(super) fn marker_flags(
         let next_beat = timeline.markers[n + 1..].iter().find(|m| m.beat > marker.beat).map(|m| m.beat);
         if response.double_clicked() {
             // Its first click jumped there already.
-            state.marker_edit = Some(MarkerEdit { index: marker.index, name: marker.name.clone(), focused: false });
+            state.marker_edit = Some(MarkerEdit { id: marker.id, name: marker.name.clone(), focused: false });
         } else if response.clicked() {
             // A click loops the marker's region, or from the marker to the next one, and jumps
             // there, so a section is looped with one click; the last marker only jumps.
@@ -124,79 +126,100 @@ pub(super) fn marker_flags(
                 let params = json!({ "start": marker.beat, "end": end, "enabled": true });
                 actions.push(Action::new("transport.setLoop", params));
             }
-            actions.push(Action::new("marker.jump", json!({ "index": marker.index })));
+            actions.push(Action::new("marker.jump", json!({ "index": { "id": marker.id } })));
         }
         if response.drag_started_by(egui::PointerButton::Primary) {
-            state.gesture.begin(Gesture::Marker((marker.index, marker.beat)));
+            state.gesture.begin(Gesture::Marker((marker.id, marker.beat)));
         }
         if response.dragged_by(egui::PointerButton::Primary)
             && let Some(pointer) = response.interact_pointer_pos()
             && let Some((i, raw)) = state.gesture.marker_mut()
-            && *i == marker.index
+            && *i == marker.id
         {
             // Where the pointer is, in beats, unsnapped: snapping happens as it is shown.
             *raw = f64::from((pointer.x - row.left() + state.scroll.x) / state.beat_width);
         }
-        if response.drag_stopped() && state.gesture.marker().is_some_and(|&(i, _)| i == marker.index) {
-            let to = shown_beat(state, marker.index, marker.beat);
+        if response.drag_stopped() && state.gesture.marker().is_some_and(|&(i, _)| i == marker.id) {
+            let to = shown_beat(state, marker.id, marker.beat);
             state.gesture.end_marker(|_| true);
             if to != marker.beat {
-                actions.push(Action::new("marker.move", json!({ "index": marker.index, "beat": to })));
+                actions.push(Action::new("marker.move", json!({ "index": { "id": marker.id }, "beat": to })));
             }
         }
-        if response.secondary_clicked() {
-            state.marker_name = Some((marker.index, marker.name.clone()));
-        }
-        response.context_menu(|ui| {
-            let Some((index, name)) = state.marker_name.as_mut().filter(|(i, _)| *i == marker.index) else {
-                ui.close();
-                return;
-            };
-            let index = *index;
+        let draft_id = Id::unique(("marker-rename", marker.id));
+        let menu = egui::Popup::context_menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let popup_id = menu.get_id();
+        menu.show(|ui| {
+            state.marker_popup = Some((popup_id, draft_id));
+            let mut draft: String = ui.ctx().data(|d| d.get_temp(draft_id)).unwrap_or_else(|| marker.name.clone());
             let field = crate::kit::widgets::text_input(
                 ui,
-                egui::TextEdit::singleline(name).hint_text("Marker name").desired_width(140.0),
+                egui::TextEdit::singleline(&mut draft).id(draft_id).hint_text("Marker name").desired_width(140.0),
             );
+            field.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Rename marker {}", marker.name))
+            });
+            ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft.clone()));
             let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if crate::kit::menu::entry(ui, "Rename", None, true).clicked() || entered {
-                let name = name.trim().to_string();
+            let rename = crate::kit::menu::entry(ui, "Rename", None, true).clicked();
+            let name = draft.trim().to_string();
+            if entered || rename {
                 if !name.is_empty() && name != marker.name {
-                    actions.push(Action::new("marker.rename", json!({ "index": index, "name": name })));
+                    actions.push(Action::new("marker.rename", json!({ "index": { "id": marker.id }, "name": name })));
+                    ui.close();
+                } else if rename {
+                    // Rename names the field as the thing to edit: the click puts the caret in it
+                    // with the whole old name picked, so typing replaces it.
+                    field.request_focus();
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), draft_id) {
+                        let all = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(draft.chars().count()),
+                        );
+                        state.cursor.set_char_range(Some(all));
+                        state.store(ui.ctx(), draft_id);
+                    }
+                } else {
+                    ui.close();
                 }
-                ui.close();
             }
             crate::kit::menu::submenu(ui, "Marker color", false, |ui| {
                 let palette = color_picker::swatches();
                 let picked = color_picker::swatch_strip(ui, marker.color);
                 if let Some(color) = picked.and_then(|p| palette.iter().position(|c| *c == p)) {
-                    actions.push(Action::new("marker.setColor", json!({ "index": index, "color": color })));
+                    actions
+                        .push(Action::new("marker.setColor", json!({ "index": { "id": marker.id }, "color": color })));
                     ui.close();
                 }
                 if crate::kit::menu::entry(ui, "Theme color", None, marker.color.is_some()).clicked() {
-                    actions.push(Action::new("marker.setColor", json!({ "index": index })));
+                    actions.push(Action::new("marker.setColor", json!({ "index": { "id": marker.id } })));
                     ui.close();
                 }
             });
             if let Some(next) = next_beat
                 && crate::kit::menu::entry(ui, "Region to the next marker", None, true).clicked()
             {
-                let params = json!({ "index": index, "length": next - marker.beat });
+                let params = json!({ "index": { "id": marker.id }, "length": next - marker.beat });
                 actions.push(Action::new("marker.setLength", params));
                 ui.close();
             }
             if marker.length > 0.0 && crate::kit::menu::entry(ui, "Remove the region", None, true).clicked() {
-                actions.push(Action::new("marker.setLength", json!({ "index": index, "length": 0 })));
+                actions.push(Action::new("marker.setLength", json!({ "index": { "id": marker.id }, "length": 0 })));
                 ui.close();
             }
             if crate::kit::menu::entry(ui, "Jump to marker", None, true).clicked() {
-                actions.push(Action::new("marker.jump", json!({ "index": index })));
+                actions.push(Action::new("marker.jump", json!({ "index": { "id": marker.id } })));
                 ui.close();
             }
             if crate::kit::menu::entry(ui, "Delete marker", None, true).clicked() {
-                actions.push(Action::new("marker.delete", json!({ "index": index })));
+                actions.push(Action::new("marker.delete", json!({ "index": { "id": marker.id } })));
                 ui.close();
             }
         });
+    }
+    if let Some((popup, draft)) = previous.filter(|old| Some(*old) != state.marker_popup) {
+        egui::Popup::close_id(ui.ctx(), popup);
+        ui.ctx().data_mut(|d| d.remove::<String>(draft));
     }
 }
 
@@ -232,7 +255,7 @@ fn marker_name_field(
         let name = edit.name.trim().to_string();
         let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if !cancelled && !name.is_empty() && name != marker.name {
-            actions.push(Action::new("marker.rename", json!({ "index": marker.index, "name": name })));
+            actions.push(Action::new("marker.rename", json!({ "index": { "id": marker.id }, "name": name })));
         }
         state.marker_edit = None;
     }
@@ -279,7 +302,7 @@ pub(super) fn loop_brace(
     actions: &mut Vec<Action>,
     row: Rect,
     x_of: &dyn Fn(f64) -> f32,
-    previous: Option<RowClick>,
+    previous: Option<PreviousClick>,
 ) {
     let painter = ui.painter_at(row);
     let free = ui.input(|i| i.modifiers.alt);
@@ -387,7 +410,13 @@ pub(super) fn loop_brace(
         && part(pointer.x).is_some()
         && let Some(brace) = timeline.loop_brace
     {
-        if !matches!(previous, Some(RowClick::Brace)) {
+        let hits_brace = |pos: Pos2| row.contains(pos) && part(pos.x).is_some();
+        let double = match previous {
+            Some(PreviousClick::Earlier(RowClick::Brace)) => true,
+            Some(PreviousClick::ThisFrame { first, second }) => hits_brace(first) && hits_brace(second),
+            _ => false,
+        };
+        if !double {
             state.row_click = Some((RowClick::Brace, pointer, ui.input(|i| i.time)));
         } else if brace.enabled {
             actions.push(Action::new("transport.setLoopEnabled", json!({ "enabled": false })));

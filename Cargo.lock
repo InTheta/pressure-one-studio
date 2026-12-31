@@ -6720,6 +6720,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-drum-enhancer"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-device-sdk",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-dub-roll"
 version = "0.0.1"
 dependencies = [
@@ -6862,6 +6871,7 @@ dependencies = [
  "suhina-device-delay",
  "suhina-device-dj-eq",
  "suhina-device-double-bass",
+ "suhina-device-drum-enhancer",
  "suhina-device-dub-roll",
  "suhina-device-eq",
  "suhina-device-fm-synth",

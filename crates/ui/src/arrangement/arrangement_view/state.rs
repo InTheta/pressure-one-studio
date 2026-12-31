@@ -13,16 +13,40 @@ pub(super) enum RowClick {
     Brace,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PreviousClick {
+    Earlier(RowClick),
+    // egui gives the widget one clicked response for the whole frame. Check both
+    // releases against the control before treating that response as a pair.
+    ThisFrame { first: Pos2, second: Pos2 },
+}
+
 impl ArrangementViewState {
-    pub(super) fn take_row_click(&mut self, ui: &Ui) -> Option<RowClick> {
-        let (clicked, at, now) = ui.input(|i| (i.pointer.any_click(), i.pointer.interact_pos(), i.time));
-        if !clicked {
+    pub(super) fn take_row_click(&mut self, ui: &Ui) -> Option<PreviousClick> {
+        if !ui.input(|i| i.pointer.any_click()) {
             return None;
         }
-        let (target, pos, then) = self.row_click.take()?;
+        let previous = self.row_click.take();
         let (delay, reach) =
             ui.ctx().options(|o| (o.input_options.max_double_click_delay, o.input_options.max_click_dist));
-        (now - then < delay && pos.distance(at?) < reach).then_some(target)
+        ui.input(|i| {
+            let mut releases = i.events.iter().rev().filter_map(|event| match event {
+                egui::Event::PointerButton { pos, button, pressed: false, .. } => Some((*button, *pos)),
+                _ => None,
+            });
+            let primary = egui::PointerButton::Primary;
+            let (button, second) = releases.next()?;
+            if button != primary {
+                return None;
+            }
+            if let Some((button, first)) = releases.next() {
+                let pair = i.pointer.button_double_clicked(primary) || i.pointer.button_triple_clicked(primary);
+                return (pair && button == primary && first.distance(second) < reach)
+                    .then_some(PreviousClick::ThisFrame { first, second });
+            }
+            let (target, pos, then) = previous?;
+            (i.time - then < delay && pos.distance(second) < reach).then_some(PreviousClick::Earlier(target))
+        })
     }
 }
 
@@ -410,8 +434,8 @@ pub struct ArrangementViewState {
     /// The beat of that right-click as it was, not snapped to the grid: the bar line nearest it
     /// is the one its time-signature entries are for.
     pub(super) signature_menu_beat: f64,
-    /// The name being typed for a marker in its menu.
-    pub(super) marker_name: Option<(usize, String)>,
+    /// Popup and name field of the marker menu shown on the last frame.
+    pub(super) marker_popup: Option<(egui::Id, egui::Id)>,
     /// The marker whose name is typed on its flag.
     pub(super) marker_edit: Option<MarkerEdit>,
     /// The beat of a marker just asked for with a double-click: its name is typed once it is there.
@@ -425,7 +449,7 @@ pub struct ArrangementViewState {
 /// A marker's name being typed on its flag.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct MarkerEdit {
-    pub(super) index: usize,
+    pub(super) id: u64,
     pub(super) name: String,
     /// The field has taken the keys: from then on, losing them ends the edit.
     pub(super) focused: bool,
@@ -532,7 +556,7 @@ impl Default for ArrangementViewState {
             tab_beat: None,
             wheel_at: None,
             signature_menu_beat: 0.0,
-            marker_name: None,
+            marker_popup: None,
             marker_edit: None,
             marker_added: None,
             markers_hidden: false,

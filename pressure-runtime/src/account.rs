@@ -39,6 +39,34 @@ fn verify_owner(input: &V, status: &V) -> Result<(), V> {
     Ok(())
 }
 
+fn desktop_verifier(input: &V) -> R<&str> {
+    input["verifier"]
+        .as_str()
+        .filter(|v| v.len() == 64 && v.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+        .ok_or_else(|| "Invalid sign-in request".into())
+}
+
+fn browser_reply(reply: &V, verifier: &str, entry: &keyring::Entry) -> R<V> {
+    use sha2::{Digest, Sha256};
+    match reply["error"].as_str() {
+        Some("pending") => {
+            return Ok(
+                json!({"state":"browser_pending","challenge":format!("{:x}",Sha256::digest(verifier.as_bytes()))}),
+            );
+        }
+        Some("expired" | "cancelled") => return Ok(json!({"error":"browser_expired"})),
+        Some(_) => return Ok(public_reply(reply)),
+        None => {}
+    }
+    let email = reply["email"].as_str().filter(|s| !s.is_empty()).ok_or("Missing account")?;
+    let token = reply["token"].as_str().filter(|s| !s.is_empty()).ok_or("Missing session")?;
+    if entry.set_password(token).is_err() {
+        let _ = service(json!({"action":"logout","token":token}));
+        return Ok(json!({"error":"storage"}));
+    }
+    Ok(json!({"state":"signed_in","email":email}))
+}
+
 fn run(input: &V) -> R<V> {
     if input["action"] == "import_copy" {
         return Ok(cloud::import_copy(input, &home()?).unwrap_or_else(|error| json!({"error":error})));
@@ -49,6 +77,14 @@ fn run(input: &V) -> R<V> {
     let entry = keyring::Entry::new("Pressure One", "desktop-account")?;
     let action = input["action"].as_str().ok_or("Invalid action")?;
     match action {
+        "desktop_exchange" | "desktop_cancel" => {
+            let verifier = desktop_verifier(input)?;
+            let reply = service(json!({"action":action,"verifier":verifier}))?;
+            if action == "desktop_cancel" {
+                return Ok(json!({"state":"guest"}));
+            }
+            browser_reply(&reply, verifier, &entry)
+        }
         "cloud_list" | "cloud_delete" | "cloud_save" | "cloud_restore" | "mix_list" | "mix_save" | "mix_download" => {
             let token = match entry.get_password() {
                 Ok(token) => token,
@@ -114,6 +150,14 @@ pub(super) fn dispatch(input: &V) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sign_in_proofs_are_validated_before_network_access() {
+        for v in ["".to_owned(), "a".repeat(63), "A".repeat(64), "g".repeat(64)] {
+            assert!(desktop_verifier(&json!({"verifier":v})).is_err());
+        }
+        let proof = "a".repeat(64);
+        assert_eq!(desktop_verifier(&json!({"verifier":proof})).unwrap(), proof);
+    }
     #[test]
     fn stale_or_missing_identity_cannot_authorize_a_delete() {
         let input = json!({"action":"cloud_delete","email":"a@example.invalid"});

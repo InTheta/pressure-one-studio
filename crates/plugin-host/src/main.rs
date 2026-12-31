@@ -33,7 +33,7 @@
 //! VST3 (no input for an instrument), notes and controllers, parameters, editors in a window of
 //! their own or embedded as a child in the engine's window where the engine says (Windows, X11 on
 //! Linux), with state and latency, and test plug-ins (`test:clap`, `test:clap-ports`,
-//! `test:clap-delay`, `test:clap-delay-tone`, `test:vst3` (`-mix`, `-gate`, `-late`), `test:gain`, `test:crash-after:<n>`, `test:hang-after:<n>`,
+//! `test:clap-delay`, `test:clap-delay-tone`, `test:vst3` (`-mix`, `-gate`, `-late`, `-announce`), `test:gain`, `test:crash-after:<n>`, `test:hang-after:<n>`,
 //! `test:slow-load:<ms>`, `test:delay-after:<n>:<frames>`, `test:changing-latency`, `test:busy:<µs>`, `test:ring`,
 //! `test:await-ring`). A plug-in that reports another latency while it runs is restarted as its format asks and the engine is told
 //! unasked (`latency_changed`). `--scan <file>` and `--scan-worker` describe plug-in files for the
@@ -148,12 +148,19 @@ const MEMORY_EVERY: Duration = Duration::from_secs(1);
 /// Most instances one process runs.
 const MAX_INSTANCES: usize = 1024;
 
+#[cfg(any(test, target_os = "macos"))]
+mod mac_priority;
+
+#[cfg(target_os = "macos")]
+use mac_priority::join as real_time_thread;
+
 /// Gives the calling thread, an instance's audio thread, real-time priority for as long as the
 /// value returned lives, so it answers the engine's blocks as soon as they come: the engine
 /// waits only until each block's deadline (ADR 0006). MMCSS "Pro Audio" on Windows, `SCHED_FIFO`
 /// or rtkit on Linux, as far as the system allows ([`suhina_realtime`]); where it allows nothing
 /// the thread runs at its normal priority. The user hears of a refusal from the engine, whose
 /// render thread asks the same system first.
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn real_time_thread() -> suhina_realtime::RealTime {
     suhina_realtime::RealTime::join(1024, 48_000)
 }

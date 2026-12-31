@@ -45,7 +45,7 @@ class PublicGuides(unittest.TestCase):
         tag = "pressure-one-v0.1.0-beta.3"
         assets = {
             "Pressure-One-Windows-x64.zip": ("Windows x64", "Unsigned portable", "Get-FileHash"),
-            "Pressure-One-macOS-arm64.zip": ("Apple silicon", "not notarized", "shasum -a 256"),
+            "Pressure-One-macOS-universal.zip": ("Apple silicon", "not notarized", "shasum -a 256"),
             "Pressure-One-Linux-x86_64.tar.gz": ("Ubuntu 24.04", "tar.gz", "sha256sum"),
         }
         html = (SOURCE / "index.html").read_text(encoding="utf8")

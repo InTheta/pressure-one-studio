@@ -3,7 +3,7 @@ description: How Suhina hosts plug-ins in detail - host processes and instances,
 read_when: plug-in host process, hosting choice, plugin-hosting.json, joint round trip, deadline, late blocks, real-time priority, rtkit, MMCSS, plug-in state, VST2 replacement, scanning, scan worker, plug-in editor, embedded editor, Device view, generated parameter panel, Configure, hidden parameters, plug-in latency, retained instances, output change, stop fade, 32-bit plug-ins, bridge, Audio Unit, AUv3, preset file, fxp, SerumPreset, drop a preset
 type: spec
 status: current
-last_verified: 2026-12-29
+last_verified: 2026-12-31
 covers:
   - crates/plugins/**
   - crates/plugin-host/**
@@ -191,7 +191,7 @@ and cannot be shared with another process by name (their send rights would have 
 Mach IPC), and named POSIX semaphores answer `sem_open` across processes but Darwin has no
 `sem_timedwait` to end a wait by its deadline. The host's
 audio thread runs at the engine's real-time priority (MMCSS "Pro Audio" on Windows;
-`SCHED_FIFO` on macOS). The engine waits at most the rest of the block's time.
+`SCHED_FIFO` for up to four workers per host on macOS). The engine waits at most the rest of the block's time.
 On a miss it outputs the plug-in's input (an effect) or silence (an instrument) for that block
 and counts the miss. Repeated unanswered requests, a dead process or an unanswered ping mark the plug-in
 *crashed* or *hung*; the engine kills the process and offers a restart. A *hung* plug-in is
@@ -221,7 +221,11 @@ project too heavy to render in time), and leaves real-time scheduling for good w
 block alone takes a quarter of it, so an overloaded project drops out instead of ending
 Suhina. The hosts' audio threads wait for every block, so only a plug-in stuck in one block
 that long hits the limit, and the host process ending is then a crash the engine already
-reports and restarts. **macOS:** `SCHED_FIFO` at 47, the top of the range the kernel gives an
+reports and restarts. **macOS:** Each host reserves up to four real-time worker slots to
+limit contention when a large project starts. Further instances still process audio at ordinary
+priority. Slots return when workers exit, for newly started workers. This limit is per host
+process, not across separate hosts. The engine's render thread is independent. The requested
+policy is `SCHED_FIFO` at 47, the top of the range the kernel gives an
 ordinary user's process (`thread-priority`); otherwise the highest normal priority. This is
 the class that keeps AUv3's second process boundary inside the deadline: with a 128-frame
 buffer and Mighty Synth, 116 blocks in a four-second run missed (an instrument's block is
@@ -433,6 +437,9 @@ state. Which files a device reads follows its format:
 - **As a new device.** `device.add` and `track.add` take such a file as their `preset`: they
   add the installed plug-in the file is for with the file's state as the state it starts on, in
   one undo step; an instrument replaces the track's instrument, as `device.addPlugin` does.
+  The new device is named after the preset file (its file name without the extension), which its
+  header shows; hovering its title says "Preset of <plug-in>". The plug-in's own name stays what
+  finds it among the installed plug-ins.
   Dragging the file from the browser or the system's file manager to a track does this, and the
   desktop app then opens the plug-in's editor once it runs, whatever *Open editor when added* says
   (except for the instrument described under *Serum 2 presets*). A preset
@@ -570,7 +577,7 @@ answering a class query before the entry has run crashes them (a null dereferenc
 module), which a scan would then report as a crash while loading.
 
 the state handed to the engine is the component's. `test:vst3`, a gain with a separate
-controller built into the host, plays the part of `test:clap`; `test:vst3-gate` is the same plug-in whose state reads alone honour the tests' state-read gate (`SUHINA_TEST_PLUGIN_STATE_GATE`), so a test that holds reads runs it in a host process of its own and no other test's reads are held; `test:vst3-late` has no parameters the first time it is asked for them, like a plug-in that lists them late. **Class ids** are written as
+controller built into the host, plays the part of `test:clap`; `test:vst3-gate` is the same plug-in whose state reads alone honour the tests' state-read gate (`SUHINA_TEST_PLUGIN_STATE_GATE`), so a test that holds reads runs it in a host process of its own and no other test's reads are held; `test:vst3-late` has no parameters the first time it is asked for them, like a plug-in that lists them late; `test:vst3-announce` tells the host a gain as it loads. **Class ids** are written as
 the SDK writes them (`moduleinfo.json`, the model): on Windows the first three fields of the
 COM GUID layout are turned back into numbers, so the text matches across scanning, the
 module's own description and imported projects.
@@ -674,7 +681,9 @@ steps exist.
 bank (`CcnK`, the format the SDK's `vst2persistence` reads), and the host hands it to the
 VST3 component's `setState` and mirrors it to the controller. A VST3 project's controller
 state goes with the component's (`set_state` carries both) and is
-restored after a restart. A plug-in that refuses the state runs with its defaults and the
+restored after a restart. Parameter edits a VST3 made before it took the state (many tell the host
+their default values as they load) are older than the state, so the host drops them and they do
+not undo it with the first block. A plug-in that refuses the state runs with its defaults and the
 caller is told (`offline::render_with_state`, `suhina-cli plugin run-device`). Measured on
 a real project: two effects read their VST2 chunk banks (the output changes with the saved
 settings); a third takes a parameter bank (`FxBk`) in `setState` without applying it. A

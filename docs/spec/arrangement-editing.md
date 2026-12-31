@@ -3,7 +3,7 @@ description: How arrangement clips behave when moved (along a lane, to another t
 read_when: start marker, clip offset, loop start, moving clips, clip.move, overlapping clips, clip stacking, trimming, splitting, clip.split, clip.splitAtTransients, split at transients, slice a loop, split at playhead, cut a clip, consolidate, clip.consolidate, join clips, render a range, bounce, allow sample stacking, allow MIDI stacking, fades, fade-in, fade-out, clip.setFades, fade handles, fade shape, fade curve, curve handle, inShape, outShape, inCurve, outCurve, linear, equal_power, fast, slow, s_curve, FadeShape, FadeCurve, play position, play start marker, ruler click, transport.setPosition, stop returns, playhead, grid, grid lines, snapping, snap to grid, launcher.setQuantization, quantisation, Alt, off the grid, markers, locators, marker row, marker.add, marker.move, marker.rename, marker.delete, marker.jump, project.markers, fold, folded group, unfold, group triangle, group lane, volume, pan, mute, solo, mixer controls, knob, the wheel over a value, deselect, click on empty space, clip note preview, short lane
 type: spec
 status: draft
-last_verified: 2026-12-30
+last_verified: 2026-12-31
 covers:
   - crates/session/src/commands.rs
   - crates/session/src/colors.rs
@@ -72,12 +72,13 @@ seconds. On Windows, dragging onto Break Lab also starts the transfer without a 
 
 ## Elapsed time
 
-When there is space for the fixed rows and the arrangement has a tempo map, a clock ruler
+When a tempo map is available and the fixed rows still fit in half the space below the rulers, a clock ruler
 below the tracks shares the bar ruler's horizontal scroll and zoom. Its ticks follow the tempo
 map, including ramps. The readout follows playback or the start position, and follows the
 pointer over the ticks. Hours appear after an hour, and the detailed readout includes
 milliseconds. The project length appears alongside the position when there is room.
-Hover for both values. The clock ruler never seeks or changes the selection. It hides when the editor is pulled up to a single lane.
+Hover for both values. The clock ruler never seeks or changes the selection. Pulling the
+editor up to show just the edited track hides the clock so the whole lane stays visible.
 
 ## One drag at a time
 
@@ -392,16 +393,26 @@ waveform while the clip panel's Envelope switch is on (› Gain envelope there).
 A time selection over a clip and empty time, consolidated (Ctrl+J), becomes one clip over the
 whole span, its empty part silent.
 
+## Fitting the timeline
+
+Right-click the bar ruler and choose **Show all clips** to fit the song horizontally without
+moving playback or the start marker. While stopped, double-clicking the bar ruler also fits
+the song and restores the marker to its position before the first click. During playback
+the first click sends the seek immediately, subject to launch quantization. The second
+click of a double-click does nothing during playback. Both clicks must land on the same control,
+even when the window receives both clicks in one frame. In that case, while stopped, the ruler
+fits the song without moving the marker at all. A click on the brace and a click on the ruler
+each act separately. These clicks and the fitting menu also work on a time-signature change line.
+
+**Zoom to selection** frames the time selection or the selected clips. **Previous zoom**
+steps back through the last 32 horizontal zooms, grouping wheel movements into gestures.
+
 ## Time selection
 
 A drag with Shift, in a lane or on the ruler, goes on from the time selection there is: it holds the time and the tracks of both. A time selection is a span of beats over some tracks; the keys then act on what plays inside it,
 not on whole clips. It is made by:
 
 - a drag from an empty spot of a lane (the rectangle's tracks and beats);
-- double-click the ruler while stopped to fit the song and restore the start marker. Right-click and choose **Show all clips** to fit without seeking during playback.
-  **Zoom to selection** frames the time selection or the selected clips. **Previous zoom**
-  steps back through the last 32 horizontal zooms, grouping wheel movements into gestures.
-  The first click sends the seek immediately. Both clicks must be on the ruler (including signature handles) or both on the loop brace for a double-click.
 - a sideways drag on the ruler selects that time over every track. A vertical drag instead zooms
   around the beat at the press, down to zoom in and up to zoom out. The first direction holds
   until release, so zooming leaves the selection and play start alone;
@@ -892,7 +903,9 @@ a cue): a beat from 0 on and a name. With a length it is a **region**, a named s
 [palette](#clip-colors), counted from 0, and without one in the theme's. Playback jumps to it. A project keeps its markers in beat
 order; two can share a beat, and the one added later comes after. A marker is named by its index
 in that order, as `project.markers` lists it, so moving one can change its index (the command
-returns the new one).
+returns the new one). Each command can also take `{"id": n}` as its index. The menu and drag
+use this stable ID, so a change in beat order cannot redirect an edit. Removing the marker or
+pressing Escape closes its menu and discards the draft.
 
 | Command | Does |
 |---|---|

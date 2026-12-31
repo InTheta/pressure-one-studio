@@ -37,7 +37,11 @@ fn retry_preserves_the_saved_sign_in_and_codes_need_eight_digits() {
     assert!(h.query_by_label("Web mixes…").is_none());
     h.state_mut().apply(&json!({"state":"guest"}));
     h.run();
-    h.get_by_label("Sign in or sign up by email").click();
+    for label in ["Continue with Google", "Create account", "Use password", "Forgot password?", "Continue offline"] {
+        let rect = h.get_by_label(label).rect();
+        assert!(rect.left() >= 0. && rect.right() <= 320. && rect.bottom() <= 600., "{label}: {rect:?}");
+    }
+    h.get_by_label("Email me a code").click();
     h.run();
     assert!(h.state().pending.is_none());
     h.state_mut().email = "guest@example.invalid".into();
@@ -144,7 +148,7 @@ fn a_first_start_offers_both_ways_and_contacts_nothing() {
         press(&mut h, "Sign in or create account");
         assert!(h.state().account.open);
         assert_eq!(answer(&mut h, json!({"state":"guest"})), json!({"op":"account","action":"status"}));
-        h.get_by_label("Sign in or sign up by email");
+        h.get_by_label("Email me a code");
     }
 }
 
@@ -219,7 +223,7 @@ fn save_to_cloud_signs_in_saves_here_and_uploads_only_after_review() {
     let mut h = window(app, (420., 700.));
     assert!(h.state().account.open);
     assert_eq!(answer(&mut h, json!({"state":"guest"}))["action"], "status");
-    h.get_by_label("Sign in or sign up by email");
+    h.get_by_label("Email me a code");
     h.state_mut().account.start("verify");
     answer(&mut h, json!({"state":"signed_in","email":"test@example.invalid"}));
     assert_eq!(answer(&mut h, copies())["action"], "cloud_list");

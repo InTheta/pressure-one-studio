@@ -552,14 +552,13 @@ fn show_lanes(
     // laid out in its content box, inside its border and padding (#1336).
     let inside = arrangement.paint(&ui.painter_at(whole), whole).content;
     // The toolbar along the top, when it is on (#991); the view under it.
-    let area = if state.toolbar && inside.height() > tools::TOOLBAR * 2.0 {
+    let mut area = if state.toolbar && inside.height() > tools::TOOLBAR * 2.0 {
         let bar = Rect::from_min_size(inside.min, Vec2::new(inside.width(), tools::TOOLBAR));
         tools::toolbar(ui, bar, state);
         Rect::from_min_max(Pos2::new(inside.left(), bar.bottom() + 1.0), inside.max)
     } else {
         inside
     };
-    let mut area = area;
     // The playhead's look, `playhead { color; width }`, taken before anything else in the view:
     // the style tree holds a bounded number of elements a frame (ADR 0031), and zoomed far out
     // the clips of a large project fill it, so the playhead, drawn last over them, got no style
@@ -644,11 +643,10 @@ fn show_lanes(
         None
     };
     let painter = ui.painter_at(area);
-    // A short view may need more than half the space for returns and Main.
-    // Give them their full height if at least one minimum-height track still fits.
+    // They take at most half the room under the rulers, so the track lanes never vanish under
+    // them in a short view.
     let room = (area.bottom() - marker_row.bottom() - 1.0).max(0.0);
-    let reserved = if room >= fixed_height + MIN_LANE + 1.0 { fixed_height } else { room / 2.0 };
-    let fixed_top = (area.bottom() - reserved).max(marker_row.bottom() + 1.0);
+    let fixed_top = (area.bottom() - fixed_height.min(room / 2.0)).max(marker_row.bottom() + 1.0);
     let fixed = Rect::from_min_max(Pos2::new(area.left(), fixed_top), area.max);
     // Main keeps the bottom of them; the returns have the room above it and scroll there when it is
     // too short for them all, so no lane lies over another one (#1798).
@@ -1163,18 +1161,30 @@ fn show_lanes(
             && response.clicked()
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            if let Some(RowClick::Ruler(start)) = previous {
-                if !timeline.running
-                    && let Some(start) = start
-                {
-                    fit_song = true;
-                    actions.push(Action::new("transport.setStart", json!({ "beats": start })));
+            let seek = match previous {
+                Some(PreviousClick::Earlier(RowClick::Ruler(start))) => {
+                    if !timeline.running
+                        && let Some(start) = start
+                    {
+                        fit_song = true;
+                        actions.push(Action::new("transport.setStart", json!({ "beats": start })));
+                    }
+                    None
                 }
-            } else {
+                Some(PreviousClick::ThisFrame { first, second }) if ruler.contains(first) && ruler.contains(second) => {
+                    // No seek has been sent yet, so a stopped fit has nothing to restore.
+                    fit_song = !timeline.running;
+                    timeline.running.then_some(first)
+                }
+                _ => {
+                    let start = (!timeline.running).then_some(timeline.start_beat);
+                    state.row_click = Some((RowClick::Ruler(start), pointer, ui.input(|i| i.time)));
+                    Some(pointer)
+                }
+            };
+            if let Some(at) = seek {
                 // Seek immediately so the engine can still meet the next launch boundary.
-                let start = (!timeline.running).then_some(timeline.start_beat);
-                state.row_click = Some((RowClick::Ruler(start), pointer, ui.input(|i| i.time)));
-                let raw = f64::from((pointer.x - time.left() + state.scroll.x) / state.beat_width);
+                let raw = f64::from((at.x - time.left() + state.scroll.x) / state.beat_width);
                 let beat = ruler::position(meter, raw, state.beat_width, state.grid, ui.input(|i| i.modifiers.alt)).0;
                 actions.push(Action::new("transport.jump", json!({ "beats": beat })));
             }
@@ -1592,7 +1602,7 @@ fn show_lanes(
     });
     // A drop drawn last frame on its new track has been moved by now.
     state.landing = None;
-    // A press anywhere but on a take lane's header lets go of the lanes picked there.
+    // The clock is read-only. Pressing it leaves the take headers picked for Delete.
     let (take_press, press_at) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.latest_pos()));
     if take_press
         && !press_at.is_some_and(|p| {
@@ -2490,9 +2500,7 @@ fn show_lanes(
                 let x = x_of(beat);
                 let mark =
                     Rect::from_x_y_ranges(egui::Rangef::new(x, (x + 2.0).min(row.clip.right())), row.clip.y_range());
-                if row.clip.contains(probe.pointer) && probe.target.is_none() {
-                    probe.target = Some(DropTarget::Lane { track: row.track, beat });
-                    probe.area = Some(row.clip);
+                if probe.offer(row.clip, DropTarget::Lane { track: row.track, beat }) && probe.area.is_some() {
                     let ink = crate::kit::element::DROP_TARGET.attribute("kind", "insert").look().color();
                     painter.rect_filled(mark, 0.0, ink);
                 }
@@ -2604,6 +2612,10 @@ fn show_lanes(
     }
     drop(divider);
 
+    if let Some(strip) = elapsed_strip {
+        elapsed::draw(ui, strip, headers, time, &axis, timeline);
+    }
+
     // Playhead through ruler and lanes.
     if (timeline.running || timeline.beat > 0.0)
         && let Some(stroke) = playhead_stroke
@@ -2632,9 +2644,6 @@ fn show_lanes(
         state.scroll.x = 0.0;
         state.zoom_reach = 0.0;
         ui.ctx().request_repaint();
-    }
-    if let Some(strip) = elapsed_strip {
-        elapsed::draw(ui, strip, headers, time, &axis, timeline);
     }
     if (ruler_zoom || (ruler_response.hovered() && !state.gesture.is_some()))
         && let Some(pos) = ui.ctx().pointer_latest_pos()
