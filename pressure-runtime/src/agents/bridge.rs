@@ -12,6 +12,9 @@ pub(super) fn names() -> Vec<&'static str> {
         "command_batch",
         "project_inspect",
         "agent_knowledge",
+        "audio_listen",
+        "project_render",
+        "project_open",
     ]
 }
 pub(super) fn extend(tools: &mut V) {
@@ -19,7 +22,7 @@ pub(super) fn extend(tools: &mut V) {
     let step = json!({"type":"object","properties":{"id":string,"params":{"type":"object"}},"required":["id"],"additionalProperties":false});
     let more = json!([
         {"name":"command_list","description":"Discover available native commands and exact parameter schemas. Filter by command substring. include_restricted also shows blocked editor schemas with the reason.","inputSchema":{"type":"object","properties":{"filter":string,"include_restricted":{"type":"boolean"}},"additionalProperties":false}},
-        {"name":"command_run","description":"Run a discovered read, analysis or edit on this project. Read studio_context first. No file access or audio sharing.","inputSchema":step},
+        {"name":"command_run","description":"Run a discovered read, analysis or edit on this project. Read studio_context first. Additional actions require separate approval.","inputSchema":step},
         {"name":"command_batch","description":"Run ordered steps on this project. Stops on first failure. Each edit has its own receipt and undo step.","inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":step,"minItems":1,"maxItems":32},"stop_on_error":{"type":"boolean","enum":[true]}},"required":["steps"],"additionalProperties":false}},
         {"name":"project_inspect","description":"Inspect this task's project without exposing file paths.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"agent_knowledge","description":"Read a native music guide by id or query.","inputSchema":{"type":"object","properties":{"id":string,"query":string},"additionalProperties":false}}
@@ -323,6 +326,7 @@ impl Session {
         let mut list = self.peer.as_mut().ok_or("Missing peer")?.call("command_list", query)?;
         let rows = list.as_array_mut().ok_or("Invalid catalog")?;
         let focus = &self.scope["focus"];
+        let review = self.reviews_enabled();
         rows.retain_mut(|spec| {
             let Some(id) = spec["id"].as_str() else { return false };
             let regular_here = match focus["kind"].as_str() {
@@ -334,6 +338,27 @@ impl Session {
             let visible = regular_here && regular(id, focus)
                 || (read(id) && spec["effect"] == "read")
                 || (native_edit(id) && scope_offers(focus, id) && spec["effect"] == "edit");
+            if review && spec.get("attached_restriction").is_some() {
+                return audit;
+            }
+            if review {
+                if !visible {
+                    spec["approval"] =
+                        json!("Ask the user once for this exact action. Native editor policy still applies.");
+                } else if matches!(
+                    id,
+                    "clip.moveMany"
+                        | "clip.trimMany"
+                        | "audio.analyze"
+                        | "device.add"
+                        | "device.setParam"
+                        | "device.setEnabled"
+                        | "track.adjustVolume"
+                ) {
+                    spec["approval"] = json!("Parameters outside the standard task grant need individual review.");
+                }
+                return true;
+            }
             if audit && !visible {
                 spec["restricted"] = json!(if native_edit(id) {
                     "Outside current focus"
@@ -466,6 +491,9 @@ impl Session {
                 || keys(p, &["clip", "track", "start", "seconds"])
                     && p["seconds"].as_f64().is_none_or(|s| s > 0. && s <= 30.);
         }
+        if id == "automation.insertShape" && self.reviews_enabled() {
+            return false;
+        }
         if native_edit(id) {
             return scope_offers(focus, id)
                 && p.get("gesture").is_none()
@@ -497,23 +525,38 @@ impl Session {
         }
         match name {
             "studio_command" | "command_run" if self.permitted(a) => self.step(a),
+            "studio_command" | "command_run" if self.reviews_enabled() => {
+                let permission = self.review_step(a)?;
+                self.reviewed(a, permission)
+            }
+            "audio_listen" | "project_render" if self.reviews_enabled() => self.review_tool(name, a),
+            "project_open" => Err("Attached sessions use the project opened by the user".into()),
             "command_batch"
                 if keys(a, &["steps", "stop_on_error"]) && a.get("stop_on_error").is_none_or(|v| v == true) =>
             {
                 let steps = a["steps"].as_array().ok_or("Missing steps")?;
                 let edits = steps.iter().filter(|s| !read(s["id"].as_str().unwrap_or(""))).count();
                 let done = fs::read_to_string(self.base.join("actions")).unwrap_or_default().lines().count();
-                if steps.is_empty() || steps.len() > 32 || edits + done > 12 || !steps.iter().all(|s| self.permitted(s))
+                if steps.is_empty()
+                    || steps.len() > 32
+                    || edits + done > 12
+                    || (!self.reviews_enabled() && !steps.iter().all(|s| self.permitted(s)))
                 {
                     return self.stop("blocked", "", "Batch outside scope".into());
                 }
+                let permissions = steps
+                    .iter()
+                    .map(|step| if self.permitted(step) { Ok(None) } else { self.review_step(step).map(Some) })
+                    .collect::<R<Vec<_>>>()?;
                 let mut results = Vec::new();
-                for step in steps {
+                for (step, permission) in steps.iter().zip(permissions) {
                     self.check()?;
-                    let value = self.step(step)?;
+                    let value =
+                        if let Some(permit) = permission { self.reviewed(step, permit)? } else { self.step(step)? };
                     results.push(json!({"id":step["id"],"ok":true,"result":value}));
                 }
-                Ok(json!({"steps":results,"calls":done+edits}))
+                let calls = fs::read_to_string(self.base.join("actions")).unwrap_or_default().lines().count();
+                Ok(json!({"steps":results,"calls":calls}))
             }
             _ => self.stop("blocked", a["id"].as_str().unwrap_or(""), "Not allowed".into()),
         }

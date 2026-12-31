@@ -584,7 +584,16 @@ fn every_offered_command_runs_and_verifies_in_the_editor() {
         assert_eq!(shape[..2], [(&json!("studio_context"), &context), (&json!("studio_command"), &command)]);
         assert_eq!(
             shape[2..].iter().map(|(name, _)| name.as_str().unwrap()).collect::<Vec<_>>(),
-            ["command_list", "command_run", "command_batch", "project_inspect", "agent_knowledge"]
+            [
+                "command_list",
+                "command_run",
+                "command_batch",
+                "project_inspect",
+                "agent_knowledge",
+                "audio_listen",
+                "project_render",
+                "project_open"
+            ]
         );
         let mut expected: std::collections::BTreeSet<_> = commands.iter().map(|(id, _)| (*id).to_owned()).collect();
         expected.extend(base.iter().cloned());
@@ -667,6 +676,86 @@ fn scoped_discovery_analysis_and_grouped_commands() {
         projects.execute("edit.undo", &json!({})).unwrap();
     }
     assert_eq!(projects.execute("project.clips", &json!({})).unwrap(), before);
+}
+
+/// A command outside the small automatic set uses the same dispatch as an external
+/// client, but only after the desktop approves its parameters. No provider calls.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires PRESSURE_TEST_PACKAGE with both Windows executables"]
+fn review_full_registry_with_one_use_permissions() {
+    let Some(folder) = beside_the_package("review_full_registry_with_one_use_permissions") else { return };
+    let endpoints = start(&folder);
+    endpoints.set_enabled(true);
+    struct Editor {
+        projects: Projects,
+        seen: Vec<Value>,
+    }
+    impl suhina_automation::attach::StudioHost for Editor {
+        fn projects_mut(&mut self) -> &mut Projects {
+            &mut self.projects
+        }
+        fn studio_enabled(&self) -> bool {
+            true
+        }
+        fn studio_command(&mut self, _: Option<u32>, id: &str, p: &Value) -> Result<Value, String> {
+            if id == "studio.performance" {
+                assert_eq!(self.seen.last().unwrap()["action"], id);
+                return Ok(json!({"running":false}));
+            }
+            assert_eq!(id, "studio.reviewTask");
+            assert_eq!(p["key"], "test-only");
+            assert!(matches!(p["action"].as_str(), Some("track.setVolume" | "studio.performance")));
+            self.seen.push(p.clone());
+            Ok(json!({"allow":self.seen.len()<=2}))
+        }
+    }
+    let mut host = Editor { projects: blank_projects(), seen: vec![] };
+    let mut worker = Worker::start(&folder, "review", &mut host.projects, |s| {
+        s["provider"] = json!("Codex");
+        s["review_actions"] = json!(true);
+    });
+    worker.send("studio_context", json!({}));
+    let connection = asked(&endpoints, &mut host.projects);
+    endpoints.answer(connection, true);
+    assert!(!is_error(&worker.reply(&endpoints, &mut host.projects)));
+    let receive = |host: &mut Editor, worker: &Worker| {
+        frames(|| {
+            endpoints.run_jobs_with_studio(host);
+            worker.replies.try_recv().ok()
+        })
+    };
+    worker.send("command_list", json!({"include_restricted":true}));
+    let list: Value = serde_json::from_str(&text(&receive(&mut host, &worker))).unwrap();
+    for command in suhina_session::all_commands().as_array().unwrap() {
+        let entry = list.as_array().unwrap().iter().find(|r| r["id"] == command["id"]).unwrap();
+        assert_eq!(entry["params"], command["params"], "{}", command["id"]);
+    }
+    assert!(list.as_array().unwrap().iter().any(|s| s["id"] == "studio.performance"));
+    let native = suhina_session::all_commands();
+    let commands = native.as_array().unwrap();
+    let denied = list.as_array().unwrap().iter().filter(|r| r.get("attached_restriction").is_some()).count();
+    println!(
+        "Native {} + attached {}. Editor restricts {denied}.",
+        commands.len(),
+        list.as_array().unwrap().len() - commands.len()
+    );
+    worker.send("command_run", json!({"id":"studio.performance","params":{}}));
+    let performance = receive(&mut host, &worker);
+    assert!(!is_error(&performance), "{performance}");
+    assert_eq!(serde_json::from_str::<Value>(&text(&performance)).unwrap()["result"]["running"], false);
+    for (db, deny) in [(-9, false), (-18, true)] {
+        let args = json!({"tracks":[1],"db":db});
+        worker.send("command_run", json!({"id":"track.setVolume","params":args}));
+        let result = receive(&mut host, &worker);
+        assert_eq!(is_error(&result), deny, "{result}");
+        assert_eq!(host.seen.last().unwrap()["params"], args);
+        let tracks = host.projects.execute("project.tracks", &json!({})).unwrap();
+        assert!((tracks[0]["volume_db"].as_f64().unwrap() + 9.).abs() < 0.01);
+    }
+    assert_ne!(host.seen[1]["nonce"], host.seen[2]["nonce"]);
+    assert_eq!(worker.journal().len(), 2);
+    worker.finish();
 }
 
 /// A task without a current grant for exactly this project reads and changes nothing.

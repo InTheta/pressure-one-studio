@@ -8,7 +8,63 @@ use std::path::Path;
 use std::sync::mpsc::{Sender, TryRecvError, channel, sync_channel};
 use std::thread;
 
+#[derive(Default)]
+struct Approval {
+    key: String,
+    pending: Option<(Value, Option<bool>)>,
+    spent: Vec<String>,
+}
+impl Approval {
+    fn review(&mut self, p: &Value) -> Result<Value, String> {
+        let nonce = p["nonce"].as_str().ok_or("Missing action ID")?;
+        if self.key.is_empty()
+            || p["key"] != self.key
+            || nonce.len() != 32
+            || self.spent.iter().any(|id| id == nonce)
+            || p["action"].as_str().is_none_or(|s| s.is_empty() || s.len() > 160 || s.chars().any(char::is_control))
+            || !p["params"].is_object()
+            || p["params"].to_string().len() > 8192
+        {
+            return Err("Invalid or expired action".into());
+        }
+        let action = json!({"nonce":nonce,"action":p["action"],"params":p["params"]});
+        let (shown, decision) = self.pending.get_or_insert((action.clone(), None));
+        if *shown != action {
+            return Err("An action is already pending".into());
+        }
+        if let Some(allow) = *decision {
+            self.spent.push(nonce.to_owned());
+            self.pending = None;
+            return Ok(json!({"allow":allow}));
+        }
+        Ok(json!({"waiting":true}))
+    }
+    fn show(&mut self, ui: &Ui, provider: &str, tab: u32) {
+        let Some((request, decision @ None)) = &mut self.pending else { return };
+        egui::Window::new("Review agent action").collapsible(false).resizable(true).default_width(440.).show(ui.ctx(),|ui|{
+            ui.strong(format!("{provider} · Tab {tab}"));
+            ui.label("This action needs separate permission. Check the details before continuing.");
+            let action=request["action"].as_str().unwrap_or_default();
+            ui.monospace(action);
+            if action=="audio_listen"{
+                ui.label("Send up to four seconds of audio to this provider. Audio sharing must also be enabled.");
+            }else{
+                ui.label("This can change project or application state, write files or share results with the provider. Some actions cannot be undone.");
+            }
+            egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{
+                let text=serde_json::to_string_pretty(&request["params"]).unwrap_or_default();
+                ui.monospace(text.chars().flat_map(|c| if c.is_ascii(){vec![c]}else{c.escape_unicode().collect()}).collect::<String>());
+            });
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Deny").clicked(){*decision=Some(false);}
+                if ui.button("Allow this action once").clicked(){*decision=Some(true);}
+            });
+        });
+    }
+}
+
 pub(super) struct Task {
+    approval: Approval,
     target: Target,
     thread: usize,
     request: String,
@@ -38,6 +94,7 @@ impl Workspace {
                 target,
                 thread: 0,
                 request: "demo-12-stems".into(),
+                approval: Approval::default(),
                 provider: "Codex".into(),
                 settings: "CLI default · low".into(),
                 connection: None,
@@ -81,6 +138,7 @@ impl Task {
                         "Verified"
                     }
                 }
+                Some("acknowledged") => "Accepted · check results",
                 Some("complete" | "partial") => "Partial · check changes",
                 Some("cancelled") => "Cancelled",
                 Some(status @ ("read_only" | "failed")) => ended(status, value["cause"].as_str()),
@@ -216,9 +274,10 @@ impl Workspace {
                 let _ = send_result.send(run(payload, &job, cancelled, updates));
             })
             .map_err(|_| "Could not launch task")?;
-        self.grant = Some((key, Instant::now()));
+        self.grant = Some((key.clone(), Instant::now()));
         self.target = Some(target);
         self.task = Some(Task {
+            approval: Approval { key, ..Default::default() },
             target,
             thread: self.threads.active(self.current),
             request,
@@ -246,7 +305,7 @@ impl Workspace {
         let tab = target.0;
         let info = s.execute("project.info", &json!({})).map_err(|e| e.to_string())?;
         let main = s.project().main_channel().map(|m| m.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>());
-        let mut payload = json!({"op":"control","task_key":key,"request_id":request,"consent":true,"provider":provider,
+        let mut payload = json!({"op":"control","review_actions":matches!(provider,"Codex"|"Claude Code"),"task_key":key,"request_id":request,"consent":true,"provider":provider,
             "request":self.goal,"project":tab,"editor":info["editor_instance"],"identity":target.1,"source":info["source"],"main":main});
         let mut settings = if let Some(options) = &self.cli_options {
             let model = options.model(provider)?;
@@ -266,6 +325,20 @@ impl Workspace {
         Ok((payload, settings))
     }
 
+    pub(super) fn review_action(&mut self, target: Target, params: &Value) -> Result<Value, String> {
+        let task = self
+            .task
+            .as_mut()
+            .filter(|t| {
+                t.target == target
+                    && t.cancel.is_some()
+                    && params["request_id"] == t.request
+                    && matches!(t.provider.as_str(), "Codex" | "Claude Code")
+            })
+            .ok_or("Task is not active")?;
+        task.approval.review(params)
+    }
+
     fn cancel_task(&mut self) {
         self.grant = None;
         self.consent = false;
@@ -283,6 +356,9 @@ impl Workspace {
             return;
         }
         let Some(task) = &mut self.task else { return };
+        if task.cancel.is_some() {
+            task.approval.show(ui, &task.provider, task.target.0);
+        }
         if let Some(phase) = task.progress.try_iter().last()
             && task.cancel.is_some()
         {

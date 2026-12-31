@@ -285,6 +285,7 @@ pub(super) fn dispatch(host: &mut dyn StudioHost, p: RunParams) -> Result<Value,
         return Err("Supply expected_target only once".into());
     }
     let expected = p.expected_target.or(nested);
+    let expected_missing = expected.is_none();
     let projects = host.projects_mut();
     let target = p.project.map(ProjectId);
     let empty_open = p.id == "studio.open" && projects.is_empty() && target.is_none();
@@ -301,6 +302,12 @@ pub(super) fn dispatch(host: &mut dyn StudioHost, p: RunParams) -> Result<Value,
     }
     if files {
         return studio_files::run(projects, target, &p.id, &params);
+    }
+    if p.id == "studio.reviewTask" {
+        if expected_missing {
+            return Err("Missing task target".into());
+        }
+        return host.studio_command(p.project, &p.id, &params);
     }
     if !valid(&p.id, &params) {
         return Err("Unknown Studio command or invalid parameters. Read command_list with filter studio.".into());

@@ -82,6 +82,9 @@ impl App {
         if matches!(id, "studio.latencyMeasure" | "studio.latencyMeasurement") {
             return self.calibration_command(target, id, params);
         }
+        if id == "studio.reviewTask" {
+            return self.engineer.workspace.review_action(target, params);
+        }
         if id == "studio.performance" {
             return self.performance(target);
         }

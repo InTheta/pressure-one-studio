@@ -101,6 +101,9 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
         "command_batch",
         "project_inspect",
         "agent_knowledge",
+        "audio_listen",
+        "project_render",
+        "project_open",
     ];
     assert_eq!(tools.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), expected);
     assert!(tools[1]["description"].as_str().unwrap().contains("track.setColor"));
@@ -206,7 +209,10 @@ fn codex() {
             "command_run",
             "command_batch",
             "project_inspect",
-            "agent_knowledge"
+            "agent_knowledge",
+            "audio_listen",
+            "project_render",
+            "project_open"
         ])
     );
     let reply = agent(value("command").as_str().unwrap(), &value("args"), &stdin());
@@ -224,7 +230,7 @@ fn claude() {
     assert_eq!(after(&args, "--setting-sources"), "");
     assert_eq!(
         after(&args, "--allowedTools"),
-        "mcp__pressure__studio_context,mcp__pressure__studio_command,mcp__pressure__command_list,mcp__pressure__command_run,mcp__pressure__command_batch,mcp__pressure__project_inspect,mcp__pressure__agent_knowledge"
+        "mcp__pressure__studio_context,mcp__pressure__studio_command,mcp__pressure__command_list,mcp__pressure__command_run,mcp__pressure__command_batch,mcp__pressure__project_inspect,mcp__pressure__agent_knowledge,mcp__pressure__audio_listen,mcp__pressure__project_render,mcp__pressure__project_open"
     );
     assert!(args.iter().any(|a| a == "--strict-mcp-config") && !args.iter().any(|a| a.contains("dangerously")));
     let config: V = serde_json::from_str(after(&args, "--mcp-config")).unwrap();

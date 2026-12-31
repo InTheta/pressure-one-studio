@@ -61,6 +61,8 @@ use policy::{Files, refused, save_source};
 #[derive(Clone)]
 pub struct SuhinaMcp {
     host: Host,
+    // Private to this connection. A decision permits the exact command, arguments and target once.
+    reviewed_studio: Arc<Mutex<Vec<Value>>>,
     /// The roots `suhina-cli mcp` was given; an attached server works out its own per call.
     workspace: Arc<Workspace>,
     /// Opened projects play out loud (`--audio`): the projects have an audio system.
@@ -163,6 +165,8 @@ pub struct BatchParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderParams {
+    #[serde(default)]
+    pub expected_target: Option<Value>,
     /// Output `.wav` path, relative to the write root.
     pub output: String,
     /// Render this launcher scene (from 0, as `project.launcher` numbers them) instead of the arrangement.
@@ -213,6 +217,7 @@ impl SuhinaMcp {
             host: Host::Own(Arc::new(Mutex::new(Projects::new()))),
             workspace: Arc::new(workspace),
             audio_output: false,
+            reviewed_studio: Default::default(),
             tool_router: Self::tool_router(),
         }
     }
@@ -223,6 +228,7 @@ impl SuhinaMcp {
             host: Host::App(host),
             workspace: Arc::new(Workspace::default()),
             audio_output: false,
+            reviewed_studio: Default::default(),
             tool_router: Self::tool_router(),
         }
     }
@@ -435,7 +441,7 @@ impl SuhinaMcp {
         if let Host::App(app) = &self.host {
             let studio = studio::commands();
             if studio.iter().any(|c| c["id"].as_str().is_some_and(|id| id.contains(filter.as_str())))
-                && app.run_studio(|_| Ok(())).await.is_ok()
+                && app.run_review(|_| Ok(())).await.is_ok()
             {
                 all.extend(studio);
             }
@@ -444,6 +450,11 @@ impl SuhinaMcp {
             .into_iter()
             .filter(|c| c["id"].as_str().is_some_and(|id| id.contains(filter.as_str())))
             .map(|mut c| {
+                if self.is_attached()
+                    && let Some(reason) = c["id"].as_str().and_then(|id| refused(id, None, true))
+                {
+                    c["attached_restriction"] = json!(reason);
+                }
                 if let Some(object) = c.as_object_mut()
                     && let Some(label) = object.remove("label")
                 {
@@ -467,6 +478,28 @@ impl SuhinaMcp {
     async fn run_command(&self, p: RunParams) -> Result<Value, String> {
         if p.id.starts_with("studio.") {
             let Host::App(app) = &self.host else { return Err("Studio commands require an attached editor".into()) };
+            if p.id == "studio.reviewTask" {
+                let args = p.params.as_ref().ok_or("Missing review")?;
+                let permit = args["action"]
+                    .as_str()
+                    .filter(|id| id.starts_with("studio.") && *id != "studio.reviewTask")
+                    .map(|id| json!([p.project, p.expected_target, id, args["params"]]));
+                let result = app.run_review(move |host| studio::dispatch(host, p)).await?;
+                if result["allow"] == true
+                    && let Some(permit) = permit
+                {
+                    self.reviewed_studio.lock().map_err(|_| "Review unavailable")?.push(permit);
+                }
+                return Ok(result);
+            }
+            let approved = {
+                let want = json!([p.project, p.expected_target, p.id, p.params]);
+                let mut permits = self.reviewed_studio.lock().map_err(|_| "Review unavailable")?;
+                permits.iter().position(|v| *v == want).map(|index| permits.remove(index)).is_some()
+            };
+            if approved {
+                return app.run_review(move |host| studio::dispatch(host, p)).await;
+            }
             return app.run_studio(move |host| studio::dispatch(host, p)).await;
         }
         let attached = self.is_attached();
@@ -487,15 +520,23 @@ impl SuhinaMcp {
         if p.id == "project.export"
             && let Host::App(app) = &self.host
         {
-            if p.expected_target.is_some() {
-                return Err("Scoped recovery cannot export across frames".into());
-            }
+            let expected = p.expected_target;
             let mut request = ExportRequest {
                 target: p.project.map(ProjectId),
                 params: p.params.unwrap_or_else(|| json!({})),
                 pending: None,
             };
-            let (data, params) = app.poll(move |projects, cancelled| request.poll(projects, cancelled)).await?;
+            let (data, params) = app
+                .poll(move |projects, cancelled| {
+                    if let Some(target) = &expected
+                        && let Err(e) = check_target(projects, request.target, target)
+                    {
+                        request.cancel(projects);
+                        return Some(Err(e));
+                    }
+                    request.poll(projects, cancelled)
+                })
+                .await?;
             return tokio::task::spawn_blocking(move || {
                 suhina_session::export_from(&data, &params).map_err(String::from)
             })
@@ -655,6 +696,9 @@ impl SuhinaMcp {
         // window's thread, so decoding missing files and the render run on a blocking thread.
         let prepared = self
             .with_projects(move |projects| {
+                if let Some(expected) = p.expected_target.as_ref() {
+                    check_target(projects, project_id.map(ProjectId), expected)?;
+                }
                 let workspace = files.workspace(projects, project_id.map(ProjectId));
                 let path = workspace.writable(&output, overwrite)?;
                 let env = projects.plugin_env();

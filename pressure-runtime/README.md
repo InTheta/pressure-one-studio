@@ -26,10 +26,17 @@ and claude directly. It searches absolute PATH entries first, then ~/.local/bin,
   `studio_context`, `studio_command`, `command_list`, `command_run`, `command_batch`,
   `project_inspect` and `agent_knowledge`. Start with context or inspection. The worker takes
   command schemas from the attached editor and narrows them for the current task.
-  Use `include_restricted: true` on command_list to audit unavailable commands.
-  Read-only local analysis returns measurements. Audio sharing, saving, exports, other
-  tabs, provider actions, arbitrary files and loading external code require separate workflows.
-  OpenRouter uses the smaller single-plan command set.
+  With no focus selected, the desktop offers every command in the attached registry that
+  the editor permits. Commands outside the initial grant prompt for one action in the editor.
+  Review the exact arguments, including paths, before approving. Denial or expiry stops the
+  task. When a focus is set, clear it and send a new task to request wider access.
+  Use `include_restricted: true` on command_list to audit commands blocked by the editor.
+  The initial grant never includes raw audio. `audio_listen` also needs editor audio sharing.
+  `project_render` respects write locations. As in external attached MCP, `project_open`
+  refuses the call. The user opens a project or authorizes the editor's Studio workflow.
+  The editor retains all native file, plug-in and account restrictions. OpenRouter uses
+  the smaller single-plan command set. A separate approval is recorded as acknowledged
+  when the editor returns success. Read back the result to verify the intended changes.
 
   In Arrangement, use beatGrid to measure attacks, then trim and move selected clips together.
   Recheck the same source transient with the same search window. Receipts check each clip's
