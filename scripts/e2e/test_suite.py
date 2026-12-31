@@ -76,6 +76,44 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(run.Failure, "frame count"):
             run.residual(source, [stem] * 3 + [write("short", 1000, 100)])
 
+    def test_linux_dynamic_libraries(self):
+        from unittest.mock import patch
+        def load(lib):
+            if lib in {"libxkbcommon-x11.so.0", "libwayland-egl.so.1"}:
+                raise OSError("missing")
+        with patch("ctypes.CDLL", side_effect=load), patch.multiple(run, WIN=False, MAC=False):
+            suite = run.Suite(None, self.root)
+            with patch.object(subprocess, "Popen") as launch:
+                with self.assertRaises(run.Failure) as err:
+                    suite.clean()
+                launch.assert_not_called()
+            self.assertIn("libxkbcommon-x11.so.0 (libxkbcommon-x11-0)", str(err.exception))
+            self.assertIn("libwayland-egl.so.1 (libwayland-egl1)", str(err.exception))
+        workflow = (Path(run.__file__).resolve().parents[2] / ".github/workflows/pressure-e2e.yml").read_text()
+        for pkg in run.LINUX_LIBRARIES.values():
+            self.assertIn(pkg, workflow.split())
+
+    def test_editor_exit_diagnostics(self):
+        log = self.root / "stderr"
+        log.write_text("panicked at /home/private name/src/x11.rs\n"
+                       "Library libxkbcommon-x11.so could not be loaded.\n"
+                       "C:\\Users\\private\\secret.txt\napi_key=other-value\nCANARY", encoding="utf8")
+        result = run.editor_error(log, 101, "CANARY")
+        self.assertIn("exit 101", result)
+        self.assertIn("libxkbcommon-x11.so", result)
+        for private in ("private", "other-value", "CANARY", "Users", "home"):
+            self.assertNotIn(private, result)
+
+    def test_windows_stream_and_reserved_names(self):
+        sample = self.root / "sample.onnx"
+        sample.write_bytes(b"fixture")
+        self.assertFalse(run.marked_download(sample))
+        Path(str(sample) + ":Zone.Identifier").write_bytes(b"marked")
+        self.assertTrue(run.marked_download(sample))
+        self.assertFalse(run.reserved_name("licensed"))
+        self.assertTrue(run.reserved_name("NUL.wav"))
+        self.assertTrue(run.reserved_name("com1"))
+
     def test_macos_editor_detection(self):
         from unittest.mock import patch, Mock
         # Simulate the paths a case-insensitive volume can return, including

@@ -78,12 +78,30 @@ def snapshot(folder):
     return {p.relative_to(folder).as_posix(): digest(p) for p in folder.rglob("*") if p.is_file()}
 
 
+def marked_download(path):
+    # GetFileAttributes may return the base file's attributes for a nonexistent
+    # NTFS stream. Open the actual stream, treating access errors as failures.
+    try:
+        with open(str(path) + ":Zone.Identifier", "rb"):
+            return True
+    except FileNotFoundError:
+        return False
+
+
+def reserved_name(component):
+    if hasattr(os.path, "isreserved"):
+        return os.path.isreserved(component)
+    # Python 3.9-3.12 fallback. Avoid pathlib's deprecated is_reserved on POSIX.
+    stem = component.partition(".")[0].rstrip(" ")
+    return bool(re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3]", stem, re.I))
+
+
 def unpack(package, dest, expected=None):
     """Always use a private physical copy. Endpoint identity depends on the executable folder."""
     if MAC:
         require("com.apple.quarantine" not in mac_attributes(package), "quarantined input, use an approved build")
     if WIN and package.is_file():
-        require(not Path(str(package) + ":Zone.Identifier").exists(), "marked download, use an approved build")
+        require(not marked_download(package), "marked download, use an approved build")
     dest.mkdir()
     total = 0
 
@@ -91,7 +109,7 @@ def unpack(package, dest, expected=None):
         nonlocal total
         parts = name.replace("\\", "/").split("/")
         require(all(x not in ("", ".", "..") and ":" not in x and x == x.rstrip(" .")
-                    and not (os.path.isreserved(x) if hasattr(os.path, "isreserved") else Path(x).is_reserved()) for x in parts), "unsafe package path")
+                    and not reserved_name(x) for x in parts), "unsafe package path")
         path = dest.joinpath(*parts)
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as target:
@@ -110,7 +128,7 @@ def unpack(package, dest, expected=None):
                 if MAC:
                     require("com.apple.quarantine" not in mac_attributes(p), "quarantined package member")
                 if WIN:
-                    require(not Path(str(p) + ":Zone.Identifier").exists(), "marked package member")
+                    require(not marked_download(p), "marked package member")
                 with p.open("rb") as stream:
                     write(p.relative_to(package).as_posix(), p.stat().st_mode, stream)
         sha = hashlib.sha256(json.dumps(snapshot(dest), sort_keys=True).encode()).hexdigest()
@@ -217,6 +235,59 @@ def check_binary(path, env):
                     "wrong ELF architecture")
             deps = subprocess.check_output(["ldd", path], env=env, timeout=20)
             require(b"not found" not in deps, "missing library for " + path.name)
+
+
+# Keep the desktop dependencies in sync with site/install.sh linux_libraries.
+LINUX_LIBRARIES = {
+    "libasound.so.2": "libasound2t64",
+    "libdbus-1.so.3": "libdbus-1-3",
+    "libssl.so.3": "libssl3t64",
+    "libgcc_s.so.1": "libgcc-s1",
+    "libEGL.so.1": "libegl1",
+    "libGL.so.1": "libgl1",
+    "libfontconfig.so.1": "libfontconfig1",
+    "libwayland-client.so.0": "libwayland-client0",
+    "libwayland-egl.so.1": "libwayland-egl1",
+    "libxkbcommon.so.0": "libxkbcommon0",
+    "libxkbcommon-x11.so.0": "libxkbcommon-x11-0",
+    "libX11.so.6": "libx11-6",
+    "libX11-xcb.so.1": "libx11-xcb1",
+    "libXcursor.so.1": "libxcursor1",
+    "libXi.so.6": "libxi6",
+    "libXrender.so.1": "libxrender1",
+}
+
+
+def check_linux_desktop():
+    # These libraries can be loaded lazily by the GUI, outside ldd's dependency tree.
+    import ctypes
+    missing = []
+    for library, package in LINUX_LIBRARIES.items():
+        try:
+            ctypes.CDLL(library)
+        except OSError:
+            missing.append(f"{library} ({package})")
+    require(not missing, "unavailable desktop libraries and Ubuntu packages: " + ", ".join(missing))
+
+
+def editor_error(log, code, canary):
+    """Report bounded diagnostic lines without copying raw logs into CI artifacts."""
+    with log.open("rb") as stream:
+        stream.seek(max(0, log.stat().st_size - 8192))
+        tail = stream.read().decode("utf8", errors="replace").replace(canary, "[redacted]")
+    lines = []
+    for line in tail.splitlines()[-8:]:
+        # Drop entire sensitive lines, including any unquoted value containing spaces.
+        if re.search(r"(?i)token|password|secret|api[_-]?key|bearer|authorization|cookie|sk-[\w-]+|"
+                     r"[\w.+-]+@[\w.-]+|://|[A-Za-z0-9_=-]{32,}", line):
+            line = "[redacted]"
+        else:
+            # Truncate at paths to avoid leaking the suffix of a path containing spaces.
+            line = re.split(r"(?i)(?:[a-z]:)?[/\\]|~[/\\]", line, maxsplit=1)[0]
+            line = "".join(c for c in line if c.isprintable()).strip()[:180]
+        if line and line not in lines:
+            lines.append(line)
+    return "editor exit " + str(code) + ", stderr: " + (" | ".join(lines) or "(empty)")
 
 
 class Suite:
@@ -562,6 +633,8 @@ class Suite:
 
     @contextlib.contextmanager
     def window(self, project=None):
+        if not WIN and not MAC:
+            check_linux_desktop()
         self.disposable()
         if not WIN and not MAC and not (os.getenv("DISPLAY") and shutil.which("wmctrl")):
             raise Skip("needs X11, window manager and wmctrl")
@@ -572,8 +645,9 @@ class Suite:
             args.append("--new-instance")
         if not WIN and not MAC:
             args.extend(["--renderer", "glow"])
-        with (self.home / "editor.log").open("wb") as log:
-            p = subprocess.Popen(args, cwd=self.work, env=self.env, stdout=log, stderr=log)
+        errors = self.home / "editor.stderr"
+        with (self.home / "editor.log").open("wb") as log, errors.open("wb") as err:
+            p = subprocess.Popen(args, cwd=self.work, env=self.env, stdout=log, stderr=err)
         try:
             if WIN:
                 ps = Path(self.env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -605,6 +679,11 @@ class Suite:
             else:
                 self.run("wmctrl", "-ic", wid)
             require(p.wait(timeout=30) == 0, "unclean editor exit")
+        except Exception as exc:
+            code = p.poll()
+            if code is not None:
+                raise Failure(editor_error(errors, code, self.key)) from exc
+            raise
         finally:
             if p.poll() is None:
                 p.kill()
@@ -625,8 +704,9 @@ class Suite:
                 night = cmd.open_night_signal()
                 before = self.render(night, "attached-before")
                 edit(cmd)
-                cmd("project.save")
-        require(before == self.render(night, "attached-after"), "attached render mismatch")
+                copy = night.with_name("Reopen.p1proj")
+                cmd("project.save", path=str(copy), copy=True)
+        require(before == self.render(copy, "attached-after"), "attached render mismatch")
         return "Night Signal via approved editor, mute, undo, save and rerender"
 
     def stems(self):
@@ -663,7 +743,11 @@ class Suite:
             models = [m for m in cmd("separation.models")["models"] if m["usable"] and len(m["stems"]) == 4]
             require(len(models) == 1, "expected one usable four-stem model")
             clip = import_sample(cmd, source)
-            cmd("project.save")
+            saved = self.work / "Split.p1proj"
+            cmd("project.save", path=str(saved), copy=True)
+        with client(self, saved) as cmd:
+            require(any(c["id"] == clip["id"] and c["audio_file"] for c in cmd("project.clips")),
+                    "saved demo audio missing")
             self.split_args = dict(clip=clip["id"], model=models[0]["id"])
             self.split_profile = self.home
             self.split_env = self.env
@@ -696,7 +780,7 @@ class Suite:
         self.work = self.home / "projects"
         self.data = self.home / "data"
         self.env = self.split_env
-        project = self.work / "Demo.p1proj"
+        project = self.work / "Split.p1proj"
         with self.window(project):
             approve()
             with client(self, project, attached=True) as cmd:
