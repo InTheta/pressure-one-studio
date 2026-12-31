@@ -20,6 +20,7 @@ const MAX_INPUT: usize = 256 * 1024 * 1024;
 #[derive(Default)]
 struct Bridge {
     session: Option<Session>,
+    pending: Option<Session>,
     input: Vec<u8>,
     output: Vec<u8>,
     sound: Vec<f32>,
@@ -72,6 +73,7 @@ mod exports {
     pub extern "C" fn open_project(limit: usize) -> u32 {
         with(|bridge| {
             bridge.session = None;
+            bridge.pending = None;
             let document = std::mem::take(&mut bridge.input);
             match Session::open(&document, limit) {
                 Ok(session) => {
@@ -93,6 +95,26 @@ mod exports {
         });
     }
 
+    /// Prepare the next playback window off the audio callback. Subsequent loads
+    /// populate this window. An invalid document cancels staging, keeping playback.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn prepare_window(limit: usize) -> u32 {
+        with(|bridge| {
+            let document = std::mem::take(&mut bridge.input);
+            bridge.pending = Session::open(&document, limit).ok();
+            u32::from(bridge.pending.is_some())
+        })
+    }
+
+    /// Commit a complete window between render calls. Returns zero on failure.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn commit_window() -> u32 {
+        with(|bridge| {
+            let Some(next) = bridge.pending.take() else { return 0 };
+            u32::from(bridge.session.as_mut().is_some_and(|s| s.replace_window(next)))
+        })
+    }
+
     /// Loads sample `index` from the input (kind 1 WAV, 2 MP3, 3 FLAC) and puts its overview in
     /// the output. 0 loaded or not needed, 1 unreadable, 2 past the memory allowed.
     #[unsafe(no_mangle)]
@@ -105,7 +127,12 @@ mod exports {
                 2 => "mp3",
                 _ => "flac",
             };
-            match bridge.session.as_mut().map(|session| session.load(index, extension, bytes)) {
+            match bridge
+                .pending
+                .as_mut()
+                .or(bridge.session.as_mut())
+                .map(|session| session.load(index, extension, bytes))
+            {
                 Some(Ok(overview)) => {
                     bridge.output = overview;
                     0

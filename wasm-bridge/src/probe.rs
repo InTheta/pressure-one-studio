@@ -52,7 +52,7 @@ pub fn run(index: usize) -> Option<Vec<f32>> {
             }
             // Low-mid energy above the Clarity threshold exercises its correction.
             if info.id == "clarity" && i < 250 {
-                for (frame, pair) in block.chunks_exact_mut(2).enumerate() {
+                for (frame, pair) in block.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     pair.fill(if (i * 128 + frame) % 192 < 96 { 0.25 } else { -0.25 });
                 }
             }

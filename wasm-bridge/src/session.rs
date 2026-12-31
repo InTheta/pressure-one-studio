@@ -125,6 +125,24 @@ impl Session {
         true
     }
 
+    /// Install a prepared playback window without stopping the transport. The host
+    /// keeps the authoring project separately and supplies absolute timeline positions.
+    pub fn replace_window(&mut self, mut next: Session) -> bool {
+        if next.wanted.values().any(|file| !next.pool.files.contains_key(file)) {
+            return false;
+        }
+        let Some(player) = self.player.as_mut() else { return false };
+        let previous = Arc::clone(player.controller.audio());
+        player.controller.set_audio(Arc::new(next.pool.clone()));
+        if player.controller.update(&next.project).is_err() {
+            player.controller.set_audio(previous);
+            return false;
+        }
+        next.player = self.player.take();
+        *self = next;
+        true
+    }
+
     /// Renders the next block of interleaved stereo.
     pub fn render(&mut self, out: &mut [f32]) {
         match &mut self.player {

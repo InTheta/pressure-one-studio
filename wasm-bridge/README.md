@@ -32,3 +32,11 @@ instead. It starts playing, enables implicit tones and returns the latency to di
 frames, or -1 for failure. Process 512-frame blocks including the extra latency at the end.
 This proof does not implement plug-in freezing, additional export tail trimming, an undo
 stack or a complete session command runtime.
+
+For linear audio windows, prepare_window(bytesBudget) consumes a temporary project
+document and returns 1 if accepted. Use load_sample for every referenced source and
+commit_window() between render blocks. Preparation and commit belong on the worker,
+never in the audio callback. The old and new pools coexist during a swap. Each window
+needs a separate budget. Keep authored IDs in the source document. When rebasing file
+origins, assign fresh transient clip IDs or the engine preserves the old file position.
+Provide preroll covering the clip click guard and a trailing frame for interpolation.
