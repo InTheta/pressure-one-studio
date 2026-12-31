@@ -63,7 +63,8 @@ project changes nothing: no undo step is recorded, and a plug-in that did not an
 keeps the state it last gave, the session's notices saying so. `project_render` keeps its role
 (scene renders, launch scripts, WAV only); `project.export` is the user-facing file.
 `suhina-cli render --source <track or group>` reaches the same node render from the command
-line, which is also how the golden renders of the tests run.
+line, which is also how the golden renders of the tests run. It takes an id or a name: a number is
+the track with that id, or a name when no track has it.
 
 | Param | Meaning |
 |---|---|

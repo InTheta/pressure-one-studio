@@ -290,7 +290,7 @@ fn parse_args(args: &[String], command: Command) -> Result<Args, String> {
                 None
             }
             "--source" => {
-                node = Some(it.next().ok_or("--source needs a track or group name")?.clone());
+                node = Some(it.next().ok_or("--source needs a track or group, by id or name")?.clone());
                 None
             }
             "--sample-rate" => {
@@ -573,9 +573,18 @@ fn fm_synth(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The `source` of `project.export` for `--source`: the id of a track the project has, or else a
+/// name, which may be a number too (`808`).
+fn source_value(project: &Project, node: &str) -> serde_json::Value {
+    match node.parse::<u32>() {
+        Ok(id) if project.tracks.iter().any(|track| track.id.0 == id) => id.into(),
+        _ => node.into(),
+    }
+}
+
 fn render(args: &Args) -> Result<(), String> {
     let path = args.output.as_ref().ok_or("missing --output")?;
-    let (project, audio, assets, _, frozen) = load_project(args)?;
+    let (project, audio, assets, access, frozen) = load_project(args)?;
     let mut library = suhina_plugins::library::Library::default();
     let env = suhina_session::PluginEnv::from_library(&mut library);
     if let Some(node) = &args.node {
@@ -586,14 +595,16 @@ fn render(args: &Args) -> Result<(), String> {
             Source::Als(path) => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             Source::Demo => String::new(),
         };
+        let source = source_value(&project, node);
         let data = suhina_session::ExportData {
             warnings: Vec::new(),
             project,
             audio,
             assets,
             plugins: Some(std::sync::Arc::new(env)),
-            folder: None,
-            trusted: suhina_media::Trusted::default(),
+            // Where the audio was read from, so that only files that are not there are called missing.
+            folder: access.folder().map(Path::to_path_buf),
+            trusted: access.trusted().clone(),
             title,
             // A track with no instrument is silent, as in the app by default (#1384); the
             // built-in demo is made of such tracks and plays their sine tones.
@@ -602,7 +613,7 @@ fn render(args: &Args) -> Result<(), String> {
         };
         let params = serde_json::json!({
             "path": path.display().to_string(),
-            "source": node,
+            "source": source,
             "sampleRate": args.sample_rate,
             // An explicit -o is replaced like the mix render's is (its WriteMode::Replace):
             // the same caller's render of the same command writes over what it wrote before.
