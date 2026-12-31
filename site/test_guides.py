@@ -40,6 +40,23 @@ class PublicGuides(unittest.TestCase):
             self.assertFalse((out / "mobile").exists())
             self.assertEqual(len({item["title"] for item in GUIDES}), len(GUIDES))
 
+    def test_setup_page_is_published_only_on_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_guides(out)
+            self.assertFalse((out / "setup").exists())
+            build_guides(out, "example.org", setup=True)
+            page = (out / "setup/index.html").read_text(encoding="utf8")
+            self.assertIn("https://example.org/setup/", (out / "sitemap.xml").read_text())
+            self.assertIn('rel="canonical" href="https://example.org/setup/"', page)
+            self.assertNotIn(HOST, page)
+            ids = re.findall(r'\bid="([^"]+)"', page)
+            for target in re.findall(r'href="#([^"]+)"', page):
+                self.assertIn(target, ids)
+            guide = (SOURCE.parent / "docs/guide/setup.md").read_text(encoding="utf8")
+            for command in re.findall(r"<pre[^>]*>(.*?)</pre>", page):
+                self.assertIn(command, guide)
+
     def test_public_release_and_handoff(self):
         release = "https://github.com/InTheta/pressure-one-studio/releases/"
         tag = "pressure-one-v0.1.0-beta.4"

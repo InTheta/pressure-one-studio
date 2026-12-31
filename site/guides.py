@@ -75,7 +75,7 @@ def render(item, related, base):
 """
 
 
-def build_guides(output, host=HOST):
+def build_guides(output, host=HOST, setup=False):
     base = "https://" + host + "/"
     slugs = [g["slug"] for g in GUIDES]
     if len(set(slugs)) != len(slugs) or any(not re.fullmatch("[a-z0-9-]+", s) for s in slugs):
@@ -85,6 +85,11 @@ def build_guides(output, host=HOST):
         target.mkdir(exist_ok=True)
         html = render(guide, (GUIDES + GUIDES)[idx+1:idx+4], base)
         (target / "index.html").write_text(html, encoding="utf8")
+    if setup:
+        slugs.append("setup")
+        page = (SOURCE / "setup.html").read_text(encoding="utf8")
+        (output / "setup").mkdir(exist_ok=True)
+        (output / "setup/index.html").write_text(page.replace(f"https://{HOST}/", base), encoding="utf8")
     urls = [base] + [base + slug + "/" for slug in slugs]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
     xml += "".join(f"  <url><loc>{url}</loc></url>\n" for url in urls)

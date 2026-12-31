@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pressure One Setup"
+  short_description: "Install Pressure One, connect your agent and make a first edit"
+  default_prompt: "Use $pressure-one-setup to install Pressure One and make one edit I can hear."

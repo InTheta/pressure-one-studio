@@ -46,7 +46,25 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 [Release notes](https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.4) · [SHA256SUMS](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/SHA256SUMS)
 
-Run the command for your download in PowerShell or Terminal before extraction. Compare the result with the matching filename in SHA256SUMS. Stop if it differs.
+**Install with one command.** It checks the SHA-256, needs no administrator rights and keeps the version it replaces. On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.ps1 | iex
+```
+
+On macOS or Ubuntu 24.04, in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh
+```
+
+**Or ask your agent.** Paste this into Claude Code or Codex:
+
+> Read https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/skills/pressure-one-setup/SKILL.md and set up Pressure One for me.
+
+This beta is unsigned, so Windows and macOS may warn you the first time you open it. The [setup guide](docs/guide/setup.md) says what you will see and what to press. It also covers connecting agents, an OpenRouter key with a limit, going back a version and removing the app.
+
+**Or download it yourself.** Run the command for your download in PowerShell or Terminal before extraction. Compare the result with the matching filename in SHA256SUMS. Stop if it differs.
 
 - **[Windows x64](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Windows-x64.zip)** — Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it. Verify with `Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip`.
 - **[macOS · Apple silicon and Intel](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-macOS-universal.zip)** — Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled. Verify with `shasum -a 256 Pressure-One-macOS-universal.zip`.

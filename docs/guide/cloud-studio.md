@@ -41,6 +41,14 @@ For an email code, enter your address in the desktop app and choose **Email me a
 
 To transfer without signing the desktop into Cloud Studio, run `pressure-runtime copy-pack "Song.p1proj" "Song.p1copy"` locally. Upload that archive in the browser. Keep the printed SHA-256. On the receiving machine run `pressure-runtime copy-restore "Song.p1copy" SHA256` with that value. This checks the archive and writes a new folder under Music/Pressure/Cloud copies. Only open projects from a trusted source.
 
+## Third-party plug-ins
+
+Third-party plug-ins, such as VST3, run in the desktop app only. Install and license each one on every computer where you open the project. Pressure One does not copy them for you.
+
+- **Built-in effects** travel with the project and need no install.
+- **In the cloud**, you hear third-party plug-ins through the mix saved with your song. **Needs Beta 5.** That mix is finished audio: you can play it, but not change the plug-ins in it.
+- **Planned, not in Beta 5:** bouncing single tracks for the cloud, and editing a desktop session in the browser.
+
 ## Integrated timeline and Main waveform
 
 ![Cloud Studio at 4K with five tracks from Sunshine Motel and the mixer](../../assets/pressure-one/cloud-desktop-4k.png)
