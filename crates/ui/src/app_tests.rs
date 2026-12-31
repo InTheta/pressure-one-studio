@@ -5362,7 +5362,18 @@ fn create_accepts_audio_from_the_picker_browser_and_system_without_sending_it() 
         h.step();
         match name {
             "picked.wav" => h.state_mut().set_picked(field, file.clone()),
-            "system.wav" => h.input_mut().dropped_files.push(std::sync::Arc::new(LocalFile(file.clone()))),
+            "system.wav" => {
+                // The pointer position before a system drag is stale. Supply the release
+                // coordinate on this drop, as the native window does.
+                let input = h.input_mut();
+                input.events.push(egui::Event::PointerButton {
+                    pos: target,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                });
+                input.dropped_files.push(std::sync::Arc::new(LocalFile(file.clone())));
+            }
             _ => {
                 h.drag_at(target);
                 h.step();
