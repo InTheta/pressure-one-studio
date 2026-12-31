@@ -1032,6 +1032,31 @@ async fn accept_while_enabled<T>(
     }
 }
 
+/// The one-use key a Studio task's connection presents, empty when it must match no grant. Windows
+/// says which program connected, and only the worker's key counts there. Other systems cannot, so
+/// there the key is the proof: the window makes it for one task, gives it to the worker's standard
+/// input alone, and still takes it once, for the approved project and for a short time.
+fn task_key(claimed: &str, peer: Option<&str>, attested: bool) -> Option<String> {
+    let key = claimed.strip_prefix("studio-task:")?;
+    let trusted = if attested { peer == Some("Pressure Studio worker") } else { peer.is_none() };
+    Some(if trusted { key.to_owned() } else { String::new() })
+}
+
+#[test]
+fn a_task_key_counts_from_the_worker_or_where_no_system_can_attest_it() {
+    let worker = Some("Pressure Studio worker");
+    for (peer, attested, key) in [
+        (worker, true, "secret"),
+        (Some("python.exe"), true, ""),
+        (None, true, ""),
+        (None, false, "secret"),
+        (Some("python.exe"), false, ""),
+    ] {
+        assert_eq!(task_key("studio-task:secret", peer, attested).as_deref(), Some(key), "{peer:?} {attested}");
+    }
+    assert_eq!(task_key("Pressure One", None, false), None, "the person is asked about any other client");
+}
+
 fn agent_identity(claimed: &str, peer: Option<(String, bool)>) -> (String, bool) {
     let clean = |s: &str| {
         s.chars()
@@ -1133,13 +1158,7 @@ async fn serve_agent(
     };
     let claimed = running.peer().peer_info().map(|info| info.client_info.name.trim().to_string()).unwrap_or_default();
     // Never display task credentials or silently fall back to remembered client consent.
-    let studio_key = claimed.strip_prefix("studio-task:").map(|key| {
-        if peer.as_ref().is_some_and(|(name, _)| name == "Pressure Studio worker") {
-            key.to_owned()
-        } else {
-            String::new()
-        }
-    });
+    let studio_key = task_key(&claimed, peer.as_ref().map(|(name, _)| name.as_str()), cfg!(windows));
     desktop.store(studio_key.is_none(), Ordering::Release);
     let (client, verified_codex) = agent_identity(if studio_key.is_some() { "Studio task" } else { &claimed }, peer);
     {

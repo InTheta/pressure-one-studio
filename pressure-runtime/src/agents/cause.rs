@@ -10,6 +10,9 @@ pub(super) fn explain(cause: &str) -> &'static str {
         "permission" => {
             "The editor did not accept this task. Keep the project open, select Allow this task and run it again."
         }
+        "refused" => {
+            "You declined an action, or it was not answered within a minute. The task stopped there and earlier edits were kept."
+        }
         "bridge" => "The editor connection could not start. Update Pressure One so its command line tool is included.",
         "disconnected" => "The editor connection closed or its permission was withdrawn.",
         "changed" => "The project changed or another tab became active while the task ran.",

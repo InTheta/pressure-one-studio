@@ -29,7 +29,7 @@ pub(super) fn signed_in(name: &str) -> bool {
     }
     let Ok(path) = binary(name) else { return false };
     let Ok(dir) = tempfile::tempdir() else { return false };
-    command(&path)
+    subscription_command(&path)
         .current_dir(dir.path())
         .args(["login", "status"])
         .stderr(Stdio::piped())

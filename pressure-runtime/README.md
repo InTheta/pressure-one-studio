@@ -95,6 +95,18 @@ or a crate, and on `pressure`. It has no secret, no agent CLI and no sign-in, so
 | The tool schemas, and every command in the tool description run and verified in a real session. An offered command without a case fails | `crates/automation/tests/attach.rs` (Windows) |
 | Denied, used and withdrawn grants, another tab, project, file or editor, the 12 edit limit, cancellation and concurrent edits | `crates/automation/tests/attach.rs` (Windows) |
 | The editor's single-use key, its 220 seconds and its project | `crates/ui` tests, in `ci.yml` |
+| No agent starts before the editor accepts the task, one connection per task, and the key stays with the worker | `tests/live_tasks.rs` |
+
+For an in-app edit the worker asks the editor first. If the editor refuses, the worker does
+not start the subscription CLI, even for a sign-in check, or send an OpenRouter request.
+The worker checks the target again after the subscription check and before every tool call.
+The CLI's MCP server relays calls through the private task folder, using the worker's single
+connection. Only the worker receives the one-use task key from the editor, over standard input.
+On Windows the editor also verifies the worker process. On macOS and Linux the editor checks
+the same short-lived key for the approved project. An older editor omits the `keyed` flag,
+so on macOS and Linux it still asks about the connection before the agent starts.
+Install the worker and editor together. An older worker retains the old approval order.
+Cancelling after a provider starts cannot undo usage already incurred.
 
 The tests play the model, so these still need a person, an account and one task per provider:
 
