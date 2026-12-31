@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The desktop engine for a browser worker.
+//!
+//! The page writes into the buffer `input` returns, calls a function, and reads the buffer that
+//! `output` and `output_length` describe. The module has no files, no network and no threads:
+//! the worker answers every system call it could make.
+pub mod decode;
+pub mod session;
+pub mod view;
+
+use session::{Mix, OpenError, Session};
+use std::cell::RefCell;
+use suhina_engine::LaunchCommand;
+
+/// The most frames one `render` gives.
+const MAX_FRAMES: usize = 4096;
+/// The largest archive the service stores.
+const MAX_INPUT: usize = 256 * 1024 * 1024;
+
+#[derive(Default)]
+struct Bridge {
+    session: Option<Session>,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    sound: Vec<f32>,
+    levels: Vec<f32>,
+}
+
+thread_local! {
+    static BRIDGE: RefCell<Bridge> = RefCell::default();
+}
+
+fn with<T>(work: impl FnOnce(&mut Bridge) -> T) -> T {
+    BRIDGE.with(|bridge| work(&mut bridge.borrow_mut()))
+}
+
+fn session<T: Default>(work: impl FnOnce(&mut Session) -> T) -> T {
+    with(|bridge| bridge.session.as_mut().map(work).unwrap_or_default())
+}
+
+// Exporting a name is all that is unsafe here: every pointer goes out and none comes in.
+#[allow(unsafe_code)]
+mod exports {
+    use super::*;
+
+    /// Makes room for `length` bytes and says where they go. 0 when there is no room.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn input(length: usize) -> usize {
+        with(|bridge| {
+            bridge.input = Vec::new();
+            if length > MAX_INPUT || bridge.input.try_reserve_exact(length).is_err() {
+                return 0;
+            }
+            bridge.input.resize(length, 0);
+            bridge.input.as_mut_ptr() as usize
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn output() -> usize {
+        with(|bridge| bridge.output.as_ptr() as usize)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn output_length() -> usize {
+        with(|bridge| bridge.output.len())
+    }
+
+    /// Opens the project document in the input, to hold at most `limit` bytes of decoded audio.
+    /// 0 opened, 1 not a project, 2 saved by a newer version.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn open_project(limit: usize) -> u32 {
+        with(|bridge| {
+            bridge.session = None;
+            let document = std::mem::take(&mut bridge.input);
+            match Session::open(&document, limit) {
+                Ok(session) => {
+                    bridge.session = Some(session);
+                    0
+                }
+                Err(OpenError::Invalid) => 1,
+                Err(OpenError::Newer) => 2,
+            }
+        })
+    }
+
+    /// Puts the project as JSON in the output.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn view_project() {
+        with(|bridge| {
+            let view = bridge.session.as_ref().map(|s| s.view().to_string().into_bytes());
+            bridge.output = view.unwrap_or_default();
+        });
+    }
+
+    /// Loads sample `index` from the input (kind 1 WAV, 2 MP3, 3 FLAC) and puts its overview in
+    /// the output. 0 loaded or not needed, 1 unreadable, 2 past the memory allowed.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn load_sample(index: usize, kind: u32) -> u32 {
+        with(|bridge| {
+            let bytes = std::mem::take(&mut bridge.input);
+            bridge.output = Vec::new();
+            let extension = match kind {
+                1 => "wav",
+                2 => "mp3",
+                _ => "flac",
+            };
+            match bridge.session.as_mut().map(|session| session.load(index, extension, bytes)) {
+                Some(Ok(overview)) => {
+                    bridge.output = overview;
+                    0
+                }
+                Some(Err(decode::Failure::Memory)) => 2,
+                _ => 1,
+            }
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn start_engine(rate: u32) -> u32 {
+        u32::from(session(|s| s.start(rate)))
+    }
+
+    /// Export with the CLI tone policy. Returns latency in frames, or -1 on failure.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn start_export(rate: u32) -> i32 {
+        session(|s| s.start_export(rate)).and_then(|n| i32::try_from(n).ok()).unwrap_or(-1)
+    }
+
+    /// Renders `frames` frames and says where they are, as interleaved stereo floats.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn render(frames: usize) -> usize {
+        with(|bridge| {
+            bridge.sound.resize(frames.min(MAX_FRAMES) * 2, 0.0);
+            match &mut bridge.session {
+                Some(session) => session.render(&mut bridge.sound),
+                None => bridge.sound.fill(0.0),
+            }
+            bridge.sound.as_ptr() as usize
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn playhead() -> f64 {
+        session(|s| s.beat())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn play() {
+        session(|s| s.command(LaunchCommand::Play));
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn halt() {
+        session(|s| s.command(LaunchCommand::StopHere));
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn seek_to(beat: f64) {
+        session(|s| s.command(LaunchCommand::SetPosition { beat }));
+    }
+
+    /// Repeats `start` to `end`, or plays through when they are equal.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn repeat(start: f64, end: f64) -> u32 {
+        u32::from(session(|s| s.repeat((start != end).then_some((start, end)))))
+    }
+
+    /// Changes a strip: `what` is 0 volume, 1 pan, 2 mute, 3 solo.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn mix(track: u32, what: u32, value: f64) -> u32 {
+        let change = match what {
+            0 => Mix::Volume(value),
+            1 => Mix::Pan(value),
+            2 => Mix::Mute(value != 0.0),
+            _ => Mix::Solo(value != 0.0),
+        };
+        u32::from(session(|s| s.mix(track, change)))
+    }
+
+    /// Where the strips' levels are: two floats for each, in the view's order.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn levels() -> usize {
+        with(|bridge| {
+            let Bridge { session, levels, .. } = bridge;
+            if let Some(session) = session {
+                session.levels(levels);
+            }
+            levels.as_ptr() as usize
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn levels_length() -> usize {
+        with(|bridge| bridge.levels.len())
+    }
+}
+#[cfg(feature = "probe")]
+pub mod probe;

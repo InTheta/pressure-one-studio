@@ -1,0 +1,34 @@
+# Suhina WebAssembly reactor
+
+This standalone GPL-3.0-or-later workspace builds the native model, project reader, engine,
+device registry and a narrow byte-buffer API. It does not include a web service, account
+client or plug-in host. It requires a single thread and a WASI Preview 1 host. No filesystem
+preopens, environment or network access are needed. Provide entropy for random_get, a
+monotonic clock for clock_time_get and return EBADF for unavailable descriptors.
+
+From this directory, with the repository toolchain and wasm32-wasip1 installed, run
+`cargo build --locked --release --lib --target wasm32-wasip1`. For a separate SIMD artifact,
+set RUSTFLAGS to `-Ctarget-feature=+simd128`. Keep a scalar variant for hosts without SIMD.
+The probe feature is for tests only. Run `cargo run --locked --features probe --example probe`
+from an empty scratch directory using --manifest-path to point here. It writes numbered
+binary reference files in the working directory. Compare each to probe_device(index) and
+probe_length() in a build with the same feature. Both outputs are little-endian f32 on
+the tested platforms. The LFO emits scope points and MIDI effects emit encoded events.
+
+Call _initialize if exported. Call input(n), reject a zero pointer, then write exactly n
+bytes to linear memory at the returned address. open_project(decodedByteBudget) consumes
+a project JSON document. load_sample(index, kind) consumes one sample at a time. Kind 1 is
+WAV, 2 MP3 and 3 FLAC. A FLAC proxy may replace a WAV at the same logical index. Validate
+all archive hashes and media references before calling. view_project() writes JSON at
+output() for output_length() bytes. Check missing devices and files before playback.
+
+start_engine(rate) returns 1 on success. Use play, halt, seek_to(beat), repeat(start,end),
+mix(track,field,value), levels, levels_length and playhead. Prewarm the largest required
+render block and meters before live use. render(n) returns interleaved stereo f32 for at
+most 4096 frames. Reacquire views after calls that may grow memory. Pointers are borrowed
+until the next call. Never decode, rebuild the graph or perform I/O in a render callback.
+Use a worker to isolate such operations. For a CLI-style offline render, call start_export
+instead. It starts playing, enables implicit tones and returns the latency to discard in
+frames, or -1 for failure. Process 512-frame blocks including the extra latency at the end.
+This proof does not implement plug-in freezing, additional export tail trimming, an undo
+stack or a complete session command runtime.

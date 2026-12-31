@@ -1,0 +1,21 @@
+name: WebAssembly engine
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "devices/**"
+      - "wasm-bridge/**"
+      - ".github/workflows/wasm.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: rustup target add wasm32-wasip1
+      - run: cargo check --locked --manifest-path wasm-bridge/Cargo.toml --target wasm32-wasip1 --all-features
+      - run: cargo test --locked -p suhina-engine --lib --target wasm32-wasip1 nested -- --test-threads=1
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node wasm-bridge/test-runner.cjs
