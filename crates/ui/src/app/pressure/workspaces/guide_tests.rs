@@ -291,3 +291,48 @@ fn render_the_guide() {
         }
     }
 }
+
+#[test]
+fn disconnected_openrouter_leads_to_private_settings_without_a_request() {
+    for width in [290., 850.] {
+        let mut state = App::new();
+        state.engineer.studio_enabled = true;
+        state.settings.studio_guide_seen = true;
+        state.engineer.provider = 2;
+        state.engineer.status = Some(json!({"OpenRouter":"Set OpenRouter key"}));
+        let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(width, 520.)).build_ui_state(
+            |ui, a: &mut App| {
+                a.engineer.status_row(ui, false);
+                a.setup_guide(ui);
+            },
+            state,
+        );
+        h.run();
+        h.get_by_label("Set OpenRouter key…").click();
+        h.run();
+        h.get_by_label("Create a key on OpenRouter ↗");
+        h.get_by_label("API key");
+        assert!(h.state().engineer.workspace.guide.key_page);
+        assert!(h.state().engineer.workspace.guide.pending.is_none());
+        h.get_by_label("Done").click();
+        h.run();
+        assert!(!h.state().engineer.workspace.guide.open);
+        assert!(!h.state().engineer.workspace.consent);
+    }
+}
+
+#[test]
+fn examples_never_send_or_replace_a_prompt() {
+    for goal in ["", "Keep my lyrics"] {
+        let mut h = app(740.);
+        let w = &mut h.state_mut().engineer.workspace;
+        w.guide.open = true;
+        w.goal = goal.into();
+        h.run();
+        h.get_by_label("Try an agent edit").click();
+        h.run();
+        let w = &h.state().engineer.workspace;
+        assert_eq!(w.goal, if goal.is_empty() { EDIT } else { goal });
+        assert!(!w.consent && w.task.is_none() && w.view == View::Agents);
+    }
+}

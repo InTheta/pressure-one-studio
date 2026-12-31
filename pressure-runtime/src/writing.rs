@@ -4,8 +4,10 @@
 use super::*;
 pub(super) mod form;
 
+const DEFAULT_WRITER_MODEL: &str = "qwen/qwen3.7-flash";
+
 pub(super) fn capabilities() -> V {
-    json!({"providers":["Codex","Claude Code","OpenRouter"],"models":true,"forms":true})
+    json!({"providers":["Codex","Claude Code","OpenRouter"],"models":true,"forms":true,"default_model":DEFAULT_WRITER_MODEL})
 }
 
 pub(super) fn draft(v: &V) -> R<V> {
@@ -33,7 +35,7 @@ fn request(v: &V, send: impl FnOnce(&str, V) -> R<V>) -> R<V> {
             .ok_or("Unknown writing provider")?,
     };
     let model = match (provider, v.get("model")) {
-        ("OpenRouter", None) => Some("qwen/qwen3.7-flash"),
+        ("OpenRouter", None) => Some(DEFAULT_WRITER_MODEL),
         ("OpenRouter", Some(id)) => Some(
             id.as_str()
                 .filter(|s| {

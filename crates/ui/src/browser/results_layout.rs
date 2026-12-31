@@ -29,10 +29,10 @@ const GAP: f32 = 6.0;
 pub(super) const TILE_WORDS: f32 = 28.0;
 
 /// Whether `row` shows as a card: a file with something to show besides its name. What opens
-/// stays a row, so the tree reads the same in every view. A song with no local file is a card
+/// stays a row except for playable songs with stems. A song with no local file is a card
 /// too: it says why it has no waveform.
 pub(super) fn is_card(row: &Row) -> bool {
-    !row.opens
+    (!row.opens || row.song_branch())
         && (matches!(row.item.kind, ItemKind::Sample | ItemKind::Midi | ItemKind::Project)
             || super::no_local_audio(&row.item))
 }

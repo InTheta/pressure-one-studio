@@ -71,6 +71,23 @@ fn suno_creation_and_unlocked_download_are_separate() {
     assert!(path.is_file());
 }
 #[test]
+fn an_import_uses_the_same_verified_file_as_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Uuid::new_v4().to_string();
+    let cache = dir.path().join("Suno").join(&id);
+    fs::create_dir_all(&cache).unwrap();
+    let path = cache.join("Export.WAV");
+    fs::write(&path, wav()).unwrap();
+    let request = json!({"provider":"suno","confirmed":true,"audio_id":id,"format":"wav"});
+    let result = journal(dir.path())
+        .submit(&request, || Ok(ResultData::Cached(cached_in(dir.path(), &id, Some("wav")).unwrap())))
+        .unwrap();
+    assert_eq!(result["state"], "complete");
+    assert_eq!(result["format"], "wav");
+    assert_eq!(result["path"], json!(path));
+    assert_eq!(result["paid"], false);
+}
+#[test]
 fn split_receipts_and_missing_confirmation_never_trigger_a_second_submission() {
     let group = Uuid::new_v4().to_string();
     assert_eq!(split_group(&json!({"group_id":null,"id":group})).unwrap(), group);

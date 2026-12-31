@@ -162,3 +162,31 @@ fn page_and_scope() {
     assert!(route(&json!({"source":"album","folder_id":"../"})).is_err());
     assert!(route(&json!({"source":"audio-create"})).is_err());
 }
+
+#[test]
+fn library_stem_links_require_an_explicit_split_not_similar_titles() {
+    let d = tempfile::tempdir().unwrap();
+    let source = Uuid::new_v4().to_string();
+    let split = format!("stemgrp_{}", Uuid::new_v4());
+    let stem = Uuid::new_v4().to_string();
+    let other = Uuid::new_v4().to_string();
+    let bad = json!({"status":"complete","source_id":other,"stems":[{"audio_id":stem,"part":"bass"}]});
+    assert!(group(d.path(), &source, &split, &bad).is_err());
+    let page = list(d.path(), &json!({}), |_, _| {
+        Ok(json!({"items":[
+            {"id":other,"source_id":source,"title":"Song-bass","model":"https://example.invalid/secret"},
+            {"id":stem,"metadata":{"source_id":source,"stem_type":"bass","group_id":split,"take":2}},
+            {"id":source,"title":"Song","source_id":source,"part":"drums","group_id":split}
+        ]}))
+    })
+    .unwrap();
+    assert!(!page.to_string().contains("secret"));
+    for i in [0, 2] {
+        assert!(page["songs"][i]["source_id"].is_null());
+        assert!(page["songs"][i]["part"].is_null());
+    }
+    assert_eq!(page["songs"][1]["source_id"], source);
+    assert_eq!(page["songs"][1]["source_title"], "Song");
+    assert_eq!(page["songs"][1]["part"], "bass");
+    assert_eq!(page["songs"][1]["take"], "2");
+}

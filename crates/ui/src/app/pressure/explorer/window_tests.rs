@@ -71,8 +71,8 @@ fn chosen(h: &Harness<'_, App>) -> Option<String> {
 fn remote_songs_are_cards_told_apart_in_every_view() {
     for (view, card) in [(BrowserView::List, false), (BrowserView::Detail, true), (BrowserView::Wave, true)] {
         let f = fixture(view.title(), view, 420);
-        let first = f.h.get_by_label("Browser Night Bus · aaaaaaaa").rect();
-        let second = f.h.get_by_label("Browser Night Bus · bbbbbbbb").rect();
+        let first = f.h.get_by_label("Browser Night Bus · Version 1").rect();
+        let second = f.h.get_by_label("Browser Night Bus · Version 2").rect();
         assert!(first.bottom() <= second.top() + 0.1);
         // A title of its own needs no ID.
         let local = f.h.get_by_label("Browser On Disk").rect();
@@ -85,7 +85,7 @@ fn remote_songs_are_cards_told_apart_in_every_view() {
 fn a_click_selects_and_the_details_open_by_button_double_click_and_enter() {
     let mut f = fixture("open", BrowserView::Wave, 420);
     let h = &mut f.h;
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     assert_eq!(chosen(h).as_deref(), Some(FIRST));
     assert!(h.query_by_label("Close details").is_none(), "a click only selects");
@@ -99,7 +99,7 @@ fn a_click_selects_and_the_details_open_by_button_double_click_and_enter() {
     assert!(h.query_by_label("Close details").is_none());
 
     // The keyboard: down to the second song, Enter opens it, Escape closes it.
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.key_press(egui::Key::ArrowDown);
     h.run();
@@ -190,7 +190,7 @@ fn play_gets_a_remote_song_once_and_sounds_through_the_preview_voice() {
         Ok(json!({"ok":true,"id":FIRST,"path":wav,"message":"Ready to play."}))
     });
     assert!(!h.state().settings.preview_autoplay, "an explicit Play does not need Auto");
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     assert!(h.state().engineer.studio.play_wanted().is_none(), "selecting alone asks for nothing");
     h.get_by_label("Play song").click();
@@ -203,7 +203,7 @@ fn play_gets_a_remote_song_once_and_sounds_through_the_preview_voice() {
     assert!(sounds(h.state(), &mut renderer));
     assert_eq!(status_of(h.state(), FIRST), "Ready");
     assert_eq!(chosen(h).as_deref(), Some(FIRST), "the same song stays selected as its row becomes a file");
-    assert_eq!(h.state().browser.studio.title(&h.state().browser.selected[0]), "Night Bus · aaaaaaaa");
+    assert_eq!(h.state().browser.studio.title(&h.state().browser.selected[0]), "Night Bus · Version 1");
     assert!(!h.state().session().unwrap().has_unsaved_changes());
 }
 
@@ -230,7 +230,7 @@ fn a_song_that_needs_a_credit_says_so_and_offers_its_own_page() {
     app.engineer
         .studio
         .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Needs 1 credit. No credit used."})));
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.get_by_label("Play song").click();
     h.step();
@@ -263,7 +263,7 @@ fn local_choice_plays_the_exact_take_and_never_authorizes_a_credit() {
         assert_eq!(request, json!({"op":"suno_local_copy","audio_id":FIRST,"source":expected}));
         Ok(json!({"ok":true,"id":FIRST,"path":expected}))
     });
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.get_by_label("Use local file…").click();
     h.step();
@@ -303,7 +303,7 @@ fn load_more_keeps_the_place_and_adds_a_later_song_without_a_credit() {
     app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
     h.run();
     assert_eq!(h.state().browser.studio.message, "4 songs loaded · more available");
-    h.get_by_label("Browser Night Bus · bbbbbbbb").click();
+    h.get_by_label("Browser Night Bus · Version 2").click();
     h.run();
     h.get_by_label("Load more").click_accesskit();
     h.step();
@@ -352,7 +352,7 @@ fn a_refused_add_changes_nothing_and_is_not_kept_for_later() {
         .engineer
         .studio
         .play_with(|_| Ok(json!({"ok":false,"code":"audio_locked","message":"Needs 1 credit. No credit used."})));
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.get_by_label("Add to arrangement · MP3").click();
     h.step();
@@ -412,9 +412,9 @@ fn a_song_here_as_mp3_is_added_as_either_type_and_a_refused_wav_adds_nothing() {
     app.engineer.explorer.remote.songs[0]["path"] = json!(mp3);
     app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
     h.run();
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click_secondary();
+    h.get_by_label("Browser Night Bus · Version 1").click_secondary();
     h.run();
     h.get_by_label("Add to arrangement · WAV").click();
     h.step();
@@ -450,7 +450,7 @@ fn a_worker_that_ignores_the_choice_is_not_believed() {
     write_mp3(&mp3);
     let h = &mut f.h;
     h.state_mut().engineer.studio.play_with(move |_| Ok(json!({"ok":true,"path":mp3})));
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.get_by_label("Add to arrangement · WAV").click();
     h.step();
@@ -474,7 +474,8 @@ fn an_existing_stem_is_listed_and_added_as_wav_and_create_sends_nothing() {
         log.lock().unwrap().push(request.clone());
         Ok(match request["op"].as_str().unwrap() {
             "suno_stems" => json!({"ok":true,"status":"complete","message":"Split","songs":[
-                {"id":stem,"audio_id":stem,"title":"Take 1 / drums","take":"1","status":"complete","path":null}]}),
+                {"id":stem,"audio_id":stem,"title":"Take 1 / drums","take":"1","part":"drums",
+                    "source_id":FIRST,"group_id":group,"status":"complete","path":null}]}),
             "suno_play" => json!({"ok":true,"path":wav,"format":"wav"}),
             op => panic!("{op} was never asked for"),
         })
@@ -544,11 +545,11 @@ fn choosing_something_else_or_stopping_keeps_a_late_song_silent() {
         }
         Err("stopped".into())
     });
-    h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+    h.get_by_label("Browser Night Bus · Version 1").click();
     h.run();
     h.get_by_label("Play song").click();
     h.step();
-    h.get_by_label("Browser Night Bus · bbbbbbbb").click();
+    h.get_by_label("Browser Night Bus · Version 2").click();
     h.step();
     h.step();
     assert!(h.state().engineer.studio.play_wanted().is_none());
@@ -585,11 +586,61 @@ fn pictures_of_every_view() {
         app.engineer.explorer.remote.cursor = json!("next");
         app.engineer.explorer.remote.message = app.engineer.explorer.remote.count();
         app.engineer.explorer.rebuild(&mut app.browser, &app.engineer.studio);
-        f.h.get_by_label("Browser Night Bus · aaaaaaaa").click();
+        f.h.get_by_label("Browser Night Bus · Version 1").click();
         f.h.run();
         f.h.render().unwrap().save(out.join(format!("{}-{width}.png", view.title()))).unwrap();
         f.h.get_by_label("Show song details").click();
         f.h.run();
         f.h.render().unwrap().save(out.join(format!("{}-{width}-details.png", view.title()))).unwrap();
     }
+}
+
+#[test]
+fn suno_disclosure_toggles_only_linked_stems_without_starting_playback() {
+    for view in [BrowserView::List, BrowserView::Wave, BrowserView::Detail, BrowserView::Image] {
+        let mut f = fixture("fold", view, 360);
+        let h = &mut f.h;
+        let app = h.state_mut();
+        let e = &mut app.engineer.explorer;
+        e.remote.songs.push(json!({"id":"drum-id","title":"Night Bus","source_id":FIRST,"part":"Drums"}));
+        e.rebuild(&mut app.browser, &app.engineer.studio);
+        h.run();
+        assert!(h.query_by_label("Browser Drums").is_none());
+        h.get_by_label("Show stems for Night Bus · Version 1").click();
+        h.run();
+        assert!(chosen(h).is_none());
+        assert!(h.state().engineer.explorer.awaiting.is_none());
+        h.get_by_label("Browser Drums").click();
+        h.run();
+        assert_eq!(chosen(h).as_deref(), Some("drum-id"));
+        h.get_by_label("Hide stems for Night Bus · Version 1").click();
+        h.run();
+        assert!(h.query_by_label("Browser Drums").is_none());
+        assert!(chosen(h).is_none());
+    }
+}
+
+#[test]
+fn local_stem_keeps_its_file_and_selection_when_the_parent_arrives() {
+    let mut f = fixture("stem-page", BrowserView::Wave, 360);
+    let app = f.h.state_mut();
+    let e = &mut app.engineer.explorer;
+    let local = &mut e.remote.songs[3];
+    local["part"] = json!("Bass");
+    local["source_id"] = json!("late");
+    local["group_id"] = json!("split");
+    local["take"] = json!("1");
+    e.rebuild(&mut app.browser, &app.engineer.studio);
+    let item = app.browser.studio.entries[3].item.clone();
+    assert_eq!(item.kind, ItemKind::Sample);
+    assert_eq!(item.name, "Bass");
+    assert!(app.browser.studio.stems.contains_key(&item.key));
+    app.browser.select(vec![item.clone()]);
+    e.remote.songs.push(json!({"id":"late","title":"Late song"}));
+    e.rebuild(&mut app.browser, &app.engineer.studio);
+    f.h.run();
+    f.h.get_by_label("Hide stems for Late song");
+    f.h.get_by_label("Browser Bass");
+    assert_eq!(chosen(&f.h).as_deref(), Some("dddddddd-4"));
+    assert_eq!(f.h.state().browser.selected[0].path(), item.path());
 }

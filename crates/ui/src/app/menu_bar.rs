@@ -135,8 +135,11 @@ impl App {
         if self.studio_enabled() {
             options.push(
                 Item::new("menu.connections", "Agents and services…")
-                    .hint("Connect Codex, Claude, external MCP, Suno or Splice")
+                    .hint("Connect Codex, Claude, OpenRouter, external MCP, Suno or Splice")
                     .into(),
+            );
+            options.push(
+                Item::new("menu.routerKey", "OpenRouter key…").hint("Store your API key on this computer").into(),
             );
         }
         if account::enabled() {
@@ -195,6 +198,7 @@ impl App {
             "menu.account" | "menu.cloud" => self.show_account(),
             "menu.saveCloud" => self.save_to_cloud(),
             "menu.connections" => self.open_connections(),
+            "menu.routerKey" => self.open_router_settings(),
             "menu.video" => self.video.open = true,
             "menu.export" if has_project => self.open_export(),
             "menu.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),

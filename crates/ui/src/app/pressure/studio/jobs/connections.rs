@@ -35,13 +35,16 @@ fn repair(code: &str) -> &'static str {
         }
         "format_unavailable" => "Choose an available format in the Suno browser.",
         "quota_exhausted" => "Check usage in Suno and wait for the limit to reset.",
-        "key_missing" => "Run pressure-runtime key in the Studio folder, then check the key.",
+        "key_missing" => "Choose Options → OpenRouter key… to save a key on this computer.",
         "receipt_missing" | "outcome_unknown" => "Check recent jobs and provider history. Do not repeat the request.",
         _ => "Check the provider connection and account usage.",
     }
 }
 
 impl Studio {
+    pub(in crate::app::pressure) fn router_saved(&mut self) {
+        self.jobs.connections.key = Some(true);
+    }
     pub(in crate::app::pressure) fn editor_access(&mut self, enabled: bool, pending: usize) {
         self.jobs.connections.editor = Some((enabled, pending));
     }
@@ -157,6 +160,9 @@ impl Studio {
                     ui.small(format!("{label} · {message}"))
                         .on_hover_text(rows[key]["code"].as_str().unwrap_or_default());
                 }
+            }
+            if self.jobs.connections.key != Some(true) {
+                crate::app::pressure::router_settings_button(ui);
             }
             let wait = self.jobs.busy().then_some("Wait for the current operation");
             ui.horizontal_wrapped(|ui| {

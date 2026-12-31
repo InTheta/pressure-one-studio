@@ -51,16 +51,19 @@ pub(super) fn on_disk(root: &Path, v: &V) -> R<V> {
     let mut cursor = V::Null;
     for id in ids {
         let Some(path) = cached_in(root, &id, None) else { continue };
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Local audio");
-        let title = stem.strip_prefix("Suno - ").unwrap_or(stem);
-        if !title.to_lowercase().contains(&query) && !id.contains(&query) {
+        let title = browser::local_title(&path);
+        let mut song = json!({"id":id,"path":path,"title":title,"status":"complete"});
+        browser::annotate(root, &id, &mut song, &V::Null);
+        if !["id", "title", "part", "source_title", "source_id", "model", "version"]
+            .iter()
+            .any(|k| song[*k].as_str().is_some_and(|s| s.to_lowercase().contains(&query)))
+        {
             continue;
         }
         if songs.len() == 100 {
             cursor = songs.last().map(|song: &V| song["id"].clone()).unwrap_or_default();
             break;
         }
-        let mut song = json!({"id":id,"path":path,"title":title,"status":"complete"});
         audio::describe(&mut song, Some(&path));
         song["display_name"] =
             json!(browser::take_label(title, &id, &song["duration_seconds"], song["duration_estimated"] == true));
@@ -112,6 +115,23 @@ pub(super) fn local_copy(root: &Path, v: &V) -> R<V> {
     })
 }
 
+// A local receipt only blocks a second charge. It never grants access to audio.
+// An ordinary, unconfirmed request can still refresh a lost file from Suno.
+fn unlock_ids(root: &Path, id: &str) -> Vec<String> {
+    let mut ids = vec![id.to_owned()];
+    let mut row = json!({});
+    browser::annotate(root, id, &mut row, &V::Null);
+    if let Some(source) = row["source_id"].as_str() {
+        ids.push(source.to_owned());
+    }
+    ids
+}
+
+pub(super) fn paid_before(root: &Path, id: &str) -> bool {
+    let receipts = root.join("SunoUnlocks");
+    unlock_ids(root, id).into_iter().any(|key| receipts.join(key).is_file())
+}
+
 /// Separate from Play. One explicit decision covers one MP3 for a named ID.
 /// Check again after taking a cross-process lock. Never retry a paid call.
 pub(super) fn unlock(
@@ -148,9 +168,21 @@ pub(super) fn unlock(
                 if submitted || cached_in(root, &id, None).is_some() {
                     return Err("Check local audio".into());
                 }
+                if paid_before(root, &id) {
+                    return Ok(check);
+                }
                 submitted = true;
                 args["confirm"] = json!(true);
-                return read(tool, args);
+                let answer = read(tool, args)?;
+                // Record success before transferring bytes: a broken download must not
+                // prompt another purchase for this take or its confirmed stem group.
+                let receipts = root.join("SunoUnlocks");
+                if answer["status"] == "ok" && !receipts.is_symlink() {
+                    for key in unlock_ids(root, &id) {
+                        let _ = publish(&receipts, &key, b"");
+                    }
+                }
+                return Ok(answer);
             }
             Ok(check)
         },
@@ -177,7 +209,7 @@ pub(super) fn play(
     let id = uid(&v["audio_id"])?;
     let format = wanted_format(v)?;
     let ready = |path: PathBuf| {
-        let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_owned();
+        let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
         json!({"ok":true,"id":id,"path":path,"format":kind,"message":"Ready to play."})
     };
     if let Some(path) = cached_in(root, &id, format) {
@@ -190,6 +222,9 @@ pub(super) fn play(
         &id,
         Some(format.unwrap_or("mp3")),
         |tool, args| {
+            if tool == "audio-download" && cached_in(root, &id, format).is_some() {
+                return Err("Local audio is now ready".into());
+            }
             let data = read(tool, args)?;
             if tool == "audio-retrieve" {
                 page = browser::page_link(&data);
@@ -199,6 +234,10 @@ pub(super) fn play(
         },
         get,
     );
+    // A local import or another worker may have finished during the provider check.
+    if let Some(path) = cached_in(root, &id, format) {
+        return Ok(ready(path));
+    }
     let mut reply = match result {
         Ok(ResultData::Audio(path, bytes)) => match jobs::publish_audio(path, bytes) {
             Ok(_) => cached_in(root, &id, format).map(ready).ok_or("Missing audio")?,

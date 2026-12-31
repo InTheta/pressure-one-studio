@@ -655,7 +655,11 @@ pub fn list_keys(ui: &Ui, state: &mut BrowserState) {
     };
     let Some(row) = rows.get(current) else { return };
     // Among tiles the arrow keys go where they point.
-    if state.view == BrowserView::Image && results_layout::is_card(row) {
+    if state.view == BrowserView::Image
+        && results_layout::is_card(row)
+        && !row.song_branch()
+        && !(row.depth > 0 && state.studio_source() == Some("suno"))
+    {
         move_selection(state, if right { 1 } else { -1 });
         return;
     }
@@ -1370,7 +1374,7 @@ fn results_view(
             }
             response.clicked()
         };
-        let name = if let Some(card) = &card {
+        let mut name = if let Some(card) = &card {
             file_card(&painter, card, row, state, projects, tier);
             if previewable && (selected || playing || response.hovered()) && preview(card.play) {
                 play = Some(index);
@@ -1384,7 +1388,7 @@ fn results_view(
             });
             let mut x = rect.left() + 4.0 + indent;
             let lead = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(10.0, rect.height()));
-            if row.opens {
+            if row.opens && !row.song_branch() {
                 widgets::chevron(&painter, lead.center(), row.open, tier.hint);
             } else if previewable && (selected || response.hovered()) && preview(lead) {
                 play = Some(index);
@@ -1442,19 +1446,50 @@ fn results_view(
                 Vec2::new((name_right - meta_width - x).max(0.0), rect.height()),
             )
         };
+        let mut on_stems = false;
+        if row.song_branch() {
+            let arrow = Rect::from_center_size(Pos2::new(name.left() + 9., name.center().y), Vec2::splat(18.));
+            name.min.x = arrow.right().min(name.right());
+            let action = if row.open { "Hide" } else { "Show" };
+            let toggle = widgets::button_area(
+                ui,
+                arrow.intersect(rect),
+                row_id(row.node(), index).with("stems"),
+                format!("{action} stems for {title}"),
+            );
+            widgets::chevron(
+                &painter,
+                arrow.center(),
+                row.open,
+                if toggle.hovered() || toggle.has_focus() { crate::kit::element::accent_ink() } else { tier.primary },
+            );
+            on_stems = toggle.clicked() || pointer.is_some_and(|p| arrow.contains(p));
+            if toggle.clicked() {
+                state.toggle(row.node());
+            }
+        }
         let color = row_style.color_or(if selected { tier.primary } else { tier.value });
         let room = (name.width() - dots).max(0.0);
         let mut galley = widgets::fitted(&painter, &title, font.clone(), color, room);
         let truncated = galley.elided;
-        // Cut short, songs with one title still differ: the start of the ID leads.
+        // Cut short, songs with one title still differ: the version leads.
         if truncated && let Some(note) = state.studio.notes.get(&row.item.key).filter(|note| !note.mark.is_empty()) {
-            let mark: String = note.mark.chars().take(4).collect();
+            let mark = note.mark.replace("Version ", "V");
             galley = widgets::fitted(&painter, &format!("{mark} · {}", row.item.name), font.clone(), color, room);
         }
         let name_pos = Pos2::new(name.left(), name.center().y - galley.size().y / 2.0);
         let name_end = name_pos.x + galley.size().x;
         widgets::paint_text(&painter, name_pos, galley, color);
-        if truncated {
+        if let Some(note) = state.studio.notes.get(&row.item.key) {
+            response.clone().on_hover_ui(|ui| {
+                ui.strong(title.as_ref());
+                for line in [&note.facts, &note.why, &note.metadata] {
+                    if !line.is_empty() {
+                        ui.label(line.as_str());
+                    }
+                }
+            });
+        } else if truncated {
             let _ = response.clone().on_hover_text(title.as_ref());
         }
         for (i, tag_id) in item_tags.iter().enumerate() {
@@ -1483,6 +1518,10 @@ fn results_view(
                 }
             }
         }
+        // The row also owns the drag sense under the disclosure button.
+        if on_stems {
+            continue;
+        }
         if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             pressed = Some((index, ui.input(|i| i.modifiers)));
         }
@@ -1503,6 +1542,16 @@ fn results_view(
         // opened an empty one.
         if state.studio_source() == Some("suno") && state.studio.songs.contains_key(&item.key) {
             response.context_menu(|ui| {
+                if let Some(song) = state.studio.notes.get(&item.key) {
+                    ui.label(&song.metadata);
+                    ui.separator();
+                }
+                if let Some(id) = state.studio.songs.get(&item.key)
+                    && crate::kit::menu::entry(ui, "Copy song ID", None, true).clicked()
+                {
+                    ui.ctx().copy_text(id.clone());
+                    ui.close();
+                }
                 let details = std::iter::once(("details", "Song details"));
                 let listen = state.studio.listen_actions(&item.key).into_iter();
                 for (action, label) in listen.chain(details).chain(state.studio.song_actions(&item.key)) {
@@ -1574,6 +1623,7 @@ fn results_view(
         // not on a heading or a folder, whose single clicks toggle above, so a double-click
         // leaves it open. A device that opens on its presets is added, as any device is.
         let on_chevron = row.opens
+            && !row.song_branch()
             && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x < chevron_zone(area.left(), row.depth));
         if on_chevron && row.item.kind != ItemKind::Preset {
             // Its first click toggled it, and adding it as well would be a second action.
@@ -1602,6 +1652,7 @@ fn results_view(
     if let Some((index, _)) = clicked
         && let Some(row) = rows.get(index)
         && row.opens
+        && !row.song_branch()
         && !ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary))
         && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x < chevron_zone(area.left(), row.depth))
     {
@@ -1768,14 +1819,15 @@ fn silent_card(painter: &egui::Painter, card: &result_card::Parts, row: &Row, st
     result_card::paint_art(painter, card.art, picture.as_ref(), (ItemKind::Midi, tier.secondary));
     let note = state.studio.notes.get(&row.item.key);
     let status = row.context.as_deref().unwrap_or("Unavailable");
-    let facts = note.map_or("", |note| note.facts.as_str());
+    // The prompt stays in the tooltip and details, leaving room for musical facts.
+    let facts = note.map_or("", |note| note.facts.split("Style · ").next().unwrap_or_default().trim_end_matches(" · "));
     let join = |first: &str| if facts.is_empty() { first.to_string() } else { format!("{first} · {facts}") };
     if let Some(strip) = card.wave {
         let why = note.map_or("Local file missing", |note| note.why.as_str());
         return result_card::paint_no_wave(painter, strip, Some(&join(why)), tier.hint);
     }
     let words = match note {
-        // A tile is too narrow for its name to keep the ID that tells it apart.
+        // A tile is too narrow for its name to keep the version that tells it apart.
         Some(note) if state.view == BrowserView::Image && !note.mark.is_empty() => note.mark.clone(),
         _ => join(status),
     };
@@ -1889,7 +1941,7 @@ fn view_switch(ui: &mut Ui, area: Rect, state: &mut BrowserState, out: &mut Brow
 /// A heading or a folder opens and closes with a click anywhere on it; a preset bank only with
 /// its chevron or a double-click, as a click on it previews it (#869).
 fn opens_on_click(row: &Row) -> bool {
-    row.opens && matches!(row.item.kind, ItemKind::Heading | ItemKind::Folder)
+    row.opens && !row.song_branch() && matches!(row.item.kind, ItemKind::Heading | ItemKind::Folder)
 }
 
 pub(super) fn click_row(state: &mut BrowserState, rows: &[Row], index: usize, modifiers: Modifiers) {

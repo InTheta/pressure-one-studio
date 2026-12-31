@@ -579,6 +579,19 @@ fn every_advanced_song_option_reaches_the_request_and_can_be_cleared() {
 }
 
 #[test]
+fn simple_song_can_start_a_lyric_brief_without_sending_or_losing_the_description() {
+    let mut h = panel(Value::Null);
+    h.state_mut().edit_draft(&json!({"provider":"suno","suno":{"description":"Rain on glass"}}), false).unwrap();
+    h.run();
+    click(&mut h, "Write lyrics…");
+    assert_eq!(h.get_by_label("Writing brief").accesskit_node().value(), Some("Rain on glass".into()));
+    assert!(!h.state().jobs.busy());
+    assert!(h.state().editor_request()["suno"].get("description").is_none());
+    click(&mut h, "Mode: Simple");
+    assert_eq!(h.state().editor_request()["suno"]["description"], "Rain on glass");
+}
+
+#[test]
 fn writing_follows_the_form_until_the_brief_is_edited() {
     let mut h = panel(Value::Null);
     h.state_mut()

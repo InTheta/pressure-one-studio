@@ -432,6 +432,20 @@ impl Editor {
             field(ui, v, "description", "Description", 5);
             project_chips(ui, v, "description", f.project);
             flag(ui, v, "instrumental", "Instrumental");
+            if v["instrumental"] != true {
+                let button = chip(ui, "Write lyrics…", "Write lyrics…", false).on_hover_text(
+                    "Open Advanced with a private draft brief. Choose Codex, Claude Code or OpenRouter before sending.",
+                );
+                show_focus(ui, &button);
+                if button.clicked() {
+                    self.custom = true;
+                    f.close_picker = true;
+                    if !f.layout.open("lyrics") {
+                        f.layout.flip("lyrics");
+                    }
+                    f.writing.start_lyrics(text_of(v, "description"));
+                }
+            }
             draft = draft_row(ui, f, ("description", "description"), v);
         });
         match hit {
@@ -463,6 +477,7 @@ impl Editor {
                 }
                 return;
             }
+            draft = draft_row(ui, f, ("lyrics", "lyrics"), v);
             let height = if tall { f32::INFINITY } else { 150. };
             egui::ScrollArea::vertical().id_salt("lyrics-text").max_height(height).show(ui, |ui| {
                 field_for(ui, v, &self.operation, "lyrics", "Lyrics", if tall { 18 } else { 7 });
@@ -480,7 +495,6 @@ impl Editor {
             } else if sections + lines > 0 {
                 ui.small(format!("Sections: {sections} · Lines: {lines}"));
             }
-            draft = draft_row(ui, f, ("lyrics", "lyrics"), v);
         });
         match hit {
             Some(Hit::Fold) => f.layout.flip("lyrics"),

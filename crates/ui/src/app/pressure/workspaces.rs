@@ -505,7 +505,15 @@ impl Engineer {
     }
 
     pub(super) fn show_demo(&mut self, ctx: &Context) {
-        self.open_workspace(ctx, View::Mastering);
+        if std::mem::take(&mut self.workspace.guide.demo_edit) {
+            self.workspace.switch_mode(false, false);
+            if self.workspace.goal.trim().is_empty() {
+                self.workspace.goal = guide::EDIT.into();
+            }
+            self.open_workspace(ctx, View::Agents);
+        } else {
+            self.open_workspace(ctx, View::Mastering);
+        }
         self.studio.refresh_plugins = false;
     }
     fn open_workspace(&mut self, ctx: &Context, page: View) {

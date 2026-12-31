@@ -34,7 +34,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, inside: &mut Rect, state: &mut Brows
             if !song.why.is_empty() {
                 note(ui, &song.why);
             }
-            note(ui, &format!("ID {id}"));
+            note(ui, &song.metadata);
             ui.horizontal_wrapped(|ui| {
                 for (name, label) in view.listen_actions(&item.key).into_iter().chain(view.song_actions(&item.key)) {
                     if button(ui, label).clicked() {
@@ -55,7 +55,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, inside: &mut Rect, state: &mut Brows
                     ui.ctx().copy_text(id.clone());
                 }
             });
-            if song.groups.is_empty() && view.location != "stems" {
+            if song.parent.is_none() && song.groups.is_empty() && view.location != "stems" {
                 note(ui, "No stem split of this song is known on this computer.");
             }
         });

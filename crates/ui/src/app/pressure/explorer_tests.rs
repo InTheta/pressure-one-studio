@@ -134,15 +134,16 @@ fn remote_labels_disambiguate_suffix_collisions_across_pages() {
     );
     let mut view = StudioRows::default();
     remote.render(&mut view);
-    assert_eq!(view.entries[0].item.name, "Twin · #12345678");
+    assert_eq!(view.entries[0].item.name, "Twin");
     let page = remote.request(true);
     remote.receive(
         &json!({"ok":true,"request":page,"songs":[{"id":"b","title":"Twin","display_name":"Twin · #12345678"}]}),
     );
     let mut view = StudioRows::default();
     remote.render(&mut view);
-    assert_eq!(view.entries[0].item.name, "Twin · a");
-    assert_eq!(view.entries[1].item.name, "Twin · b");
+    assert_eq!(view.title(&view.entries[0].item), "Twin · Version 1");
+    assert_eq!(view.title(&view.entries[1].item), "Twin · Version 2");
+    assert!(view.notes["studio:suno:b"].metadata.contains("Song ID b"));
     assert_eq!(view.songs["studio:suno:b"], "b");
 }
 
@@ -187,4 +188,53 @@ fn explicit_suno_facts_are_distinct_from_the_generation_prompt() {
     let song = json!({"bpm":127.50,"musical_key":"Dbm","style":"Trance in C at 130 BPM"});
     assert_eq!(facts(&song), "127.5 BPM · Key Dbm · Style · Trance in C at 130 BPM");
     assert_eq!(facts(&json!({"bpm":0,"style":"120 BPM"})), "Style · 120 BPM");
+}
+
+#[test]
+fn only_explicit_stems_nest_even_when_the_source_arrives_later() {
+    let mut remote = Remote::default();
+    remote.receive(&json!({"ok":true,"songs":[
+        {"id":"kick","title":"Night","part":"Drums","source_id":"original"},
+        {"id":"other","title":"Night"},
+        {"id":"remix","title":"Night","source_id":"original"},
+        {"id":"bass","title":"bass"}
+    ],"next_cursor":"next"}));
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert!(view.entries.iter().all(|r| !r.opens && r.depth == 0));
+    assert_eq!(view.entries[0].item.name, "Drums");
+    let page = remote.request(true);
+    remote.receive(&json!({"ok":true,"request":page,"songs":[
+        {"id":"original","title":"Night","model":"v6.1"},
+        {"id":"bass","part":"Bass","source_id":"original"}
+    ]}));
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    let order: Vec<_> = view.entries.iter().map(|r| (view.songs[&r.item.key].as_str(), r.depth)).collect();
+    assert_eq!(order, [("other", 0), ("remix", 0), ("original", 0), ("kick", 1), ("bass", 1)]);
+    assert_eq!(view.entries.iter().filter(|r| r.opens).count(), 1);
+    assert_eq!(view.entries[2].node(), "studio:suno-stems:original");
+    assert!(view.notes["studio:suno:original"].metadata.contains("Model v6.1"));
+    assert!(view.notes["studio:suno:kick"].metadata.contains("Source ID original"));
+    assert!(!view.song_actions("studio:suno:kick").iter().any(|a| a.0 == "split"));
+}
+
+#[test]
+fn split_search_finds_the_part_and_never_displays_the_worker_id_as_a_name() {
+    let mut remote = Remote { group: "split".into(), query: "drum".into(), ..Default::default() };
+    remote.receive(&json!({"ok":true,"songs":[
+        {"id":"id-1","title":"Take 1 / id-1","part":"Drums","source_id":"source"},
+        {"id":"id-2","title":"id-2"},
+        {"id":"id-3","title":"Taken","source_id":"id-3","part":"Bass"}
+    ]}));
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert_eq!(view.entries.len(), 1);
+    assert_eq!(view.entries[0].item.name, "Drums");
+    remote.query.clear();
+    let mut view = StudioRows::default();
+    remote.render(&mut view);
+    assert_eq!(view.entries[1].item.name, "Untitled");
+    assert_eq!(view.entries[2].item.name, "Taken");
+    assert!(view.entries.iter().all(|row| !row.opens && row.depth == 0));
 }

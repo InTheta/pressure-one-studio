@@ -2,6 +2,14 @@
 
 This is a worker contract, independent of which controls a particular editor build exposes. The matrix covers all 62 Suno MCP declarations inspected on 27 December 2026. Names use the connector's underscore spelling. The worker looks up the server's hyphenated names at runtime. This was an offline schema review with fixture tests. No live plan or generation was tested.
 
+## Write lyrics in the desktop editor
+
+In Suno Create, describe your song in Simple mode. Leave Instrumental off and choose **Write lyrics…**. Advanced opens with your description in the writing brief. You can change the brief before sending it. Returning to Simple keeps the description.
+
+Choose Codex or Claude Code to use your local subscription client. If they are missing, choose **Find Codex and Claude**. For OpenRouter, choose **Set OpenRouter key…** and follow the link to create a key. Leave the model field empty for the worker default or enter a model ID such as `vendor/model`. OpenRouter bills separately.
+
+Choose **Draft lyrics** with the writer you selected. Review the suggestion, then replace the lyrics or discard it. Generating a song in Suno is a separate action. Suno MCP provides lyric alignment for existing audio.
+
 ## From a track to a draft
 
 1. Select a finished Suno library song. Read its analysis or ask one specific question about the groove, vocal rhythm or arrangement. Keep the returned listen ID for follow-up reads. A local track can inform a brief through manually supplied observations. The worker never attaches a local recording to a question.

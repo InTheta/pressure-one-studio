@@ -36,19 +36,31 @@ fn cached_format(id: &str, format: Option<&str>) -> Option<PathBuf> {
 fn cached_in(root: &Path, id: &str, format: Option<&str>) -> Option<PathBuf> {
     let root = root.join("Suno");
     let dir = root.join(Uuid::parse_str(id).ok()?.to_string());
-    if dir.canonicalize().ok()?.parent() != Some(root.canonicalize().ok()?.as_path()) {
+    if root.is_symlink()
+        || dir.is_symlink()
+        || dir.canonicalize().ok()?.parent() != Some(root.canonicalize().ok()?.as_path())
+    {
         return None;
     }
-    let files = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| {
-        !p.is_symlink()
-            && format.is_none_or(|fmt| p.extension().is_some_and(|e| e == fmt))
-            && p.is_file()
-            && p.metadata().is_ok_and(|m| m.len() > 44)
-            && matches!(p.extension().and_then(|x| x.to_str()), Some("wav" | "mp3"))
-            && audio::inspect(&mut json!({}), p, p.extension().and_then(|x| x.to_str())).is_ok()
-    });
-    // An MP3 fetched to listen never hides the WAV beside it.
-    files.max_by_key(|p| p.extension().is_some_and(|e| e == "wav"))
+    // Stable across directory enumerations. Prefer WAV for auto, but never substitute
+    // another codec for an explicit request. Skip broken and symlinked entries.
+    let mut files = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|p| {
+            let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+            if !matches!(ext.as_str(), "wav" | "mp3") || format.is_some_and(|fmt| fmt != ext) {
+                return None;
+            }
+            Some((ext != "wav", p))
+        })
+        .collect::<Vec<_>>();
+    files.sort();
+    files.into_iter().map(|(_, path)| path).find(|path| {
+        path.symlink_metadata().is_ok_and(|m| m.is_file() && (45..=400_000_000).contains(&m.len()))
+            && audio::inspect(&mut json!({}), path, path.extension().and_then(|x| x.to_str())).is_ok()
+    })
 }
 fn take(name: &str) -> &str {
     if let Some((title, part)) = name.rsplit_once('-')
@@ -229,6 +241,12 @@ fn prepare(
     for fmt in ["wav", "mp3"].into_iter().filter(|f| format.is_none_or(|fmt| *f == fmt)) {
         let data = read("audio-download", json!({"id":id,"format":fmt}))?;
         if data["status"] == "requires_credit" {
+            if play::paid_before(root, id) {
+                return Ok(ResultData::Blocked(
+                    "check_download",
+                    "An unlock is already recorded. Check the Suno account or use a local export. No credit used.",
+                ));
+            }
             return Ok(ResultData::Blocked(
                 "audio_locked",
                 "One download credit unlocks the song and its stems in Suno. No credit used.",
@@ -276,9 +294,11 @@ fn prepare(
         let root = root.join("Suno");
         let dir = root.join(id);
         fs::create_dir_all(&dir)?;
-        if dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
+        if root.is_symlink() || dir.is_symlink() || dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path())
+        {
             return Err("Bad folder".into());
         }
+        browser::remember_details(&dir, &song);
         cover::cache(&dir, &song, Duration::from_secs(2));
         return Ok(ResultData::Audio(dir.join(format!("Suno - {title}.{fmt}")), raw));
     }
