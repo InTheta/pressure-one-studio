@@ -85,7 +85,8 @@ fn run(input: &V) -> R<V> {
             }
             browser_reply(&reply, verifier, &entry)
         }
-        "cloud_list" | "cloud_delete" | "cloud_save" | "cloud_restore" | "mix_list" | "mix_save" | "mix_download" => {
+        "cloud_list" | "cloud_delete" | "cloud_preview" | "cloud_listen" | "cloud_save" | "cloud_restore"
+        | "mix_list" | "mix_save" | "mix_download" => {
             let token = match entry.get_password() {
                 Ok(token) => token,
                 Err(keyring::Error::NoEntry) => return Ok(json!({"error":"expired"})),
