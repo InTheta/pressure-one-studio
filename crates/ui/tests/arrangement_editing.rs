@@ -62,6 +62,76 @@ fn split_here_cuts_a_clip_where_it_was_right_clicked() {
     assert_eq!(parts, [(112.0, 8.0), (120.0, 8.0)]);
 }
 
+/// An audio clip of four clicks a second apart, at 120 BPM: `click` seconds are where they start.
+#[allow(clippy::unwrap_used)]
+fn clicks() -> (Harness<'static, App>, std::path::PathBuf) {
+    let mut id = [0; 8];
+    getrandom::fill(&mut id).unwrap();
+    let folder = std::env::temp_dir().join(format!("slice-menu-{:016x}", u64::from_le_bytes(id)));
+    std::fs::create_dir(&folder).unwrap();
+    let mut wave = vec![0.0f32; 4 * 48_000];
+    for click in 0..4 {
+        for i in 0..6_000 {
+            let t = i as f32 / 48_000.0;
+            wave[click * 48_000 + i] = (t * 2_000.0).sin() * 0.8 * (-t * 60.0).exp();
+        }
+    }
+    let path = folder.join("clicks.wav");
+    suhina_test_support::write_wav(&path, 48_000, 1, suhina_test_support::WavFormat::Int16, &wave);
+    let mut session = Session::new(suhina_session::blank_project());
+    let files = serde_json::json!({"paths":[path],"separate":true,"requireAll":true,"start":0,"warp":"off"});
+    session.execute("clip.addFiles", &files).unwrap();
+    let waves = suhina_ui::kit::waveform::from_pool(session.audio());
+    let mut harness = arrangement(session);
+    harness.state_mut().set_waveforms(waves);
+    harness.run();
+    (harness, folder)
+}
+
+#[allow(clippy::unwrap_used)]
+fn audio_parts(harness: &Harness<'static, App>) -> Vec<(f64, f64)> {
+    let project = harness.state().session().unwrap().project();
+    let mut parts: Vec<_> =
+        project.arrangement.lanes.iter().flat_map(|l| &l.clips).map(|c| (c.start, c.length)).collect();
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    parts
+}
+
+/// The menu cuts an audio clip where each sound starts, as one step, and by hand where it was
+/// clicked. Both are taken back by one undo.
+#[test]
+fn an_audio_clip_is_sliced_at_its_transients_or_by_hand_and_undo_joins_it_again() {
+    let (mut harness, folder) = clicks();
+    let whole = audio_parts(&harness);
+    assert_eq!(whole.len(), 1);
+    let menu = |harness: &mut Harness<'static, App>, entry: &str| {
+        harness.get_by_label_contains("Clip clicks on").click_secondary();
+        harness.run();
+        harness.get_by_label(entry).click();
+        harness.run();
+        // The starts are found in the background; then the command goes.
+        suhina_ui::detail::audio_editor::await_transients(&harness.ctx);
+        harness.run();
+    };
+    menu(&mut harness, "Slice at transients");
+    let parts = audio_parts(&harness);
+    assert_eq!(parts.len(), 4, "{parts:?}");
+    for (part, beat) in parts.iter().zip([0.0, 2.0, 4.0, 6.0]) {
+        assert!((part.0 - beat).abs() < 0.05, "{parts:?}");
+    }
+    assert!((parts.iter().map(|p| p.1).sum::<f64>() - whole[0].1).abs() < 1e-6, "nothing is lost");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(audio_parts(&harness), whole, "one undo step");
+
+    menu(&mut harness, "Split here");
+    assert_eq!(audio_parts(&harness).len(), 2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(audio_parts(&harness), whole);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Ctrl+E splits the selected clip where its body was clicked, never at the playhead (#1186).
 #[test]
 fn ctrl_e_splits_the_selected_clip_where_it_was_clicked_not_at_the_playhead() {

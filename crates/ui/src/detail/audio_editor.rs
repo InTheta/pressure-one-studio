@@ -653,6 +653,9 @@ fn menu_items(ui: &mut Ui, cx: &MenuCx<'_>, state: &mut AudioEditorState, action
     {
         actions.push(Action::new("clip.split", with_address(address, json!({ "at": round_beat(song) }))));
     }
+    if pick(ui, "Slice clip at transients", None, clip.address.get("clip").is_some()) {
+        actions.push(Action::new("clip.splitAtTransients", with_address(address, json!({}))));
+    }
     if pick(ui, "Zoom to fit", None, true) {
         state.fit(cx.fit.0, cx.fit.1);
     }

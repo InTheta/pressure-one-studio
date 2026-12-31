@@ -367,6 +367,9 @@ pub(super) fn clip_box<'a>(
         }
         if clip.audio {
             let audio: Vec<_> = shown.iter().filter(|c| c.audio).map(|c| c.id).collect();
+            if menu_clips.len() == 1 {
+                menus::slice_item(ui, clip.id, actions);
+            }
             menus::reverse_item(ui, &audio, actions);
             menus::ara_menu(
                 ui,
