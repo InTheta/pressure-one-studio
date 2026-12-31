@@ -22,6 +22,9 @@ fn step(id: &str, state: &str, detail: &str) -> V {
         "openrouter.key" => "OpenRouter app key",
         "cloud.account" => "Cloud account",
         "stems.model" => "HTDemucs 4",
+        "claude.pressure_live" | "codex.pressure_live" => "pressure_live edits the open project",
+        "claude.pressure" | "codex.pressure" => "pressure finds songs and sounds",
+        "clients.cli" => "Agent clients",
         "claude.cli" => "Claude Code",
         "codex.cli" => "Codex",
         _ => id,
@@ -67,6 +70,7 @@ fn failed(id: &str, error: Box<dyn std::error::Error>) -> V {
 }
 struct Options<'a> {
     verb: &'a str,
+    explicit: bool,
     clients: Vec<&'a str>,
     extras: Vec<&'a str>,
     yes: bool,
@@ -78,7 +82,7 @@ impl<'a> Options<'a> {
         if !matches!(verb, "check" | "plan" | "apply" | "undo") {
             return None;
         }
-        let mut o = Self { verb, clients: vec!["claude", "codex"], extras: vec![], yes: false };
+        let mut o = Self { verb, explicit: false, clients: vec!["claude", "codex"], extras: vec![], yes: false };
         let mut seen = std::collections::HashSet::new();
         while let Some(arg) = args.next() {
             if !seen.insert(arg) {
@@ -87,9 +91,12 @@ impl<'a> Options<'a> {
             match arg {
                 "--json" => (),
                 "--yes" if verb == "apply" => o.yes = true,
-                "--clients" | "--with" if matches!(verb, "apply" | "plan") => {
+                "--clients" | "--with"
+                    if matches!(verb, "apply" | "plan") || (verb == "check" && arg == "--clients") =>
+                {
                     let choices: Vec<_> = args.next()?.split(',').collect();
                     if arg == "--clients" && choices.iter().all(|x| matches!(*x, "claude" | "codex")) {
+                        o.explicit = true;
                         o.clients = choices
                     } else if arg == "--with"
                         && choices.iter().all(|x| matches!(*x, "suno" | "openrouter-mcp" | "stems"))
@@ -410,12 +417,23 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
             )
         });
     }
+    let auto = o.verb == "check" && !o.explicit;
+    let none = auto && ["claude", "codex"].iter().all(|c| cli::find(c).is_err());
+    if none {
+        steps.push(step("clients.cli","missing","Install Claude Code from https://code.claude.com/docs/en/setup or Codex from https://developers.openai.com/codex/cli/ to use agents."));
+    }
     for client in ["claude", "codex"] {
-        if !o.clients.contains(&client) {
+        if none || !o.clients.contains(&client) {
             continue;
         }
         let id = format!("{client}.cli");
         let exe = cli::find(client);
+        if auto && exe.is_err() {
+            let mut missing = step(&id, "missing", "Optional client not installed.");
+            missing["optional"] = json!(true);
+            steps.push(missing);
+            continue;
+        }
         let profile = match config::path(client) {
             Ok(path) => path,
             Err(e) => {
@@ -439,6 +457,11 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
         let login = match &exe {
             Err(_) => step(&id, "missing", "Install this client to register servers."),
             Ok(_) if o.undo() => step(&id, "ready", "Client found."),
+            Ok(_) if client == "claude" && !profile.exists() => action(
+                step(&id, "needs_person", "Open Claude Code and sign in first."),
+                "command",
+                "claude auth login --claudeai",
+            ),
             Ok(path) => match cli::login(client, path) {
                 Ok(true) => step(&id, "ready", "Subscription sign-in found."),
                 Ok(false) => action(
@@ -508,6 +531,24 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
                     && s["state"] == "missing"
             {
                 s["optional"] = json!(true)
+            }
+        }
+    }
+    if !o.undo() {
+        let registered = |client: &str| {
+            ["pressure_live", "pressure"]
+                .iter()
+                .all(|name| steps.iter().any(|s| s["id"] == format!("{client}.{name}") && s["state"] == "ready"))
+        };
+        let clients: Vec<_> = o.clients.iter().copied().filter(|c| registered(c)).collect();
+        for s in &mut steps {
+            let id = s["id"].as_str().unwrap_or_default();
+            if s["state"] == "needs_person"
+                && s["optional"] != true
+                && ((!clients.is_empty() && id == "app.agent_access") || clients.iter().any(|c| id.starts_with(*c)))
+            {
+                s["detail"] =
+                    json!(format!("Registered. One step left for you: {}", s["detail"].as_str().unwrap_or_default()));
             }
         }
     }
