@@ -4,6 +4,10 @@
 use super::*;
 use crate::app::App;
 mod pairing;
+mod router;
+
+const EXAMPLE: &str = "Warm piano, brushed drums and a quiet instrumental chorus at 96 BPM.";
+pub(super) const EDIT: &str = "Lower the bass track by 2 dB. Leave the other tracks unchanged.";
 
 const STEPS: [&str; 6] = [
     "What you can connect",
@@ -42,6 +46,14 @@ pub(super) struct Guide {
     splice: super::super::studio::Checklist,
     open_splice: bool,
     open_account: bool,
+    router: router::Router,
+    key_page: bool,
+    selected: [bool; 4],
+    edit_example: bool,
+    create_example: bool,
+    preferences: bool,
+    from_start: bool,
+    pub(super) demo_edit: bool,
 }
 
 fn click(ui: &mut Ui, label: &str, enabled: bool) -> bool {
@@ -68,6 +80,18 @@ fn key_command() -> String {
         format!("& '{}' key", worker.replace('\'', "''"))
     } else {
         format!("'{}' key", worker.replace('\'', r"'\''"))
+    }
+}
+
+impl Workspace {
+    pub(in crate::app::pressure) fn setup_agent(&mut self, name: &str) {
+        let g = &mut self.guide;
+        g.open = true;
+        g.step = WRITER;
+        g.key_page = name == "OpenRouter";
+        if let Some(i) = PROVIDERS.iter().position(|n| *n == name) {
+            g.selected[i] = true;
+        }
     }
 }
 
@@ -140,17 +164,32 @@ impl Guide {
     /// What can be connected, told apart: an account, agents and sounds. None is needed to work.
     fn overview(&mut self, ui: &mut Ui, accounts: bool) {
         ui.label("Pressure One works offline. Edit, save and export with no account and nothing connected.");
-        ui.label("Everything below is optional, and each part connects on its own.");
+        ui.horizontal_wrapped(|ui| {
+            self.create_example = click(ui, "Start a song", true);
+            self.edit_example =
+                click(ui, if self.from_start { "Edit Night Signal" } else { "Try an agent edit" }, true);
+            self.preferences = click(ui, "Audio preferences…", true);
+        });
+        ui.small("Choose an example to load a prompt for review. Nothing is sent automatically.");
         if accounts {
             ui.separator();
             ui.strong("Pressure One account");
-            ui.label("Keeps cloud copies of your projects to open on other computers. It does not connect an agent or a sound source.");
+            ui.label("Sign in or register to save projects to Cloud and reopen them on another computer. Local projects stay private until you upload a copy.");
             self.open_account = click(ui, "Open account…", true);
             ui.small("Opening it checks for a saved sign-in.");
         }
         ui.separator();
         ui.strong("AI agents");
-        ui.label("Draft or edit when you ask, through your own Codex, Claude Code or OpenRouter account. Its limits and costs apply.");
+        ui.label("Choose any combination. You can change this list later.");
+        ui.horizontal_wrapped(|ui| {
+            for (i, name) in ["Codex", "Claude Code", "OpenRouter", "T3 Code"].into_iter().enumerate() {
+                ui.checkbox(&mut self.selected[i], name);
+            }
+        });
+        ui.small("Codex and Claude Code use your plans. OpenRouter bills by usage and offers models such as Llama. T3 Code connects externally.");
+        if self.selected.iter().any(|v| *v) && click(ui, "Set up selected agents", true) {
+            self.step = if self.selected[..3].iter().any(|v| *v) { WRITER } else { EXTERNAL };
+        }
         ui.horizontal_wrapped(|ui| {
             for (label, step) in [("Set up a writer", WRITER), ("Use an external agent", EXTERNAL)] {
                 if click(ui, label, true) {
@@ -210,11 +249,21 @@ impl Guide {
             ui.label("Cloud Studio connects Suno in the browser: choose Connect Suno there. It needs a Pressure One account and keeps its own connection, so Suno stays unconnected in this editor.");
             link(ui, "Open Cloud Studio", CLOUD_STUDIO);
         }
+        ui.separator();
+        ui.strong("Your first track");
+        ui.label("Open Browser → Suno. Select a song and check for local audio first. Add it to Arrange, or choose Use in Create to start a new draft.");
+        ui.small("Suno can charge to unlock a song and its stems. Splitting a new set of stems is a separate operation. Review each price before confirming.");
         link(ui, "About Suno MCP", SUNO);
     }
 
     fn writers(&mut self, ui: &mut Ui) {
-        ui.label("Already signed in? Check your writers first. You only need one.");
+        ui.label("Connect one or more writers. Pick the active model in Pressure Agent.");
+        if self.selected.iter().any(|v| *v) && click(ui, "Show all agents", true) {
+            self.selected = [false; 4];
+        }
+        if self.selected[3] && click(ui, "Set up T3 Code", true) {
+            self.step = EXTERNAL;
+        }
         if click(ui, "Check writer status", self.pending.is_none()) {
             self.start(ui, "status");
         }
@@ -228,12 +277,20 @@ impl Guide {
             ),
             (
                 "OpenRouter",
-                "Create a key, run the command below and paste the key only into its hidden prompt. Requests can cost credits.",
+                "Open key settings to save your key, or use the terminal command below. Requests can cost credits.",
                 "Get an OpenRouter key",
                 OPENROUTER,
             ),
         ] {
+            if self.selected[..3].iter().any(|v| *v)
+                && !PROVIDERS.iter().position(|n| *n == name).is_some_and(|i| self.selected[i])
+            {
+                continue;
+            }
             ui.strong(name);
+            if name == "OpenRouter" && click(ui, "OpenRouter key settings…", true) {
+                self.key_page = true;
+            }
             let connected = composer::connected(self.writers.as_ref(), name);
             if connected {
                 ui.label(if name == "OpenRouter" {
@@ -305,7 +362,7 @@ impl Guide {
             }
             _ => {
                 ui.label("Open Generation and try this in Draft from one brief.");
-                let example = "Warm piano, brushed drums and a quiet instrumental chorus at 96 BPM.";
+                let example = EXAMPLE;
                 ui.strong(example);
                 if click(ui, "Copy example brief", true) {
                     ui.ctx().copy_text(example.to_owned());
@@ -335,6 +392,12 @@ impl Guide {
 }
 
 impl App {
+    pub(in crate::app) fn open_router_settings(&mut self) {
+        if self.studio_enabled() {
+            self.engineer.workspace.setup_agent("OpenRouter");
+        }
+    }
+
     /// Shows the setup guide, from the menu, the start panel or the account window.
     pub(in crate::app) fn open_connections(&mut self) {
         if self.studio_enabled() && !self.dialog_holds_actions() {
@@ -345,13 +408,28 @@ impl App {
     /// The guide while no project is open: only once asked for, without its invitation.
     pub(in crate::app) fn start_guide(&mut self, ui: &mut Ui) {
         if self.engineer.workspace.guide.open {
+            self.engineer.workspace.guide.from_start = true;
             self.setup_guide(ui);
+            self.engineer.workspace.guide.from_start = false;
         }
     }
 
     pub(super) fn setup_guide(&mut self, ui: &mut Ui) {
         if !self.studio_enabled() || self.dialog_holds_actions() {
             return;
+        }
+        if ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("pressure-open-router-settings")))
+            .unwrap_or(false)
+        {
+            self.open_router_settings();
+        }
+        if self.engineer.workspace.guide.router.poll(ui.ctx()) {
+            self.engineer.status = None;
+            self.engineer.checking = None;
+            self.engineer.studio.router_saved();
+            self.engineer.workspace.guide.writers = None;
         }
         let arrangement = self.engineer.workspace.view == View::Arrangement;
         let guide = &self.engineer.workspace.guide;
@@ -379,7 +457,7 @@ impl App {
             let ctx = ui.ctx();
             g.poll(ctx);
             let room = ctx.content_rect();
-            let width = (room.width() - 48.).clamp(150., 370.);
+            let width = (room.width() - 48.).clamp(150., 440.);
             let mut open = true;
             egui::Window::new("Pressure One setup")
                 .open(&mut open)
@@ -388,6 +466,15 @@ impl App {
                 .default_width(width)
                 .show(ctx, |ui| {
                     ui.set_width(width);
+                    if g.key_page {
+                        egui::ScrollArea::vertical().id_salt("router-settings").max_height((room.height()-135.).max(65.)).show(ui,|ui| g.router.show(ui));
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            if click(ui,"Back to agents",true) { g.key_page=false; g.router.clear(ui.ctx()); }
+                            if click(ui,"Done",true) {finish=true;}
+                        });
+                        return;
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.small(format!("{} / {}", g.step + 1, STEPS.len()));
                         ui.strong(STEPS[g.step]);
@@ -446,11 +533,27 @@ impl App {
                 finish = true;
             }
         }
+        let from_start = g.from_start;
+        let use_edit = std::mem::take(&mut g.edit_example);
+        let demo_edit = use_edit && from_start;
+        if demo_edit {
+            g.demo_edit = true;
+            finish = true;
+        }
+        let use_brief = std::mem::take(&mut g.create_example);
+        let preferences = std::mem::take(&mut g.preferences);
+        if use_edit && !demo_edit {
+            agent_mode = Some(false);
+        }
+        draft |= use_brief;
+        finish |= preferences || use_brief;
         let show_splice = std::mem::take(&mut g.open_splice);
         let show_account = std::mem::take(&mut g.open_account);
         finish |= show_splice || show_account || agent_mode.is_some();
         if finish {
             g.open = false;
+            g.key_page = false;
+            g.router.clear(ui.ctx());
             g.step = 0;
             g.copied = None;
             g.example_copied = false;
@@ -461,6 +564,20 @@ impl App {
             if !self.settings.studio_guide_seen {
                 self.settings.studio_guide_seen = true;
                 self.settings_changed = true;
+            }
+            if preferences {
+                self.page.search.clear();
+                self.page.page = crate::settings::settings_view::Page::Audio;
+                self.settings_open = true;
+            }
+            if use_brief {
+                self.engineer.studio.example_brief(EXAMPLE);
+            }
+            if demo_edit {
+                self.request_night_signal();
+            }
+            if use_edit && !demo_edit && self.engineer.workspace.goal.trim().is_empty() {
+                self.engineer.workspace.goal = EDIT.into();
             }
             if let Some(external) = agent_mode {
                 self.engineer.workspace.switch_mode(external, false);
@@ -473,6 +590,9 @@ impl App {
                 self.engineer.workspace.view = View::Arrangement;
                 self.set_browser_open(true);
                 self.browser.place = Some(crate::browser::Place::Studio("splice"));
+            }
+            if from_start && (draft || agent_mode.is_some() || show_splice) && self.session().is_none() {
+                self.new_request = Some(crate::app::NewProject::Blank { returns: self.settings.view.new_returns });
             }
             if draft {
                 self.engineer.studio.reveal_brief = true;

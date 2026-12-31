@@ -231,6 +231,15 @@ pub(super) fn review(payload: Value) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout)
         .map_err(|_| "Review failed. Check the provider installation and sign-in.".into())
 }
+fn router_settings_button(ui: &mut Ui) {
+    let response = crate::kit::controls::button(ui, "Set OpenRouter key…")
+        .on_hover_text("Open key settings. Creating a key is separate from your Claude or Codex subscription.");
+    studio::show_focus(ui, &response);
+    if response.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("pressure-open-router-settings"), true));
+        ui.ctx().request_repaint();
+    }
+}
 const MIX_PROMPTS: [(&str, &str); 3] = [
     ("Balance", "Review the active tracks for level outliers. Suggest minimal fader changes and explain the tradeoff."),
     (
@@ -555,7 +564,14 @@ impl Engineer {
             }
         });
         if !ready && let Some(message) = message {
-            ui.small(message);
+            if name == "OpenRouter" {
+                router_settings_button(ui);
+            } else {
+                ui.small(message);
+                if crate::kit::controls::button(ui, &format!("Set up {name}…")).clicked() {
+                    self.workspace.setup_agent(name);
+                }
+            }
         }
         if check {
             let (tx, rx) = channel();

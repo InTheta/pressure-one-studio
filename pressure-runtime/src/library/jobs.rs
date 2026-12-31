@@ -323,7 +323,7 @@ impl Journal {
                     let seconds = file.seconds;
                     if file.publish().is_ok() {
                         // The receipt names the type that was saved, also when none was asked for.
-                        let format = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+                        let format = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
                         let kind = format.to_ascii_uppercase();
                         set(&mut job, "complete", &format!("Verified local {kind}. Preview before adding."));
                         job["format"] = json!(format);

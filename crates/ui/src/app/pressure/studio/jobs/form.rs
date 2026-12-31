@@ -83,10 +83,7 @@ impl Form {
                     .labelled_by(label.id);
                 reason = writing::model_error(&self.model);
                 if key_known == Some(false) {
-                    ui.colored_label(
-                        crate::kit::element::warning_ink(),
-                        "Local OpenRouter key missing. Run pressure-runtime key in the Studio folder, then check Connections.",
-                    );
+                    crate::app::pressure::router_settings_button(ui);
                 }
                 ui.small("One paid OpenRouter text request. Actual cost shown when reported.");
             }
@@ -192,6 +189,13 @@ impl Studio {
         f.proposal = Some(reply);
         self.status = "Draft ready for review. The current form is unchanged.".into();
         Ok(())
+    }
+
+    pub(in crate::app::pressure) fn example_brief(&mut self, example: &str) {
+        let form = &mut self.jobs.form;
+        if form.brief.trim().is_empty() {
+            form.brief = example.into();
+        }
     }
 
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {

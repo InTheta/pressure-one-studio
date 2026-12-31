@@ -129,6 +129,12 @@ pub struct Row {
 }
 
 impl Row {
+    /// A Suno parent is both playable and expandable. Its node survives a change from
+    /// a remote row to a local file and a change of download format.
+    pub(super) fn song_branch(&self) -> bool {
+        self.opens && self.node.as_deref().is_some_and(|node| node.starts_with(SUNO_BRANCH))
+    }
+
     /// What opens and closes this row ([`BrowserState::toggle`]) and identifies it on screen.
     pub fn node(&self) -> &str {
         self.node.as_deref().unwrap_or(&self.item.key)
@@ -400,8 +406,12 @@ pub(crate) enum SongAccess {
 /// What a Suno song's row says beside its name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct SongNote {
-    /// The start of its ID, when another listed song has the same title.
+    /// A human-readable ordinal for distinct recordings with the same title.
     pub mark: String,
+    /// Only a provider-linked stem has a parent. This never comes from a title match.
+    pub parent: Option<String>,
+    /// Technical details for inspection, never part of a drag or the song name.
+    pub metadata: String,
     /// What the library reported: the date, the length and the style.
     pub facts: String,
     /// Why it cannot be heard or drawn here; empty with a local file.
@@ -422,6 +432,7 @@ impl SongNote {
 
 /// The key of a listed song with no local file.
 pub(crate) const REMOTE_SONG: &str = "studio:suno:";
+pub(crate) const SUNO_BRANCH: &str = "studio:suno-stems:";
 /// The key of a take's file that is gone.
 pub(crate) const MISSING_FILE: &str = "studio:missing:";
 
@@ -464,7 +475,7 @@ pub(crate) struct StudioRows {
 }
 
 impl StudioRows {
-    /// A row's name as shown and read out: songs with one title are told apart by their IDs.
+    /// A row's visible, accessible name. Version numbers are presentation only.
     pub(crate) fn title<'a>(&self, item: &'a BrowserItem) -> std::borrow::Cow<'a, str> {
         match self.notes.get(&item.key).filter(|note| !note.mark.is_empty()) {
             Some(note) => format!("{} · {}", item.name, note.mark).into(),
@@ -511,7 +522,7 @@ impl StudioRows {
         .filter(|(action, _)| match *action {
             "stems" => self.groups.contains_key(key),
             // A stem is not split again.
-            "split" => self.location != "stems",
+            "split" => self.location != "stems" && self.notes.get(key).is_none_or(|note| note.parent.is_none()),
             _ => true,
         })
         .collect()
@@ -920,6 +931,16 @@ impl BrowserState {
     pub fn toggle(&mut self, node: &str) {
         if !self.open.remove(node) {
             self.open.insert(node.to_string());
+        } else if let Some(id) = node.strip_prefix(SUNO_BRANCH)
+            && self
+                .selected
+                .iter()
+                .any(|item| self.studio.notes.get(&item.key).and_then(|note| note.parent.as_deref()) == Some(id))
+        {
+            // Do not leave a hidden stem selected for Play, Enter or Add to arrangement.
+            self.select(Vec::new());
+            self.studio.details = false;
+            self.anchor = None;
         }
         self.rows_key = None;
     }

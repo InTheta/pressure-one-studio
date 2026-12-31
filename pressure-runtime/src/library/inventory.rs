@@ -38,8 +38,8 @@ fn groups(root: &Path) -> BTreeMap<String, (String, String)> {
             continue;
         }
         let Ok(file) = fs::File::open(path) else { continue };
-        let Ok(v) = serde_json::from_reader::<_, V>(file.take(1024)) else { continue };
-        let Ok(group) = uid(&v["group"]) else { continue };
+        let Ok(v) = serde_json::from_reader::<_, V>(file.take(4096)) else { continue };
+        let Ok(group) = stem_group_id(v["group"].as_str().unwrap_or_default()) else { continue };
         let number = v["take"].as_str().unwrap_or("?");
         let part = v["part"].as_str().unwrap_or("Unknown");
         let label = if matches!(number, "" | "?" | "null") {

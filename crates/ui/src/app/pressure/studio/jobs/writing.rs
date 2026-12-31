@@ -138,6 +138,15 @@ impl Writing {
         }
     }
 
+    pub(super) fn start_lyrics(&mut self, description: &str) {
+        self.show("lyrics");
+        // A brief the user has edited takes precedence over the Simple form.
+        if (self.brief.trim().is_empty() || self.brief == self.filled) && !description.trim().is_empty() {
+            self.brief = description.trim().chars().take(BRIEF).collect();
+            self.filled.clear();
+        }
+    }
+
     pub(super) fn is_open(&self, field: &str) -> bool {
         self.open == Some(field)
     }
@@ -200,13 +209,19 @@ impl Writing {
             }
         });
         let writer = self.writer();
+        if writer == ROUTER {
+            crate::app::pressure::router_settings_button(ui);
+        }
         if writer == ROUTER && self.offers["models"] == true {
+            let hint = self.offers["default_model"]
+                .as_str()
+                .map_or_else(|| "Default or vendor/model".to_owned(), |name| format!("Default: {name}"));
             let field = text_input(
                 ui,
                 egui::TextEdit::singleline(&mut self.model)
                     .desired_width(ui.available_width())
                     .char_limit(96)
-                    .hint_text("Default model, or your own vendor/model ID"),
+                    .hint_text(hint),
             );
             field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Writing model ID"));
         }
@@ -380,6 +395,18 @@ mod tests {
         p["model"] = json!("me/tuned:v2");
         assert!(studio.request_writing(&p).is_err(), "a CLI writer takes no model");
         assert!(!studio.jobs.busy());
+    }
+
+    #[test]
+    fn opening_lyrics_again_preserves_an_edited_brief() {
+        let mut w = Writing::default();
+        w.start_lyrics("Rain on glass");
+        assert_eq!(w.brief, "Rain on glass");
+        w.brief = "Only the chorus".into();
+        w.toggle("description");
+        w.start_lyrics("New idea");
+        assert_eq!(w.brief, "Only the chorus");
+        assert!(w.is_open("lyrics"));
     }
 
     #[test]

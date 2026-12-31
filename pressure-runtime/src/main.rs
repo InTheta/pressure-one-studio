@@ -193,6 +193,27 @@ fn dispatch(v: &V) -> R<V> {
         _ => library::dispatch(v),
     }
 }
+fn router_secret(input: &str) -> Option<&str> {
+    let key = input.trim();
+    (input.len() <= 512 && key.starts_with("sk-or-") && key.len() >= 20 && key.bytes().all(|b| b.is_ascii_graphic()))
+        .then_some(key)
+}
+
+#[test]
+fn router_key_input_is_bounded_and_never_accepts_a_command_or_multiple_lines() {
+    assert!(router_secret(" sk-or-v1-test-fixture-only ").is_some());
+    for input in [
+        "",
+        "sk-or-",
+        "other-provider-test-fixture",
+        "sk-or-v1-test-fixture only",
+        "sk-or-v1-test-fixture\nsecond",
+        &format!("sk-or-{}", "x".repeat(507)),
+    ] {
+        assert!(router_secret(input).is_none());
+    }
+}
+
 fn main() -> R<()> {
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("benchmark")) {
         return benchmark::run();
@@ -217,6 +238,18 @@ fn main() -> R<()> {
         Some("recover") => recover::run(),
         Some("sources") => rpc::serve(None),
         Some("session") => rpc::serve(Some(PathBuf::from(env::args_os().nth(2).ok_or("Missing scope")?))),
+        // Private stdin only. No key in argv, project data, agent payloads or replies.
+        Some("save-router-key") => {
+            let mut input = String::new();
+            io::stdin().take(513).read_to_string(&mut input)?;
+            let secret = router_secret(&input).ok_or("Invalid OpenRouter key")?;
+            entry()?.set_secret(secret.as_bytes()).map_err(|_| "Cannot save OpenRouter key")?;
+            if entry()?.get_secret().map_err(|_| "Cannot read OpenRouter key")? != secret.as_bytes() {
+                return Err("Could not verify the saved key".into());
+            }
+            println!("saved");
+            Ok(())
+        }
         Some("key") => {
             let k = rpassword::prompt_password("OpenRouter API key (hidden): ")?;
             if k.trim().is_empty() || !k.trim().bytes().all(|b| b.is_ascii_graphic()) {

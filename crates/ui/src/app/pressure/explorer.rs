@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 mod details;
 mod manage;
 mod playback;
+mod song_rows;
 #[cfg(test)]
 mod window_tests;
 
@@ -117,6 +118,15 @@ impl Remote {
             // Pages overlap when the library changes between them. The song keeps its place, and
             // takes the local file the later page found.
             if let Some(known) = ids.get(id).and_then(|i| self.songs.get_mut(*i)) {
+                // A later page can be the first to identify a stem or its parent.
+                for field in ["source_id", "source_title", "part", "group_id", "take", "model", "version", "group_ids"]
+                {
+                    if (known[field].is_null() || known[field].as_array().is_some_and(Vec::is_empty))
+                        && !song[field].is_null()
+                    {
+                        known[field] = song[field].clone();
+                    }
+                }
                 if known["path"].is_null() && song["path"].is_string() {
                     known["path"] = song["path"].clone();
                     self.refused.remove(id);
@@ -161,22 +171,15 @@ impl Remote {
         view.read_cover = Some(read_cover);
         view.message = self.message.clone();
         let folder = matches!(self.location(), "workspaces" | "playlists" | "albums");
-        let mut titles: HashMap<String, usize> = HashMap::new();
-        for song in self.songs.iter().filter(|_| !folder) {
-            *titles.entry(same_title(song)).or_default() += 1;
-        }
-        // Pages may overlap or contain distinct IDs with the same short suffix.
-        let mut seen = HashSet::new();
-        let mut collisions = HashSet::new();
-        for label in self.songs.iter().filter_map(|s| s["display_name"].as_str()) {
-            if !seen.insert(label) {
-                collisions.insert(label);
-            }
-        }
         for song in &self.songs {
             let Some(id) = song["id"].as_str() else { continue };
-            let title = song["title"].as_str().unwrap_or("Untitled");
-            if !self.group.is_empty() && !title.to_lowercase().contains(&self.query.to_lowercase()) {
+            let title = song_rows::title(song, id);
+            if !self.group.is_empty()
+                && ![Some(title), song["part"].as_str(), song["source_title"].as_str()]
+                    .into_iter()
+                    .flatten()
+                    .any(|field| field.to_lowercase().contains(&self.query.to_lowercase()))
+            {
                 continue;
             }
             let ready = song["path"].as_str().and_then(song_file);
@@ -215,10 +218,11 @@ impl Remote {
             };
             let prefix = if folder { "studio:folder:" } else { REMOTE_SONG };
             let mut item = ready.filter(|_| !folder).unwrap_or_else(|| heading(format!("{prefix}{id}"), title));
-            item.name = match song["display_name"].as_str() {
-                Some(label) if collisions.contains(label) => format!("{title} · {id}"),
-                Some(label) => label.into(),
-                None => title.into(),
+            // display_name is an identity-bearing label for older clients, never a song title.
+            item.name = if !folder && self.group.is_empty() && song_rows::parent(song, id).is_some() {
+                song["part"].as_str().unwrap_or(title).trim().to_owned()
+            } else {
+                title.to_owned()
             };
             if folder {
                 view.folders.insert(item.key.clone(), id.into());
@@ -227,9 +231,11 @@ impl Remote {
                 if let Some(url) = song["thumbnail_url"].as_str() {
                     view.covers.insert(item.key.clone(), url.into());
                 }
-                let twin = titles.get(&same_title(song)).is_some_and(|n| *n > 1);
+                let parent = song_rows::parent(song, id);
                 let note = SongNote {
-                    mark: if twin { id.chars().take(8).collect() } else { String::new() },
+                    mark: String::new(),
+                    metadata: song_rows::metadata(song, id, parent),
+                    parent: parent.map(str::to_owned),
                     facts: facts(song),
                     why: why.into(),
                     access,
@@ -248,17 +254,23 @@ impl Remote {
                 if let Some(group) = song["group_ids"].get(0).and_then(Value::as_str) {
                     view.groups.insert(item.key.clone(), group.into());
                 }
-                if !self.group.is_empty() && item.kind == ItemKind::Sample {
-                    view.stems.insert(item.key.clone(), format!("{}:{}", self.group, song["take"]));
+                if item.kind == ItemKind::Sample {
+                    if !self.group.is_empty() {
+                        view.stems.insert(item.key.clone(), format!("{}:{}", self.group, song["take"]));
+                    } else if let Some(source) = parent
+                        && let Some(split) = song["group_id"].as_str().filter(|id| !id.is_empty())
+                        && !song["take"].is_null()
+                    {
+                        view.stems.insert(item.key.clone(), json!([source, split, song["take"]]).to_string());
+                    }
                 }
             }
             view.entries.push(row(item, 0, false, status));
         }
+        if !folder {
+            song_rows::organize(view);
+        }
     }
-}
-
-fn same_title(song: &Value) -> String {
-    song["title"].as_str().unwrap_or("Untitled").trim().to_lowercase()
 }
 
 /// Show structured music facts separately from the original style prompt.
@@ -318,6 +330,7 @@ impl Explorer {
 
     fn rebuild(&mut self, state: &mut BrowserState, studio: &Studio) {
         let view = &mut state.studio;
+        let existing: HashSet<_> = view.entries.iter().filter(|r| r.opens).map(|r| r.node().to_owned()).collect();
         let chosen: HashMap<_, _> =
             state.selected.iter().filter_map(|i| Some((i.key.clone(), view.songs.get(&i.key)?.clone()))).collect();
         view.entries.clear();
@@ -394,6 +407,18 @@ impl Explorer {
         }
         if self.shown == Some("suno") {
             self.keep_selection(state, &chosen);
+            // A later page may bring the parent of the selected stem. Reveal search
+            // matches on their first appearance and respect a subsequent manual collapse.
+            for entry in state.studio.entries.iter().filter(|r| r.opens) {
+                if !state.search.trim().is_empty() && !existing.contains(entry.node()) {
+                    state.open.insert(entry.node().to_owned());
+                }
+            }
+            for item in &state.selected {
+                if let Some(id) = state.studio.notes.get(&item.key).and_then(|n| n.parent.as_ref()) {
+                    state.open.insert(format!("{}{id}", crate::browser::SUNO_BRANCH));
+                }
+            }
         }
         state.invalidate_studio_rows();
     }
@@ -405,7 +430,8 @@ impl Explorer {
         let settled = self.awaiting.is_none() && self.search_at.is_none();
         let view = &state.studio;
         state.selected.retain_mut(|item| {
-            if view.entries.iter().any(|r| r.item.key == item.key) {
+            if let Some(row) = view.entries.iter().find(|r| r.item.key == item.key) {
+                item.clone_from(&row.item);
                 return true;
             }
             let id = item.key.strip_prefix(REMOTE_SONG).or_else(|| chosen.get(&item.key).map(String::as_str));
@@ -959,11 +985,11 @@ impl App {
             let local = e.files.get(key);
             let remote = state.studio.songs.get(key).or_else(|| state.studio.folders.get(key));
             let row_id = local.map(|(_, file)| file.as_str()).or_else(|| remote.map(String::as_str)).unwrap_or(key);
-            if r.opens {
-                parent = Some(key.clone());
+            if r.depth == 0 {
+                parent = r.opens.then(|| r.node().to_owned());
             }
             if id == "studio.browser.select" && p["id"] == row_id {
-                selected = Some((i, r.item.clone(), parent.clone()));
+                selected = Some((i, r.item.clone(), if r.depth > 0 { parent.clone() } else { None }));
             }
             let format = r.item.path().and_then(|p| Some(p.extension()?.to_str()?.to_ascii_lowercase()));
             let code =
