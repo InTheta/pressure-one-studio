@@ -560,6 +560,18 @@ pub struct FileAccess {
     trusted: suhina_media::Trusted,
 }
 
+impl FileAccess {
+    /// The folder the project's relative paths start from ([`ExportData::folder`]).
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    /// What is trusted outside that folder ([`ExportData::trusted`]).
+    pub fn trusted(&self) -> &suhina_media::Trusted {
+        &self.trusted
+    }
+}
+
 /// Files kept decoded ahead of the commands that use them.
 const MAX_DECODED: usize = 16;
 /// Most control surfaces whose Launcher windows one project keeps.
