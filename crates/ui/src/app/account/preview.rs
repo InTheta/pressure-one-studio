@@ -36,6 +36,31 @@ fn library() -> Library {
     Library::new(folder, host_next_to_this_program())
 }
 
+fn external(d: &suhina_engine::model::Device) -> bool {
+    use suhina_engine::model::DeviceKind;
+    matches!(
+        d.kind,
+        DeviceKind::Vst3 { .. }
+            | DeviceKind::Vst2 { .. }
+            | DeviceKind::Clap { .. }
+            | DeviceKind::Au { .. }
+            | DeviceKind::Au3 { .. }
+            | DeviceKind::Foreign { .. }
+    )
+}
+
+pub(super) fn plugin_list(session: &Session) -> Vec<String> {
+    let mut list = Vec::new();
+    for c in &session.project().channels {
+        for (_, d) in suhina_engine::model::walk_devices(&c.devices) {
+            if external(d) {
+                list.push(format!("{} on {}", d.plugin_name(), c.name));
+            }
+        }
+    }
+    list
+}
+
 fn missing(path: &Path) -> String {
     use suhina_engine::model::{DeviceKind, walk_devices};
     let Ok(project) = suhina_project_file::read_file(path) else {
@@ -45,18 +70,12 @@ fn missing(path: &Path) -> String {
     let mut names = std::collections::BTreeSet::new();
     for channel in &project.channels {
         for (_, d) in walk_devices(&channel.devices) {
-            if matches!(
-                d.kind,
-                DeviceKind::Vst3 { .. }
-                    | DeviceKind::Vst2 { .. }
-                    | DeviceKind::Clap { .. }
-                    | DeviceKind::Au { .. }
-                    | DeviceKind::Au3 { .. }
-                    | DeviceKind::Foreign { .. }
-            ) && suhina_session::device_plugin(&catalog, d).is_none_or(|(found, _)| {
-                matches!(d.kind, DeviceKind::Vst3 { .. } | DeviceKind::Vst2 { .. } | DeviceKind::Clap { .. })
-                    && !found.plugin.path.exists()
-            }) {
+            if external(d)
+                && suhina_session::device_plugin(&catalog, d).is_none_or(|(found, _)| {
+                    matches!(d.kind, DeviceKind::Vst3 { .. } | DeviceKind::Vst2 { .. } | DeviceKind::Clap { .. })
+                        && !found.plugin.path.exists()
+                })
+            {
                 names.insert(d.plugin_name().to_owned());
             }
         }

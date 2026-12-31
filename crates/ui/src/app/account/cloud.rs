@@ -12,6 +12,7 @@ pub(super) struct Cloud {
     mixes: mixes::Mixes,
     pub(super) progress: Option<std::sync::Arc<suhina_session::ExportProgress>>,
     pub(super) missing: String,
+    pub(super) local_plugins: Vec<String>,
     pub(super) audio: Option<PathBuf>,
     pub(super) stop_audio: bool,
     pub(super) listen: Option<Value>,
@@ -242,7 +243,7 @@ impl Account {
 
     pub(super) fn cloud_panel(&mut self, ui: &mut egui::Ui, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
         ui.separator();
-        ui.strong("Save to Cloud");
+        ui.strong("Desktop copy");
         ui.small("Save writes to this computer only. A cloud copy is a separate snapshot you make by hand. Later edits are not uploaded until you save another.");
         if let Some(id) = self.cloud.deleting.take() {
             let project = self.cloud.projects.iter().flatten().find(|p| p["id"] == id).and_then(copy);
@@ -289,6 +290,18 @@ impl Account {
             ui.label(path.file_name().unwrap_or_default().to_string_lossy().as_ref())
                 .on_hover_text(path.display().to_string());
             if reviewed {
+                let count = self.cloud.local_plugins.len();
+                if count > 0 {
+                    ui.strong(if count == 1 {
+                        "1 plug-in stays on this computer".into()
+                    } else {
+                        format!("{count} plug-ins stay on this computer")
+                    });
+                    for plugin in &self.cloud.local_plugins {
+                        ui.label(plugin);
+                    }
+                    ui.label("The browser cannot run these plug-ins. The rendered mix keeps their sound if rendering succeeds. The project keeps their settings for desktop.");
+                }
                 ui.label("Uploads a rendered MP3 preview and the saved project with its MIDI, device and plug-in settings, and the WAV, MP3 and FLAC audio in its folder.");
                 match self.cloud.quota["maxProjectBytes"].as_u64() {
                     Some(max) => ui.label(format!("One project can be up to {}.", size(max.min(COPY_LIMIT)))),
@@ -297,7 +310,7 @@ impl Account {
                 ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy.");
                 ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
                 ui.horizontal_wrapped(|ui| {
-                    if button(ui, "Upload new copy").clicked() {
+                    if button(ui, "Save to Cloud").clicked() {
                         self.cloud.review = None;
                         let mut request = self.cloud_request("cloud_save");
                         request["path"] = json!(path);

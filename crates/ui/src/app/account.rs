@@ -72,6 +72,8 @@ impl App {
         if !self.account.open {
             return;
         }
+        self.account.cloud.local_plugins =
+            source.and_then(|(id, _)| self.projects.get(id)).map(preview::plugin_list).unwrap_or_default();
         self.account.project_open = active.is_some();
         self.account.guide = self.studio_enabled();
         if let Some(path) = self.account.draw(ctx, source) {
