@@ -84,6 +84,19 @@ impl Panel {
         library(&self.folders, self.chosen.as_ref(), self.found.as_ref()?.samples.as_ref())
     }
 
+    /// The Browser lists the folder, and it cannot be read now.
+    fn away(&self, path: &Path) -> bool {
+        self.folders.iter().any(|f| f.state == FolderState::Missing && holds(f, path))
+    }
+
+    /// No sample is in the folder: what the Browser counted, else what the look on the disk said.
+    fn bare(&self, found: &Found, path: &Path) -> bool {
+        match self.folders.iter().find(|f| holds(f, path)) {
+            Some(f) => f.path == path && f.state == FolderState::Idle && f.files == 0,
+            None => found.empty && found.samples.as_deref() == Some(path),
+        }
+    }
+
     fn listed(&self, path: &Path) -> bool {
         self.folders.iter().any(|f| holds(f, path))
     }
@@ -137,8 +150,10 @@ impl Panel {
             let text = path.display().to_string();
             ui.add(egui::Label::new(egui::RichText::new(&text).small()).truncate()).on_hover_text(&text);
         }
-        if self.folders.iter().any(|f| f.state == FolderState::Missing && holds(f, path)) {
+        if self.away(path) {
             ui.small("This folder is not available. Reconnect its drive or choose another.");
+        } else if self.bare(found, path) {
+            ui.small("No samples in this folder yet. Download one in Splice, or choose another folder.");
         }
     }
 
@@ -160,13 +175,13 @@ impl Panel {
         let mut launch = None;
         let mut setup = self.setup;
         let press = |ui: &mut Ui, label: &str, help: &str, enabled: bool| {
-            // utton_if lays out a region of its own, which does not wrap.
+            // `button_if` lays out a region of its own, which does not wrap.
             let r = if enabled { button(ui, label) } else { button_if(ui, label, false) }.on_hover_text(help);
             show_focus(ui, &r);
             r.clicked()
         };
         ui.horizontal_wrapped(|ui| {
-            if let Some(path) = folder.filter(|_| !self.compact) {
+            if let Some(path) = folder.filter(|path| !self.compact && !self.away(path)) {
                 let (label, help) = if self.listed(&path) {
                     ("Browse samples", "Search, preview and drag the downloaded samples")
                 } else {
