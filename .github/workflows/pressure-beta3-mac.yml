@@ -51,13 +51,19 @@ jobs:
             lipo -create "$f" "$intel" -output "$RUNNER_TEMP/fat"
             mv "$RUNNER_TEMP/fat" "$f"
             chmod 755 "$f"
-            lipo -verify_arch arm64 x86_64 "$f"
+            lipo "$f" -verify_arch arm64 x86_64
             codesign --force --sign - "$f"
           done
           codesign --force --sign - "$app"
           codesign --verify --strict --deep "$app"
           ditto -c -k --keepParent "$app" Pressure-One-macOS-universal.zip
           shasum -a 256 Pressure-One-macOS-universal.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Pressure-One-macOS-universal
+          path: ${{ runner.temp }}/out/Pressure-One-macOS-universal.zip
+          if-no-files-found: error
+          compression-level: 0
       - name: Verify extracted application and offline demo
         run: |
           set -euo pipefail
@@ -74,9 +80,3 @@ jobs:
           editor=$!
           sleep 12
           kill -0 "$editor" || { tail -40 editor.log; exit 1; }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Pressure-One-macOS-universal
-          path: ${{ runner.temp }}/out/Pressure-One-macOS-universal.zip
-          if-no-files-found: error
-          compression-level: 0
