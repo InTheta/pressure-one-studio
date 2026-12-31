@@ -191,7 +191,7 @@ and cannot be shared with another process by name (their send rights would have 
 Mach IPC), and named POSIX semaphores answer `sem_open` across processes but Darwin has no
 `sem_timedwait` to end a wait by its deadline. The host's
 audio thread runs at the engine's real-time priority (MMCSS "Pro Audio" on Windows;
-`SCHED_FIFO` on macOS). The engine waits at most the rest of the block's time.
+`SCHED_FIFO` for up to four workers per host on macOS). The engine waits at most the rest of the block's time.
 On a miss it outputs the plug-in's input (an effect) or silence (an instrument) for that block
 and counts the miss. Repeated unanswered requests, a dead process or an unanswered ping mark the plug-in
 *crashed* or *hung*; the engine kills the process and offers a restart. A *hung* plug-in is
@@ -221,7 +221,11 @@ project too heavy to render in time), and leaves real-time scheduling for good w
 block alone takes a quarter of it, so an overloaded project drops out instead of ending
 Suhina. The hosts' audio threads wait for every block, so only a plug-in stuck in one block
 that long hits the limit, and the host process ending is then a crash the engine already
-reports and restarts. **macOS:** `SCHED_FIFO` at 47, the top of the range the kernel gives an
+reports and restarts. **macOS:** Each host reserves up to four real-time worker slots to
+limit contention when a large project starts. Further instances still process audio at ordinary
+priority. Slots return when workers exit, for newly started workers. This limit is per host
+process, not across separate hosts. The engine's render thread is independent. The requested
+policy is `SCHED_FIFO` at 47, the top of the range the kernel gives an
 ordinary user's process (`thread-priority`); otherwise the highest normal priority. This is
 the class that keeps AUv3's second process boundary inside the deadline: with a 128-frame
 buffer and Mighty Synth, 116 blocks in a four-second run missed (an instrument's block is

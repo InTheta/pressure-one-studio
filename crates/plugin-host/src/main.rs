@@ -148,12 +148,19 @@ const MEMORY_EVERY: Duration = Duration::from_secs(1);
 /// Most instances one process runs.
 const MAX_INSTANCES: usize = 1024;
 
+#[cfg(any(test, target_os = "macos"))]
+mod mac_priority;
+
+#[cfg(target_os = "macos")]
+use mac_priority::join as real_time_thread;
+
 /// Gives the calling thread, an instance's audio thread, real-time priority for as long as the
 /// value returned lives, so it answers the engine's blocks as soon as they come: the engine
 /// waits only until each block's deadline (ADR 0006). MMCSS "Pro Audio" on Windows, `SCHED_FIFO`
 /// or rtkit on Linux, as far as the system allows ([`suhina_realtime`]); where it allows nothing
 /// the thread runs at its normal priority. The user hears of a refusal from the engine, whose
 /// render thread asks the same system first.
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn real_time_thread() -> suhina_realtime::RealTime {
     suhina_realtime::RealTime::join(1024, 48_000)
 }
