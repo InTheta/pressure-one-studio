@@ -47,6 +47,7 @@ mod separation;
 mod source_editor;
 pub mod splash;
 pub mod start_panel;
+mod starter;
 mod tabs;
 mod themed_toolbar;
 mod typing_keys;
@@ -608,6 +609,7 @@ pub struct App {
     /// The tempo field's drag: the step of the place grabbed (1, 0.1, 0.01 or 0.001 BPM) and
     /// the tempo it started from, kept until release (#829).
     tempo_grab: Option<(f64, f64)>,
+    starter_hints: Vec<ProjectId>,
     /// Notes from the computer keyboard (#944).
     typing: typing_keys::TypingKeys,
     open_request: Option<(PathBuf, OpenAs)>,
@@ -1055,6 +1057,7 @@ impl App {
             tempo_drag: None,
             tempo_sent: None,
             tempo_grab: None,
+            starter_hints: Vec::new(),
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
             account: account::Account::default(),
@@ -4580,6 +4583,7 @@ impl App {
                     );
                 });
         }
+        self.starter_hint(ui);
         let project_info = self
             .projects
             .active()

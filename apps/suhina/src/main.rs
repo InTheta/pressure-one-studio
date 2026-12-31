@@ -1052,15 +1052,18 @@ impl Window {
 
     /// Makes a new project, blank or from a template, and opens it in a new tab.
     fn new_project(&mut self, new: NewProject) {
+        let starter = matches!(new, NewProject::Blank { .. });
         let made = match new {
             NewProject::Blank { returns } => {
-                Ok((Session::new(suhina_session::blank_project_with(returns)), Vec::new()))
+                suhina_ui::App::starter_session(returns).map(|session| (session, Vec::new()))
             }
             NewProject::Template(path) => Session::from_template(&path, Some(&documents_base())),
         };
         match made {
             Ok((session, warnings)) => {
-                self.show_session(session, warnings, OpenAs::NewTab);
+                if self.show_session(session, warnings, OpenAs::NewTab) && starter {
+                    self.app.starter_opened();
+                }
             }
             Err(e) => self.app.set_status(Status::Error(e.message().to_owned())),
         }
