@@ -234,9 +234,9 @@ h3{font-size:clamp(26px,2.4vw,38px);margin:0 0 10px;letter-spacing:-.05em}
 .more .open{margin:26px 0 0}
 .open small{display:block;margin-top:8px;font-size:12.5px;font-weight:750;color:var(--green)}
 .open code{font:650 .88em/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;background:#e6ede7;color:#0d493d;padding:2px 5px;border-radius:5px}
-@media(max-width:1160px){nav{gap:24px}.links{gap:22px}.links a[href="#session"]{display:none}}
+@media(max-width:1160px){nav{gap:24px}.links{gap:22px}.links a[href="#agents"]{display:none}}
 @media(max-width:767px){.links a[href^="https"]{display:none}}
-@media(max-width:930px){.links a[href="#session"],.links a[href="#sessions"],.links a[href="#editor"]{display:none}.splitter{grid-template-columns:1fr}}
+@media(max-width:930px){.links a[href="#agents"],.links a[href="#sessions"],.links a[href="#editor"]{display:none}.splitter{grid-template-columns:1fr}}
 @media(max-width:660px){.splitter{padding:26px 18px}.versus,.more{margin-top:40px}}
 
 /* Static production guides */
@@ -265,3 +265,71 @@ h3{font-size:clamp(26px,2.4vw,38px);margin:0 0 10px;letter-spacing:-.05em}
 @media(max-width:840px){.guide .intro,.guide-links{grid-template-columns:1fr;gap:0}.guide figure{margin-top:28px}.guide .recipe section{grid-template-columns:1fr;gap:12px;padding:24px 0}.guide .recipe p{font-size:16px}}
 @media(max-width:520px){.guide nav{gap:8px;font-size:13px}.guide .brand{font-size:20px;gap:6px}.guide .brand img{width:28px;height:28px}}
 @media(max-width:820px){.links a[href^="https"]{display:none}}
+
+/* Work anywhere and bring your own agent */
+#anywhere,#agents{padding:84px 0;border-top:1px solid var(--line);scroll-margin-top:8px}
+.routes{margin-top:44px;border:1px solid #8cb3a1;border-radius:20px;background:#fbfaf5;overflow:hidden}
+.route-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#e6ede7;border-bottom:1px solid var(--line)}
+.route-tabs button{padding:18px 20px;text-align:left;font-weight:800;font-size:17px;letter-spacing:-.03em;line-height:1.3;border-bottom:3px solid transparent}
+.route-tabs button+button{border-left:1px solid var(--line)}
+.route-tabs small{display:block;font-size:13px;font-weight:650;letter-spacing:0;color:#41524d}
+.route-tabs button:hover{background:#dcede2}
+.route-tabs button[aria-selected=true]{background:#fbfaf5;color:var(--green);border-bottom-color:var(--green)}
+.route-tabs :focus-visible{outline-offset:-4px}
+.route{padding:36px 4% 30px}
+.route+.route{border-top:1px solid var(--line)}
+.route-main{display:grid;grid-template-columns:.9fr 1.1fr;gap:5%;align-items:center}
+.route h3,.ask h3,.subhead{font-size:clamp(24px,2.1vw,32px);line-height:1.18;letter-spacing:-.045em}
+.route ol{margin:22px 0 0;padding:0;list-style:none;counter-reset:step;display:grid;gap:16px}
+.route li{font-size:16px;color:#3c4a46}
+.route ol li{counter-increment:step;position:relative;padding-left:42px}
+.route ol li:before{content:counter(step);position:absolute;left:0;top:0;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;font-weight:800;font-size:14px}
+.route b{color:var(--ink)}
+.route .shot-frame{border-radius:12px}
+.route .shot-frame.tall{aspect-ratio:16/11}
+.travel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 5%;margin-top:32px;padding-top:26px;border-top:1px solid var(--line)}
+.travel h4{margin:0 0 8px;font-size:16px;letter-spacing:-.02em}
+.travel ul{margin:0;padding-left:20px}
+.travel li{margin:4px 0;font-size:15px}
+.travel div:first-child li::marker{color:var(--green)}
+.route .scope,#agents>.scope{font-size:14px;letter-spacing:0;max-width:none;color:#41524d;margin-top:24px}
+.ask{background:var(--deck);color:#fcfff5;border-radius:20px;padding:40px 4%;margin-top:44px;display:grid;grid-template-columns:.8fr 1.2fr;gap:28px 6%;align-items:center}
+.ask p{color:#d3ded9;font-size:16px;letter-spacing:-.01em}
+.ask b{color:#fcfff5}
+.ask .primary{background:var(--melon);color:var(--ink);margin-top:24px;padding:14px 20px;font-size:15px}
+.ask .primary:hover{background:var(--paper);color:var(--ink)}
+.ask :focus-visible{outline-color:var(--melon)}
+.ask ul{list-style:none;margin:0;padding:0;display:grid;gap:26px}
+.ask h4{margin:0 0 10px;font-size:15px;color:var(--mint)}
+.ask li p{font-size:15px;max-width:none}
+.prompt{display:flex;align-items:center;gap:12px;background:#071e1e;border:1px solid #38504d;border-radius:12px;padding:8px 8px 8px 16px;margin-bottom:12px}
+.prompt code{flex:1;min-width:0;overflow-wrap:anywhere;font:650 15px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;color:#fcfff5}
+.prompt button{min-width:84px;min-height:40px;border-radius:8px;background:#1b413d;color:var(--mint);font-size:14px;font-weight:750}
+.prompt button:hover{background:var(--mint);color:var(--ink)}
+.subhead{margin:52px 0 0}
+.subhead+.cap-grid{margin-top:22px}
+.where .table{margin-top:18px}
+#where-title~.table td,#where-title~.table th{width:28%}
+#where-title~.table th:first-child{width:16%}
+#get h3{margin-top:44px}
+.first{list-style:none;counter-reset:step;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:26px}
+.first li{counter-increment:step;border-top:2px solid var(--mint);padding-top:14px;font-size:15px;color:#d3ded9}
+.first strong{display:block;color:#fff;font-size:18px;margin-bottom:4px}
+.first strong:before{content:counter(step) ". ";color:var(--melon)}
+.first b{color:#fff}
+@media(max-width:930px){
+#anywhere,#agents{padding:54px 0}
+.route-main,.ask{grid-template-columns:1fr;gap:26px}
+.routes,.ask{margin-top:30px}.subhead{margin-top:40px}
+#where-title~.table td,#where-title~.table th,#where-title~.table th:first-child{width:100%}
+}
+@media(max-width:660px){
+.route-tabs button{padding:12px 10px;font-size:14px}.route-tabs small{font-size:12px}
+.route{padding:24px 18px}.travel{grid-template-columns:1fr;gap:20px}
+#where-title~.table td{min-height:76px}
+.route .shot-frame.tall{aspect-ratio:4/5}
+.ask{padding:26px 18px}.prompt{padding-left:12px}.prompt code{font-size:14px}
+}
+@media(max-width:1050px){.links a[href="#sessions"]{display:none}}
+@media(max-width:820px){.links a[href="#anywhere"]{display:none}}
+.builds p code{display:inline;margin:0}

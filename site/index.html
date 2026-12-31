@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="max-image-preview:large">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Open-source digital audio workstation with local WAV export, native effects and agent control through MCP.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"softwareVersion":"0.1.0-beta.3","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Open-source digital audio workstation with local WAV export, native effects and agent control through MCP.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"softwareVersion":"0.1.0-beta.4","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
 </script>
 <meta property="og:image" content="https://www.pressureone.app/native-desktop-4k.png">
 <link rel="canonical" href="https://www.pressureone.app/">
@@ -32,14 +32,14 @@
 </svg>
 <header id="top"><nav class="wrap" aria-label="Main">
 <a class="brand" href="#top"><img width="39" height="39" src="mark.svg" alt="">Pressure One</a>
-<div class="links"><a href="#session">Workflow</a><a href="#sessions">Demos</a><a href="#editor">Editor</a><a href="#tools">Mastering</a><a href="#compare">Compare</a><a href="#guides">Guides</a><a href="https://github.com/InTheta/pressure-one-studio">GitHub ↗</a></div>
+<div class="links"><a href="#anywhere">Work anywhere</a><a href="#agents">Agents</a><a href="#sessions">Demos</a><a href="#editor">Editor</a><a href="#tools">Mastering</a><a href="#compare">Compare</a><a href="#guides">Guides</a><a href="https://github.com/InTheta/pressure-one-studio">GitHub ↗</a></div>
 <a href="#get" class="navcta">Get the beta <svg aria-hidden="true"><use href="#down"/></svg></a>
 </nav></header>
 <main>
 <div class="mast"><canvas id="field" width="1920" height="900" aria-hidden="true"></canvas>
 <section class="wrap hero" aria-label="Introduction">
 <div class="lead">
-<div class="status"><i></i>Open source <span>/</span> Desktop beta 3</div>
+<div class="status"><i></i>Open source <span>/</span> Desktop beta 4</div>
 <h1>Make music<br>with your<br><em>agent.</em></h1>
 <p>Bring stems into a free, open-source DAW. Ask Codex or Claude to cut a vocal, automate a filter or compare a master. Keep editing by hand and export locally without an account.</p>
 <div class="actions"><button class="primary" id="watch"><svg aria-hidden="true"><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
@@ -70,6 +70,119 @@
 <div id="error" role="status" hidden>Playback unavailable. <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-One-Sunshine-Motel.mp4">Download the MP4</a></div>
 </div>
 </section></div>
+<section id="anywhere" class="wrap" aria-labelledby="anywhere-title">
+<div class="sectionhead"><h2 id="anywhere-title">Start at your desk.<br>Pick it up elsewhere.</h2>
+<p>Open a full desktop project on another computer. Or mix a few stems in a browser and bring them back to your timeline. You make each copy yourself, so nothing uploads in the background.</p></div>
+<div class="routes">
+<div class="route-tabs" role="tablist" aria-label="Choose where to continue" hidden>
+<button role="tab" id="route-computer" aria-controls="panel-computer" aria-selected="true">Desktop to desktop<small>Full project</small></button>
+<button role="tab" id="route-browser" aria-controls="panel-browser" aria-selected="false" tabindex="-1">Browser to desktop<small>Web mix</small></button>
+<button role="tab" id="route-stems" aria-controls="panel-stems" aria-selected="false" tabindex="-1">Desktop to browser<small>MP3 stems</small></button>
+</div>
+<div class="route" id="panel-computer">
+<div class="route-main"><div>
+<h3>Open the whole session on another computer</h3>
+<ol>
+<li>Save your project. Choose <b>File → Save to Cloud…</b>, sign in and select <b>Upload new copy</b>.</li>
+<li>On the other computer, install Pressure One and the plug-ins your project uses. Sign in to the same account.</li>
+<li>Choose <b>File → Cloud projects…</b> and select <b>Open</b> beside the copy. It opens in a new tab.</li>
+</ol></div>
+<a class="shot-frame" href="switch-it-4k.png" aria-label="Open the Switch It desktop session at 4K"><img src="switch-it-4k.png" alt="Switch It desktop session with its full arrangement and mixer" width="3840" height="2160" loading="lazy" decoding="async"></a></div>
+<div class="travel">
+<div><h4>Comes with you</h4><ul><li>Tracks, clips, MIDI and automation</li><li>Device settings and plug-in state</li><li>Linked WAV, MP3 and FLAC files</li></ul></div>
+<div><h4>Stays behind</h4><ul><li>The plug-ins themselves</li><li>Your undo history</li><li>Edits you make after uploading. Save another copy to send them.</li></ul></div>
+</div>
+<p class="scope">Standard accounts hold 8 copies, up to 192 MiB each and 1 GiB in total. Copies are private to your account, without end-to-end encryption. We restored a 39-track session on Windows with all 43 audio files. We haven’t finished the same check on a Mac.</p>
+</div>
+<div class="route" id="panel-browser">
+<div class="route-main"><div>
+<h3>Turn a browser mix into a desktop project</h3>
+<ol>
+<li>In <a href="https://mobile.pressureone.app/">Cloud Studio</a>, add your stems, make your edits and choose <b>Save</b>.</li>
+<li>On desktop, sign in to the same account. Open <b>File → Cloud projects…</b>, then <b>Web mixes… → Refresh web mixes</b>.</li>
+<li>Choose <b>Bring mix into Arrange</b>. Read the import notes, then select <b>Open mix in new tab</b>.</li>
+</ol></div>
+<a class="shot-frame" href="cloud-desktop-4k.png" aria-label="Open the Sunshine Motel browser mix at 4K"><img src="cloud-desktop-4k.png" alt="Sunshine Motel stems on the Cloud Studio timeline" width="3840" height="2160" loading="lazy" decoding="async"></a></div>
+<div class="travel">
+<div><h4>Comes with you</h4><ul><li>Audio, clip positions and tempo</li><li>Levels, mutes and solos</li><li>Supported returns, sends and Main effects</li><li>Pattern audio, with its notes on a muted MIDI track</li></ul></div>
+<div><h4>Stays behind</h4><ul><li>The pattern’s browser instrument and slice mapping</li><li>Anything the import notes list as “Not included”</li></ul></div>
+</div>
+<p class="scope">A web mix holds up to 8 tracks, with 10 MiB and six minutes of audio combined. You can keep eight. Cloud Studio needs an account and a connection. We haven’t finished checking it on physical phones and tablets.</p>
+</div>
+<div class="route" id="panel-stems">
+<div class="route-main"><div>
+<h3>Send stems to your phone or tablet</h3>
+<ol>
+<li>Export one MP3 or up to eight MP3 stems with the same start point.</li>
+<li>Open <b>File → Cloud projects…</b>, then <b>Web mixes… → Choose MP3 files…</b>. Add a title and select <b>Review MP3…</b>.</li>
+<li>Check the account and files, then choose <b>Upload as new web mix</b>. Open it in <a href="https://mobile.pressureone.app/">Cloud Studio</a>.</li>
+</ol></div>
+<a class="shot-frame tall" href="phone-stems.png" aria-label="Open the phone Stems view"><img src="phone-stems.png" alt="Five Sunshine Motel stems in the Cloud Studio phone layout" width="780" height="1688" loading="lazy" decoding="async"></a></div>
+<div class="travel">
+<div><h4>Comes with you</h4><ul><li>One stereo MP3, or up to eight stems on separate tracks</li></ul></div>
+<div><h4>Stays behind</h4><ul><li>Desktop instruments, MIDI, automation and plug-ins</li><li>Your desktop project, unchanged</li></ul></div>
+</div>
+<p class="scope">Keep the stems within 10 MiB and six minutes combined. A full desktop copy also appears in Cloud Studio, but only as a read-only preview. The picture shows the phone layout in a desktop browser.</p>
+</div>
+</div>
+</section>
+<section id="agents" class="wrap" aria-labelledby="agents-title">
+<div class="sectionhead"><h2 id="agents-title">Bring the agent<br>you already use.</h2>
+<p>Sign in with your own ChatGPT or Claude plan, or connect OpenRouter and pay for each request. Pressure One doesn’t sell AI credits. Quick browser edits work without a model.</p></div>
+<div class="ask">
+<div><h3>Ask for one change. Hear it. Keep it or undo it.</h3>
+<p>The prompt floats over your timeline on desktop and in Cloud Studio, where it’s called Pressure Agent. It works from your text and mix data, such as track names and levels. It doesn’t send your audio.</p>
+<button class="primary" data-reel="studio-flow" data-at="7.3"><svg aria-hidden="true"><use href="#play"/></svg>Watch two levels change</button></div>
+<ul>
+<li><h4>In the browser, without a model</h4><div class="prompt"><code>track 1 80%, mute 2</code><button type="button" data-copy aria-label="Copy the browser prompt">Copy</button></div>
+<p>Choose <b>Preview locally</b>, check the new levels and select <b>Apply edit</b>. Nothing is sent. <b>Undo edit</b> puts them back.</p></li>
+<li><h4>On desktop, with your plan</h4><div class="prompt"><code>Lower Hats by 6 dB and leave other tracks unchanged</code><button type="button" data-copy aria-label="Copy the desktop prompt">Copy</button></div>
+<p>Try it in the Night Signal demo. First turn on <b>AI agents edit projects</b> under <b>Options → Settings → Agents and updates</b>. Then pick a provider and select <b>Allow this task</b>. One task can make up to 12 edits.</p></li>
+</ul>
+</div>
+<h3 class="subhead">Choose who runs it</h3>
+<div class="cap-grid">
+<article class="cap"><span class="cap-kicker">Your subscription</span>
+<h3>Codex or Claude Code</h3>
+<p>Install the command-line app and sign in with ChatGPT or Claude. Tasks count towards that plan’s limits. To use it in Cloud Studio, pair your computer, keep its Setup guide open and approve each request there.</p>
+<div class="cap-meta">No API key needed · API-key sign-ins don’t work here</div></article>
+<article class="cap"><span class="cap-kicker">Pay per request</span>
+<h3>OpenRouter</h3>
+<p>Create a key, set a spending limit with OpenRouter and pick a model. Cloud Studio shows the price per million tokens. A ChatGPT or Claude plan doesn’t cover these requests.</p>
+<div class="cap-meta">Desktop saves the key in your system’s credential store<br>The browser keeps it in one tab</div></article>
+<article class="cap"><span class="cap-kicker">Your own client</span>
+<h3>T3 Code and MCP</h3>
+<p>Copy the MCP config into T3 Code, Codex or Claude Code, then approve the connection to work on the open project. You can also send a text prompt to an idle T3 Code thread. For a saved web mix, add the Cloud Studio server URL and choose read-only or edit access.</p>
+<div class="cap-meta">Your client’s model, permissions and billing apply</div></article>
+</div>
+<h3 class="subhead">Make audio and video</h3>
+<div class="cap-grid">
+<article class="cap"><span class="cap-kicker">Suno</span>
+<h3>Songs, stems, speech and sounds</h3>
+<p>Connect your own Suno account to browse songs, draft new ones and add unlocked audio to the timeline. Desktop connects through the Codex CLI. Cloud Studio connects in the browser and starts read-only.</p>
+<div class="cap-meta">Desktop and Cloud Studio<br>Suno’s plan, credits and download rights apply</div></article>
+<article class="cap"><span class="cap-kicker">Lyria 4</span>
+<h3>One MP3 from a text prompt</h3>
+<p>Desktop sends the request through OpenRouter and saves the MP3 on your computer. You approve one paid request at a time, but the final cost isn’t known beforehand. Cloud Studio can write a Lyria draft for you to download.</p>
+<div class="cap-meta">Desktop generates · Cloud Studio drafts<br>OpenRouter billing</div></article>
+<article class="cap"><span class="cap-kicker">Video</span>
+<h3>Short clips for a release</h3>
+<p>In Cloud Studio, make a silent 720p clip of up to 15 seconds through OpenRouter. Check the price before you generate. You can also trim an MP4 or WebM from your device. On desktop, request a Suno quote and open the finished video on Suno.</p>
+<div class="cap-meta">Desktop and Cloud Studio<br>No video track on either timeline</div></article>
+</div>
+<p class="scope">We haven’t finished testing paid Suno, Lyria and video requests from the app on live accounts. Start with one short request. If the result is unclear, check the provider’s activity before trying again.</p>
+<div class="where"><h3 class="subhead" id="where-title">What works where</h3>
+<div class="table"><table aria-labelledby="where-title">
+<thead><tr><th scope="col">Job</th><th scope="col">Desktop beta 4</th><th scope="col">Cloud Studio</th><th scope="col">What you need</th></tr></thead>
+<tbody>
+<tr><th scope="row">Edit, play and export</th><td>The full editor, offline. Export WAV on your computer.</td><td>Up to 8 tracks, online. Export WAV in the browser.</td><td>Nothing on desktop. A Pressure One account for Cloud Studio.</td></tr>
+<tr><th scope="row">Effects and plug-ins</th><td>Built-in devices, plus compatible CLAP, VST3 and VST2 plug-ins.</td><td>Shared Reverb and Delay. Eligible accounts can also render 33 native Main effects. No external plug-ins.</td><td>Your own plug-in licences.</td></tr>
+<tr><th scope="row">Agent edits</th><td>Codex, Claude Code, OpenRouter or an MCP client.</td><td>Local commands, OpenRouter, a paired desktop or an MCP client.</td><td>Nothing for local commands. Otherwise your plan or OpenRouter credit.</td></tr>
+<tr><th scope="row">Suno</th><td>Browse, draft, generate and import.</td><td>Browse and draft. Turn on importing or paid generation when you connect.</td><td>A Suno account and its credits.</td></tr>
+<tr><th scope="row">Lyria</th><td>Generate an MP3.</td><td>Write a draft only.</td><td>OpenRouter credit.</td></tr>
+<tr><th scope="row">Video</th><td>Draft an image or video and request a Suno quote.</td><td>Generate a silent clip or trim a local file.</td><td>Suno credits on desktop. OpenRouter credit in Cloud Studio.</td></tr>
+</tbody></table></div></div>
+</section>
 <section id="session" class="wrap">
 <div class="sectionhead"><h2>Sunshine Motel<br>step by step.</h2>
 <p>Follow a real Codex session. The agent controls the same clips, faders and effects you do through the Model Context Protocol (MCP). Select a moment to watch it happen.</p></div>
@@ -190,7 +303,7 @@
 </section>
 <section class="wrap" id="engine">
 <div class="sectionhead"><h2>Built for speed,<br>safety &amp; open workflows.</h2>
-<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in. The features below describe desktop beta 3. The Windows benchmarks use beta 2.</p></div>
+<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in. The features below describe desktop beta 4. The Windows benchmarks use beta 2.</p></div>
 <div class="cap-grid">
 <article class="cap">
 <span class="cap-kicker">01 · Engine &amp; Plug-ins</span>
@@ -225,8 +338,8 @@
 <article class="cap">
 <span class="cap-kicker">06 · Theme &amp; SDK</span>
 <h3>Pressure Night theme &amp; Device SDK</h3>
-<p>New profiles use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. The source registry includes 45 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
-<div class="cap-meta">45 devices in the source registry</div>
+<p>New profiles use <code>Pressure Night</code> in light or dark mode. Existing theme choices are preserved. The source registry includes 46 built-in Rust devices (FM Synth with DX7 <code>.syx</code>, Sampler/Slicer/Granular, NAM Amp &amp; Cab) and data-only <code>.sd</code> devices from the Rust Device SDK.</p>
+<div class="cap-meta">46 devices in the source registry</div>
 </article>
 </div>
 <div class="measured">
@@ -301,7 +414,7 @@
 <div class="splitter" id="stems">
 <div><h3>Split a clip by frequency or by instrument</h3>
 <p>The built-in frequency splitter makes Low, Mid and High bands without a model. A vocal can span all three. To estimate <b>Drums, Bass, Other</b> and <b>Vocals</b> on aligned tracks, you need a compatible local ONNX model.</p>
-<p class="cap-meta">Desktop beta 3 · Local processing</p></div>
+<p class="cap-meta">Desktop beta 4 · Local processing</p></div>
 <ol>
 <li><strong>Check permission first</strong>Pressure One does not bundle or fetch weights. The <a href="https://github.com/facebookresearch/demucs/issues/327">Demucs maintainer</a> limits the original HTDemucs weights to scientific purposes, despite conflicting terms on the converter’s card. Import only a file authorised for your use under <b>Options → Separation models…</b></li>
 <li><strong>Split the clip</strong>Stop playback, right-click an arrangement clip and choose <b>Separate stems…</b>. Select the frequency splitter or your imported model.</li>
@@ -316,7 +429,7 @@
 <thead><tr><th scope="col">Job</th><th scope="col">Pressure One</th><th scope="col"><a href="https://docs.izotope.com/ozone12/en/index-en.html">iZotope Ozone 12</a></th><th scope="col"><a href="https://www.fabfilter.com/products">FabFilter</a></th></tr></thead>
 <tbody>
 <tr><th scope="row">Tame a harsh resonance</th><td>Dynamic and Spectral EQ. Match EQ follows a sidechain reference across five broad bands.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamic-eq.html">Dynamic EQ</a>, or <a href="https://docs.izotope.com/ozone12/en/stabilizer.html">Stabilizer</a> to correct tone adaptively. <a href="https://docs.izotope.com/ozone12/en/match-eq.html">Match EQ</a> follows a reference.</td><td><a href="https://www.fabfilter.com/products/pro-q-4-equalizer-plug-in">Pro-Q 4</a> has dynamic and spectral bands, plus EQ Match.</td></tr>
-<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. Beta 3 also has Six-Band Dynamics with separate detector ranges and up to 20 ms lookahead. No linear-phase mode.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
+<tr><th scope="row">Compress by frequency</th><td>Multiband has three bands, with upward and downward stages. Beta 4 also has Six-Band Dynamics with separate detector ranges and up to 20 ms lookahead. No linear-phase mode.</td><td><a href="https://docs.izotope.com/ozone12/en/dynamics.html">Dynamics</a> has up to four bands of compression and limiting.</td><td><a href="https://www.fabfilter.com/products/pro-mb-multiband-compressor-plug-in">Pro-MB</a> has up to six bands, sidechain input and a linear-phase mode.</td></tr>
 <tr><th scope="row">Adjust width and lows</th><td>Stereo Imager has three bands and Bass Mono. Bass Control turns down loud lows. Neither shows a live meter.</td><td><a href="https://docs.izotope.com/ozone12/en/imager.html">Imager</a> has up to four bands. <a href="https://docs.izotope.com/ozone12/en/bass-control.html">Bass Control</a> covers balance, punch, sustain and peaks.</td><td>No dedicated imager listed. Pro-Q 4 can EQ the sides, and Pro-MB can process mid or side only.</td></tr>
 <tr><th scope="row">Soften S sounds</th><td>De-Esser works in one band you tune by ear. It does not recognize speech.</td><td>No module named as a de-esser. <a href="https://docs.izotope.com/ozone12/en/spectral-shaper.html">Spectral Shaper</a> reduces problem frequencies.</td><td><a href="https://www.fabfilter.com/products/pro-ds-de-esser-plug-in">Pro-DS</a> has vocal detection, look-ahead and split-band processing.</td></tr>
 <tr><th scope="row">Limit the final level</th><td>True Peak Maximizer has one limiting method, with release and soft-clip controls.</td><td><a href="https://docs.izotope.com/ozone12/en/maximizer.html">Maximizer</a> offers several IRC modes, a True Peak option and gain learned from a LUFS target.</td><td><a href="https://www.fabfilter.com/products/pro-l-2-limiter-plug-in">Pro-L 2</a> has eight algorithms, true peak limiting, loudness metering and dithering.</td></tr>
@@ -350,13 +463,13 @@
 <tr><th scope="row">Built-in assistant</th><td>Choose Codex, Claude Code or OpenRouter in the Agents panel. Approve each editing task.</td><td>No built-in chat editor identified in Live 12 Standard. <a href="https://claude.com/connectors/ableton-knowledge">Ableton Knowledge</a> searches documentation.</td><td>Ask <a href="https://support.splice.com/en/articles/17907403-how-do-i-use-rheo-in-create">Rheo</a> by voice or text to lower the bass or add delay to a vocal.</td><td>Use <a href="https://help.suno.com/en/articles/13670529">Chat</a> to arrange sections, generate clips or design effects.</td></tr>
 <tr><th scope="row">Control the session from an AI client</th><td>Connect an external MCP client to the editor’s built-in server to inspect and edit the open project.</td><td><a href="https://github.com/hidingwill/AbletonBridge">AbletonBridge</a> by hidingwill connects Claude to Live through a community MCP server and Remote Script on Windows and macOS.</td><td><a href="https://claude.com/connectors/splice">Splice MCP</a> finds sounds and builds stacks. Control of an open Create project is undocumented.</td><td><a href="https://suno.com/mcp">Suno MCP</a> creates and remixes songs in your library. Control of an open Studio timeline is undocumented.</td></tr>
 <tr><th scope="row">Target a specific part</th><td>Right-click a track, device, clip or automation lane. Focus restricts edits to the target. Clip and range edits toggle clips on or off. Moving an automation point at a range edge can change the curve just outside it.</td><td>AbletonBridge exposes track, clip, device and automation tools. The external client chooses which tools to call.</td><td>Rheo shows the selected tracks, clips, sections, effects or pads above the prompt.</td><td>Studio 2.1 suggests <a href="https://suno.com/blog/studio-2-1">Actions</a> based on the current timeline selection.</td></tr>
-<tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, browse your songs and import available audio or stems. Desktop beta 3 can preview cached or already unlocked MP3s.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
+<tr><th scope="row">Bring in Suno audio</th><td>Connect Codex to Suno, browse your songs and import available audio or stems. Desktop beta 4 can preview cached or already unlocked MP3s.</td><td><a href="https://suno.com/bridge">Suno Bridge beta</a> uploads your Live project to Suno and places generated clips on the timeline. Mac only, Live 12+, Premier and generation credits.</td><td>Import downloaded audio as local samples. No direct Suno connection documented.</td><td>Generate parts in the browser with Chat. The Mac restriction applies to the separate Bridge app.</td></tr>
 <tr><th scope="row">Find Splice samples</th><td>Audition WAVs already synced to a local folder. Catalog search and licensing stay in Splice.</td><td>Live 12.3+ includes <a href="https://help.ableton.com/hc/en-us/articles/22060471916316-Splice-integration-in-Ableton-Live-FAQ">Splice search, preview and licensing</a>. Search with Sound recommends samples from your audio.</td><td>Ask Rheo to search the catalog. Create matches samples to the project’s key and tempo.</td><td>No integrated Splice catalog documented. Import your licensed audio files.</td></tr>
 <tr><th scope="row">Move a project into Live</th><td>Export tracks as WAV. Pressure One reads supported parts of a Live Set but cannot save one. The Windows listener check does not transfer audio.</td><td>Open the original <code>.als</code> Set. Use Collect All and Save to gather referenced samples.</td><td><a href="https://support.splice.com/en/articles/17907968-how-do-i-export-my-create-project-to-ableton-live">Export a Live Set</a> with clips, MIDI and automation on a paid plan. Requires Live 12+, or 12.2+ for Create’s new Auto Filter.</td><td><a href="https://help.suno.com/en/articles/13925249">Export WAV stems</a> from Studio and import them into Live.</td></tr>
 <tr><th scope="row">Split a recording</th><td><a href="#stems">Split by frequency</a> offline or import an authorised model for source separation.</td><td><a href='https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ'>Native separation requires Suite 12.3+</a>. Standard can mix imported stems.</td><td><a href='https://support.splice.com/en/articles/18233829-how-does-create-use-ai'>Stem Separation</a> isolates vocals, drums, bass and melodic parts.</td><td>Split a clip into aligned tracks with Advanced Split or extract an instrument.</td></tr>
 <tr><th scope="row">Use existing plug-ins</th><td>Load compatible CLAP, VST3 and VST2 devices in a separate host process.</td><td>Load <a href='https://www.ableton.com/en/live-manual/12/working-with-instruments-and-effects/'>VST2 and VST3</a> plug-ins, plus Audio Units on Mac.</td><td>Load supported installed plug-ins alongside Create’s instruments and effects.</td><td>Use built-in or chat-designed effects. <a href='https://help.suno.com/en/articles/13670785'>Studio cannot host VST or AU</a> plug-ins.</td></tr>
 <tr><th scope="row">Export a mix</th><td>Render locally for free without an account. Choose the mix, a track or a group.</td><td><a href='https://www.ableton.com/en/live-manual/12/managing-files-and-sets/'>Render the Main output or individual tracks</a> locally under your Live license.</td><td>A <a href='https://support.splice.com/en/articles/17787804-splice-create-faq'>qualifying subscription</a> unlocks WAV mix and stem exports.</td><td>Studio requires Premier or Platinum. Download a WAV mix, a section or individual tracks.</td></tr>
-<tr><th scope="row">Where it runs</th><td><a href="#get">Desktop beta 3 builds</a>. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
+<tr><th scope="row">Where it runs</th><td><a href="#get">Desktop beta 4 builds</a>. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against the linked documentation and <a href="https://github.com/InTheta/pressure-one-studio/pull/32">Pressure One source</a>. <a href="https://support.splice.com/en/articles/8652855-what-is-splice-bridge">Splice Bridge</a> is a separate plug-in for tempo-synced sample previews. Ableton’s <a href="https://www.ableton.com/en/products/bridge/">The Bridge</a> connects Serato. Neither is the Claude integration.</div>
 <section class="bench" aria-labelledby="benchmarks" id="bench">
@@ -370,8 +483,10 @@
 <details><summary>Test method and limitations</summary><p>Windows 11 Pro, i9-10900K, 128 GiB RAM, shared workstation. One file-size reading per app in decimal MB, December 2026. Export used the beta 2 CLI, one warm-up, then five new processes. Timing includes loading, decoding, processing, writing 48 kHz stereo float32 audio and exiting. No audio interface was involved. Background load varied. No cross-DAW performance ranking.</p></details>
 </section>
 <aside class="roadmap shipped" aria-labelledby="next-beta-title">
-<div><h3 id="next-beta-title">New in desktop beta 3</h3><p>Explore the <a href="https://github.com/InTheta/pressure-one-studio/tree/pressure">development build</a>. Use copies of your projects while testing.</p></div>
+<div><h3 id="next-beta-title">Desktop beta 4 highlights</h3><p>Explore the <a href="https://github.com/InTheta/pressure-one-studio/tree/pressure">development build</a>. Use copies of your projects while testing.</p></div>
 <ul>
+<li><strong>Sign in once</strong>Open Cloud projects to use Google (testers), a password or an email code. Check the matching code when connecting through a browser. You can still work offline.</li>
+<li><strong>Drum Enhancer</strong>Shape drum tracks with a new built-in effect. Device headers now show the preset name.</li>
 <li><strong>RGB waveforms &amp; markers</strong>Solo a track to see its sound on Main. Turn on RGB waveforms to see the sound of an instrument behind its MIDI notes, including the effects on its track.</li>
 <li><strong>Four browser views</strong>Press <kbd>Ctrl+Alt+B</kbd> to switch between List, Detail, Wave and Image. Find a loop by its waveform, MIDI notes or local artwork.</li>
 <li><strong>Local stems &amp; Splice</strong>Browse synced Splice samples. Split a clip into drums, bass, other and vocals with an <a href="#stems">authorised local model</a>.</li>
@@ -396,8 +511,9 @@
 </aside>
 </section>
 <section id="guides" class="wrap">
-<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Each guide shows which steps work in desktop beta 3 or the <a href="https://mobile.pressureone.app/">cloud editor</a>.</p></div>
+<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Each guide shows which steps work in desktop beta 4 or the <a href="https://mobile.pressureone.app/">cloud editor</a>.</p></div>
 <div class="guide-links">
+<a href="/get-started/">Get started with Pressure One <span aria-hidden="true">↗</span></a>
 <a href="/open-source-daw/">Free open-source desktop DAW <span aria-hidden="true">↗</span></a>
 <a href="/agentic-music-production/">Agentic music production with MCP <span aria-hidden="true">↗</span></a>
 <a href="/create-ai-music/">Create AI music with Suno and a DAW <span aria-hidden="true">↗</span></a>
@@ -410,14 +526,21 @@
 <a href="/audio-plugins/">Using VST3, CLAP and native audio effects <span aria-hidden="true">↗</span></a>
 </div></section>
 <section id="get" aria-labelledby="get-title"><div class="wrap">
-<h2 id="get-title">Download Pressure One beta 3</h2>
-<p>Choose your desktop build. Before opening it, run the command below it in PowerShell or Terminal from your downloads folder. Compare the result with <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/SHA256SUMS">SHA256SUMS</a>. Stop if the hashes differ. <a href="https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.3">Release notes</a></p>
+<h2 id="get-title">Download Pressure One beta 4</h2>
+<p>Choose your desktop build. Before opening it, run the command below it in PowerShell or Terminal from your downloads folder. Compare the result with <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/SHA256SUMS">SHA256SUMS</a>. Stop if the hashes differ. <a href="https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.4">Release notes</a></p>
 <ul class="builds">
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Windows x64</a><p>Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it.</p><code>Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip</code></li>
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-macOS-universal.zip"><svg aria-hidden="true"><use href="#down"/></svg>macOS · Apple silicon and Intel</a><p>Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled.</p><code>shasum -a 256 Pressure-One-macOS-universal.zip</code></li>
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.3/Pressure-One-Linux-x86_64.tar.gz"><svg aria-hidden="true"><use href="#down"/></svg>Linux x86_64 · Ubuntu 24.04</a><p>Extract the tar.gz in a new folder. Run <code>./Pressure-One-Linux-x86_64/Pressure</code> and keep its support files together.</p><code>sha256sum Pressure-One-Linux-x86_64.tar.gz</code></li>
+<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Windows x64</a><p>Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it.</p><code>Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip</code></li>
+<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-macOS-universal.zip"><svg aria-hidden="true"><use href="#down"/></svg>macOS · Apple silicon and Intel</a><p>Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled.</p><code>shasum -a 256 Pressure-One-macOS-universal.zip</code></li>
+<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Linux-x86_64.tar.gz"><svg aria-hidden="true"><use href="#down"/></svg>Linux x86_64 · Ubuntu 24.04</a><p>Extract the tar.gz in a new folder. Run <code>./Pressure-One-Linux-x86_64/Pressure</code> and keep its support files together.</p><code>sha256sum Pressure-One-Linux-x86_64.tar.gz</code></li>
 </ul>
-<p><strong>First session</strong> · Choose your audio output and open <b>Help → Open Night Signal demo</b>. Play the six stems offline, mute one track, then save a copy before editing. No account needed.</p>
+<h3 id="first-title">Your first session</h3>
+<ol class="first" aria-labelledby="first-title">
+<li><strong>Play the demo</strong>On the start screen, choose <b>Continue offline</b>. Then choose <b>Help → Open Night Signal demo</b>. It opens in Mastering. Select <b>Arrangement</b> to see its six tracks and press Space.</li>
+<li><strong>Change one thing</strong>Mute a track or lower its level. To ask an agent, first turn on <b>AI agents edit projects</b> in Settings. <a href="#agents">Try a prompt</a></li>
+<li><strong>Save and export</strong>Choose <b>File → Save as…</b>, then <b>Collect and save</b>. Use <b>File → Export…</b> to make a WAV. You don’t need an account.</li>
+<li><strong>Carry on elsewhere</strong>Choose <b>File → Save to Cloud…</b> when you want a copy on another computer. <a href="#anywhere">See what comes with you</a></li>
+</ol>
+<p><a href="/get-started/">Follow the full getting-started guide</a></p>
 </div></section>
 </main>
 <footer class="wrap"><span>Pressure One · Built on <a href="https://github.com/suhina-daw/suhina-daw">Suhina</a> · GPLv3+</span><a href="#guides">Guides</a><a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Set up MCP</a><a href="https://github.com/InTheta/pressure-one-studio">Source code ↗</a></footer>
