@@ -141,6 +141,30 @@ def unpack(package, dest, expected=None):
     return sha
 
 
+def apple_tool(tool, *args, env):
+    # /usr/bin dispatches through xcode-select. A standalone Command Line Tools
+    # installation can also be available when Xcode itself is not configured.
+    for directory in ("/usr/bin", "/Library/Developer/CommandLineTools/usr/bin"):
+        try:
+            return subprocess.check_output([directory + "/" + tool, *args], env=env,
+                                           stderr=subprocess.PIPE, timeout=15).decode()
+        except FileNotFoundError:
+            continue
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or b"").lower()
+            if not any(token in detail for token in (b"license", b"licence", b"xcode-select",
+                                                      b"developer path", b"developer directory",
+                                                      b"unable to find utility", b"developer tools")):
+                raise
+    raise Skip("macOS " + tool + " unavailable, check Command Line Tools and DEVELOPER_DIR")
+
+
+def editors_in(folder):
+    # A literal rglob pattern can return paths with the requested spelling on a
+    # case-insensitive volume. Enumerate actual directory entries instead.
+    return [p for p in folder.rglob("*") if p.name == "Pressure" + EXE and p.is_file()]
+
+
 def check_binary(path, env):
     require(path.is_file(), "missing " + path.name)
     require(os.access(path, os.X_OK), "not executable " + path.name)
@@ -177,9 +201,9 @@ def check_binary(path, env):
             raise Failure("unterminated PE imports")
         if MAC:
             import ctypes
-            cpus = subprocess.check_output(["/usr/bin/lipo", "-archs", path], env=env, timeout=15).decode().split()
+            cpus = apple_tool("lipo", "-archs", path, env=env).split()
             require(arch in cpus, "wrong Mach-O architecture")
-            deps = subprocess.check_output(["/usr/bin/otool", "-arch", arch, "-L", path], env=env, timeout=15).decode()
+            deps = apple_tool("otool", "-arch", arch, "-L", path, env=env)
             cached = ctypes.CDLL(None)._dyld_shared_cache_contains_path
             cached.argtypes = [ctypes.c_char_p]
             cached.restype = ctypes.c_bool
@@ -214,6 +238,8 @@ class Suite:
             p.mkdir()
         env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT",
                                           "DISPLAY", "XAUTHORITY", "LANG", "LC_ALL") if k in os.environ}
+        if MAC and os.environ.get("DEVELOPER_DIR"):
+            env["DEVELOPER_DIR"] = os.environ["DEVELOPER_DIR"]
         env.update(HOME=str(self.home), USERPROFILE=str(self.home), SUHINA_DATA=str(self.data),
                    OPENROUTER_API_KEY=self.key, PYTHONUTF8="1")
         for name in ("APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "TMPDIR",
@@ -245,15 +271,17 @@ class Suite:
         sha = unpack(src, folder, self.args.sha256)
         self.meta.update(sha256=sha, checksum="verified" if self.args.sha256 or
                          (src.is_file() and src.with_name("SHA256SUMS").exists()) else "computed only")
-        editors = list(folder.rglob("Pressure" + EXE))
+        editors = editors_in(folder)
         require(len(editors) == 1, "expected one Pressure executable")
         self.editor = editors[0]
         base = self.editor.parent
         resources = base.parent / "Resources" if MAC else base
         for file in ("LICENSE", "NOTICE", "notices", "faust"):
             require((resources / file).exists(), "missing " + file)
+        siblings = {p.name: p for p in base.iterdir() if p.is_file()}
         for name in PROGRAMS:
-            check_binary(base / (name + EXE), self.env)
+            require(name + EXE in siblings, "missing " + name + EXE)
+            check_binary(siblings[name + EXE], self.env)
         self.cli = base / ("suhina-cli" + EXE)
         self.runtime = base / ("pressure-runtime" + EXE)
         version = self.run(self.cli, "--version").stdout.decode().strip()

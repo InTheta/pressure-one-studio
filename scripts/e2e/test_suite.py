@@ -76,6 +76,45 @@ class Controls(unittest.TestCase):
         with self.assertRaisesRegex(run.Failure, "frame count"):
             run.residual(source, [stem] * 3 + [write("short", 1000, 100)])
 
+    def test_macos_editor_detection(self):
+        from unittest.mock import patch, Mock
+        # Simulate the paths a case-insensitive volume can return, including
+        # an exact-name directory and a different-case regular file.
+        root = Mock()
+        noise = self.root / "notices" / "pressure"
+        noise.mkdir(parents=True)
+        directory = self.root / "licenses" / "Pressure"
+        directory.mkdir(parents=True)
+        wrong = self.root / "elsewhere" / "pressure"
+        wrong.parent.mkdir()
+        wrong.touch()
+        editor = self.root / "Pressure"
+        editor.touch()
+        root.rglob.return_value = [noise, directory, wrong, editor]
+        with patch.object(run, "EXE", ""):
+            self.assertEqual(run.editors_in(root), [editor])
+            root.rglob.assert_called_once_with("*")
+
+    def test_macos_developer_tools(self):
+        from unittest.mock import patch
+        import os
+        developer = "/Library/Developer/CommandLineTools"
+        with patch.multiple(run, WIN=False, MAC=True), patch.dict(os.environ, DEVELOPER_DIR=developer):
+            env = run.Suite(None, self.root).env
+        self.assertEqual(env["DEVELOPER_DIR"], developer)
+        denied = subprocess.CalledProcessError(69, "lipo", stderr=b"You have not agreed to the Xcode license")
+        with patch.object(subprocess, "check_output", side_effect=[denied, b"arm64"]) as invoke:
+            self.assertEqual(run.apple_tool("lipo", "-archs", "app", env=env), "arm64")
+            self.assertEqual(invoke.call_args.args[0][0], developer + "/usr/bin/lipo")
+            self.assertEqual(invoke.call_args.kwargs["env"]["DEVELOPER_DIR"], developer)
+        with patch.object(subprocess, "check_output", side_effect=[denied, FileNotFoundError()]):
+            with self.assertRaisesRegex(run.Skip, "Command Line Tools"):
+                run.apple_tool("otool", "-L", "app", env=env)
+        malformed = subprocess.CalledProcessError(1, "lipo", stderr=b"invalid file format")
+        with patch.object(subprocess, "check_output", side_effect=malformed):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run.apple_tool("lipo", "-archs", "app", env=env)
+
     def test_macos_distribution(self):
         from unittest.mock import patch, Mock
         from types import SimpleNamespace
