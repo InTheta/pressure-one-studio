@@ -4321,6 +4321,7 @@ fn ruler_zoom_to_selection_and_back_restores_the_previous_view() {
     }
 }
 
+#[test]
 fn elapsed_time_is_below_the_tracks_and_shows_clock_labels() {
     let h = arrangement_app();
     let strip = h.get_by_label("Elapsed time").rect();
