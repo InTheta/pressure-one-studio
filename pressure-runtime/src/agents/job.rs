@@ -49,7 +49,7 @@ pub(super) fn report(v: &V, base: &Path, cancelled: bool, result: R<String>) -> 
             for line in text.lines() {
                 match serde_json::from_str::<V>(line) {
                     Ok(item) => {
-                        bad |= item["outcome"] != "verified"
+                        bad |= !matches!(item["outcome"].as_str(), Some("verified" | "acknowledged"))
                             || !item["id"].is_string()
                             || !item["before"].as_array().is_some_and(|rows| !rows.is_empty())
                             || item["before"].as_array().map(Vec::len) != item["after"].as_array().map(Vec::len)
@@ -82,6 +82,7 @@ pub(super) fn report(v: &V, base: &Path, cancelled: bool, result: R<String>) -> 
     let complete =
         answer.as_ref().is_some_and(|a| a["complete"] == true && a["count"].as_u64() == Some(records.len() as u64));
     let verified = records.iter().filter(|r| r["outcome"] == "verified").count();
+    let acknowledged = records.iter().filter(|r| r["outcome"] == "acknowledged").count();
     let edits = if verified == 1 { "edit" } else { "edits" };
     // An edit to the value a target already had is verified, but it is not a change.
     let changed = records.iter().filter(|r| r["outcome"] == "verified" && moved(r)).count();
@@ -122,7 +123,14 @@ pub(super) fn report(v: &V, base: &Path, cancelled: bool, result: R<String>) -> 
             format!("Cancelled. {verified} verified {edits} retained. Check any uncertain edits before retrying."),
         )
     } else if !bad && complete && !records.is_empty() {
-        if changed == 0 {
+        if acknowledged > 0 {
+            (
+                "acknowledged",
+                format!(
+                    "Editor accepted {acknowledged} individually approved actions. {verified} edits independently verified. Check the results.{said}"
+                ),
+            )
+        } else if changed == 0 {
             cause = "unchanged";
             ("complete", format!("{}{said}", cause::explain(cause)))
         } else {
@@ -143,7 +151,13 @@ pub(super) fn report(v: &V, base: &Path, cancelled: bool, result: R<String>) -> 
         actions
             .push_str("\nConcurrent changes detected outside the requested edit. Check the project before continuing.");
     }
-    json!({"status":status,"cause":cause,"message":message,"actions":actions,"ok":status=="complete","receipts":records,
+    let reads: Vec<V> = fs::read_to_string(base.join("reads"))
+        .unwrap_or_default()
+        .lines()
+        .take(128)
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    json!({"reads":reads,"status":status,"cause":cause,"message":message,"actions":actions,"ok":status=="complete","receipts":records,
         "provider":v["provider"],"project":v["project"],"request_id":v["request_id"]})
 }
 

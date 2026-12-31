@@ -73,6 +73,11 @@ impl Session {
             self.guard(&state)?;
         }
         let mut masked = state.clone();
+        if bridge::native_edit(id) {
+            // Broad edits can change the whole arrangement. The editor attests the history
+            // transition atomically and the fresh snapshot becomes the next concurrency guard.
+            return Ok((state, V::Null, vec![]));
+        }
         if id.starts_with("device.") && p["track"] != "main" {
             masked["chain"] = self.devices(&p["track"])?;
         }
@@ -115,6 +120,9 @@ impl Session {
             return self.stop("blocked", id, "Outside the focus".into());
         }
         item["before"] = V::Array(before);
+        if matches!(id, "clip.trimMany" | "clip.moveMany") {
+            item["timing"] = p.clone();
+        }
         let mut marker = fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
         write!(marker, "{item}")?;
         marker.flush()?;
@@ -124,7 +132,18 @@ impl Session {
             fs::remove_file(pending)?;
             return Err("Cancelled".into());
         }
-        let result = self.execute(id, p);
+        let native = bridge::native_edit(id);
+        let result = if native {
+            let mut target = self.target();
+            target["studio_receipt"] = json!(true);
+            self.peer.as_mut().ok_or("Missing peer")?.call(
+                "command_run",
+                json!({"expected_target":target,"project":self.scope["project"],"id":id,"params":p}),
+            )
+        } else {
+            self.execute(id, p)
+        };
+        let mut response = V::Null;
         self.progress("Verifying");
         let mut outcome = "uncertain";
         if let Ok((state, other, after)) = self.observe(id, p, true) {
@@ -132,6 +151,13 @@ impl Session {
             if masked != other {
                 outcome = "concurrent";
             } else if let Ok(reply) = result {
+                if native {
+                    for (key, field) in [("before", "undo_before"), ("after", "undo_after")] {
+                        item[key] = json!([{"name":"Project","parameter":"undo step","value":reply[field]}]);
+                    }
+                    response = reply["result"].clone();
+                    bridge::clean(&mut response);
+                }
                 if verify(id, p, &item, &reply) {
                     outcome = "verified";
                     self.previous = Some(state);
@@ -148,7 +174,12 @@ impl Session {
             let cause = if outcome == "concurrent" { "changed" } else { "mismatch" };
             return self.stop(cause, id, "Edit not verified".into());
         }
-        Ok(json!({"applied":true,"calls":count + 1,"id":id,"before":item["before"],"after":item["after"]}))
+        let mut answer =
+            json!({"applied":true,"calls":count + 1,"id":id,"before":item["before"],"after":item["after"]});
+        if native {
+            answer["result"] = response;
+        }
+        Ok(answer)
     }
 }
 
@@ -170,6 +201,18 @@ fn extract(state: &mut V, id: &str, p: &V, after: bool) -> R<Vec<V>> {
         row["name"] = json!(name);
         row["track"] = p["track"].clone();
         out.push(row);
+    } else if matches!(id, "clip.trimMany" | "clip.moveMany") {
+        for target in rows(&p["clips"])? {
+            let c = find(&mut state["clips"], "id", &target["clip"])?;
+            let track = c["track"].clone();
+            let start = c["start"].take().as_f64().ok_or("Missing start")?;
+            let length = c["length"].as_f64().ok_or("Missing length")?;
+            if id == "clip.trimMany" {
+                c["length"].take();
+            }
+            let name = track_name(state, &track)?;
+            out.push(json!({"name":name,"track":track,"clip":target["clip"],"parameter":"start, length","unit":"beats","value":[start,length]}));
+        }
     } else if id == "clip.setEnabled" {
         for target in rows(&p["clips"])? {
             let c = find(&mut state["clips"], "id", &target["clip"])?;
@@ -254,6 +297,10 @@ fn verify(id: &str, p: &V, item: &V, reply: &V) -> bool {
     let val = &after["value"];
     let near = |expected: f64, tol: f64| val.as_f64().is_some_and(|n| (n - expected).abs() <= tol);
     match id {
+        "clip.trimMany" | "clip.moveMany" => verify_timing(id, p, item, reply),
+        _ if bridge::native_edit(id) => {
+            reply["undo_before"].as_u64().and_then(|n| n.checked_add(1)).is_some_and(|n| reply["undo_after"] == n)
+        }
         "track.adjustVolume" => {
             item["before"][0]["value"].as_f64().zip(p["db"].as_f64()).is_some_and(|(start, delta)| {
                 near((start + delta).clamp(-150., 6.), 0.0051) && *val == reply["volume_db"][0]
@@ -284,6 +331,46 @@ fn verify(id: &str, p: &V, item: &V, reply: &V) -> bool {
     }
 }
 
+fn verify_timing(id: &str, p: &V, item: &V, reply: &V) -> bool {
+    let (Some(before), Some(after)) = (item["before"].as_array(), item["after"].as_array()) else { return false };
+    let trim = id == "clip.trimMany";
+    if before.is_empty()
+        || before.len() != after.len()
+        || Some(before.len()) != p["clips"].as_array().map(Vec::len)
+        || (if trim {
+            reply["clips"] != before.len()
+        } else {
+            reply["clips"].as_array().map(Vec::len) != Some(before.len())
+        })
+    {
+        return false;
+    }
+    let Some(delta) = p[if trim { "by" } else { "beats" }].as_f64() else { return false };
+    let front = p["edge"] == "start";
+    before.iter().zip(after).all(|(a, b)| {
+        let (Some(start), Some(length)) = (a["value"][0].as_f64(), a["value"][1].as_f64()) else { return false };
+        let expected = start + if trim && !front { 0. } else { delta };
+        let duration = length
+            + if !trim {
+                0.
+            } else if front {
+                -delta
+            } else {
+                delta
+            };
+        a["clip"] == b["clip"]
+            && a["track"] == b["track"]
+            && duration > 0.
+            && b["value"][0].as_f64().is_some_and(|x| (x - expected).abs() < 1e-7)
+            && b["value"][1].as_f64().is_some_and(|x| (x - duration).abs() < 1e-7)
+            && (trim
+                || reply["clips"].as_array().is_some_and(|rows| {
+                    rows.iter()
+                        .any(|r| r["clip"] == a["clip"] && r["track"] == a["track"] && r["start"] == b["value"][0])
+                }))
+    })
+}
+
 pub(super) fn line(item: &V) -> String {
     let outcome = item["outcome"].as_str().unwrap_or("uncertain");
     let id = item["id"].as_str().unwrap_or("Command");
@@ -310,6 +397,23 @@ pub(super) fn line(item: &V) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_timing_checks_each_target_and_unchanged_neighbors() -> R<()> {
+        let mut state = json!({"tracks":[{"id":1,"name":"Kit"}],"clips":[{"id":2,"track":1,"start":0.0,"length":8.0},{"id":3,"track":1,"start":10.0,"length":8.0}]});
+        let mut after = state.clone();
+        let p = json!({"clips":[{"clip":2}],"edge":"start","by":0.25});
+        after["clips"][0]["start"] = json!(0.25);
+        after["clips"][0]["length"] = json!(7.75);
+        let mut r = json!({"before":extract(&mut state,"clip.trimMany",&p,false)?,"after":extract(&mut after,"clip.trimMany",&p,true)?});
+        assert_eq!(state, after);
+        assert!(verify("clip.trimMany", &p, &r, &json!({"clips":1})));
+        r["after"][0]["value"][1] = json!(8.0);
+        assert!(!verify("clip.trimMany", &p, &r, &json!({"clips":1})));
+        assert!(!verify("marker.add", &json!({}), &V::Null, &json!({"undo_before":5,"undo_after":5})));
+        assert!(verify("marker.add", &json!({}), &V::Null, &json!({"undo_before":5,"undo_after":6})));
+        Ok(())
+    }
 
     #[test]
     fn fader_readback_verifies_result_and_preserves_other_edits() -> R<()> {

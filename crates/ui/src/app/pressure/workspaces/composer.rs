@@ -601,7 +601,7 @@ fn keep_for_undo(ui: &Ui, request: egui::Id, text: &str) {
 
 fn task_scope(name: &str) -> String {
     format!(
-        "{name} receives your request, track names, types and colors, device names, levels and clip timing. Only this project can change, by 12 edits at most. One color edit can cover several tracks. Cancel stops future edits and keeps completed ones."
+        "{name} receives your request, project and track details, notes, devices, clip timing and local analysis results. Each task can make 12 edits at most. Additional actions require separate approval. Audio sharing also requires the editor setting. A single edit can change several tracks or clips. Cancel stops future edits and keeps completed ones."
     )
 }
 

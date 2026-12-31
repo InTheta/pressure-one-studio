@@ -69,7 +69,27 @@ pub(super) fn lane_command(id: &str, p: &V) -> bool {
 /// just before it.
 pub(super) fn permits(focus: &V, state: &V, id: &str, p: &V) -> bool {
     if focus.is_null() {
-        return !id.starts_with("automation.");
+        return !id.starts_with("automation.") || id == "automation.insertShape";
+    }
+    if focus["kind"] == "time"
+        && let Some((a, b)) = focus["start"].as_f64().zip(focus["end"].as_f64())
+    {
+        if id == "marker.add" {
+            let len = p.get("length").map_or(Some(0.), V::as_f64);
+            return p["beat"]
+                .as_f64()
+                .zip(len)
+                .is_some_and(|(beat, len)| len >= 0. && beat >= a && beat < b && beat + len <= b);
+        }
+        if id == "automation.insertShape" {
+            return p.get("point").is_none()
+                && p["device"].is_u64()
+                && focus["tracks"].as_array().is_some_and(|tracks| tracks.contains(&p["track"]))
+                && p["start"]
+                    .as_f64()
+                    .zip(p["end"].as_f64())
+                    .is_some_and(|(start, end)| a <= start && start < end && end <= b);
+        }
     }
     // Hearing the result changes nothing.
     if id.starts_with("transport.") {
@@ -79,7 +99,7 @@ pub(super) fn permits(focus: &V, state: &V, id: &str, p: &V) -> bool {
         focus["start"].as_f64().zip(focus["end"].as_f64()).is_none_or(|(a, b)| beat >= a - EDGE && beat <= b + EDGE)
     };
     let clips = |fits: &dyn Fn(&V) -> bool| {
-        id == "clip.setEnabled"
+        matches!(id, "clip.setEnabled" | "clip.trimMany" | "clip.moveMany" | "clip.setColorMany" | "clip.renameMany")
             && p["clips"].as_array().is_some_and(|a| {
                 !a.is_empty()
                     && a.iter().all(|target| {
@@ -107,7 +127,15 @@ pub(super) fn permits(focus: &V, state: &V, id: &str, p: &V) -> bool {
         Some("clips") => clips(&|c| focus["clips"].as_array().is_some_and(|a| a.contains(&c["id"]))),
         Some("time") => clips(&|c| {
             focus["tracks"].as_array().is_some_and(|a| a.contains(&c["track"]))
-                && c["start"].as_f64().zip(c["length"].as_f64()).is_some_and(|(s, l)| inside(s) && inside(s + l))
+                && c["start"].as_f64().zip(c["length"].as_f64()).is_some_and(|(s, l)| {
+                    let delta = p["beats"].as_f64().unwrap_or(0.);
+                    let trim = p["by"].as_f64().unwrap_or(0.);
+                    inside(s)
+                        && inside(s + l)
+                        && inside(s + delta)
+                        && inside(s + l + delta)
+                        && inside(if p["edge"] == "start" { s + trim } else { s + l + trim })
+                })
         }),
         Some("lane") => {
             let here = || {

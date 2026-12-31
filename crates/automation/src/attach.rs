@@ -159,6 +159,22 @@ impl AppHost {
         self.poll_host(move |host, cancelled| f(host.projects_mut(), cancelled)).await
     }
 
+    /// Only for schema discovery, an approval prompt or a consumed, connection-bound permit.
+    /// Does not promote an embedded task to a desktop-wide connection.
+    pub(crate) async fn run_review<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut dyn StudioHost) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let mut f = Some(f);
+        self.poll_host(move |host, cancelled| {
+            if cancelled || !host.studio_enabled() {
+                return Some(Err("Studio review unavailable".into()));
+            }
+            f.take().map(|f| f(host))
+        })
+        .await
+    }
+
     pub(crate) async fn run_studio<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut dyn StudioHost) -> Result<T, String> + Send + 'static,

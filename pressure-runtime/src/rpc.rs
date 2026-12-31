@@ -185,6 +185,7 @@ pub fn serve(scope: Option<PathBuf>) -> R<()> {
                         library::dispatch(&a)
                     };
                 match res {
+                    Ok(v) if name == "audio_listen" && agent.is_some() => v,
                     Ok(v) => json!({"content":[{"type":"text","text":v.to_string()}]}),
                     Err(_) => {
                         let text = agent.as_ref().and_then(agents::Session::refusal).map_or_else(

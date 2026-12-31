@@ -93,7 +93,19 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
         json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
     );
     let tools = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    assert_eq!(tools.as_array().unwrap().len(), 2);
+    let expected = [
+        "studio_context",
+        "studio_command",
+        "command_list",
+        "command_run",
+        "command_batch",
+        "project_inspect",
+        "agent_knowledge",
+        "audio_listen",
+        "project_render",
+        "project_open",
+    ];
+    assert_eq!(tools.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), expected);
     assert!(tools[1]["description"].as_str().unwrap().contains("track.setColor"));
     if scenario == "unused" {
         mcp.close();
@@ -108,6 +120,19 @@ fn agent(exe: &str, args: &V, prompt: &str) -> String {
             return answer(false, json!(0), "The editor refused me.");
         }
     };
+    let specs = mcp.call("command_list", json!({"filter":"clip."})).unwrap();
+    assert_eq!(specs.as_array().unwrap().len(), 2);
+    assert_eq!(specs[0]["params"]["properties"]["around"]["type"], "number");
+    assert!(specs[1]["params"]["properties"].get("toTrack").is_none());
+    let analysis = mcp
+        .call(
+            "command_batch",
+            json!({"steps":[{"id":"project.clips"},{"id":"clip.beatGrid","params":{"clip":34,"around":12}}]}),
+        )
+        .unwrap();
+    assert_eq!(analysis["calls"], 0);
+    assert_eq!(analysis["steps"][1]["result"]["transients"][0]["beat"], 12.25);
+    assert!(!analysis.to_string().contains("secret.wav"));
     let named = |words: &[&str]| -> Vec<u64> {
         let rows = context["tracks"].as_array().unwrap();
         let fits = |t: &&V| words.iter().any(|w| t["name"].as_str().unwrap().contains(w));
@@ -175,7 +200,21 @@ fn codex() {
         let from = server.find(&format!("{key}=")).unwrap() + key.len() + 1;
         serde_json::Deserializer::from_str(&server[from..]).into_iter().next().unwrap().unwrap()
     };
-    assert_eq!(value("enabled_tools"), json!(["studio_context", "studio_command"]));
+    assert_eq!(
+        value("enabled_tools"),
+        json!([
+            "studio_context",
+            "studio_command",
+            "command_list",
+            "command_run",
+            "command_batch",
+            "project_inspect",
+            "agent_knowledge",
+            "audio_listen",
+            "project_render",
+            "project_open"
+        ])
+    );
     let reply = agent(value("command").as_str().unwrap(), &value("args"), &stdin());
     fs::write(after(&args, "-o"), reply).unwrap();
 }
@@ -189,7 +228,10 @@ fn claude() {
     assert_eq!(args[0], "-p");
     assert_eq!(after(&args, "--tools"), "");
     assert_eq!(after(&args, "--setting-sources"), "");
-    assert_eq!(after(&args, "--allowedTools"), "mcp__pressure__studio_context,mcp__pressure__studio_command");
+    assert_eq!(
+        after(&args, "--allowedTools"),
+        "mcp__pressure__studio_context,mcp__pressure__studio_command,mcp__pressure__command_list,mcp__pressure__command_run,mcp__pressure__command_batch,mcp__pressure__project_inspect,mcp__pressure__agent_knowledge,mcp__pressure__audio_listen,mcp__pressure__project_render,mcp__pressure__project_open"
+    );
     assert!(args.iter().any(|a| a == "--strict-mcp-config") && !args.iter().any(|a| a.contains("dangerously")));
     let config: V = serde_json::from_str(after(&args, "--mcp-config")).unwrap();
     let server = &config["mcpServers"]["pressure"];
@@ -218,7 +260,16 @@ fn editor() {
             json!({})
         } else {
             let args = &request["params"]["arguments"];
-            match run(&state, &mode, args["id"].as_str().unwrap(), args) {
+            let reply = if request["params"]["name"] == "command_list" {
+                Ok(json!([
+                    {"id":"clip.beatGrid","effect":"read","params":{"properties":{"around":{"type":"number"}}}},
+                    {"id":"clip.moveMany","effect":"edit","params":{"properties":{"toTrack":{},"beats":{}}}},
+                    {"id":"clip.addFiles","effect":"edit"}
+                ]))
+            } else {
+                run(&state, &mode, args["id"].as_str().unwrap(), args)
+            };
+            match reply {
                 Ok(v) => json!({"content":[{"type":"text","text":v.to_string()}]}),
                 Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
             }
@@ -237,6 +288,12 @@ fn run(state: &Path, mode: &str, id: &str, args: &V) -> Result<V, &'static str> 
     match id {
         "project.list" => Ok(json!({"active":if mode == "switched" { 8 } else { 7 }})),
         "project.info" => Ok(info()),
+        "clip.beatGrid" => {
+            assert_eq!(args["params"], json!({"clip":34,"around":12}));
+            assert_eq!(args["project"], 7);
+            assert_eq!(args["expected_target"]["editor"], "editor");
+            Ok(json!({"clip":34,"audio_file":"secret.wav","transients":[{"beat":12.25,"frame":123}]}))
+        }
         "project.tracks" => Ok(tracks),
         "project.clips" | "track.devices" => Ok(json!([])),
         "track.setColor" => {

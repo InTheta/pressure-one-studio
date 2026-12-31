@@ -9,6 +9,8 @@ use std::sync::Weak;
 #[derive(Debug, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListenParams {
+    #[serde(default, skip_serializing)]
+    pub expected_target: Option<Value>,
     pub project: Option<u32>,
     /// Read the active player's recent stereo main output without starting a render.
     pub recent: Option<bool>,
@@ -33,9 +35,16 @@ pub(super) async fn prepare(
     target: Option<u32>,
     params: Value,
     grant: Option<Weak<()>>,
+    expected: Option<Value>,
 ) -> Result<(suhina_session::ExportData, Value), String> {
     let mut request = ExportRequest { target: target.map(ProjectId), params, pending: None };
     app.poll(move |projects, cancelled| {
+        if let Some(expected) = &expected
+            && let Err(error) = check_target(projects, request.target, expected)
+        {
+            request.cancel(projects);
+            return Some(Err(error));
+        }
         if cancelled || grant.as_ref().is_some_and(|g| g.strong_count() == 0) {
             request.cancel(projects);
             return Some(Err("audio request cancelled".into()));
@@ -70,6 +79,8 @@ impl SuhinaMcp {
             return Err("audio_listen requires an approved desktop connection".into());
         };
         let target = p.project;
+        let expected = p.expected_target.clone();
+        let first_target = expected.clone();
         let recent = p.recent.unwrap_or(false);
         let before = p.before.unwrap_or(0.0);
         let seconds = p.seconds.unwrap_or(suhina_session::excerpt::MAX_PREVIEW_SECONDS);
@@ -93,6 +104,9 @@ impl SuhinaMcp {
         }
         let (id, grant, playback) = app
             .run(move |projects| {
+                if let Some(expected) = &first_target {
+                    check_target(projects, target.map(ProjectId), expected)?;
+                }
                 let grant = projects.mcp_audio_grant().ok_or(DENIED)?;
                 let id = target.map(ProjectId).or_else(|| projects.active()).ok_or("no project is open")?;
                 let playback = if recent {
@@ -122,7 +136,7 @@ impl SuhinaMcp {
             .await
             .map_err(|e| format!("preview worker failed: {e}"))??
         } else {
-            let (data, params) = prepare(app, Some(id.0), params, Some(grant.clone())).await?;
+            let (data, params) = prepare(app, Some(id.0), params, Some(grant.clone()), expected).await?;
             let worker = grant.clone();
             let reply = tokio::task::spawn_blocking(move || {
                 let preview = suhina_session::excerpt::listen(data, &params, || worker.strong_count() > 0)

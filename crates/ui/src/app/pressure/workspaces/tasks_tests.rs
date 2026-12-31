@@ -21,6 +21,7 @@ fn fixture() -> Fixture {
     w.target = Some(TARGET);
     w.grant = Some(("test-key".into(), Instant::now()));
     w.task = Some(Task {
+        approval: Approval::default(),
         target: TARGET,
         thread: 0,
         request: "public-id".into(),
@@ -185,4 +186,49 @@ fn receipts_stay_with_the_thread_that_started_the_task() {
     h.state_mut().engineer.open_thread(0);
     h.run();
     h.get_by_label("Task history");
+}
+
+#[test]
+fn action_permission_is_bound_to_payload_and_spent_once() {
+    let mut a = Approval { key: "test".into(), ..Default::default() };
+    let mut request =
+        json!({"key":"test","nonce":"0123456789abcdef0123456789abcdef","action":"track.delete","params":{"track":1}});
+    assert_eq!(a.review(&request).unwrap()["waiting"], true);
+    a.pending.as_mut().unwrap().1 = Some(true);
+    request["params"]["track"] = json!(2);
+    assert!(a.review(&request).is_err());
+    request["params"]["track"] = json!(1);
+    assert_eq!(a.review(&request).unwrap()["allow"], true);
+    assert!(a.review(&request).is_err());
+    request["nonce"] = json!("1123456789abcdef0123456789abcdef");
+    request["key"] = json!("stale");
+    assert!(a.review(&request).is_err());
+    request["key"] = json!("test");
+    assert_eq!(a.review(&request).unwrap()["waiting"], true);
+    a.pending.as_mut().unwrap().1 = Some(false);
+    assert_eq!(a.review(&request).unwrap()["allow"], false);
+}
+
+#[test]
+fn action_dialog_shows_parameters_and_only_the_selected_decision_reaches_the_task() {
+    for (button, allowed) in [("Allow this action once", true), ("Deny", false)] {
+        let mut f = fixture();
+        let w = &mut f.engineer.workspace;
+        w.task.as_mut().unwrap().approval.key = "test".into();
+        let p = json!({"key":"test","request_id":"public-id","nonce":"0123456789abcdef0123456789abcdef","action":"track.setVolume","params":{"tracks":[1],"db":-9}});
+        assert!(w.review_action((9, 100), &p).is_err());
+        assert_eq!(w.review_action(TARGET, &p).unwrap()["waiting"], true);
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(720., 520.))
+            .build_ui_state(|ui, f: &mut Fixture| f.engineer.receive_task(ui), f);
+        h.run();
+        h.get_by_label("track.setVolume");
+        h.get_by_label_contains("-9");
+        h.get_by_label(button).click();
+        h.run();
+        let w = &mut h.state_mut().engineer.workspace;
+        assert_eq!(w.review_action(TARGET, &p).unwrap()["allow"], allowed);
+        assert!(w.review_action(TARGET, &p).is_err());
+    }
 }

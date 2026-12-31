@@ -364,6 +364,14 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
     } else {
         Vec::new()
     };
+    if let Some(Place::Recent(Some(group))) = state.place.as_ref()
+        && matches!(group, Group::Effects | Group::Plugins | Group::Instruments)
+    {
+        if !settings.view.recent_chips {
+            chips.push((format!("Recent {}", group.title()), Chip::Recent(Some(*group))));
+        }
+        chips.push((format!("All {}", group.title()), Chip::Library));
+    }
     if state.studio_source() == Some("suno") {
         for (location, label) in [
             ("songs", "My songs"),
@@ -403,13 +411,15 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
         let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, FILTER));
         let label = match chip {
             Chip::Studio(_) => title.clone(),
-            Chip::Recent(_) => format!("Recent {title}"),
+            Chip::Recent(_) if settings.view.recent_chips => format!("Recent {title}"),
+            Chip::Recent(_) | Chip::Library => title.clone(),
             Chip::List => "Show the samples as a list".to_string(),
             Chip::Map => "Show the samples laid out by how they sound".to_string(),
         };
         let response = widgets::button_area(ui, rect, Id::unique(("browser-filter", title.as_str())), label);
         let chosen = match chip {
             Chip::Studio(location) => state.studio.location == *location,
+            Chip::Library => false,
             Chip::Recent(group) => state.place == Some(Place::Recent(*group)),
             Chip::List => !showing_map,
             Chip::Map => showing_map,
@@ -418,6 +428,10 @@ pub fn show(ui: &mut Ui, area: Rect, state: &mut BrowserState, cx: Context<'_>) 
         if response.clicked() {
             match chip {
                 Chip::Studio(location) => state.studio.action = Some((*location, String::new())),
+                Chip::Library => {
+                    state.place = None;
+                    state.mode = crate::browser::ResultsMode::List;
+                }
                 Chip::Recent(group) => {
                     state.place = Some(Place::Recent(*group));
                     state.category = Place::Recent(*group).category().unwrap_or(Category::All);
@@ -729,6 +743,7 @@ fn move_selection(state: &mut BrowserState, step: isize) {
 enum Chip {
     /// A kind of recent item, or all of them.
     Recent(Option<Group>),
+    Library,
     Studio(&'static str),
     /// The samples as a list, or laid out by how they sound.
     List,
@@ -939,7 +954,7 @@ fn sidebar_view(
                                 state,
                                 tier,
                                 Target::Place(Place::Recent(Some(group))),
-                                &format!("    {}", group.title()),
+                                &format!("↳ {}", group.title()),
                                 None,
                             );
                         }
