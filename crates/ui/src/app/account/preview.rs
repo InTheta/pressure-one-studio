@@ -90,24 +90,45 @@ fn missing(path: &Path) -> String {
     }
 }
 
-fn render(path: &Path, output: &Path, progress: &ExportProgress) -> Option<()> {
-    if progress.cancelled() || !missing(path).is_empty() {
-        return None;
+mod bitrate;
+mod transfer;
+
+fn render(path: &Path, output: &Path, progress: &ExportProgress, tx: &Sender<Value>) -> Result<(), &'static str> {
+    if progress.cancelled() {
+        return Err("cancelled");
     }
-    let (mut session, warnings) = Session::open(path).ok()?;
+    if !missing(path).is_empty() {
+        return Err("plugin");
+    }
+    let (mut session, warnings) = Session::open(path).map_err(|_| "render")?;
     let mut projects = Projects::with_library(library());
     if !warnings.is_empty() || !projects.load_audio(&mut session).is_empty() {
-        return None;
+        return Err("audio");
     }
     let mut data = session.export_data();
     data.plugins = Some(projects.plugin_env());
+    let wav = output.with_extension("wav");
     let result = export_from_with_progress(
         &data,
-        &json!({"path":output,"format":"mp3","mp3Rate":"128","sampleRate":48000}),
+        &json!({"path":wav,"format":"wav","bitDepth":"32f","sampleRate":48000}),
         progress,
     )
-    .ok()?;
-    (result["misses"] == 0 && result["warnings"].as_array()?.is_empty() && !progress.cancelled()).then_some(())
+    .map_err(|e| {
+        if progress.cancelled() {
+            "cancelled"
+        } else if e.message().contains("too long") || e.message().contains("the limit is") {
+            "long"
+        } else {
+            "render"
+        }
+    })?;
+    if result["misses"] != 0 || !result["warnings"].as_array().is_some_and(Vec::is_empty) {
+        return Err("plugin");
+    }
+    drop(data);
+    drop(session);
+    tx.send(json!({"previewStage":"encode"})).map_err(|_| "cancelled")?;
+    bitrate::encode(&wav, output, progress, tx)
 }
 
 pub(super) fn process(
@@ -116,13 +137,22 @@ pub(super) fn process(
     tx: &Sender<Value>,
     mut review: impl FnMut(Value) -> Result<Value, String>,
 ) -> Value {
+    if request["action"] == "cloud_restore" {
+        let mut reply = transfer::download(request, progress, tx, review);
+        if reply["state"] == "cloud_restored"
+            && let Some(path) = reply["path"].as_str()
+        {
+            reply["missingPlugins"] = json!(missing(Path::new(path)));
+        }
+        return reply;
+    }
     let scratch = progress.as_ref().and_then(|_| Scratch::new());
     if let Some(dir) = &scratch {
         request["previewRoot"] = json!(dir.0);
     }
     let email = request["email"].clone();
     let mut reply = review(request).unwrap_or_default();
-    if matches!(reply["state"].as_str(), Some("cloud_restored" | "copy_imported"))
+    if reply["state"] == "copy_imported"
         && let Some(path) = reply["path"].as_str()
     {
         reply["missingPlugins"] = json!(missing(Path::new(path)));
@@ -132,15 +162,20 @@ pub(super) fn process(
     {
         let path = Path::new(path);
         let out = dir.0.join("preview.mp3");
-        if path.starts_with(&dir.0)
-            && tx.send(json!({"previewStage":"render"})).is_ok()
-            && render(path, &out, &progress).is_some()
-            && tx.send(json!({"previewStage":"upload"})).is_ok()
-            && !progress.cancelled()
-        {
+        if !path.starts_with(&dir.0) || tx.send(json!({"previewStage":"render"})).is_err() {
+            return reply;
+        }
+        if let Err(reason) = render(path, &out, &progress, tx) {
+            reply["previewError"] = json!(reason);
+        } else if progress.cancelled() || tx.send(json!({"previewStage":"upload"})).is_err() {
+            reply["previewError"] = json!("cancelled");
+        } else {
             let upload = json!({"op":"account","action":"cloud_preview","email":email,"id":reply["id"],"sha256":reply["sha256"],"path":out});
             let receipt = review(upload).unwrap_or_default();
             reply["preview"] = json!(receipt["state"] == "cloud_preview_saved");
+            if reply["preview"] != true {
+                reply["previewError"] = json!("cloud");
+            }
             reply["ownerChanged"] = json!(matches!(receipt["error"].as_str(), Some("expired" | "changed_account")));
         }
     }
@@ -154,7 +189,7 @@ fn cancelled_preview_never_exports() {
     let out = dir.0.join("preview.mp3");
     let progress = ExportProgress::default();
     progress.cancel();
-    assert!(render(&dir.0.join("absent.p1proj"), &out, &progress).is_none());
+    assert_eq!(render(&dir.0.join("absent.p1proj"), &out, &progress, &channel().0), Err("cancelled"));
     assert!(!out.exists());
 }
 
@@ -225,7 +260,7 @@ fn preview_uses_snapshot_and_failure_preserves_save() {
     assert!(upload);
     assert_eq!(reply["ownerChanged"], true);
     assert_eq!(reply["preview"], false);
-    assert_eq!(rx.try_iter().count(), 2);
+    assert!(rx.try_iter().count() >= 3);
 }
 
 #[test]
@@ -239,6 +274,7 @@ fn cancelled_after_save_skips_the_preview_request() {
         let snapshot = Path::new(v["previewRoot"].as_str().unwrap()).join("project.p1proj");
         Ok(json!({"state":"cloud_saved","snapshot":snapshot}))
     });
+    assert_eq!(result["previewError"], "cancelled");
     assert_eq!(calls, 1);
     assert_eq!(result["state"], "cloud_saved");
     assert_eq!(rx.try_iter().count(), 1);

@@ -277,9 +277,19 @@ impl Account {
             }
             result => result.unwrap_or_default(),
         };
+        if let Some(bytes) = reply["receivedBytes"].as_u64()
+            && let Some((received, total)) = &mut self.cloud.download
+        {
+            *received = bytes.min(*total);
+            ctx.request_repaint();
+            return;
+        }
         if let Some(stage) = reply["previewStage"].as_str() {
+            self.cloud.encoding = (stage == "encode").then(|| reply["fraction"].as_f64().unwrap_or(0.) as f32);
             self.cloud.rendering = stage == "render";
-            self.message = if self.cloud.rendering {
+            self.message = if self.cloud.encoding.is_some() {
+                "Cloud copy saved. Encoding MP3..."
+            } else if self.cloud.rendering {
                 "Cloud copy saved. Rendering MP3…"
             } else {
                 "Cloud copy saved. Uploading MP3…"
@@ -287,6 +297,8 @@ impl Account {
             ctx.request_repaint();
             return;
         }
+        self.cloud.download = None;
+        self.cloud.encoding = None;
         self.cloud.progress = None;
         self.cloud.rendering = false;
         self.pending = None;
@@ -342,7 +354,7 @@ impl Account {
             self.wire = Some((request, tx));
         }
         #[cfg(not(test))]
-        let progress = if request["action"] == "cloud_save" {
+        let progress = if matches!(request["action"].as_str(), Some("cloud_save" | "cloud_restore")) {
             self.cloud.progress = Some(Default::default());
             self.cloud.progress.clone()
         } else {
@@ -459,12 +471,25 @@ impl Account {
                     self.draw_browser(ui);
                 } else if self.pending.is_some() {
                     ui.spinner();
-                    if let Some(progress) = &self.cloud.progress
-                        && self.cloud.rendering
-                    {
-                        ui.add(egui::ProgressBar::new(progress.snapshot().fraction()).show_percentage());
-                        if button(ui, "Cancel preview").clicked() {
-                            progress.cancel();
+                    if let Some(progress) = &self.cloud.progress {
+                        if let Some((received, total)) = self.cloud.download {
+                            let fraction = received as f32 / total.max(1) as f32;
+                            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                            if received == total && total > 0 {
+                                ui.label("Verifying and unpacking...");
+                            }
+                            if button(ui, "Cancel download").clicked() {
+                                progress.cancel();
+                            }
+                        } else if self.cloud.rendering || self.cloud.encoding.is_some() {
+                            let fraction = self.cloud.encoding.unwrap_or_else(|| progress.snapshot().fraction());
+                            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                            if button(ui, "Cancel preview").clicked() {
+                                progress.cancel();
+                            }
+                        }
+                        if progress.cancelled() {
+                            ui.label("Cancelling...");
                         }
                     }
                 } else if self.session {

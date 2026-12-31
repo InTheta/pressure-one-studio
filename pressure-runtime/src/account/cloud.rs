@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Seek, Write};
 mod archive;
+mod download;
 mod preview;
 use archive::*;
 const BASE: &str = "https://mobile.pressureone.app/v1/desktop";
@@ -374,25 +375,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
             let id = saved_id(&result, None, len, &hash)?;
             Ok(preview::saved(v, id, &mut data, len, &hash))
         }
-        Some("cloud_restore") => {
-            let id = v["id"]
-                .as_str()
-                .filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or("missing")?;
-            let mut res =
-                client.get(format!("{base}/projects/{id}")).header("Authorization", auth).call().map_err(failed)?;
-            let expected =
-                res.headers().get("x-project-sha256").and_then(|h| h.to_str().ok()).ok_or("digest")?.to_string();
-            let (mut file, len) = snapshot(res.body_mut().with_config().limit(LIMIT as u64 + 1).reader())?;
-            if checksum(&mut file)? != expected
-                || v.get("sha256").is_some_and(|h| h != &expected)
-                || v.get("bytes").is_some_and(|n| n != &json!(len))
-            {
-                return Err("digest");
-            }
-            let path = restore(&root.join("Cloud copies"), &mut file, len, v["name"].as_str().unwrap_or_default())?;
-            Ok(json!({"state":"cloud_restored","path":path,"bytes":len,"sha256":expected}))
-        }
+        Some("cloud_restore") => download::fetch(v, auth, base, root, Duration::from_secs(60)),
         _ => Err("invalid_project"),
     }
 }

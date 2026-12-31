@@ -17,6 +17,8 @@ pub(super) struct Cloud {
     pub(super) stop_audio: bool,
     pub(super) listen: Option<Value>,
     pub(super) rendering: bool,
+    pub(super) download: Option<(u64, u64)>,
+    pub(super) encoding: Option<f32>,
     pub(super) playing: Option<String>,
     projects: Option<Vec<Value>>,
     /// The storage limits, when the service gives them.
@@ -148,7 +150,22 @@ impl Cloud {
                 if reply["preview"] == true {
                     "Cloud copy and MP3 preview saved."
                 } else {
-                    "Cloud copy saved. MP3 preview unavailable."
+                    match reply["previewError"].as_str() {
+                        Some("plugin") => {
+                            "Cloud copy saved. The MP3 needs a missing plug-in or one that could not start."
+                        }
+                        Some("audio") => {
+                            "Cloud copy saved. Audio files were missing or unreadable, so no MP3 was made."
+                        }
+                        Some("cancelled") => "Cloud copy saved. MP3 preview cancelled.",
+                        Some("long") => {
+                            "Cloud copy saved. The song is too long for a 32 MiB MP3 even at 112 kbps. Shorten it to 39 min 56 s or less, including tails."
+                        }
+                        Some("cloud") => {
+                            "Cloud copy saved. The cloud did not accept the MP3 preview. Check your connection and account."
+                        }
+                        _ => "Cloud copy saved. Could not render the MP3 preview on this computer.",
+                    }
                 }
             }
             Some("cloud_audio") => {
@@ -169,6 +186,10 @@ impl Cloud {
                 }
             }
             _ => match reply["error"].as_str() {
+                Some("stalled") => {
+                    "Download stopped because no data arrived for 60 seconds. Check your connection and try again."
+                }
+                Some("cancelled") => "Download cancelled. No project was opened.",
                 Some("missing") => "Copy unavailable. Refresh your list.",
                 Some("too_large") => "This project exceeds the cloud size limit.",
                 Some("digest") => "The transfer failed its integrity check. Refresh the list before retrying.",
@@ -228,6 +249,7 @@ impl Account {
             .then(|| json!({"op":"account","action":"cloud_listen","email":self.email,"id":id,"mix":project["mix"]}));
         self.cloud.missing.clear();
         self.cloud.downloaded = None;
+        self.cloud.download = Some((0, project["bytes"].as_u64().unwrap_or(0)));
         self.open_after = open;
         self.send(request, if open { "Downloading and checking…" } else { "Downloading a new local copy…" });
     }

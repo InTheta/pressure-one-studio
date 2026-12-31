@@ -128,6 +128,16 @@ fn length(input: &mut impl Read) -> ResultOf<usize> {
 // Check the complete index and every reference before publishing any files.
 // Input is a private snapshot so verification and extraction see identical bytes.
 pub(super) fn restore(root: &Path, input: &mut (impl Read + Seek), len: usize, name: &str) -> ResultOf<PathBuf> {
+    restore_checked(root, input, len, name, || Ok(()))
+}
+
+pub(super) fn restore_checked(
+    root: &Path,
+    input: &mut (impl Read + Seek),
+    len: usize,
+    name: &str,
+    check: impl Fn() -> ResultOf<()>,
+) -> ResultOf<PathBuf> {
     use std::io::SeekFrom;
     let invalid = |_| "invalid_project";
     if len > LIMIT {
@@ -180,6 +190,7 @@ pub(super) fn restore(root: &Path, input: &mut (impl Read + Seek), len: usize, n
     let folder = tempfile::Builder::new().prefix("Cloud-").tempdir_in(root).map_err(storage)?;
     fs::create_dir(folder.path().join("Audio")).map_err(storage)?;
     for (file, (offset, bytes)) in files {
+        check()?;
         input.seek(SeekFrom::Start(offset as u64)).map_err(storage)?;
         let mut out = fs::File::create_new(folder.path().join(file)).map_err(storage)?;
         if std::io::copy(&mut input.take(bytes as u64), &mut out).map_err(storage)? != bytes as u64 {
@@ -188,6 +199,7 @@ pub(super) fn restore(root: &Path, input: &mut (impl Read + Seek), len: usize, n
     }
     let path = folder.path().join(restored_name(name));
     fs::write(&path, serde_json::to_vec(&doc).map_err(|_| "invalid_project")?).map_err(storage)?;
+    check()?;
     let _ = folder.keep();
     Ok(path)
 }
