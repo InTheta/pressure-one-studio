@@ -333,6 +333,61 @@ for (const film of films) {
   })
 }
 window.addEventListener('pagehide',stopPair)
+// Start a demo further down the page at the moment a section describes.
+document.querySelectorAll('[data-reel]').forEach(el => {
+  const film = document.querySelector('#' + el.dataset.reel + ' video')
+  el.onclick = () => {
+    const at = Number(el.dataset.at)
+    if (film.readyState) film.currentTime = at
+    else film.addEventListener('loadedmetadata',() => { film.currentTime = at },{once:true})
+    film.play()?.catch(() => {})
+    film.scrollIntoView({block:'center',behavior:reduced.matches?'instant':'smooth'})
+    film.focus({preventScroll:true})
+  }
+})
+document.querySelectorAll('[data-copy]').forEach(el => {
+  const code = el.previousElementSibling, name = el.getAttribute('aria-label')
+  let timer
+  el.onclick = async () => {
+    let done = 'Copied'
+    try { await navigator.clipboard.writeText(code.textContent) }
+    catch {
+      getSelection().selectAllChildren(code)
+      done = 'Selected'
+    }
+    el.textContent = done
+    el.setAttribute('aria-label',done)
+    clearTimeout(timer)
+    timer = setTimeout(() => { el.textContent = 'Copy'; el.setAttribute('aria-label',name) },1800)
+  }
+})
+// Without this script every route stays visible, one after another.
+const routes = [...document.querySelectorAll('.route-tabs [role=tab]')]
+function pickRoute(tab, focus) {
+  for (const el of routes) {
+    const on = el === tab
+    el.setAttribute('aria-selected',on)
+    el.tabIndex = on ? 0 : -1
+    document.getElementById(el.getAttribute('aria-controls')).hidden = !on
+  }
+  if (focus) tab.focus()
+}
+routes.forEach((el,i) => {
+  const panel = document.getElementById(el.getAttribute('aria-controls'))
+  panel.setAttribute('role','tabpanel')
+  panel.setAttribute('aria-labelledby',el.id)
+  el.onclick = () => pickRoute(el)
+  el.onkeydown = e => {
+    const to = {ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:routes.length-1}[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    pickRoute(routes.at(to % routes.length),true)
+  }
+})
+if (routes.length) {
+  $('.route-tabs').hidden = false
+  pickRoute(routes[0])
+}
 // Native playback stays available if the interactive deck cannot initialize.
 if (!native) {
   video.controls = false
