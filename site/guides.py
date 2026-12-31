@@ -40,7 +40,7 @@ def render(item, related, base):
               "author": {"@type": "Organization", "name": "Pressure One", "url": base}}
     sections = "".join(f'<section><h2>{escape(name)}</h2><p>{escape(body)}</p></section>'
                        for name, body in item["sections"])
-    action = '<a href="/#get">Get the Windows beta</a>'
+    action = '<a href="/#get">Get the desktop beta</a>'
     if slug == "cloud":
         action = '<a href="https://mobile.pressureone.app/">Open the cloud editor</a>'
     elif slug == "agentic-music-production":

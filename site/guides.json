@@ -1,15 +1,15 @@
 [
   {
     "slug": "open-source-daw",
-    "title": "Free open-source DAW for Windows",
-    "edition": "Windows beta 2",
+    "title": "Free open-source desktop DAW",
+    "edition": "Desktop beta 3",
     "image": "night-arrangement",
     "anchor": "editor",
     "summary": "Record, arrange and mix in a native Rust digital audio workstation. Export locally without a subscription or a Pressure One account.",
     "sections": [
       [
         "Start with a short session",
-        "Extract the x64 ZIP into its own folder. Run the editor and select a Windows audio output. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
+        "Follow the download instructions for your platform. Select an audio output and open Help → Open Night Signal demo to check playback offline. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
       ],
       [
         "Record a better take",
@@ -54,7 +54,7 @@
   {
     "slug": "create-ai-music",
     "title": "Create AI music with Suno and a DAW",
-    "edition": "Cloud beta · Desktop source",
+    "edition": "Cloud beta · Desktop beta 3",
     "image": "night-create",
     "anchor": "sessions",
     "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and Pressure One fit into the process.",
@@ -73,14 +73,14 @@
       ],
       [
         "Does the free DAW include Suno credits?",
-        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop source builds can preview an eligible unlocked download after caching it."
+        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop beta 3 can preview an eligible unlocked download after caching it."
       ]
     ]
   },
   {
     "slug": "ai-mastering",
     "title": "AI-assisted mastering and loudness checks",
-    "edition": "Windows beta 2 · Source tools",
+    "edition": "Desktop beta 3",
     "image": "night-master",
     "anchor": "tools",
     "summary": "Compare a mix and master at matched loudness. Use native EQ, dynamics and metering to test an agent’s recommendations before exporting.",
@@ -95,7 +95,7 @@
       ],
       [
         "Build a short chain",
-        "Beta 2 has dynamic EQ, three-band dynamics and a sample-peak limiter. Source builds add six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
+        "Beta 3 has dynamic EQ, three-band dynamics and a sample-peak limiter. It also includes six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
       ],
       [
         "How do I check the ceiling?",
@@ -106,14 +106,14 @@
   {
     "slug": "stem-splitter",
     "title": "Local AI stem splitter with HTDemucs",
-    "edition": "Desktop source",
+    "edition": "Desktop beta 3",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in the desktop source build.",
+    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop beta 3.",
     "sections": [
       [
         "Choose a splitter",
-        "Windows beta 2 loads existing stems. The source build also splits audio into Low, Mid and High bands without a model. These are frequency ranges, so you may hear the same instrument in several bands."
+        "Load existing stems or split audio into Low, Mid and High bands without a model. These are frequency ranges, so you may hear the same instrument in several bands."
       ],
       [
         "Check the model terms",
@@ -197,7 +197,7 @@
       ],
       [
         "Continue on desktop",
-        "Save your mix in Cloud Studio. In the desktop source build, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
+        "Save your mix in Cloud Studio. In desktop beta 3, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
       ],
       [
         "Send a mix back to the browser",
@@ -205,7 +205,7 @@
       ],
       [
         "Keep the desktop session",
-        "In the desktop source build, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
+        "In desktop beta 3, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
       ],
       [
         "Hear the saved master",
@@ -216,14 +216,14 @@
   {
     "slug": "sample-browser",
     "title": "Splice samples, drum slicing and breakbeats",
-    "edition": "Windows beta 2 · Source tools",
+    "edition": "Desktop beta 3",
     "image": "night-artwork",
     "anchor": "editor",
     "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or the cloud Pattern editor.",
     "sections": [
       [
         "Find the right sound",
-        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In source builds, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop beta 3, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
       ],
       [
         "Align the first hit",
@@ -242,7 +242,7 @@
   {
     "slug": "music-production",
     "title": "Music production with MIDI, loops and automation",
-    "edition": "Desktop · Beta and source",
+    "edition": "Desktop beta 3",
     "image": "night-arrangement",
     "anchor": "engine",
     "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
@@ -253,7 +253,7 @@
       ],
       [
         "Move into the arrangement",
-        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 2 supports tempo detection and warping. For source builds with key detection, check the suggested key against the bass line by ear."
+        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 3 supports tempo detection and warping. Check the suggested key against the bass line by ear."
       ],
       [
         "Draw the transition",
@@ -261,7 +261,7 @@
       ],
       [
         "How can I check a busy arrangement?",
-        "In the source build, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
+        "In desktop beta 3, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
       ]
     ]
   },

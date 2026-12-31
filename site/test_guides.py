@@ -42,17 +42,37 @@ class PublicGuides(unittest.TestCase):
 
     def test_public_release_and_handoff(self):
         release = "https://github.com/InTheta/pressure-one-studio/releases/"
-        tag = "pressure-one-v0.1.0-beta.2"
-        for path in (SOURCE.parent / "README.md", SOURCE / "index.html"):
-            with self.subTest(path=path):
-                page = path.read_text(encoding="utf8")
-                self.assertIn(release + "tag/" + tag, page)
-                zips = re.findall(r'https://[^"\s)]+/Pressure-One-Windows-x64.zip', page)
-                self.assertEqual(set(zips), {release + f"download/{tag}/Pressure-One-Windows-x64.zip"})
-                self.assertIn("macOS and Linux", page)
-                self.assertIn("test builds only", page)
-                self.assertIn("read-only arrangement preview", page)
-                self.assertIn("web mix", page.lower())
+        tag = "pressure-one-v0.1.0-beta.3"
+        assets = {
+            "Pressure-One-Windows-x64.zip": ("Windows x64", "Unsigned portable", "Get-FileHash"),
+            "Pressure-One-macOS-arm64.zip": ("Apple silicon", "not notarized", "shasum -a 256"),
+            "Pressure-One-Linux-x86_64.tar.gz": ("Ubuntu 24.04", "tar.gz", "sha256sum"),
+        }
+        html = (SOURCE / "index.html").read_text(encoding="utf8")
+        schema = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
+        self.assertEqual(schema["softwareVersion"], "0.1.0-beta.3")
+        self.assertIn('aria-labelledby="get-title"', html)
+        self.assertIn('id="get-title"', html)
+        self.assertIn("Pressure-One-Sunshine-Motel.mp4", html)
+        self.assertIn("Measured on Windows x64 · beta 2", html)
+        prefix = release + "download/" + tag + "/"
+        for page in (html, (SOURCE.parent / "README.md").read_text(encoding="utf8")):
+            self.assertIn(release + "tag/" + tag, page)
+            self.assertEqual(page.count(prefix + "SHA256SUMS"), 1)
+            self.assertNotIn("pressure-one-v0.1.0-beta.2/", page)
+            self.assertIn("Open Night Signal demo", page)
+            self.assertIn("read-only arrangement preview", page)
+            self.assertIn("web mix", page.lower())
+            self.assertTrue(schema["operatingSystem"])
+            self.assertEqual(page.count(prefix), len(schema["operatingSystem"]) + 1)
+            for filename, (label, warning, command) in assets.items():
+                enabled = any(label in os for os in schema["operatingSystem"])
+                self.assertEqual(page.count(prefix + filename), int(enabled))
+                if enabled:
+                    self.assertIn(warning, page)
+                    self.assertIn(command, page)
+                else:
+                    self.assertNotIn(filename, page)
 
     def test_separation_and_cloud_guides(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,7 +80,13 @@ class PublicGuides(unittest.TestCase):
             build_guides(out)
             cloud = (out / "cloud/index.html").read_text(encoding="utf8")
             self.assertIn("read-only arrangement preview", cloud)
-            self.assertIn("Bring mix into Arrange", cloud)
+            doc = (SOURCE.parent / "docs/guide/cloud-studio.md").read_text(encoding="utf8")
+            for text in (cloud, doc):
+                self.assertIn("Bring mix into Arrange", text)
+                self.assertIn("Open mix in new tab", text)
+                self.assertIn("10 MiB and six minutes combined", text)
+                self.assertIn("Review MP3…", text)
+                self.assertIn("read-only arrangement preview", text)
             for path in (out / "stem-splitter/index.html", SOURCE / "index.html", SOURCE.parent / "README.md"):
                 with self.subTest(path=path):
                     page = path.read_text(encoding="utf8")
