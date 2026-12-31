@@ -939,6 +939,12 @@ fn a_device_dragged_onto_a_track_header_joins_its_chain_and_becomes_recent() {
     harness.get_by_label("Place Recent Effects").click();
     harness.run();
     assert!(harness.query_by_label(&row("Overdrive")).is_some(), "Recent › Effects lists it");
+    harness.get_by_label("Recent Effects");
+    harness.get_by_label("All Effects").click();
+    harness.run();
+    assert!(harness.state().browser.place.is_none());
+    harness.get_by_label(&row("Overdrive"));
+    harness.get_by_label(&row("Utility"));
     let _ = std::fs::remove_dir_all(&settings);
     let _ = std::fs::remove_dir_all(&folder);
 }
