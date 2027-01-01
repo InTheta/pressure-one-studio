@@ -1912,23 +1912,6 @@ pub(crate) fn same_material(a: &suhina_model::ClipContent, b: &suhina_model::Cli
     a.length == b.length && a.lanes == b.lanes && a.scale == b.scale
 }
 
-fn set_clip_enabled(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    let enabled = Args::new(params).bool("enabled")?;
-    let clips = clip_list(&session.project, params)?;
-    let p = &mut session.project;
-    let mut changed = 0;
-    for (track, indexes) in clips_by_track(&clips) {
-        let Some(lane) = p.arrangement.lanes.iter_mut().find(|l| l.track == Some(track)) else { continue };
-        for index in indexes {
-            if let Some(clip) = lane.clips.get_mut(index) {
-                clip.enabled = enabled;
-                changed += 1;
-            }
-        }
-    }
-    Ok(json!({ "enabled": enabled, "clips": changed }))
-}
-
 /// `clip.moveSlot`: the dragged slot's clip goes to the target's slot; an occupied target's
 /// clip comes back to the source's slot (the two swap, nothing lost). The target must take the
 /// clip's kind: notes or audio.

@@ -496,3 +496,20 @@ fn move_clip(session: &mut Session, params: &Value) -> Result<Value, CommandErro
     }
     Ok(json!({ "clip": clip_id.0, "start": start, "track": to.0, "index": new_index }))
 }
+
+fn set_clip_enabled(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
+    let enabled = Args::new(params).bool("enabled")?;
+    let clips = clip_list(&session.project, params)?;
+    let p = &mut session.project;
+    let mut changed = 0;
+    for (track, indexes) in clips_by_track(&clips) {
+        let Some(lane) = p.arrangement.lanes.iter_mut().find(|l| l.track == Some(track)) else { continue };
+        for index in indexes {
+            if let Some(clip) = lane.clips.get_mut(index) {
+                clip.enabled = enabled;
+                changed += 1;
+            }
+        }
+    }
+    Ok(json!({ "enabled": enabled, "clips": changed }))
+}

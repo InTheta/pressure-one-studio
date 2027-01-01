@@ -83,6 +83,7 @@ fn edit(ctx: &mut Session, id: &str, p: &Value) -> ResultValue {
                 "clip.move" => (move_clip, &["track", "clip", "index", "start", "toTrack", "stack", "color"]),
                 "clip.rename" => (rename_clip, &["track", "clip", "index", "scene", "name"]),
                 "clip.delete" => (delete_clips, &["clip", "clips", "track", "index", "scene"]),
+                "clip.setEnabled" => (set_clip_enabled, &["clips", "enabled"]),
                 "clip.trimMany" => (crate::clip_edges::trim_clips, &["clips", "edge", "by", "stack"]),
                 "clip.trim" => {
                     (crate::clip_edges::trim_clip, &["clip", "track", "index", "start", "end", "loop", "stack"])
