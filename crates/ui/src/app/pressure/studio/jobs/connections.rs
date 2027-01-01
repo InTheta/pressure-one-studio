@@ -30,6 +30,7 @@ fn repair(code: &str) -> &'static str {
         "sign_in_required" => "Sign in to Suno, then check the account again.",
         "provider_missing" => "Connect Suno in Codex, then check the account.",
         "access_denied" => "Check Suno account permissions and access to the selected song.",
+        "unreachable" => "Suno did not answer. Check your connection. If you are online, sign in to Suno again.",
         "audio_locked" => {
             "Suno asks a download credit for this song. No credit used. In the Suno browser, use a local file or review the unlock."
         }
@@ -67,6 +68,7 @@ impl Studio {
                 _ if v["ok"] == true => "signed_in",
                 Some("access_denied") => "access_denied",
                 Some("provider_missing") => "provider_missing",
+                Some("unreachable") => "unreachable",
                 Some("quota_exhausted") => "quota_exhausted",
                 _ => "account_unknown",
             });

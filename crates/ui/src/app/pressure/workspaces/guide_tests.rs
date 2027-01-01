@@ -665,6 +665,27 @@ fn an_inconclusive_suno_check_retries_without_starting_login() {
     h.get_by_label("Browse Suno songs");
 }
 
+/// Offline and a refused sign-in look the same, so the row offers a way on for each.
+#[test]
+fn a_silent_suno_offers_another_check_and_another_sign_in() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["indeterminate"] = json!(true);
+    answer(&mut h, reply);
+    h.get_by_label("Sign in to Suno again");
+    press(&mut h, "Check Suno");
+    let silent = json!({"ok":false,"code":"unreachable","needs_login":false,"message":"Suno did not answer."});
+    is_ask(&answer(&mut h, silent), &Ask::Suno("suno_status"));
+    h.get_by_label("Suno: Could not check");
+    h.get_by_label("Suno did not answer.");
+    h.get_by_label("Check Suno");
+    press(&mut h, "Sign in to Suno again");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_login"));
+    h.get_by_label("Browse Suno songs");
+    assert!(h.query_by_label("Sign in to Suno again").is_none());
+}
+
 /// A worker from before the setup engine: what it cannot tell apart is said so.
 #[test]
 fn an_older_worker_still_shows_every_service() {

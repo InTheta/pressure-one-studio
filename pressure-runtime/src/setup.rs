@@ -242,14 +242,19 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option
                     let timed =
                         result.err().is_some_and(|e| matches!(e.to_string().as_str(), "timeout" | "Provider timeout"));
                     if id == "codex.suno" {
-                        let mut v = step(
-                            id,
-                            "needs_person",
-                            if timed {
-                                "Suno took too long to reply. Check your connection and try again."
-                            } else {
-                                "Could not reach Suno. Check your connection and try again."
-                            },
+                        // A refused sign-in can look like this too, so name both ways on.
+                        let mut v = action(
+                            step(
+                                id,
+                                "needs_person",
+                                if timed {
+                                    "Suno took too long to reply. Check your connection and try again."
+                                } else {
+                                    "Could not reach Suno. Check your connection. If you are online, sign in again."
+                                },
+                            ),
+                            "command",
+                            &command,
                         );
                         v["optional"] = json!(true);
                         v["indeterminate"] = json!(true);

@@ -354,6 +354,14 @@ impl Services {
         })
     }
 
+    /// Suno gave no answer, which a lost connection and a refused sign-in both look like.
+    fn suno_silent(&self) -> bool {
+        match &self.suno {
+            Some(v) => v["ok"] != true && v["code"] == "unreachable",
+            None => Self::step(self.checked.as_ref(), "codex.suno").is_some_and(|s| s["indeterminate"] == true),
+        }
+    }
+
     fn tried(&self, name: &str) -> bool {
         WRITERS.iter().zip(self.tried).any(|(w, tried)| w.0 == name && tried)
     }
@@ -495,6 +503,9 @@ impl Guide {
             }
         }
         self.words(ui, "Suno", state, "Your Suno songs. Looking spends no credits.");
+        if state == State::Failed && self.services.suno_silent() && click(ui, "Sign in to Suno again", free) {
+            self.ask(Ask::Suno("suno_login"), &ctx);
+        }
         if state == State::Missing {
             ui.small(if self.services.state("Codex") == State::Missing {
                 "Install Codex above, then check connections again. Suno needs Codex even if you use Claude."

@@ -94,8 +94,7 @@ pub(crate) fn invoke(exe: &Path, args: &[&str], stage: Option<&Path>, secs: u64)
 
 pub(super) fn login(client: &str, exe: &Path) -> R<bool> {
     if client == "claude" {
-        let (ok, out, _) = invoke(exe, &["auth", "status", "--json"], None, 15)?;
-        Ok(ok && paired::claude_subscription(&serde_json::from_str(&out)?))
+        paired::claude_signed_in(invoke(exe, &["auth", "status", "--json"], None, 15))
     } else {
         paired::chatgpt_subscription(invoke(exe, &["login", "status"], None, 15))
     }

@@ -127,6 +127,10 @@ fn provide(root: &Path, id: &str, v: &V) -> R<ResultData> {
                     "Suno no longer offers this tool or setting. Nothing submitted.",
                 ));
             }
+            // This one call is checked for before it is made.
+            Err(err) if err.to_string() == UNREACHABLE => {
+                return Ok(ResultData::Blocked(UNREACHABLE, "Suno did not answer. Nothing submitted."));
+            }
             result => result?,
         };
         if tool == "audio-stems-create" {
@@ -284,6 +288,8 @@ impl Journal {
                     "login" => "sign_in_required",
                     "access_denied" | "Unavailable" => "access_denied",
                     "quota_exhausted" => "quota_exhausted",
+                    // A job of several steps can lose Suno after the first one was accepted.
+                    UNREACHABLE if !uncertain => UNREACHABLE,
                     _ if uncertain => "outcome_unknown",
                     _ => "preparation_failed",
                 });

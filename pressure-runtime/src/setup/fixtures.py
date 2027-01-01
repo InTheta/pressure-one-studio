@@ -45,7 +45,7 @@ def fake():
                 result = {}
             elif method == "mcpServerStatus/list":
                 result = {"data": [{"name":"suno", "authStatus":"notLoggedIn" if auth == "not_logged_in" else "oAuth",
-                                   "tools":{"account-usage":{}}}]}
+                                   "tools":{} if auth == "empty" else {"account-usage":{}}}]}
             elif method == "thread/start":
                 result = {"thread":{"id":"fixture"}}
             else:
@@ -57,7 +57,7 @@ def fake():
         print(json.dumps([dict(name="openrouter",enabled=True,transport={"url":"https://mcp.openrouter.ai/mcp"},auth_status=auth)]))
         return
     if args == ["mcp", "get", "openrouter"]:
-        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}[auth])
+        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}.get(auth, "Failed to connect"))
         return
     assert args[0] == "mcp"
     operation = args[1]
@@ -237,6 +237,15 @@ def test(root):
     assert all(run.steps[k]["optional"] is True for k in remotes)
     assert run.steps["codex.suno"]["indeterminate"] is True
     assert "claude.cli" not in run("check","--clients","codex",code=0)
+    # Codex lists Suno without tools both offline and after a refused sign-in.
+    env["FIXTURE_AUTH"] = "empty"
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    unsure = run.steps["codex.suno"]
+    assert unsure["indeterminate"] is True and "sign in again" in unsure["detail"]
+    assert unsure["action"] == dict(kind="command", value="codex mcp login suno")
+    reply = json.loads(subprocess.run([worker], env=env, cwd=root, input=b'{"op":"suno_status"}',
+                                      capture_output=True, timeout=90, check=True).stdout)
+    assert reply["ok"] is False and reply["code"] == "unreachable" and reply["needs_login"] is False
     del env["FIXTURE_AUTH"]
     assert run("check", code=0)["codex.suno"] == "ready"
     assert "indeterminate" not in run.steps["codex.suno"]

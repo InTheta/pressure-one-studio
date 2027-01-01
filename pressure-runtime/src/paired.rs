@@ -11,6 +11,21 @@ pub(crate) fn chatgpt_subscription(probe: R<(bool, String, String)>) -> R<bool> 
     Ok(ok && out.lines().chain(err.lines()).any(|line| line.trim().eq_ignore_ascii_case("Logged in using ChatGPT")))
 }
 
+/// Claude answers a signed-out check with an error exit. Silence is not an answer.
+pub(crate) fn claude_signed_in(probe: R<(bool, String, String)>) -> R<bool> {
+    let (ok, out, _) = probe?;
+    Ok(ok && claude_subscription(&serde_json::from_str(&out)?))
+}
+
+#[test]
+fn a_silent_claude_is_not_signed_out() -> R<()> {
+    let signed_in = r#"{"loggedIn":true,"authMethod":"claude.ai"}"#;
+    assert!(claude_signed_in(Ok((true, signed_in.into(), String::new())))?);
+    assert!(!claude_signed_in(Ok((false, r#"{"loggedIn":false}"#.into(), String::new())))?);
+    assert_eq!(claude_signed_in(Err("timeout".into())).unwrap_err().to_string(), "timeout");
+    Ok(())
+}
+
 #[test]
 fn codex_status_requires_success_and_preserves_probe_failures() -> R<()> {
     let signed_in = "Logged in using ChatGPT\r\n";
@@ -35,7 +50,7 @@ fn api_credentials_do_not_qualify_as_subscription_sign_ins() -> R<()> {
 /// A timed-out probe gives no reason to start another browser sign-in.
 pub(super) fn check_sign_in(name: &str) -> R<bool> {
     match name {
-        "Claude Code" => Ok(status(name).is_ok()),
+        "Claude Code" => claude_signed_in(setup::cli::invoke(&binary(name)?, &["auth", "status", "--json"], None, 15)),
         "Codex" => chatgpt_subscription(setup::cli::invoke(&binary(name)?, &["login", "status"], None, 15)),
         _ => Ok(false),
     }

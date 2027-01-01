@@ -20,11 +20,25 @@ use std::io::{BufRead, BufReader};
 /// Suno is reached through Codex. Without it there is nothing to sign in to yet.
 const GET_CODEX: &str = "Suno connects through Codex, which was not found on this computer. Get Codex first.";
 
+/// Codex lists Suno without tools when it cannot open the server, whatever the cause: no network
+/// and a refused sign-in look the same from here.
+const UNREACHABLE: &str = "unreachable";
+
+fn opened(tools: &V) -> R<()> {
+    if tools.as_object().is_none_or(|tools| tools.is_empty()) {
+        return Err(UNREACHABLE.into());
+    }
+    Ok(())
+}
+
 /// Why the Suno account could not be read, each with its own next step.
 fn account_refused(error: &str) -> V {
     let (code, message) = match error {
         "login" => ("sign_in_required", "Sign in to Suno and check the account again."),
         "Unavailable" | "access_denied" => ("access_denied", "Check Suno account permissions in Codex."),
+        UNREACHABLE => {
+            (UNREACHABLE, "Suno did not answer. Check your connection first. If you are online, sign in to Suno again.")
+        }
         "quota_exhausted" => ("quota_exhausted", "Check the Suno usage limit before continuing."),
         "Suno unavailable" => ("provider_missing", "Connect Suno in Codex and check the account again."),
         e if no_codex(e) => ("provider_missing", GET_CODEX),
@@ -178,6 +192,7 @@ fn fetch(tool: &str, args: V) -> R<V> {
     if server["authStatus"] == "notLoggedIn" {
         return Err("login".into());
     }
+    opened(&server["tools"])?;
     schema::require(&server["tools"], tool, &args)?;
     let t = proc.request("thread/start", json!({"ephemeral":true,"sandbox":"read-only","approvalPolicy":"never"}))?;
     let r = proc.request(
@@ -457,11 +472,24 @@ mod tests {
             ("login", "sign_in_required"),
             ("Suno unavailable", "provider_missing"),
             ("quota_exhausted", "quota_exhausted"),
+            ("unreachable", "unreachable"),
+            ("Unavailable", "access_denied"),
             ("Could not find claude on PATH or in standard install folders.", "account_unknown"),
             ("dropped", "account_unknown"),
         ] {
             assert_eq!(account_refused(error)["code"], code, "{error}");
         }
+    }
+    #[test]
+    fn a_server_without_tools_did_not_open() {
+        for tools in [json!({}), V::Null] {
+            let error = opened(&tools).unwrap_err().to_string();
+            let reply = account_refused(&error);
+            assert_eq!((&reply["code"], &reply["needs_login"]), (&json!("unreachable"), &json!(false)));
+            assert!(reply["message"].as_str().is_some_and(|m| m.contains("connection") && m.contains("sign in")));
+        }
+        // Tools without the one that was asked for is a question of permission.
+        assert!(opened(&json!({"audio-list":{}})).is_ok());
     }
     #[test]
     fn original_takes() {
