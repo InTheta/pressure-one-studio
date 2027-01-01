@@ -87,6 +87,7 @@ mod named;
 mod note_expression;
 mod note_tools;
 mod notes;
+pub mod playable;
 mod player;
 mod player_sync;
 mod plugin_edits;
