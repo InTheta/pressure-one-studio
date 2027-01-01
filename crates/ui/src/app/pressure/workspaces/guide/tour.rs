@@ -360,7 +360,9 @@ impl App {
 
     #[cfg(test)]
     pub(super) fn wait_beat(&mut self) {
-        let result = self.engineer.workspace.guide.tour.beat.take().unwrap().recv().unwrap();
+        // The window may have taken it up already.
+        let Some(rx) = self.engineer.workspace.guide.tour.beat.take() else { return };
+        let result = rx.recv().unwrap();
         let (tx, rx) = channel();
         tx.send(result).unwrap();
         self.engineer.workspace.guide.tour.beat = Some(rx);

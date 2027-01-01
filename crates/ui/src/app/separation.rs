@@ -530,6 +530,8 @@ impl App {
                 state.worker = None;
                 state.cancel = None;
                 state.downloading = false;
+                // The guide shows what is installed too, and this may have changed it, even closed.
+                self.engineer.stem_models_changed();
                 if !state.open {
                     return;
                 }

@@ -478,9 +478,7 @@ impl Suno {
 impl Engineer {
     /// A Save As changes the source even while the demo tab remains open.
     pub(super) fn is_staged_demo(&self, id: u32, session: &Session, path: &std::path::Path) -> bool {
-        self.demo.active(Some(id), session)
-            && path.ends_with("Night Signal.p1proj")
-            && path.parent().and_then(std::path::Path::parent).is_some_and(|p| p.ends_with("Pressure Demos"))
+        self.demo.staged(id, session, path)
     }
 
     pub(super) fn for_desktop() -> Self {

@@ -349,6 +349,58 @@ fn finish_split(h: &mut Harness<'_, App>) {
     h.run_steps(3);
 }
 
+/// The models' own window adds and removes the model too. The guide says what is there when its
+/// page is entered again and when that window is done, and an old answer never undoes a download.
+#[test]
+fn the_guide_notices_a_model_installed_or_removed_elsewhere() {
+    let mut h = on(Page::Stems, (740., 490.));
+    assert!(shown(&h, crate::app::separation::DOWNLOAD));
+    guide(&mut h).stems.disk = true;
+    press(&mut h, "Skip");
+    press(&mut h, "Back");
+    assert!(shown(&h, "Split the demo") && !shown(&h, crate::app::separation::DOWNLOAD));
+    guide(&mut h).stems.disk = false;
+    h.state_mut().engineer.stem_models_changed();
+    h.run_steps(3);
+    assert!(shown(&h, crate::app::separation::DOWNLOAD) && !shown(&h, "Split the demo"));
+    // The disk was read before the download ended.
+    h.state_mut().engineer.stem_models_changed();
+    let (tx, ..) = guide(&mut h).stems.feed();
+    tx.send(Ok(())).unwrap();
+    guide(&mut h).stems.disk = true;
+    h.run_steps(4);
+    assert!(guide(&mut h).stems.ready());
+}
+
+/// Neither demo is saved into the hidden folder it was made in: the first Save asks where, for both
+/// at once, and a project saved elsewhere saves there from then on.
+#[test]
+fn the_first_save_of_either_demo_asks_for_a_place() {
+    let profile = Profile::new();
+    let mut h = saved(&profile, (900., 600.));
+    let (mix, _tx, _) = splitting(&mut h);
+    h.state_mut().request_night_signal();
+    h.run_steps(2);
+    h.state_mut().wait_demo();
+    h.run_steps(2);
+    let song = h.state().projects.active().unwrap();
+    assert_ne!(mix, song);
+    for id in [song, mix] {
+        let app = h.state_mut();
+        app.projects.switch(id).unwrap();
+        let hidden = app.session().unwrap().source().unwrap().to_owned();
+        let before = std::fs::read(&hidden).unwrap();
+        app.run(&crate::kit::widgets::Action::new("transport.setTempo", json!({"bpm":99})));
+        app.save_active(false);
+        assert!(app.save_prompt.take().is_some(), "{}", hidden.display());
+        assert_eq!(std::fs::read(&hidden).unwrap(), before, "nothing was written");
+        let mine = profile.0.join(format!("Mine {}.p1proj", id.0));
+        app.projects.execute("project.save", &json!({"path": mine})).unwrap();
+        app.save_active(false);
+        assert!(app.save_prompt.is_none(), "it has a place now");
+    }
+}
+
 /// The whole split on the generated mix with the built-in model, which needs no download.
 #[test]
 fn the_demo_split_adds_its_stems_as_one_edit_and_never_while_it_plays() {

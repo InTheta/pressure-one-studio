@@ -75,6 +75,8 @@ pub(super) struct Stems {
     /// The choice is on until it is taken off.
     skip: bool,
     installed: Option<bool>,
+    /// The models are to be read again.
+    stale: bool,
     looking: Option<Receiver<bool>>,
     load: Option<Work<Result<(), String>>>,
     error: Option<String>,
@@ -83,6 +85,9 @@ pub(super) struct Stems {
     split: Split,
     /// What to say about the memory free when the page was opened.
     memory: Option<Option<String>>,
+    /// What this computer's model folder holds, for a test.
+    #[cfg(test)]
+    pub(super) disk: bool,
     /// The model a split uses. Tests take the built-in one, which needs no download.
     #[cfg(test)]
     pub(super) model: Option<&'static str>,
@@ -127,6 +132,7 @@ impl Stems {
     #[cfg(test)]
     pub(super) fn assume(&mut self, installed: bool) {
         self.installed = Some(installed);
+        self.disk = installed;
     }
 
     #[cfg(test)]
@@ -178,18 +184,29 @@ impl Stems {
         HTDEMUCS
     }
 
-    /// Reads which models are on this computer, once, off the window's thread.
+    /// The models may have changed outside the guide: read them again, and keep the last answer
+    /// until then. A download under way says itself how it ended.
+    pub(super) fn recheck(&mut self) {
+        self.stale = true;
+        self.looking = None;
+    }
+
+    /// Reads which models are on this computer, off the window's thread.
     fn look(&mut self, ctx: &Context) {
-        if self.installed.is_some() || self.looking.is_some() {
+        if !self.stale || self.looking.is_some() || self.load.is_some() {
             return;
         }
-        if cfg!(test) {
-            // Never the tester's own models.
-            self.installed = Some(false);
-            return;
-        }
+        self.stale = false;
         let (tx, rx) = channel();
+        // Never the tester's own models.
+        #[cfg(test)]
+        {
+            let _ = ctx;
+            let _ = tx.send(self.disk);
+        }
+        #[cfg(not(test))]
         let ctx = ctx.clone();
+        #[cfg(not(test))]
         let _ = std::thread::Builder::new().name("guide-models".into()).spawn(move || {
             let list = Session::new(Default::default()).execute("separation.models", &json!({}));
             let there = list.is_ok_and(|v| {
@@ -207,6 +224,8 @@ impl Stems {
             return;
         }
         self.error = None;
+        // An answer from before the download says nothing about what it brings.
+        (self.looking, self.stale) = (None, false);
         // No test reaches the network: a transfer that has not answered yet stands in.
         #[cfg(test)]
         {
@@ -224,12 +243,15 @@ impl Stems {
     }
 
     fn poll(&mut self, ctx: &Context) {
+        self.look(ctx);
         if let Some(rx) = &self.looking {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(200)),
                 result => {
-                    self.installed = Some(result.unwrap_or(false));
+                    let there = result.unwrap_or(false);
+                    self.installed = Some(there);
                     self.looking = None;
+                    self.fresh &= there;
                 }
             }
         }
@@ -271,7 +293,6 @@ impl Stems {
 
     /// The guide's second step. What was asked: go on, split the demo, or the models' own window.
     pub(super) fn page(&mut self, ui: &mut Ui) -> Option<Next> {
-        self.look(ui.ctx());
         let mut next = None;
         ui.label("Split a finished song into drums, bass, vocals and other sounds, on this computer.");
         if self.load.is_some() {
@@ -370,6 +391,13 @@ impl Stems {
     /// Whether the strip has something to say while the guide is closed.
     fn speaks(&self) -> bool {
         self.load.is_some() || self.error.is_some() || self.fresh || !matches!(self.split, Split::Idle)
+    }
+}
+
+impl Engineer {
+    /// The models' own window changed or read them.
+    pub(in crate::app) fn stem_models_changed(&mut self) {
+        self.workspace.guide.stems.recheck();
     }
 }
 

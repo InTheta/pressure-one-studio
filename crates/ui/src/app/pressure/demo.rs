@@ -45,10 +45,18 @@ pub(super) struct Demo {
     pending: Option<Receiver<Built>>,
     origin: Option<Target>,
     pub(super) owner: Option<Target>,
+    /// Every demo opened from its staging folder: the song, and the mix made for a split.
+    staged: Vec<Target>,
     peaks: Peaks,
     pub(super) error: Option<String>,
 }
 impl Demo {
+    /// Whether the project still is the demo in its staging folder, which nobody chose. Saved
+    /// anywhere else it is a project like any other.
+    pub(super) fn staged(&self, id: u32, s: &Session, path: &Path) -> bool {
+        (self.staged.contains(&(id, s.studio_identity())) || self.active(Some(id), s))
+            && path.parent().and_then(Path::parent).is_some_and(|p| p.ends_with("Pressure Demos"))
+    }
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -211,7 +219,9 @@ impl App {
     /// Opens a finished demo project in a tab of its own and gets the sound ready.
     pub(super) fn open_demo_tab(&mut self, s: Session) -> Result<suhina_session::ProjectId, String> {
         self.demo_available()?;
+        let identity = s.studio_identity();
         let id = self.open_project(s, &[], OpenAs::NewTab).ok_or("Cannot open a new demo tab")?;
+        self.engineer.demo.staged.push((id.0, identity));
         if self.projects.audio_system().is_some()
             && let Err(e) = self.projects.open_output(Some(id))
         {
@@ -260,7 +270,8 @@ impl App {
                 ctx.request_repaint();
             })
             .map_err(|e| e.to_string())?;
-        self.engineer.demo = Demo { origin: self.studio_target(), pending: Some(rx), ..Demo::default() };
+        let staged = std::mem::take(&mut self.engineer.demo.staged);
+        self.engineer.demo = Demo { origin: self.studio_target(), pending: Some(rx), staged, ..Demo::default() };
         Ok(())
     }
 
@@ -274,6 +285,7 @@ impl App {
         staging.0 = None;
         self.engineer.demo.peaks = peaks;
         self.engineer.demo.owner = self.studio_target();
+        self.engineer.demo.staged.extend(self.engineer.demo.owner);
         self.engineer.assistant = Default::default();
         self.status = if self.projects.audio_system().is_some() {
             match self.projects.open_output(Some(id)) {
