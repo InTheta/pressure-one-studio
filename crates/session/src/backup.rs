@@ -469,7 +469,7 @@ fn offered(entry: &Entry) -> Option<Leftover> {
 /// Writes one backup: picks its name, writes it through a temporary file, then cleans up.
 fn write_backup(job: &Job) -> Result<Backup, String> {
     let stamp = format_time(&local(SystemTime::now()), "%Y-%m-%d %H-%M-%S");
-    let path = free_name(&job.folder, &format!("{} {stamp}", job.name))?;
+    let path = free_name(&job.folder, &format!("{} {stamp}", job.name), suhina_project_file::EXTENSION)?;
     #[cfg(test)]
     if let Ok(mut names) = tests::WRITER_THREADS.lock() {
         names.push(std::thread::current().name().unwrap_or_default().to_string());
@@ -483,11 +483,11 @@ fn write_backup(job: &Job) -> Result<Backup, String> {
 }
 
 /// The first name for a backup in `folder` that nothing has: `base`, then `base (2)` and so on.
-fn free_name(folder: &Path, base: &str) -> Result<PathBuf, String> {
+fn free_name(folder: &Path, base: &str, extension: &str) -> Result<PathBuf, String> {
     (1..=99u32)
         .map(|n| {
             let name = if n == 1 { base.to_owned() } else { format!("{base} ({n})") };
-            folder.join(format!("{name}.{}", suhina_project_file::EXTENSION))
+            folder.join(format!("{name}.{extension}"))
         })
         .find(|path| std::fs::symlink_metadata(path).is_err())
         .ok_or_else(|| format!("{}: too many backups in the same second", folder.display()))
@@ -501,7 +501,9 @@ pub fn moved_place(path: &Path) -> Result<PathBuf, String> {
     let stem = backup.and_then(|_| path.file_stem()).and_then(|s| s.to_str());
     match (stem, path.parent()) {
         (Some(stem), Some(folder)) if std::fs::symlink_metadata(path).is_ok() => {
-            free_name(folder, without_number(stem))
+            // Moving an existing backup must preserve its format, including legacy .suhina files.
+            let extension = path.extension().and_then(|s| s.to_str()).unwrap_or(suhina_project_file::EXTENSION);
+            free_name(folder, without_number(stem), extension)
         }
         _ => Ok(path.to_path_buf()),
     }
