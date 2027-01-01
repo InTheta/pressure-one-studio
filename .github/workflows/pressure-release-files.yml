@@ -1,13 +1,13 @@
 # Copyright (C) 2026 The Suhina contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-name: Pressure One Beta 5 release files
+name: Pressure One Beta 5 Mac release file
 on:
   push:
-    branches: [build/beta5-setup-jan1]
+    branches: [build/beta5-mac-jan1]
 permissions:
   contents: read
 concurrency:
-  group: beta5-setup-jan1
+  group: beta5-mac-jan1
   cancel-in-progress: true
 env:
   PRESSURE_ONE_VERSION: 0.1.0-beta.5
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
@@ -42,7 +42,7 @@ jobs:
           sudo apt-get install -y libasound2-dev libssl-dev libdbus-1-dev xvfb xauth openbox libgl1-mesa-dri libegl1 libgl1 libfontconfig1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrender1
       - uses: ./.github/actions/rust
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
       - name: Build the editor and all helpers
         run: |
           set -euo pipefail
