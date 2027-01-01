@@ -320,6 +320,90 @@ fn stalled_output_waits_for_shutdown_then_resumes_at_the_same_position() {
 }
 
 #[test]
+fn a_failed_reopen_retries_quietly_and_restores_the_transport() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use suhina_session::audio::OutputRecovery::{Closed, Started};
+    for (playing, stall) in [(true, true), (true, false), (false, false)] {
+        let (mut projects, stand) = with_stand(None);
+        projects.add(Session::new(project()), None).unwrap();
+        projects.open_output(None).unwrap();
+        let session = projects.session_mut(None).unwrap();
+        session.execute("transport.setPosition", &json!({"beats":2.0})).unwrap();
+        if playing {
+            session.execute("transport.play", &json!({})).unwrap();
+        }
+        stand.run_latest();
+        let beat = session.player().unwrap().monitor().beat();
+        let now = Instant::now();
+        if stall {
+            stand.recovery.lock().unwrap().extend([Started, Closed]);
+        } else {
+            stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+        }
+        stand.reject_next_open.store(true, Ordering::Relaxed);
+        let said = projects.check_output_at(now);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("keep trying"));
+        assert!(projects.check_output_at(now).is_empty());
+        assert!(projects.session_mut(None).unwrap().player().is_none());
+        stand.reject_next_open.store(true, Ordering::Relaxed);
+        for ms in [1, 1999, 2000, 3999] {
+            assert!(projects.check_output_at(now + Duration::from_millis(ms)).is_empty());
+        }
+        assert_eq!(stand.opened.lock().unwrap().len(), 3);
+        assert_eq!(projects.check_output_at(now + Duration::from_secs(4)), ["Audio is connected again."]);
+        stand.run_latest();
+        let monitor = projects.session_mut(None).unwrap().player().unwrap().monitor();
+        assert_eq!(monitor.running(), playing);
+        assert_eq!(monitor.start_beat(), 2.);
+        assert!(monitor.beat() >= beat && monitor.beat() < beat + 0.2);
+        assert!(projects.check_output_at(now + Duration::from_secs(6)).is_empty());
+        assert_eq!(stand.opened.lock().unwrap().len(), 4);
+    }
+}
+
+#[test]
+fn choosing_a_new_device_during_recovery_restores_once_on_that_device() {
+    use std::sync::atomic::Ordering;
+    let (mut projects, stand) = with_stand(None);
+    projects.add(Session::new(project()), None).unwrap();
+    projects.open_output(None).unwrap();
+    let session = projects.session_mut(None).unwrap();
+    session.execute("transport.setPosition", &json!({"beats":8.0})).unwrap();
+    session.execute("transport.play", &json!({})).unwrap();
+    stand.run_latest();
+    stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+    stand.reject_next_open.store(true, Ordering::Relaxed);
+    let now = std::time::Instant::now();
+    projects.check_output_at(now);
+    run(&mut projects, "audio.setOutput", json!({"device":"USB"})).unwrap();
+    stand.run_latest();
+    let monitor = projects.session_mut(None).unwrap().player().unwrap().monitor();
+    assert!(monitor.running());
+    assert_eq!(monitor.start_beat(), 8.);
+    assert!(projects.check_output_at(now + std::time::Duration::from_secs(3)).is_empty());
+    let opened = stand.opened.lock().unwrap();
+    assert_eq!(opened.len(), 3);
+    assert_eq!(opened[2].0.device.as_deref(), Some("USB"));
+}
+
+#[test]
+fn deliberately_releasing_the_player_cancels_recovery() {
+    use std::sync::atomic::Ordering;
+    let (mut projects, stand) = with_stand(None);
+    projects.add(Session::new(project()), None).unwrap();
+    projects.open_output(None).unwrap();
+    stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+    stand.reject_next_open.store(true, Ordering::Relaxed);
+    let now = std::time::Instant::now();
+    projects.check_output_at(now);
+    projects.session_mut(None).unwrap().release_player();
+    assert!(projects.check_output_at(now + std::time::Duration::from_secs(3)).is_empty());
+    assert_eq!(stand.opened.lock().unwrap().len(), 2);
+}
+
+#[test]
 fn an_output_whose_device_fails_opens_again_but_not_every_frame() {
     let (mut projects, stand) = with_stand(None);
     projects.add(Session::new(project()), None).unwrap();

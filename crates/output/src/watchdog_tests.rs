@@ -63,3 +63,20 @@ fn blocked_close_is_requested_once_and_never_waits_on_the_control_thread() {
     assert_eq!(owner.close().map(|(rate, _)| rate), Some(48_000));
     assert!(requests.try_recv().is_err());
 }
+
+#[test]
+fn quitting_during_a_stall_drops_the_reply_channel_without_a_second_close() {
+    use suhina_session::OutputHandle;
+    let (close, requests) = mpsc::channel();
+    let (done, back) = mpsc::channel();
+    let mut owner = Owner { close, back: Some(back), watchdog: Watchdog::default(), wait_without_timeout: false };
+    let start = Instant::now();
+    for i in 0..=8 {
+        owner.poll_output(start + Duration::from_millis(i * 250), true, &stream());
+    }
+    assert!(!owner.can_exchange_renderer());
+    assert!(matches!(requests.try_recv(), Ok(OwnerRequest::Close { keep_plugins: true })));
+    drop(owner);
+    assert!(matches!(requests.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+    assert!(done.send(None).is_err());
+}

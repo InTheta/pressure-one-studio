@@ -16,6 +16,8 @@ pub(crate) struct PlayerSync {
     pub(crate) suspended: Option<Player>,
     /// A failed replacement can be retried by an explicit output choice.
     pub(crate) output_open_failed: bool,
+    /// Transport held only while replacing a previously live output.
+    pub(crate) recovery: Option<crate::audio::Transport>,
     /// Set by an edit command whose changes are device parameters.
     pub(crate) param_edits: Vec<ParamEdit>,
     /// The fader moves of an edit that is only track volumes: sent to a playing engine as

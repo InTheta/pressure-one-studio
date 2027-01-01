@@ -990,6 +990,10 @@ fn output_stream_worker(
 
     let mut ctxt = StreamWorkerContext::new(&timeout, stream, &rx);
 
+    // A nonblocking write may return EAGAIN even after a writable poll. Keep
+    // that period until ALSA takes it. Otherwise the callback drains the ring
+    // and appears to make progress while the device plays nothing.
+    let mut period = PlaybackPeriod::default();
     loop {
         if stream.dropping.load(Ordering::Acquire) {
             return;
@@ -1005,6 +1009,7 @@ fn output_stream_worker(
                 status,
                 delay_frames,
                 data_callback,
+                &mut period,
             ),
             Err(err) => Err(err),
         };
@@ -1456,6 +1461,27 @@ fn process_input(
     Ok(())
 }
 
+#[derive(Default)]
+struct PlaybackPeriod {
+    pending: bool,
+}
+
+impl PlaybackPeriod {
+    fn transfer(
+        &mut self,
+        buffer: &mut [u8],
+        fill: impl FnOnce(&mut [u8]),
+        write: impl FnOnce(&[u8]) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        if !self.pending {
+            fill(buffer);
+        }
+        let result = write(buffer);
+        self.pending = cfg!(target_os = "linux") && matches!(result, Ok(false));
+        result
+    }
+}
+
 // Request data from the user's function and write it via ALSA. Whether the device took it.
 fn process_output(
     stream: &StreamInner,
@@ -1463,22 +1489,32 @@ fn process_output(
     status: alsa::pcm::Status,
     delay_frames: usize,
     data_callback: &mut (dyn FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static),
+    period: &mut PlaybackPeriod,
 ) -> Result<bool, Error> {
-    // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
-    stream.equilibrium.fill(buffer);
+    period.transfer(
+        buffer,
+        |buffer| {
+            // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
+            stream.equilibrium.fill(buffer);
 
-    let data = buffer.as_mut_ptr() as *mut ();
-    let mut data = unsafe { Data::from_parts(data, stream.period_samples, stream.sample_format) };
-    let callback_instant = stream.callback_instant(&status);
-    let delay_duration = frames_to_duration(delay_frames as FrameCount, stream.sample_rate);
-    let playback = callback_instant + delay_duration;
-    let timestamp = OutputStreamTimestamp {
-        callback: callback_instant,
-        playback,
-    };
-    let info = OutputCallbackInfo { timestamp };
-    data_callback(&mut data, &info);
+            let data = buffer.as_mut_ptr() as *mut ();
+            let mut data =
+                unsafe { Data::from_parts(data, stream.period_samples, stream.sample_format) };
+            let callback_instant = stream.callback_instant(&status);
+            let delay_duration = frames_to_duration(delay_frames as FrameCount, stream.sample_rate);
+            let playback = callback_instant + delay_duration;
+            let timestamp = OutputStreamTimestamp {
+                callback: callback_instant,
+                playback,
+            };
+            let info = OutputCallbackInfo { timestamp };
+            data_callback(&mut data, &info);
+        },
+        |buffer| write_period(stream, buffer),
+    )
+}
 
+fn write_period(stream: &StreamInner, buffer: &[u8]) -> Result<bool, Error> {
     let mut frames_written = 0;
     while frames_written < stream.period_size {
         match stream
@@ -1486,6 +1522,8 @@ fn process_output(
             .io_bytes()
             .writei(&buffer[frames_written * stream.frame_size..])
         {
+            Ok(0) if frames_written == 0 => return Ok(false),
+            Ok(0) => return Err(ErrorKind::Xrun.into()),
             Ok(n) => frames_written += n,
             // EAGAIN = device cannot currently accept more frames: skip this cycle if no
             // progress was made, otherwise treat as an underrun (partial period cannot be
@@ -1968,6 +2006,7 @@ impl From<alsa::Error> for Error {
 #[cfg(all(test, target_os = "linux"))]
 mod timeout_tests {
     use super::*;
+    mod own_clock;
     use alsa::pcm::State;
 
     #[test]

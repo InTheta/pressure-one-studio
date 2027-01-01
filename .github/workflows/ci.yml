@@ -262,7 +262,7 @@ jobs:
         env:
           LIBCLANG_PATH: C:/Program Files/LLVM/bin
         run: cargo test --manifest-path third_party/asio-sys/Cargo.toml --lib -- driver_info lifecycle_tests
-      - name: ALSA missed wakeup and poll deadlines
+      - name: ALSA playback clock, missed wakeups and poll deadlines
         if: runner.os == 'Linux'
         run: cargo test --manifest-path third_party/cpal/Cargo.toml --lib -- alsa::timeout_tests
       - name: ASIO callback cycle contract

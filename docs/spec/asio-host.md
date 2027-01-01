@@ -314,7 +314,12 @@ the observation. Offline renderers have no device owner to watch.
 If reads stop, the window reports the problem once and requests closure on the
 existing owner. It checks for completion without waiting on driver teardown.
 Until the joiner finishes there is no automatic reopen. Once it finishes the
-usual retry limit, chosen device, fallback and transport restoration apply.
+chosen device, fallback and transport restoration apply. When a replacement
+cannot open, the active project keeps its transport snapshot and retries every
+two seconds without repeating the warning. Closing or switching projects, or
+deliberately releasing the player, cancels this recovery. On Linux, ALSA
+retries an unaccepted period from its existing buffer so a device that keeps
+returning EAGAIN cannot simulate playback by repeatedly draining the ring.
 
 The five-second limit applies to device changes, failed startup, explicit driver errors and
 application shutdown. Project changes use the retained stream described above.

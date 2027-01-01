@@ -768,10 +768,25 @@ impl Projects {
 
     /// Moves the active project's output to the one chosen now, keeping the transport where
     /// it is (the playhead, playing or stopped, and the metronome) and the plug-ins running.
-    /// After a failed opening, a new choice opens a stopped output; an intentionally detached
+    /// After a failed replacement, retries keep the original transport. An intentionally detached
     /// project stays detached.
     /// Returns a notice as [`Projects::open_output`].
     pub fn reopen_output(&mut self) -> Result<Option<String>, CommandError> {
+        let result = self.try_reopen_output();
+        if result.is_err() && self.reconnecting() {
+            self.devices.output_retried = Some(std::time::Instant::now());
+            return result.map_err(|err| {
+                CommandError::new(format!("{}. Pressure One will keep trying to reconnect.", err.message))
+            });
+        }
+        result
+    }
+
+    fn reconnecting(&self) -> bool {
+        self.tabs.active.and_then(|id| self.get(id)).is_some_and(|s| s.sync.recovery.is_some())
+    }
+
+    fn try_reopen_output(&mut self) -> Result<Option<String>, CommandError> {
         self.ensure_output_can_close()?;
         if self.tabs.active.and_then(|id| self.get(id)).is_some_and(|s| s.sync.suspended.is_some()) {
             self.open_output(None)?;
@@ -786,8 +801,11 @@ impl Projects {
         let choice = self.devices.output_choice.clone();
         let Ok(session) = self.session_mut(None) else { return Ok(None) };
         let metronome = session.live.metronome.0;
-        let Some(transport) =
-            session.player().map(|player| crate::audio::Transport::of(player, metronome)).transpose()?
+        let Some(transport) = session
+            .player()
+            .map(|player| crate::audio::Transport::of(player, metronome))
+            .transpose()?
+            .or_else(|| session.sync.recovery.take())
         else {
             return if session.sync.output_open_failed { self.open_output(None) } else { Ok(None) };
         };
@@ -803,6 +821,7 @@ impl Projects {
                 })
             })
             .map_err(|e| {
+                session.sync.recovery = Some(transport.clone());
                 suhina_plugins::trace!("audio output open failed: choice {choice:?}, error {e}");
                 CommandError::new(format!("no audio output: {e}"))
             })?;
@@ -1432,8 +1451,26 @@ impl Projects {
     /// is back and, when it is, moves the output there, keeping the transport (as
     /// `audio.setOutput` does). Returns what the user should hear about.
     pub fn check_output(&mut self) -> Vec<String> {
+        self.check_output_at(std::time::Instant::now())
+    }
+
+    /// Supply the observation time so fake devices can exercise the retry interval without sleeping.
+    #[doc(hidden)]
+    pub fn check_output_at(&mut self, now: std::time::Instant) -> Vec<String> {
         use crate::audio::OutputRecovery;
-        let Some(player) = self.session_mut(None).ok().and_then(|s| s.player_mut().ok()) else {
+        let throttled = self.devices.output_retried.is_some_and(|t| now.saturating_duration_since(t) < OUTPUT_RETRY);
+        let Ok(session) = self.session_mut(None) else { return Vec::new() };
+        if session.sync.recovery.is_some() {
+            if throttled {
+                return Vec::new();
+            }
+            self.devices.output_retried = Some(now);
+            return match self.try_reopen_output() {
+                Ok(notice) => vec![notice.unwrap_or_else(|| "Audio is connected again.".into())],
+                Err(_) => Vec::new(),
+            };
+        }
+        let Ok(player) = session.player_mut() else {
             return Vec::new();
         };
         let Some(info) = player.output_info() else { return Vec::new() };
@@ -1441,29 +1478,33 @@ impl Projects {
         match recovery {
             OutputRecovery::Started => {
                 suhina_plugins::trace!("audio callbacks stopped: {} on {}", info.device, info.host);
-                return vec!["The audio device stopped responding. Trying to reconnect.".into()];
+                return vec!["The audio device stopped responding. Pressure One will keep trying to reconnect.".into()];
             }
             OutputRecovery::Closing => return Vec::new(),
             OutputRecovery::Healthy | OutputRecovery::Closed => {}
         }
         if info.failed || recovery == OutputRecovery::Closed {
-            if self.devices.output_retried.is_some_and(|t| t.elapsed() < OUTPUT_RETRY) {
+            if throttled {
                 return Vec::new();
             }
-            self.devices.output_retried = Some(std::time::Instant::now());
+            self.devices.output_retried = Some(now);
             if recovery == OutputRecovery::Closed {
-                return match self.reopen_output() {
+                return match self.try_reopen_output() {
                     Ok(notice) => notice.into_iter().collect(),
+                    Err(_) if self.reconnecting() => Vec::new(),
                     Err(e) => vec![e.message],
                 };
             }
             let why = info.failure.unwrap_or("the audio device reported an error");
             suhina_plugins::trace!("audio output failed: {why} ({} on {})", info.device, info.host);
-            return match self.reopen_output() {
+            return match self.try_reopen_output() {
                 Ok(notice) => {
                     let mut said = vec![format!("{why}; the audio output was opened again")];
                     said.extend(notice);
                     said
+                }
+                Err(_) if self.reconnecting() => {
+                    vec!["The audio device is unavailable. Pressure One will keep trying to reconnect.".into()]
                 }
                 Err(e) => vec![e.message],
             };
