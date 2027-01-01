@@ -223,6 +223,7 @@ type DecodedDrop = (PathBuf, Option<u16>, std::sync::Arc<suhina_engine::AudioDat
 /// A project's view state, kept while another project's tab is showing.
 #[derive(Default)]
 struct Stash {
+    panels: Option<(Option<bool>, bool, bool)>,
     view: SessionViewState,
     arrangement: Option<ArrangementViewState>,
     selected_device: Option<(TrackId, detail_view::DeviceAt)>,
@@ -1469,6 +1470,11 @@ impl App {
         // A song with everything on the timeline opens there, not on an empty launcher.
         if self.engineer.studio_enabled && self.projects.get(id).is_some_and(|s| only_arranged(s.project())) {
             self.shown = View::Arrangement;
+            if self.projects.get(id).is_some_and(|s| s.source().is_some()) {
+                self.detail_open = false;
+                self.editor_closed = false;
+                self.mixer_visible = Some(false);
+            }
         }
         Some(id)
     }

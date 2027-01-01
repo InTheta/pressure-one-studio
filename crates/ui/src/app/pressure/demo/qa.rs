@@ -192,6 +192,25 @@ fn exercise(dir: &Path) -> PathBuf {
 }
 
 #[test]
+fn beta5_saved_arrangement_opens_on_tracks_and_remembers_panels() {
+    let profile = Profile::new();
+    let mut app = editor(&profile.0);
+    app.request_night_signal();
+    app.poll_demo();
+    app.wait_demo();
+    let path = app.session().unwrap().source().unwrap().to_owned();
+    let mut app = editor(&profile.0);
+    app.set_session(Session::open(&path).unwrap().0, &[]);
+    assert!(!app.detail_open && !app.mixer_open());
+    app.detail_open = true;
+    app.mixer_visible = Some(true);
+    let tab = app.tab_snapshot()["tabs"][0].clone();
+    app.set_session(Session::open(&path).unwrap().0, &[]);
+    app.restore_tab_position(&tab);
+    assert!(app.detail_open && app.mixer_open());
+}
+
+#[test]
 fn offline_demo_rejects_replaced_session_in_same_tab() {
     let profile = Profile::new();
     let mut app = editor(&profile.0);

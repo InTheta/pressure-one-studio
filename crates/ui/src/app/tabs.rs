@@ -81,7 +81,13 @@ impl App {
                     if m.running() { m.beat() } else { m.start_beat() }
                 })
                 .or_else(|| viewport.and_then(|v| v.tab_beat));
+            let panels = if Some(id) == self.shown_project {
+                Some((self.mixer_visible, self.detail_open, self.editor_closed))
+            } else {
+                self.stashes.get(&id).and_then(|s| s.panels)
+            };
             tabs.push(json!({
+                "mixer":panels.and_then(|p| p.0), "detail":panels.map(|p| p.1),
                 "path":path, "active":Some(id)==self.projects.active(), "beat":beat,
                 "width":viewport.map(|v| v.beat_width), "x":viewport.map(|v| v.scroll.x),
                 "y":viewport.map(|v| v.scroll.y)
@@ -90,8 +96,12 @@ impl App {
         json!({"version":1, "tabs":tabs,"arrangement":self.shown==View::Arrangement})
     }
 
-    /// Apply only numeric view state to the freshly opened tab. Never start playback.
+    /// Apply the saved view state to the freshly opened tab. Never start playback.
     pub fn restore_tab_position(&mut self, tab: &Value) {
+        if let Some(detail) = tab["detail"].as_bool() {
+            self.detail_open = detail;
+            self.mixer_visible = tab["mixer"].as_bool();
+        }
         if let Some(width) = tab["width"].as_f64().filter(|v| (0.001..=10000.).contains(v)) {
             self.arrangement.beat_width = width as f32;
             let offset = |k: &str| tab[k].as_f64().unwrap_or_default().clamp(0., 1e9) as f32;
@@ -119,6 +129,7 @@ impl App {
         }
         let device_changes = self.projects.get(id).map_or(0, |session| session.change_count());
         let stash = Stash {
+            panels: Some((self.mixer_visible, self.detail_open, self.editor_closed)),
             view: std::mem::take(&mut self.view),
             arrangement: Some(std::mem::take(&mut self.arrangement)),
             selected_device: self.selected_device.take(),
@@ -149,6 +160,11 @@ impl App {
         let (headers_left, header_width) = (self.arrangement.headers_left, self.arrangement.header_width);
         let returns_hidden = self.arrangement.returns_hidden;
         let waveform_zoom = self.arrangement.waveform_zoom;
+        if let Some((mixer, detail, closed)) = stash.panels {
+            self.mixer_visible = mixer;
+            self.detail_open = detail;
+            self.editor_closed = closed;
+        }
         self.view = stash.view;
         let first_shown = stash.arrangement.is_none();
         self.arrangement = stash.arrangement.unwrap_or_default();
