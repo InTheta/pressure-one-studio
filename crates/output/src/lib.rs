@@ -1855,7 +1855,7 @@ fn promote_callback(frames: usize, rate: u32) {
 fn poll_timeout(_device: &cpal::Device) -> Option<Duration> {
     #[cfg(target_os = "linux")]
     if matches!(_device.as_inner(), cpal::platform::DeviceInner::Alsa(_)) {
-        return Some(Duration::from_millis(500));
+        return Some(Duration::from_millis(100));
     }
     None
 }
