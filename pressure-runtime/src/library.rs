@@ -17,6 +17,22 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{BufRead, BufReader};
 
+/// Suno is reached through Codex. Without it there is nothing to sign in to yet.
+const GET_CODEX: &str = "Suno connects through Codex, which was not found on this computer. Get Codex first.";
+
+/// Why the Suno account could not be read, each with its own next step.
+fn account_refused(error: &str) -> V {
+    let (code, message) = match error {
+        "login" => ("sign_in_required", "Sign in to Suno and check the account again."),
+        "Unavailable" | "access_denied" => ("access_denied", "Check Suno account permissions in Codex."),
+        "quota_exhausted" => ("quota_exhausted", "Check the Suno usage limit before continuing."),
+        "Suno unavailable" => ("provider_missing", "Connect Suno in Codex and check the account again."),
+        e if no_codex(e) => ("provider_missing", GET_CODEX),
+        _ => ("account_unknown", "Could not verify Suno usage. Check the Codex connection."),
+    };
+    json!({"ok":false,"code":code,"message":message,"needs_login":code=="sign_in_required"})
+}
+
 fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(96).collect()
 }
@@ -341,28 +357,18 @@ pub fn dispatch(v: &V) -> R<V> {
         }
         "suno_login" | "suno_status" => {
             if v["op"] == "suno_login" {
-                let mut c = command(&binary("Codex")?);
+                let codex = match binary("Codex") {
+                    Ok(path) => path,
+                    Err(e) => return Ok(account_refused(&e.to_string())),
+                };
+                let mut c = command(&codex);
                 c.args(["mcp", "login", "suno"]);
                 run(c, "", 150)?;
             }
             let data = match fetch("account-usage", json!({})) {
                 Ok(data) if data["suno_account"].is_object() => data,
-                result => {
-                    let (code, message) = match result.err().map(|e| e.to_string()).as_deref() {
-                        Some("login") => ("sign_in_required", "Sign in to Suno and check the account again."),
-                        Some("Unavailable" | "access_denied") => {
-                            ("access_denied", "Check Suno account permissions in Codex.")
-                        }
-                        Some("quota_exhausted") => ("quota_exhausted", "Check the Suno usage limit before continuing."),
-                        Some("Suno unavailable") => {
-                            ("provider_missing", "Connect Suno in Codex and check the account again.")
-                        }
-                        _ => ("account_unknown", "Could not verify Suno usage. Check the Codex connection."),
-                    };
-                    return Ok(
-                        json!({"ok":false,"code":code,"message":message,"needs_login":code=="sign_in_required"}),
-                    );
-                }
+                Ok(_) => return Ok(account_refused("")),
+                Err(e) => return Ok(account_refused(&e.to_string())),
             };
             // Pricing can be unavailable even when usage succeeds. Never infer song prices
             // from sound effects or carry forward a quote from a previous account.
@@ -416,6 +422,24 @@ pub fn dispatch(v: &V) -> R<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn without_codex_every_suno_answer_says_to_get_it() {
+        // What `binary` says on a computer without Codex.
+        let error = "Could not find codex on PATH or in standard install folders.";
+        for reply in [account_refused(error), play::explain(error, "Could not read this Suno page. Try again.")] {
+            assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!("provider_missing")));
+            assert_eq!((&reply["message"], &reply["needs_login"]), (&json!(GET_CODEX), &json!(false)));
+        }
+        for (error, code) in [
+            ("login", "sign_in_required"),
+            ("Suno unavailable", "provider_missing"),
+            ("quota_exhausted", "quota_exhausted"),
+            ("Could not find claude on PATH or in standard install folders.", "account_unknown"),
+            ("dropped", "account_unknown"),
+        ] {
+            assert_eq!(account_refused(error)["code"], code, "{error}");
+        }
+    }
     #[test]
     fn original_takes() {
         assert_ne!(take("Bring It A1-drums"), take("Bring It A2-drums"));

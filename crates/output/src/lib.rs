@@ -1532,6 +1532,10 @@ impl LiveOutput for Live {
 
     fn info(&self) -> OutputInfo {
         self.progress.backend_error.trace();
+        #[cfg(target_os = "linux")]
+        for event in cpal::take_alsa_output_timeouts() {
+            suhina_plugins::trace!("ALSA output poll timeout: {event}");
+        }
         let mut info = OutputInfo {
             requested_sample_rate: self.requested_sample_rate,
             requested_buffer_frames: self.requested_buffer_frames,
@@ -1846,6 +1850,16 @@ fn promote_callback(frames: usize, rate: u32) {
     });
 }
 
+// Only ALSA uses this as a poll deadline. PulseAudio and CoreAudio can apply it
+// to opening the stream instead. ALSA extends it for large negotiated periods.
+fn poll_timeout(_device: &cpal::Device) -> Option<Duration> {
+    #[cfg(target_os = "linux")]
+    if matches!(_device.as_inner(), cpal::platform::DeviceInner::Alsa(_)) {
+        return Some(Duration::from_millis(100));
+    }
+    None
+}
+
 /// The device's stream: its callback takes what the render thread put in the ring, and
 /// silence (counted as an underrun) for what is not there yet, and measures the latency.
 fn build<T>(
@@ -1890,7 +1904,7 @@ where
                 on_data.callbacks.finish(timing, callback_frames, sample_rate);
             },
             move |err: cpal::Error| on_error.stream_failed(&err),
-            None,
+            poll_timeout(device),
         )
         .map_err(|e| format!("could not open audio output {device}: {e}"))
 }

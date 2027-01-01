@@ -202,6 +202,8 @@ use wasm_bindgen::prelude::*;
 pub mod device_description;
 mod error;
 mod host;
+#[cfg(target_os = "linux")]
+pub use host::alsa::take_alsa_output_timeouts;
 pub mod platform;
 mod sample_format;
 mod timestamp;

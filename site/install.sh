@@ -167,10 +167,25 @@ stop_if_running() {
 remove_listed() {
     [ -d "$1" ] || return 0
     if [ -f "$2" ]; then
-        while IFS= read -r name; do
-            case "/$name/" in */../*) continue ;; esac
-            rm -f "$1/$name"
-        done <"$2"
+        # Step into each folder, make sure it is the one meant, and delete from inside it. A folder that
+        # is swapped for a link afterwards is not followed, because this stays in the one it entered.
+        (
+            base=$(cd "$1" && pwd -P) && cd "$base" || exit 1
+            last='' there=1
+            while IFS= read -r name; do
+                case "/$name/" in */../*) continue ;; esac
+                folder=''
+                case "$name" in */*) folder="/${name%/*}" ;; esac
+                if [ "$folder" != "$last" ]; then
+                    last=$folder there=0
+                    [ -d "$base$folder" ] || continue
+                    cd "$base$folder" 2>/dev/null && [ "$(pwd -P)" = "$base$folder" ] || exit 1
+                    there=1
+                fi
+                [ "$there" = 0 ] || rm -f "./${name##*/}"
+            done <"$2"
+        ) || die "Stopped: a folder in $1 was replaced by a link or became unreadable while its files were being removed.
+Nothing outside Pressure One was touched. Put the folder back and run this again."
     fi
     find "$1" -depth -type d -empty -delete 2>/dev/null
     [ ! -d "$1" ] || problem "Left files that are not part of Pressure One in: $1"
@@ -533,7 +548,7 @@ open_app() {
 
 SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml"
 # The skill this script belongs to. test_install.py checks that these match the files in the repository.
-SKILL_SUMS="fcd0f5eb3f9d1af9ad47bb4bd67a6e26dc38a26f894920d8aef33d2a3fb05757  SKILL.md
+SKILL_SUMS="19abeccbe8c04246b1515723c4e47269ce98e14a3352a85b8217b72401cfa66b  SKILL.md
 d774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md
 2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml"
 
@@ -847,7 +862,6 @@ install_app() {
         if [ "$installed" = "$version" ] && intact; then
             result "Pressure One $version is already installed in $app. Nothing changed."
             programs_are
-            [ "$dry" = 1 ] || [ "$system" = macos ] || missing=$(missing_libraries)
             return 0
         fi
     fi
@@ -908,7 +922,6 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
     [ -z "$installed" ] || say "Kept $installed. Go back to it with --rollback."
     if [ "$system" = linux ]; then
         desktop_entry add
-        missing=$(missing_libraries)
     fi
     [ -n "$missing" ] || setup_check
     [ "$quiet" = 1 ] || first_launch
@@ -1005,6 +1018,8 @@ main() {
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
     check_place
+    # On every run, also when nothing has to be installed: without them the app cannot start.
+    [ "$system" = macos ] || [ "$dry" = 1 ] || missing=$(missing_libraries)
     if [ "$dry" = 0 ] && owned && { [ -d "$state/aside" ] || [ -d "$state/next" ]; }; then lock; fi
     case "$action" in
         install) install_app ;;

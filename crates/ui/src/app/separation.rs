@@ -304,7 +304,7 @@ impl Manager {
                     && let Some(since) = self.since
                 {
                     let seconds = since.elapsed().as_secs();
-                    line(ui, &format!("{seconds} s so far. A short clip takes under a minute, a whole song several."));
+                    line(ui, &format!("{seconds} s so far. This can take several minutes."));
                 }
                 if button(ui, if self.downloading { "Cancel download" } else { "Cancel separation" }, false) {
                     return Some(Choice::Close);

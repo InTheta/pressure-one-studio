@@ -14,8 +14,6 @@ covers:
 
 You can hear the demo and make an edit without an account, a key or an agent. Install it yourself, or ask Claude Code or Codex to do it.
 
-Parts marked **Needs Beta 5** do not work in Beta 4.
-
 ## Before you start
 
 | System | You need |
@@ -96,10 +94,39 @@ If you would rather not continue on any system, [remove the app](#remove-it).
 
 ## Make your first edit
 
-1. Choose **Help → Open Night Signal demo**.
-2. Select **Arrangement** and press **Space**. If you hear nothing, check **Options → Settings → Audio**.
-3. Turn down **Hats** and listen to the change.
-4. Choose **Edit → Undo**.
+1. Press **Play the demo song** on the first screen. Pressure One makes six tracks on your computer and plays them.
+2. Follow the row above the song. Press **Mute the melody** and listen.
+3. Press **Undo my edit**. The melody is back.
+
+**Space** plays and stops. If you hear nothing, check **Options → Settings → Audio**. The demo is also under **Help → Open Night Signal demo**.
+
+To start on your own, press **Start my own song**. A new project has keys and a drum kit ready: play the keys **A** to **K**, add a starter beat or drop in an audio file.
+
+Exports go to **Pressure One** in your Music folder, and the app shows **Play** and **Show in folder** when a file is done. The first time you save, you choose the name and folder.
+
+## Add the extras you want
+
+**Setup guide** in the app has three steps: music, stem splitting and connections. Skip any of them, and open it again whenever you like. Connections shows one row each for Codex, Claude Code, OpenRouter, Suno and Splice, with its state and one button.
+
+### Stem splitting
+
+This splits a song into drums, bass, vocals and other, on your computer. Your audio is not uploaded.
+
+It uses HTDemucs 4, which is not part of Pressure One. The app downloads it from Hugging Face, 166 MB, when you accept its author's terms. The download <!-- wording:stems_choice -->is preselected in the setup guide<!-- /wording -->. Nothing is fetched until you press the button, and you can keep making music while it loads.
+
+**Check the terms first.** The author provides the [weights](https://github.com/facebookresearch/demucs/issues/327) for scientific purposes only. If you make music to release, check whether you may use them.
+
+Without the model you can still split a clip into **Low, Mid and High**, use stems from your own Suno songs, or bring in any stems you have.
+
+Keep about 2 GB of memory free while it works. The app warns you when less is free.
+
+### Splice
+
+Pressure One finds the samples you have already downloaded with the Splice app. Open **Browser → Splice** and choose **Add samples to Browser**. Then search, preview and drag them in, also offline. No Splice key is needed. Searching the catalogue, licensing and downloading stay in Splice. See [Splice](../../pressure-runtime/splice.md).
+
+### Suno
+
+Connect your own Suno account to browse your songs and bring in audio you can download. The desktop app connects through Codex: open **Setup guide → Connections**, choose **Show steps** in the Suno row and follow them. Browsing spends no credits. Suno's plan, credits and download rights apply.
 
 ## Let your agent do it
 
@@ -125,7 +152,7 @@ Use `claude` or `codex` instead of `all` for one of them. Claude Code reads it f
 
 ## Connect an agent yourself
 
-**Needs Beta 5.** The setup command checks your computer, shows a plan and changes nothing until you add `--yes`. Run it from the app's program folder:
+The setup command checks your computer, shows a plan and changes nothing until you add `--yes`. Run it from the app's program folder:
 
 - Windows: `%LOCALAPPDATA%\Programs\Pressure One\app`
 - macOS: `~/Applications/Pressure One.app/Contents/MacOS`
@@ -145,13 +172,13 @@ Add `--with` for extras, separated by commas:
 | --- | --- |
 | `suno` | Connects Suno to Codex. You sign in through the browser. Uses your Suno plan |
 | `openrouter-mcp` | Gives your agent OpenRouter's tools. You sign in through the browser, without a key. Model calls are billed |
-| `stems` | Downloads HTDemucs 4 for stem splitting, 166 MB. Its author allows it for scientific purposes only |
+| `stems` | Downloads HTDemucs 4 for [stem splitting](#stem-splitting), 166 MB. Its author allows it for scientific purposes only |
 
 Existing entries in your Claude Code and Codex settings stay as they are. `pressure-runtime setup undo` removes only what setup added.
 
 Then, in Pressure One, open **Options → Settings → Agents and updates** and turn on **AI agents edit projects**. It is off until you do. Start a new agent session and approve the connection when Pressure One asks.
 
-In Beta 4, choose **Agents → External MCP → Copy MCP config** in the app and add it to your agent.
+For another agent, choose **Setup guide → Connections → More ways to connect…** and **Copy MCP config**.
 
 ## OpenRouter
 
@@ -167,28 +194,34 @@ Model calls through either are billed to your OpenRouter account.
 1. Open [OpenRouter → Keys](https://openrouter.ai/settings/keys) and create a key named **Pressure One**. Do not reuse a key from another app.
 2. Set a small credit limit. A monthly reset is a good start.
 3. Set an expiry date. You can make a new key when it runs out.
-4. Copy the key straight into Pressure One, or run `pressure-runtime key` and paste it at the hidden prompt.
+4. In Pressure One, open **Setup guide → Connections**, choose **Add key** beside OpenRouter, paste it and press **Save key on this computer**. Or run `pressure-runtime key` and paste it at the hidden prompt.
 
 The key is saved in Windows Credential Manager, the macOS Keychain or your Linux keyring. Never paste it into a chat, a project or a command.
 
-An ordinary key is enough. A management key can create other keys, so Beta 5 refuses to use one.
+OpenRouter checks the key before it is saved, so you need to be online. The app then shows the limit and expiry and warns you if either is missing. An ordinary key is enough. A management key can create other keys, so Pressure One refuses it.
 
-**Needs Beta 5.** `pressure-runtime key status` shows whether a key is saved, its limit, what remains and when it expires. It makes no model call.
+`pressure-runtime key status` shows whether a key is saved, its limit, what remains and when it expires. It makes no model call.
 
 ### Remove it
 
-1. **Needs Beta 5.** Run `pressure-runtime key remove`. In Beta 4, delete it in the system's own password app.
+1. In **Setup guide → Connections → Key settings**, choose **Remove key…**. Or run `pressure-runtime key remove`.
 2. Delete the key on the OpenRouter page. This is the step that stops it working everywhere.
 
 Removing Pressure One does not delete a saved key.
 
 ## Third-party plug-ins
 
-Third-party plug-ins, such as VST3, run in the desktop app only. Install and license each one on every computer where you open the project. Pressure One does not copy them for you.
+Third-party plug-ins, such as VST3, run in the desktop app only. Install and license each one on every computer where you open the project. Pressure One does not copy them for you. Built-in effects travel with the project.
 
-- **Built-in effects** travel with the project and need no install.
-- **In the cloud**, you hear third-party plug-ins through the mix saved with your song. **Needs Beta 5.** That mix is finished audio: you can play it, but not change the plug-ins in it.
-- **Planned, not in Beta 5:** bouncing single tracks for the cloud, and editing a desktop session in the browser.
+<!-- wording:cloud_plugins -->Third-party plug-ins, such as VST3, do not run in the cloud. To use a track with one in a web mix, bounce it first: solo it in the desktop app, export it as audio and add that file to the web mix.<!-- /wording -->
+
+Planned for later: bouncing single tracks for the cloud automatically, and editing a desktop session in the browser.
+
+## Report a problem
+
+Press the **Report a bug or idea** icon at the top right of the app. It lists what it would include and leaves out your projects and audio. A screenshot is off until you turn it on, and you check it first.
+
+<!-- wording:cloud_report -->Reports cannot be sent from the app yet. Write yours and press **Send report**. The app says that it was not sent and offers **Copy report** and **Open on GitHub**. GitHub issues are public, so leave out anything private.<!-- /wording -->
 
 ## Go back a version
 
@@ -204,13 +237,13 @@ On macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh -s -- --rollback
 ```
 
-An older version may not open projects saved by a newer one, so keep copies before you update. **Help → Check for updates** in the Windows app does not keep the old version. Use the script when you want one to go back to.
+Beta 5 and Beta 4 use the same project format. Beta 3 cannot open projects saved by either, and Beta 4 does not have the new Drum Synth, so keep copies before you update. **Help → Check for updates** in the Windows app does not keep the old version. Use the script when you want one to go back to.
 
 ## Remove it
 
 Close Pressure One and your agents. Run the same command as above with `-Uninstall` (Windows) or `--uninstall` (macOS and Linux).
 
-**Needs Beta 5.** This also removes the Claude Code and Codex connections that the setup command added. An entry you changed yourself stays, and the script names it. If one that setup added cannot be removed, the app stays too, and you can try again or add `-Agents keep`. If another copy of Pressure One is on the computer, the script stops and asks you to add `-Agents remove` or `-Agents keep` (`--agents` on macOS and Linux), because the connections may belong to that copy. In Beta 4, or on a Mac where you never approved the app, the script prints the commands to remove them yourself.
+This also removes the Claude Code and Codex connections that the setup command added. An entry you changed yourself stays, and the script names it. If one that setup added cannot be removed, the app stays too, and you can try again or add `-Agents keep`. If another copy of Pressure One is on the computer, the script stops and asks you to add `-Agents remove` or `-Agents keep` (`--agents` on macOS and Linux), because the connections may belong to that copy. On a Mac where you never approved the app, the script prints the commands to remove them yourself.
 
 This removes the app, the kept version and the menu entry. Your projects, settings, saved keys and stem model stay.
 
@@ -219,7 +252,7 @@ This removes the app, the kept version and the menu entry. Your projects, settin
 | Windows | macOS and Linux | Effect |
 | --- | --- | --- |
 | `-DryRun` | `--dry-run` | Say what would happen and change nothing |
-| `-Version 0.1.0-beta.4` | `--version 0.1.0-beta.4` | Install that version |
+| `-Version 0.1.0-beta.5` | `--version 0.1.0-beta.5` | Install that version |
 | `-InstallDir FOLDER` | `--dir FOLDER` | Install in another new or empty folder. Use it again for later runs |
 | `-Archive FILE` | `--archive FILE` | Install a release archive you already have, with SHA256SUMS beside it |
 | `-Agents keep` | `--agents keep` | With uninstall: leave the agent connections. `remove` takes them out |

@@ -279,7 +279,7 @@ class Install(unittest.TestCase):
                               encoding="utf8", errors="replace", timeout=180)
         output = done.stdout + done.stderr
         # A missing audio library on the test computer is the script's business, not the test's.
-        expected = (0, 2) if code == 0 and "sudo apt install" in output else (code,)
+        expected = (0, 2) if code == 0 and "sudo apt install" in output else (code,) if code is not None else (0, 1)
         self.assertIn(done.returncode, expected, output)
         return output
 
@@ -389,12 +389,24 @@ class Install(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux needs system libraries")
     def test_missing_libraries_are_the_last_thing_said(self):
+        folder = self.publish("0.1.0-beta.4")
         self.publish("0.1.0-beta.5")
         patch = [("known=$(PATH=\"$PATH:/sbin:/usr/sbin\" ldconfig -p 2>/dev/null)", "known=none")]
-        for args in ((), ("--quiet",)):
+        archive = ("--archive", folder / ASSET, "--version", "0.1.0-beta.4")
+        # Also when the same version is there already, a newer one is, or the earlier one comes back.
+        for args in (archive, archive, (*archive, "--quiet"), (), (), ("--quiet",), ("--version", "0.1.0-beta.5"), ("--rollback",)):
             lines = self.run_script(*args, patch=patch, code=2).rstrip().splitlines()
             self.assertRegex(lines[-1], r"^  sudo apt install libasound2t64 .*libxkbcommon-x11-0 \S.*\S$")
             self.assertIn("ONE MORE STEP", "\n".join(lines[-6:]))
+        self.run_script("--version", "0.1.0-beta.5", patch=patch, code=2)
+        self.releases = [r for r in self.releases if r["tag_name"].endswith("beta.4")]
+        (self.feed / "releases.json").write_text(json.dumps(self.releases))
+        output = self.run_script(patch=patch, code=2)
+        self.assertIn("newer than 0.1.0-beta.4", output)
+        self.assertIn("sudo apt install", output)
+        # With nothing missing, the same runs end well. This computer may lack some itself.
+        everything = [("known=$(PATH=\"$PATH:/sbin:/usr/sbin\" ldconfig -p 2>/dev/null)", "known=''")]
+        self.assertNotIn("ONE MORE STEP", self.run_script(*archive[:2], "--version", "0.1.0-beta.5", patch=everything))
 
     # Removing agent connections
 
@@ -608,6 +620,34 @@ class Install(unittest.TestCase):
         moved.rename(self.place)
         self.run_script("--uninstall")
         self.assertFalse(self.place.exists())
+
+    def test_a_folder_swapped_for_a_link_during_uninstall_is_not_followed(self):
+        # Another program swaps a folder as soon as the first file is gone. Whoever wins, the file
+        # behind the link must survive, so the result does not depend on who is faster.
+        extra = {f"{TOP}/{'Contents/Resources/' if MAC else ''}p{n:03}/keep.txt": b"ours" for n in range(120)}
+        self.publish("0.1.0-beta.4", extra=extra)
+        self.run_script()
+        theirs = self.root / "theirs"
+        theirs.mkdir()
+        (theirs / "keep.txt").write_text("mine")
+        ready = self.root / "ready link"
+        self.link(ready, theirs)
+        done = threading.Event()
+
+        def swap():
+            while (self.files / "p000/keep.txt").exists() and not done.is_set():
+                pass
+            try:
+                (self.files / "p119").rename(self.root / "moved")
+                ready.rename(self.files / "p119")
+            except OSError:
+                pass  # It came too late, or Windows held the folder.
+        other = threading.Thread(target=swap)
+        other.start()
+        self.run_script("--uninstall", "--agents", "keep", code=None)
+        done.set()
+        other.join()
+        self.assertEqual((theirs / "keep.txt").read_text(), "mine")
 
     def test_links_planted_in_working_folders_are_not_followed(self):
         self.publish("0.1.0-beta.4")

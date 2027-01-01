@@ -79,6 +79,6 @@ fn build<T: SizedSample + FromSample<f32>>(
                 failed.store(true, Ordering::Relaxed);
             }
         },
-        None,
+        crate::poll_timeout(device),
     )
 }
