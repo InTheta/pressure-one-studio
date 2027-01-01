@@ -122,6 +122,7 @@ impl App {
         self.project_dialog.is_some()
             || self.save_prompt.is_some()
             || self.account.open
+            || self.feedback.open
             || self.account.importing()
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()

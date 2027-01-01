@@ -5,6 +5,7 @@
 mod account;
 mod agents;
 mod benchmark;
+mod feedback;
 mod library;
 mod models;
 mod paired;
@@ -185,6 +186,7 @@ fn router(body: V) -> R<ureq::Body> {
 }
 fn dispatch(v: &V) -> R<V> {
     match v["op"].as_str().unwrap_or_default() {
+        "feedback" => Ok(feedback::submit(v)),
         "codex_login" | "claude_login" => {
             let name = if v["op"] == "codex_login" { "Codex" } else { "Claude Code" };
             if !paired::signed_in(name) {

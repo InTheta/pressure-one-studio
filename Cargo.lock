@@ -6533,6 +6533,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "suhina"
 version = "0.0.1"
 dependencies = [
+ "dlopen2",
  "drag",
  "eframe",
  "muda",
@@ -7282,6 +7283,8 @@ dependencies = [
  "sha2 0.11.3",
  "suhina-fs",
  "suhina-test-support",
+ "sysinfo",
+ "thread-priority",
  "tract-linalg",
  "tract-onnx",
 ]

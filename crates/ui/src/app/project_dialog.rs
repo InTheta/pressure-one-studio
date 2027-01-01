@@ -289,7 +289,7 @@ pub fn show_save(ui: &Ui, area: Rect, prompt: &mut SavePrompt) -> Option<SaveCho
 /// already ends in another project format's extension has it replaced, so the type field and
 /// the path always agree.
 fn save_path(folder: &str, name: &str, format: SaveFormat) -> Option<std::path::PathBuf> {
-    if name.is_empty() || name.contains(['/', '\\', ':']) {
+    if folder.is_empty() || name.is_empty() || name.contains(['/', '\\', ':']) {
         return None;
     }
     let lower = name.to_ascii_lowercase();
@@ -403,6 +403,7 @@ fn draw_save(
     let text = match &path {
         Some(path) if path.exists() => format!("{} is here already", path.display()),
         Some(path) => path.display().to_string(),
+        None if prompt.folder.trim().is_empty() => "Choose a folder with Browse…".to_owned(),
         None => "A name without / \\ or :".to_string(),
     };
     let color = if path.as_ref().is_some_and(|p| p.exists()) { error_ink() } else { hint_ink() };
@@ -420,7 +421,7 @@ fn draw_save(
     if closed.is_some() {
         return Some(SaveChoice::Cancel);
     }
-    if browse_folder {
+    if browse_folder || ((saved || entered) && prompt.folder.trim().is_empty()) {
         return Some(SaveChoice::BrowseFolder);
     }
     if saved || entered {

@@ -71,6 +71,10 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
         let events = self.projects.live_input().drain_observed();
+        if events.iter().any(|e| matches!(e.event, suhina_engine::LiveEvent::NoteOn { velocity, .. } if velocity > 0.0))
+        {
+            self.starter_hints.retain(|id| Some(*id) != self.projects.active());
+        }
         if !self.settings.pad_follow_midi || events.is_empty() {
             return;
         }

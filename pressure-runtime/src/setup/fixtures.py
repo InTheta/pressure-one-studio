@@ -19,6 +19,9 @@ def fake():
     print("sk-or-" + "synthetic-private-output", file=sys.stderr)
     claude = client == "claude"
     if args == ["auth", "status", "--json"]:
+        config = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+        if not config.exists():
+            config.touch()
         print(json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
         return
     if args == ["login", "status"]:
@@ -149,6 +152,16 @@ def test(root):
     env["FIXTURE_AUTH"] = "unknown"
     run("check", code=0)
     assert all(run.steps[k]["optional"] for k in remotes[1:])
+    assert "claude.cli" not in run("check","--clients","codex",code=0)
+    if windows:
+        (tools/"claude.cmd").rename(tools/"hidden")
+        assert run("check",code=0)["claude.cli"]=="missing"
+        assert run.steps["claude.cli"]["optional"]
+        assert run("check","--clients","claude")["claude.cli"]=="missing"
+        (tools/"codex.cmd").rename(tools/"hidden2")
+        assert run("check")["clients.cli"]=="missing"
+        (tools/"hidden2").rename(tools/"codex.cmd")
+        (tools/"hidden").rename(tools/"claude.cmd")
     current = codex.read_bytes()
     codex.write_bytes(originals[codex])
     run("check")
@@ -172,7 +185,12 @@ def test(root):
     assert all(p.read_bytes() == content for p, content in originals.items())
     for p in originals:
         p.unlink()
+    assert run("plan")["claude.cli"]=="needs_person"
+    assert not claude.exists()
     run("apply", "--yes")
+    assert run.steps["claude.cli"]["detail"].startswith("Registered. One step left for you:")
+    assert "finds songs" in run.steps["claude.pressure"]["title"]
+    assert "edits the open project" in run.steps["claude.pressure_live"]["title"]
     run("undo", code=0)
     assert all(not p.exists() for p in originals)
     existing = ("[mcp_servers.pressure]\ncommand = " + json.dumps(str(worker), ensure_ascii=False)

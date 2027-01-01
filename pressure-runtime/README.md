@@ -35,6 +35,17 @@ All four commands accept `--json` for a single schema 1 object. Exit 0 means com
 These include the app key, cloud account, stem model, absent optional servers and sign-ins
 the client could not confirm. A configured server reporting signed out needs attention.
 Explicit choices in plan and apply count towards the result. Run check after signing in.
+Use `setup check --clients codex` or `setup check --clients claude` to require just
+that client. By default check treats an absent client as optional when the other is installed.
+If neither is installed, a single clients.cli step gives both installation links.
+On a fresh Claude profile, plan and check skip the login probe to avoid creating configuration.
+
+A per-user uninstaller with consent to remove all setup registrations can run
+`pressure-runtime setup undo --json` before removing the runtime. Run it as the same
+user with the original client profiles. It requires no prompt. Exit 0 means complete
+or no records for these profiles, 1 indicates a failure and 2 means manual attention
+is needed (for example a missing client or edited entry). Preserve those entries and
+show the returned steps. Undo is user-wide, even if the installation moved.
 
 Check reads saved settings and local credential presence. Subscription probes run
 `claude auth status --json` and `codex login status`. They make no model requests.
