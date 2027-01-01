@@ -195,6 +195,8 @@ pub(crate) fn split_at_transients(session: &mut Session, params: &Value) -> Resu
     crate::editing::split_at(session, &json!({ "clip": clip.id.0 }), ats)
 }
 
+include!("shared_clip_audio.rs");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +301,3 @@ mod tests {
         assert!(found.windows(2).all(|w| w[1] - w[0] >= MARKER_GAP_SECONDS), "{found:?}");
     }
 }
-
-include!("shared_clip_audio.rs");
