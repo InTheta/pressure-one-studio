@@ -215,9 +215,11 @@ impl App {
         {
             self.typing_keys(ui);
         }
-        // On a Studio page a button can hold the focus, which keeps the other keys off. Space plays
-        // and stops all the same, as everywhere: Enter presses the button.
-        if self.engineer.studio_keyboard(ui.ctx())
+        // On a Studio page and in the bars over the editor a button can hold the focus, which keeps
+        // the other keys off. Space plays and stops all the same: Enter presses the button. In the
+        // setup guide and in a dialog both press it.
+        if (self.engineer.studio_keyboard(ui.ctx()) || crate::kit::keys::in_bar(ui.ctx()))
+            && !crate::kit::keys::held(ui.ctx())
             && !ui.ctx().text_edit_focused()
             && !widgets::value_active(ui.ctx())
             && !self.settings_open

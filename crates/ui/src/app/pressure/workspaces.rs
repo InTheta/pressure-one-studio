@@ -588,6 +588,7 @@ impl Engineer {
         }
         let task_row = self.workspace.task.is_some() && ui.available_width() < 810.;
         egui::Panel::top("studio-nav").min_size(if task_row { 72. } else { 42. }).show(ui, |ui| {
+            crate::kit::keys::bar(ui.ctx(), ui.max_rect());
             ui.spacing_mut().item_spacing = egui::vec2(6., 4.);
             egui::ScrollArea::horizontal().id_salt("studio-tabs").show(ui, |ui| {
                 ui.allocate_ui_with_layout(

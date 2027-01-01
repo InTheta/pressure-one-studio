@@ -731,7 +731,12 @@ pub(super) fn clip_box<'a>(
             Pos2::new(rect.right() - GAIN_FIELD_INSET - GAIN_FIELD.x, rect.top() + 3.0),
             GAIN_FIELD,
         );
-        if rect.width() >= 80.0 && rect.height() >= 30.0 && field.intersects(row.clip) {
+        // On a short clip its name comes first: the gain is in the clip panel too.
+        let font = theme::ui_font(theme::TEXT);
+        let named = rect.width() >= SHORT_CLIP
+            || rect.left() + NAME_INSET + widgets::text_width(ui, name, font) <= field.left();
+        let dragged = state.gesture.gain().is_some_and(|(k, _)| *k == key);
+        if rect.width() >= 80.0 && rect.height() >= 30.0 && (named || dragged) && field.intersects(row.clip) {
             let label = format!("Gain of {name} on {}", lane.name);
             state.value_areas.push(field.intersect(row.clip));
             let response = widgets::value_area(
@@ -2335,6 +2340,11 @@ pub(super) fn name_bar_look(name: &crate::kit::element::Look, bar_fill: Color32)
     let fill = name.background_or(bar_fill);
     NameBarLook { fill, ink: name.color_or(name_ink(fill)), font_size: name.font_size_or(theme::TEXT) }
 }
+
+/// From this width on a clip shows its gain however long its name is.
+const SHORT_CLIP: f32 = 260.0;
+/// About where a clip's name starts, after the button of its envelope.
+const NAME_INSET: f32 = 30.0;
 
 /// The ink a clip's name takes on `fill`: [`ink_on`]'s, or the other one where that is too faint and
 /// the other reads better, as white on orange is.

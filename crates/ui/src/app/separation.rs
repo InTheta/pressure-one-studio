@@ -178,6 +178,13 @@ impl Manager {
         }
     }
 
+    /// Open with these models, without reading the disk.
+    #[cfg(test)]
+    pub(super) fn show_for_test(&mut self, models: Vec<Value>) {
+        *self = Self { open: true, ..Self::default() };
+        self.set_models(models, None);
+    }
+
     fn set_models(&mut self, models: Vec<Value>, added: Option<String>) {
         if added.is_some() {
             self.preferred = added;

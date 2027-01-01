@@ -1040,7 +1040,9 @@ pub(crate) fn panel<T: CloseChoice>(
     title: &str,
     closed: &mut Option<T>,
 ) -> Rect {
-    let behind = ui.interact(area, Id::unique(("dialog-behind", title)), Sense::click_and_drag());
+    crate::kit::keys::dialog(ui);
+    // It takes the pointer, not the keys.
+    let behind = ui.interact(area, Id::unique(("dialog-behind", title)), Sense::CLICK | Sense::DRAG);
     let _swallowed = behind.clicked();
     let painter = ui.painter_at(area);
     painter.rect_filled(
@@ -1162,6 +1164,7 @@ pub(crate) fn scrolled(ui: &mut Ui, rect: Rect, salt: &str, add: impl FnOnce(&mu
         egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
+            crate::kit::keys::reveal(ui);
         });
     });
 }

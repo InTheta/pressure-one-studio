@@ -312,6 +312,7 @@ impl Dialog {
         }
         let size = ctx.content_rect().size();
         let modal = crate::kit::floating::modal(ctx, egui::Id::unique("report-feedback")).show(ctx, |ui| {
+            crate::kit::keys::dialog(ui);
             ui.set_width((size.x - 56.).clamp(180., 490.));
             ui.horizontal(|ui| {
                 ui.heading("Report a bug or idea");
@@ -331,6 +332,7 @@ impl Dialog {
             }
             egui::ScrollArea::vertical().max_height((size.y - 120.).max(100.)).show(ui, |ui| {
                 ui.add_enabled_ui(self.pending.is_none(), |ui| self.form(ui, signed_in));
+                crate::kit::keys::reveal(ui);
             });
             ui.separator();
             if self.pending.is_some() {
