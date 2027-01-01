@@ -110,7 +110,7 @@ impl App {
 
     /// The timeline with every track in sight. The panel under it opens with a double-clicked clip,
     /// the mixer with its button.
-    fn show_only_the_tracks(&mut self) {
+    pub(super) fn show_only_the_tracks(&mut self) {
         self.engineer.show_arrangement();
         self.shown = crate::app::View::Arrangement;
         self.detail_open = false;
@@ -202,6 +202,7 @@ impl App {
         // The beat was made at this tempo. The song is empty, so nothing else moves.
         run("transport.setTempo", json!({"bpm":132}))?;
         run("clip.addFiles", json!({"paths":[path],"separate":true,"requireAll":true,"start":0,"warp":"off"}))?;
+        self.revision += 1;
         self.status = Status::Done("Added a starter beat".into());
         Ok(())
     }

@@ -55,15 +55,18 @@ impl<T: Send + 'static> Work<T> {
     }
 }
 
+/// The demo's tab and its project's identity: a tab id alone could hold another project later.
+type Tab = (ProjectId, u64);
+
 #[derive(Default)]
 enum Split {
     #[default]
     Idle,
     /// Making the stereo mix to split.
     Mixing(Work<Result<(Session, demo::Staging), String>>),
-    Running(ProjectId, Work<Result<SeparationResult, String>>),
+    Running(Tab, Work<Result<SeparationResult, String>>),
     /// The stems are there, and the project plays: they go in once it stops.
-    Waiting(ProjectId, Box<SeparationResult>),
+    Waiting(Tab, Box<SeparationResult>),
     Failed(String),
 }
 
@@ -133,6 +136,20 @@ impl Stems {
         let parts = (tx, work.cancel.clone(), work.progress.clone());
         self.load = Some(work);
         parts
+    }
+
+    /// A split of `id` whose worker answers when the test says.
+    #[cfg(test)]
+    pub(super) fn feed_split(
+        &mut self,
+        id: ProjectId,
+        identity: u64,
+    ) -> (std::sync::mpsc::Sender<Result<SeparationResult, String>>, Arc<AtomicBool>) {
+        let (tx, rx) = channel();
+        let work = Work { rx, cancel: Arc::default(), progress: Arc::default(), since: Instant::now() };
+        let cancel = work.cancel.clone();
+        self.split = Split::Running((id, identity), work);
+        (tx, cancel)
     }
 
     #[cfg(test)]
@@ -317,18 +334,22 @@ impl Stems {
                 ui.label("Preparing the demo mix…");
             }
             Split::Running(_, work) => {
+                // First in a row, and after a bar of its own on the page: it never moves as the words do.
+                let row = ui.layout().is_horizontal();
+                cancel |= row && click(ui, "Cancel split", true);
                 // The model works in long pieces, so the time says more than the percentage.
                 let seconds = work.since.elapsed().as_secs();
                 match work.at() {
                     LOADING => {
                         ui.label(format!("Loading the stem model · {seconds} s"));
+                        percent_bar(ui, 0);
                     }
                     percent => {
                         ui.label(format!("Splitting the demo · {}% · {seconds} s", percent.min(100)));
                         percent_bar(ui, percent);
                     }
                 }
-                cancel = click(ui, "Cancel split", true);
+                cancel |= !row && click(ui, "Cancel split", true);
             }
             Split::Waiting(..) => {
                 ui.label("The stems are ready. Stop playback to put them on the timeline.");
@@ -434,6 +455,7 @@ impl App {
 
     fn advance_split(&mut self, split: Split, ctx: &Context) -> Result<Split, String> {
         const STOPPED: &str = "The split stopped. Try again.";
+        const CLOSED: &str = "The demo's tab was closed. Nothing was added.";
         match split {
             Split::Mixing(work) => {
                 let (session, mut staging) = match work.rx.try_recv() {
@@ -446,17 +468,24 @@ impl App {
                 let params = json!({"clip":clip,"model":model,"muteSource":true});
                 // Before the tab opens, so a refusal leaves nothing behind.
                 let job = session.prepare_separation(&params).map_err(|e| e.to_string())?;
+                let identity = session.studio_identity();
                 let id = self.open_demo_tab(session)?;
                 staging.keep();
-                self.engineer.show_arrangement();
+                self.show_only_the_tracks();
                 let work = Work::start(ctx, LOADING, move |cancel, progress| {
                     job.render(cancel, &mut |done, total| {
                         progress.store(done.saturating_mul(100) / total.max(1), Ordering::Relaxed);
                     })
                     .map_err(String::from)
                 });
-                Ok(Split::Running(id, work))
+                Ok(Split::Running((id, identity), work))
             }
+            // Its tab was closed: nobody waits for the stems, so the model stops working on them.
+            Split::Running(tab, work) if !self.tab_open(tab) => {
+                work.stop();
+                Err(CLOSED.into())
+            }
+            Split::Waiting(tab, _) if !self.tab_open(tab) => Err(CLOSED.into()),
             Split::Running(id, work) => match work.rx.try_recv() {
                 Err(TryRecvError::Empty) => Ok(Split::Running(id, work)),
                 Ok(Ok(result)) => self.place_stems(id, Box::new(result)),
@@ -468,15 +497,21 @@ impl App {
         }
     }
 
+    fn tab_open(&self, (id, identity): Tab) -> bool {
+        self.projects.get(id).is_some_and(|s| s.studio_identity() == identity)
+    }
+
     /// Puts the stems on the timeline as one edit, once its project is stopped.
-    fn place_stems(&mut self, id: ProjectId, result: Box<SeparationResult>) -> Result<Split, String> {
-        let session =
-            self.projects.session_mut(Some(id)).map_err(|_| "The demo's tab was closed. Nothing was added.")?;
+    fn place_stems(&mut self, tab: Tab, result: Box<SeparationResult>) -> Result<Split, String> {
+        let (id, identity) = tab;
+        let session = self.projects.session_mut(Some(id)).map_err(|e| e.to_string())?;
         if session.separation_waits() {
-            return Ok(Split::Waiting(id, result));
+            return Ok(Split::Waiting(tab, result));
         }
         session.finish_separation(*result).map_err(|e| e.to_string())?;
-        let target = (id.0, session.studio_identity());
+        let target = (id.0, identity);
+        // Not run as an action, so the views are told that the project changed.
+        self.revision += 1;
         self.engineer.workspace.guide.tour.after_split(target);
         self.status = Status::Done("Split the demo into stems".into());
         Ok(Split::Idle)

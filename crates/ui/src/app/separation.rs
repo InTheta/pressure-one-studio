@@ -509,6 +509,8 @@ impl App {
                         match self.projects.session_mut(None).and_then(|s| s.finish_separation(*result)) {
                             Ok(_) => {
                                 state.open = false;
+                                // Not run as an action, so the views are told of the new tracks.
+                                self.revision += 1;
                                 self.status = Status::Done("Separated stems".into());
                             }
                             Err(e) => state.message = e.to_string(),
