@@ -24,6 +24,7 @@ pub(super) fn explain(error: &str, other: &str) -> V {
         "access_denied" => ("access_denied", "This Suno account has no access to this."),
         "quota_exhausted" => ("quota_exhausted", "Suno limit reached. Try again later."),
         "Suno unavailable" => ("provider_missing", "Connect Suno in Codex and try again."),
+        e if no_codex(e) => ("provider_missing", GET_CODEX),
         "Unavailable" => ("tool_missing", "This Suno connection does not offer this. Check its permissions in Codex."),
         _ => ("suno_failed", other),
     };

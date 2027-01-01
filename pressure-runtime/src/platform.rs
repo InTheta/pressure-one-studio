@@ -52,6 +52,16 @@ fn executable(path: &Path) -> bool {
     }
 }
 
+/// What [`binary`] says when a command is not installed.
+fn missing(stem: &str) -> String {
+    format!("Could not find {stem} on PATH or in standard install folders.")
+}
+
+/// Whether `error` is Codex not being installed, which is no fault of an account.
+pub(super) fn no_codex(error: &str) -> bool {
+    error == missing("codex")
+}
+
 pub(super) fn binary(name: &str) -> R<PathBuf> {
     #[cfg(windows)]
     if name == "Codex"
@@ -82,7 +92,7 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
     let appdata = None;
     candidates(stem, cfg!(windows), dirs, user_home(), appdata)
         .find(|p| executable(p))
-        .ok_or_else(|| format!("Could not find {stem} on PATH or in standard install folders.").into())
+        .ok_or_else(|| missing(stem).into())
 }
 
 #[cfg(test)]
