@@ -8,10 +8,10 @@ import unittest
 from xml.etree import ElementTree
 
 if __package__:
-    from .guides import FILES, GUIDES, HOST, SOURCE, build_guides, fill, installer_is_public
+    from .guides import DOCUMENTS, FILES, GUIDES, HOST, SOURCE, build_guides, fill, installer_is_public, read_release, update_documents, wording
     from .prepare import set_domain
 else:
-    from guides import FILES, GUIDES, HOST, SOURCE, build_guides, fill, installer_is_public
+    from guides import DOCUMENTS, FILES, GUIDES, HOST, SOURCE, build_guides, fill, installer_is_public, read_release, update_documents, wording
     from prepare import set_domain
 
 
@@ -34,6 +34,8 @@ class PublicGuides(unittest.TestCase):
                 schema = json.loads(re.search(r'application/ld\+json">(.*?)</script>', page)[1])
                 self.assertEqual(schema["url"], routes[-1])
                 self.assertTrue((SOURCE.parent / "assets/pressure-one" / (item["image"] + ".png")).is_file())
+            if installer_is_public():
+                routes.append(base + "setup/")
             tree = ElementTree.parse(out / "sitemap.xml")
             self.assertEqual(routes, [node.text for node in tree.findall(".//{*}loc")])
             self.assertIn(base + "sitemap.xml", (out / "robots.txt").read_text())
@@ -60,18 +62,19 @@ class PublicGuides(unittest.TestCase):
     def test_one_file_sets_the_release_everywhere(self):
         source = (SOURCE / "index.html").read_text(encoding="utf8")
         self.assertNotRegex(source, r"pressure-one-v\d")
-        release = {"version": "0.2.0-beta.7", "installer": True, "bytes": {name: 83_400_000 for name in FILES.values()}}
+        release = {"version": "0.2.0-beta.7", "installer": True, "cloud": "live", "stems": "optional", "bytes": {name: 83_400_000 for name in FILES.values()}}
         page = fill(source, release)
         self.assertNotRegex(page, r"\{\{|<!--(?:installer|else|end)")
         self.assertIn("Download Pressure One beta 7", page)
         self.assertEqual(page.count("/pressure-one-v0.2.0-beta.7/"), 8 - 1)
         self.assertEqual(page.count("83 MB"), 6)
         self.assertIn("install.sh | sh", page)
-        self.assertNotIn("Available with beta 5", page)
+        self.assertNotIn("Coming soon", page)
+        self.assertIn("is an optional choice in the setup guide", page)
+        self.assertIn("up to 512 MiB", page)
         page = fill(source, release | {"installer": False})
-        self.assertIn("Available with beta 5", page)
+        self.assertIn("Coming soon", page)
         self.assertNotIn("install.sh", page)
-        self.assertNotIn('href="/setup/"', page)
         guide = (SOURCE.parent / "docs/guide/setup.md").read_text(encoding="utf8")
         for command in re.findall(r"<code>((?:irm|curl) .*?)</code>", fill(source, release)):
             self.assertIn(command, guide)
@@ -98,7 +101,7 @@ class PublicGuides(unittest.TestCase):
             self.assertIn(release + "tag/" + tag, page)
             self.assertEqual(page.count(prefix + "SHA256SUMS"), 1)
             self.assertNotIn("pressure-one-v0.1.0-beta.2/", page)
-            self.assertIn("Open Night Signal demo", page)
+            self.assertIn("Play the demo song", page)
             self.assertIn("read-only arrangement preview", page)
             self.assertIn("web mix", page.lower())
             self.assertTrue(schema["operatingSystem"])
@@ -111,6 +114,59 @@ class PublicGuides(unittest.TestCase):
                     self.assertIn(command, page)
                 else:
                     self.assertNotIn(filename, page)
+
+    def test_switched_sentences_are_in_place(self):
+        # release.json chooses them. After a change, run: python site/guides.py
+        words, seen = wording(), set()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in DOCUMENTS:
+                text = (SOURCE.parent / name).read_text(encoding="utf8")
+                for key, sentence in re.findall(r"<!-- wording:(\w+) -->(.*?)<!-- /wording -->", text, re.S):
+                    self.assertEqual(sentence, words[key], f"{name}: run python site/guides.py")
+                    seen.add(key)
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf8")
+            self.assertEqual(seen, set(words))
+            live = read_release() | {"cloud": "live", "stems": "optional"}
+            update_documents(root, live)
+            changed = "".join((root / name).read_text(encoding="utf8") for name in DOCUMENTS)
+            self.assertIn("up to 512 MiB", changed)
+            self.assertNotIn("192 MiB", changed)
+            self.assertNotIn("cannot be sent from the app yet", changed)
+            self.assertNotIn("preselected", changed)
+            update_documents(root, read_release())
+            for name in DOCUMENTS:
+                self.assertEqual((root / name).read_text(encoding="utf8"), (SOURCE.parent / name).read_text(encoding="utf8"))
+
+    def test_stem_model_terms_are_said_everywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_guides(out, setup=True)
+            pages = [out / "stem-splitter/index.html", out / "setup/index.html", SOURCE.parent / "README.md", SOURCE.parent / "docs/guide/setup.md"]
+            texts = {str(p): p.read_text(encoding="utf8") for p in pages}
+            texts["home"] = fill((SOURCE / "index.html").read_text(encoding="utf8"))
+            for name, text in texts.items():
+                with self.subTest(name):
+                    self.assertRegex(text, r"(?:is not|isn’t) part of Pressure One")
+                    self.assertIn("scientific purposes only", text)
+                    self.assertIn("If you make music to release, check whether you may use them", text)
+                    self.assertIn("Hugging Face", text)
+                    self.assertIn("166 MB", text)
+                    self.assertNotRegex(text, r"(?i)does not bundle or fetch|free for commercial|commercially")
+                    self.assertRegex(text, r"Low, Mid and High")
+
+    def test_no_page_still_describes_beta_4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_guides(out, setup=True)
+            texts = [p.read_text(encoding="utf8") for p in out.rglob("*.html") if not p.name.startswith("google")]
+            texts += [fill((SOURCE / "index.html").read_text(encoding="utf8"))]
+            texts += [(SOURCE.parent / name).read_text(encoding="utf8") for name in DOCUMENTS]
+            for text in texts:
+                text = text.replace("Beta 5 uses the same project format as Beta 4", "").replace(
+                    "Beta 5 and Beta 4 use the same project format. Beta 3 cannot open projects saved by either, and Beta 4 does not", "")
+                self.assertNotRegex(text, r"(?i)beta[ .]4\b|Needs Beta 5|PRESSURE_NATIVE_RENDER")
 
     def test_separation_and_cloud_guides(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -160,7 +216,7 @@ class PublicGuides(unittest.TestCase):
                      "No video track on either timeline", "haven’t finished testing paid Suno, Lyria and video"):
             self.assertIn(text, agents)
         anywhere = html[html.index('id="anywhere"'):html.index('id="agents"')]
-        for text in ("8 copies, up to 192 MiB each and 1 GiB", "read-only preview", "without end-to-end encryption",
+        for text in (wording()["cloud_limits"], wording()["cloud_listen"], "read-only arrangement preview", "without end-to-end encryption",
                      "haven’t finished the same check on a Mac"):
             self.assertIn(text, anywhere)
 

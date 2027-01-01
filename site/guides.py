@@ -13,13 +13,39 @@ FILES = {"windows": "Pressure-One-Windows-x64.zip", "mac": "Pressure-One-macOS-u
          "linux": "Pressure-One-Linux-x86_64.tar.gz"}
 
 
+def read_release():
+    return json.loads((SOURCE / "release.json").read_text(encoding="utf8"))
+
+
+def wording(release=None):
+    """The sentences that depend on a switch in release.json: what the cloud service offers today, and
+    how the stem model is offered. They are written once, in wording.json."""
+    release = release or read_release()
+    words = json.loads((SOURCE / "wording.json").read_text(encoding="utf8"))
+    return {name: choices[release["stems" if name.startswith("stems") else "cloud"]] for name, choices in words.items()}
+
+
+MARK = re.compile(r"(<!-- wording:(\w+) -->)(.*?)(<!-- /wording -->)", re.S)
+DOCUMENTS = ("README.md", "docs/guide/setup.md", "docs/guide/cloud-studio.md")
+
+
+def update_documents(root=SOURCE.parent, release=None):
+    """Put the chosen sentences into the marked places of the README and the guides."""
+    words = wording(release)
+    for name in DOCUMENTS:
+        path = root / name
+        text = path.read_bytes().decode("utf8")
+        path.write_bytes(MARK.sub(lambda m: m[1] + words[m[2]] + m[4], text).encode("utf8"))
+
+
 def fill(text, release=None):
-    """Put the version, links and sizes from release.json into a page.
+    """Put the version, links, sizes and switched sentences from release.json into a page.
 
     `installer` says whether the one-line installer and the setup page are public. A page can hold
-    two versions of a passage: <!--installer-->public<!--else-->not yet<!--end-->.
+    two versions of a passage: <!--installer-->public<!--else-->not yet<!--end-->. `cloud` does the
+    same for what the deployed cloud service offers, with <!--cloud-->.
     """
-    release = release or json.loads((SOURCE / "release.json").read_text(encoding="utf8"))
+    release = release or read_release()
     version = release["version"]
     values = {"version": version, "beta": re.sub(r"^.*-(beta|rc)\.", r"\1 ", version),
               "notes": REPO + "tag/pressure-one-v" + version}
@@ -27,14 +53,18 @@ def fill(text, release=None):
     values["sums"] = base + "SHA256SUMS"
     for system, name in FILES.items():
         values[system] = base + name
-        values[system + "_size"] = f"{release['bytes'][name] / 1e6:.0f} MB"
-    text = re.sub(r"<!--installer-->(.*?)<!--else-->(.*?)<!--end-->",
-                  lambda m: m[1] if release["installer"] else m[2], text, flags=re.S)
+        size = release["bytes"][name]
+        values[system + "_size"] = f"{size / 1e6:.0f} MB" if size else "size to come"
+    for name, sentence in wording(release).items():
+        values[name] = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", sentence)
+    shown = {"installer": release["installer"], "cloud": release["cloud"] == "live"}
+    text = re.sub(r"<!--(installer|cloud)-->(.*?)<!--else-->(.*?)<!--end-->",
+                  lambda m: m[2] if shown[m[1]] else m[3], text, flags=re.S)
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], text)
 
 
 def installer_is_public():
-    return json.loads((SOURCE / "release.json").read_text(encoding="utf8"))["installer"]
+    return read_release()["installer"]
 
 
 GUIDES = json.loads(fill((SOURCE / "guides.json").read_text(encoding="utf8")))
@@ -129,3 +159,7 @@ def build_guides(output, host=HOST, setup=None):
     verification = output / "google0011c95d61a301cb.html"
     if host == HOST:
         verification.write_bytes((SOURCE / verification.name).read_bytes())
+
+
+if __name__ == "__main__":
+    update_documents()

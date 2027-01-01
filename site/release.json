@@ -1,9 +1,11 @@
 {
-  "version": "0.1.0-beta.4",
-  "installer": false,
+  "version": "0.1.0-beta.5",
+  "installer": true,
+  "cloud": "now",
+  "stems": "preselected",
   "bytes": {
-    "Pressure-One-Windows-x64.zip": 82770524,
-    "Pressure-One-macOS-universal.zip": 164661933,
-    "Pressure-One-Linux-x86_64.tar.gz": 94644175
+    "Pressure-One-Windows-x64.zip": null,
+    "Pressure-One-macOS-universal.zip": null,
+    "Pressure-One-Linux-x86_64.tar.gz": null
   }
 }
