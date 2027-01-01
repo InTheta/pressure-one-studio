@@ -2771,7 +2771,9 @@ impl App {
     /// Saves the active project: to its own native file, or, the first time and when `ask`,
     /// to a name and folder the user gives.
     fn save_active(&mut self, ask: bool) {
-        self.save_active_collecting(ask, false);
+        // Keep a demo tab portable across Save As and an undo of the previous collection.
+        let demo = self.studio_target().is_some_and(|target| self.engineer.demo_tab(target));
+        self.save_active_collecting(ask, demo);
     }
 
     /// File › Collect and save: the audio the project plays from outside its folder is copied
