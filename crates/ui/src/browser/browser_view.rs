@@ -1269,14 +1269,33 @@ fn results_view(
         } else {
             "Nothing found"
         };
-        widgets::text_in(
-            &painter,
-            area.shrink(PAD),
-            Align2::CENTER_TOP,
-            text,
-            theme::ui_font(theme::TEXT_SMALL),
-            tier.hint,
-        );
+        let words = area.shrink(PAD);
+        if state.studio_source().is_some() {
+            // A whole sentence, on as many lines as the column needs.
+            let galley =
+                painter.layout(text.to_owned(), theme::ui_font(theme::TEXT_SMALL), tier.hint, words.width().max(1.0));
+            let bottom = words.top() + galley.size().y;
+            ui.interact(
+                Rect::from_min_max(words.min, Pos2::new(words.right(), bottom)),
+                Id::unique("studio-empty"),
+                Sense::hover(),
+            )
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            widgets::paint_text(&painter, words.min, galley, tier.hint);
+            if state.studio.connect {
+                let button = Rect::from_min_size(
+                    Pos2::new(words.left(), bottom + PAD),
+                    Vec2::new(words.width().min(140.0), crate::kit::controls::HEIGHT),
+                );
+                let id = Id::unique("browser-connect-suno");
+                let name = "Connect Suno";
+                if widgets::button_with_id(ui, &painter, button, id, name, name, true).clicked() {
+                    state.studio.action = Some(("connect", String::new()));
+                }
+            }
+            return;
+        }
+        widgets::text_in(&painter, words, Align2::CENTER_TOP, text, theme::ui_font(theme::TEXT_SMALL), tier.hint);
         return;
     }
     // Scrolling with the wheel over the list.

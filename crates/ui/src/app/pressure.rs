@@ -573,7 +573,12 @@ impl Engineer {
             if name == "OpenRouter" {
                 router_settings_button(ui);
             } else {
-                ui.small(message);
+                // The worker's own "Check … login" cannot tell a missing app from a missing sign-in.
+                if message.starts_with("Check ") && message.ends_with("login") {
+                    ui.small(format!("{name} is not installed on this computer, or not signed in."));
+                } else {
+                    ui.small(message);
+                }
                 if crate::kit::controls::button(ui, &format!("Set up {name}…")).clicked() {
                     self.workspace.setup_agent(name);
                 }

@@ -623,8 +623,10 @@ and opened again from **Setup guide** at any point. Closing it stops nothing tha
    it. Only the button that accepts the terms starts it. It runs in the background with its progress,
    **Cancel download** and, after a failure, a way to try again, in the guide and in a row over the
    project while the guide is closed. Playback and editing go on.
-   **Split the demo** renders Night Signal to one stereo clip in a new project and splits it there.
-   The stems are added as one undo step once that project is stopped, never while it plays.
+   **Split the demo** makes four bars of Night Signal with a synthesized sung line (CC0), so that all
+   four stems are heard, as one stereo clip in a new project and splits it there. The stems are added
+   as one undo step once that project is stopped, never while it plays. Closing that project stops the
+   model. What is installed is read again whenever the step is entered or the models' window changes it.
 3. **Connections.** One row each for Codex, Claude Code, OpenRouter, Suno and Splice: its state and
    the one button that state needs. Opening the page asks the sibling worker once, with
    `setup check --json`, or `status` on a worker without it. Commands for a terminal are under
@@ -632,6 +634,12 @@ and opened again from **Setup guide** at any point. Closing it stops nothing tha
 
 A step the engine marks `optional` is an extra: when it cannot be read it says **Not checked yet**,
 never that something is wrong.
+
+The Agents page has the same switch as Settings in place (**Allow agents to edit projects**), and the
+Suno list a **Connect Suno** button while nothing can be listed.
+
+Both demos are made in Pressure Demos under the settings folder. Their first **Save** asks for a name and
+a place. A song with clips only on the timeline opens in Arrangement.
 
 The OpenRouter page advises a separate key with a small monthly limit and an expiry, sends it to the
 worker's standard input, and drops it from the field at once. Afterwards it shows the limit and expiry
