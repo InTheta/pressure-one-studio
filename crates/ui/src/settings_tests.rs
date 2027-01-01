@@ -166,6 +166,7 @@ fn settings_survive_a_round_trip() {
         theme: "Night blue".into(),
         background_image: "C:/Pictures/background.png".into(),
         projects_folder: "C:/Music/Songs = mine".into(),
+        export_destination: Some(("C:/Music/Été = 東京".into(), "flac".into())),
         templates_folder: "/home/me/templates".into(),
         nam_models_folder: "/home/me/nam models".into(),
         irs_folder: "/home/me/irs".into(),

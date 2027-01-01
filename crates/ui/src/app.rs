@@ -17,11 +17,13 @@ pub mod closing_dialog;
 mod color_window;
 mod control_bar;
 mod detail_area;
+mod feedback;
 mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
 mod account;
+mod destination;
 pub mod export_dialog;
 mod exports;
 pub mod folder_drop_dialog;
@@ -46,6 +48,7 @@ mod separation;
 mod source_editor;
 pub mod splash;
 pub mod start_panel;
+mod starter;
 mod tabs;
 mod themed_toolbar;
 mod typing_keys;
@@ -522,6 +525,7 @@ struct SaveWorker {
 
 pub struct App {
     account: account::Account,
+    feedback: feedback::Dialog,
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
@@ -606,6 +610,9 @@ pub struct App {
     /// The tempo field's drag: the step of the place grabbed (1, 0.1, 0.01 or 0.001 BPM) and
     /// the tempo it started from, kept until release (#829).
     tempo_grab: Option<(f64, f64)>,
+    starter_hints: Vec<ProjectId>,
+    /// First saves and exports start in the Music folder ([`App::use_music_folder`]).
+    music_folder: bool,
     /// Notes from the computer keyboard (#944).
     typing: typing_keys::TypingKeys,
     open_request: Option<(PathBuf, OpenAs)>,
@@ -687,6 +694,8 @@ pub struct App {
     queued: Vec<String>,
     /// Items picked from the system's menu bar, run with the next frame (`run_menu_item`).
     queued_menu_items: Vec<String>,
+    /// Actions picked on a full Studio page that need the editor: it shows, then they run.
+    held_actions: Vec<Action>,
     /// A device removal awaiting its undo or redo: the track, the index it left, how long the
     /// chain was, and where the selection pointed before it followed the removal. Window state.
     pending_device_remove: Option<(TrackId, usize, usize, usize)>,
@@ -926,6 +935,8 @@ pub struct App {
     recovery: Vec<suhina_session::backup::Leftover>,
     recovery_open: Option<suhina_session::backup::Leftover>,
     reveal: Option<PathBuf>,
+    export_receipt: Option<PathBuf>,
+    play_export: Option<PathBuf>,
     /// The program's RAM (resident), as last measured, and when to measure again: the control
     /// bar shows it and once a second is often enough for a number that moves that slowly.
     ram: Option<u64>,
@@ -1049,13 +1060,16 @@ impl App {
             view: SessionViewState::default(),
             meters_moved_at: 0.0,
             arrangement: ArrangementViewState::default(),
-            status: Status::Hint(start_panel::DROP_HINT.into()),
+            status: Status::Hint(String::new()),
             tempo_drag: None,
             tempo_sent: None,
             tempo_grab: None,
+            starter_hints: Vec::new(),
+            music_folder: false,
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
             account: account::Account::default(),
+            feedback: feedback::Dialog::default(),
             engineer: pressure::Engineer::for_desktop(),
             pressure_was_visible: false,
             revision: 0,
@@ -1090,6 +1104,7 @@ impl App {
             after_removal: None,
             queued: Vec::new(),
             queued_menu_items: Vec::new(),
+            held_actions: Vec::new(),
             pending_device_remove: None,
             detail_open: true,
             detail_height: DETAIL_HEIGHT,
@@ -1193,6 +1208,8 @@ impl App {
             recovery: Vec::new(),
             recovery_open: None,
             reveal: None,
+            export_receipt: None,
+            play_export: None,
             ram: None,
             held_cpu: None,
             next_ram: None,
@@ -1449,6 +1466,10 @@ impl App {
         }
         self.restore(id, Stash::default());
         self.plugin_dialog_hidden = false;
+        // A song with everything on the timeline opens there, not on an empty launcher.
+        if self.engineer.studio_enabled && self.projects.get(id).is_some_and(|s| only_arranged(s.project())) {
+            self.shown = View::Arrangement;
+        }
         Some(id)
     }
 
@@ -2464,7 +2485,7 @@ impl App {
         };
         let area = ui.max_rect();
         let now = std::time::SystemTime::now();
-        let version = env!("CARGO_PKG_VERSION");
+        let version = project_dialog::version();
         let notice = self.updates.notice();
         let extras = self.start_extras();
         let (start, lists) = (&mut self.start, &self.project_lists);
@@ -2775,8 +2796,10 @@ impl App {
                 }
             }
             own => {
-                let folder =
-                    own.as_deref().and_then(Path::parent).map_or_else(|| self.projects_folder(), Path::to_path_buf);
+                let folder = own
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map_or_else(|| self.first_save_destination(), Path::to_path_buf);
                 let name = self.projects.name(id).unwrap_or("Untitled").to_string();
                 self.save_prompt = Some(SavePrompt {
                     template: false,
@@ -2793,7 +2816,12 @@ impl App {
 
     /// The project's own native file, once it has been saved or was opened from one.
     fn own_file(&self, id: ProjectId) -> Option<PathBuf> {
-        self.projects.get(id)?.source().filter(|s| suhina_session::is_project_file(s)).map(Path::to_path_buf)
+        let session = self.projects.get(id)?;
+        let path = session.source().filter(|s| suhina_session::is_project_file(s))?;
+        if self.engineer.is_staged_demo(id.0, session, path) {
+            return None;
+        }
+        Some(path.to_owned())
     }
 
     /// Asks for a name to save the active project as a template under.
@@ -4436,16 +4464,18 @@ impl App {
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
-        if !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
+        let feedback_keyboard = self.feedback.open || ui.memory(|m| m.has_focus(egui::Id::unique("pressure-feedback")));
+        if !feedback_keyboard && !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
             keys_for_shortcuts(ui.ctx());
         }
-        if !device_keyboard {
+        if !device_keyboard && !feedback_keyboard {
             self.launch_keys(ui, &mut actions);
         }
         self.launch_notes(ui.ctx());
         // A menu bar item chosen while a dialog asks something is passed over, as its key is.
         let queued = std::mem::take(&mut self.queued);
         let menu_items = std::mem::take(&mut self.queued_menu_items);
+        actions.append(&mut self.held_actions);
         if !self.dialog_holds_actions() && self.plugin_configure.is_none() {
             for id in queued {
                 self.do_action(&id, &mut actions);
@@ -4595,9 +4625,8 @@ impl App {
                 )
             })
             .unwrap_or_default();
-        // The application bar is the window's title bar where Suhina draws its own (Windows); where
-        // the system draws one, it would be a second.
-        if crate::kit::platform::current().draws_own_title_bar() {
+        // Keep Pressure actions available with native window controls too.
+        if crate::kit::platform::current().draws_own_title_bar() || account::enabled() {
             let bar = crate::kit::element::APPLICATION_BAR.enter();
             egui::Panel::top("application-bar")
                 .exact_size(bar_height(ui, &bar, 28.0))
@@ -4610,6 +4639,9 @@ impl App {
                         let pill = self.account_pill();
                         let clicked =
                             application_bar::show(ui, &bar, self.settings.view, &project_info, &timing, pill.as_ref());
+                        if clicked.feedback {
+                            self.open_feedback();
+                        }
                         self.settings_open |= clicked.settings;
                         if clicked.account {
                             self.show_account();
@@ -4617,6 +4649,7 @@ impl App {
                     })
                 });
         }
+        self.feedback.show(ui.ctx(), self.account_state() == start_panel::AccountState::SignedIn);
         if pressure::visible(ui.ctx()) && self.engineer.full() {
             self.engineer.show_arrangement();
         }
@@ -4626,6 +4659,8 @@ impl App {
         if self.session().is_some() {
             let project_info = self.engineer.preview_title(ui.ctx()).unwrap_or(&project_info);
             self.studio_navigation(ui, project_info, &timing);
+            self.starter_hint(ui);
+            self.show_export_receipt(ui);
         } else {
             self.start_guide(ui);
         }
@@ -4647,6 +4682,19 @@ impl App {
         self.pressure_was_visible = pressure::visible(ui.ctx());
         let studio_full = self.engineer.full() && self.session().is_some();
         self.enable_suno_clip_actions(ui.ctx());
+        // The menus are the window's in every view. The grid below draws them for the editor.
+        if studio_full && self.settings.view.menu_bar {
+            let bar = crate::kit::element::MENU_BAR.enter();
+            egui::Panel::top("studio-menu-bar")
+                .exact_size(bar_height(ui, &bar, theme::MENU_BAR))
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    let inside = bar_box(ui, &bar, egui::CornerRadius::ZERO).shrink2(Vec2::new(4.0, 0.0));
+                    let area = egui::UiBuilder::new().max_rect(inside);
+                    ui.scope_builder(area, |ui| self.menu_bar(ui, &bar, &mut actions))
+                });
+        }
         if self.pressure_was_visible || studio_full || self.studio_enabled() || self.engineer.creating() {
             let id = self.projects.active().map(|p| p.0);
             let name = self.projects.active().and_then(|id| self.projects.name(id)).unwrap_or("Untitled");
@@ -4721,6 +4769,7 @@ impl App {
             if self.settings_open {
                 self.settings_dialog(ui, window);
             }
+            self.run_from_full_page(actions, ui.ctx());
             crate::kit::liquid::finish_surfaces(ui.ctx());
             return;
         }
@@ -5730,6 +5779,23 @@ impl App {
         true
     }
 
+    /// What the keys and the menus asked for on a full Studio page. Playing and undoing act there;
+    /// anything else needs the editor and its questions, so that shows first.
+    fn run_from_full_page(&mut self, actions: Vec<Action>, ctx: &egui::Context) {
+        if self.dialog_holds_actions() {
+            return;
+        }
+        for action in actions {
+            if action.id.starts_with("transport.") || matches!(action.id, "edit.undo" | "edit.redo") {
+                self.run(&action);
+            } else {
+                self.engineer.show_arrangement();
+                self.held_actions.push(action);
+            }
+            ctx.request_repaint();
+        }
+    }
+
     fn mixer_open(&self) -> bool {
         self.mixer_visible.unwrap_or(self.shown == View::Session || self.engineer.studio_enabled)
     }
@@ -6077,6 +6143,12 @@ fn bar_height(ui: &Ui, bar: &crate::kit::element::Entered, height: f32) -> f32 {
     let [top, _, bottom, _] =
         if bar.style().is_some() { bar.insets_in(width) } else { [line_top, 0.0, line_bottom, 0.0] };
     height - line_top - line_bottom + top + bottom
+}
+
+/// Whether the project has clips on its timeline and none in the launcher.
+fn only_arranged(project: &suhina_engine::model::Project) -> bool {
+    project.arrangement.lanes.iter().any(|l| !l.clips.is_empty())
+        && project.launcher.columns.iter().flat_map(|c| &c.slots).all(|s| s.clip.is_none())
 }
 
 /// The line a bar has without a sheet, as the user-agent sheet gives it: under a bar over the

@@ -1291,6 +1291,17 @@ fn name_bar_look_with(css: &str, bar_fill: Color32) -> clip::NameBarLook {
     look.expect("ran a frame")
 }
 
+/// The demo's own colors and the default orange all carry a readable name.
+#[test]
+fn a_clips_name_reads_on_orange_and_on_every_demo_color() {
+    let fills = [(215, 133, 51), (251, 146, 111), (255, 186, 104), (242, 208, 116), (111, 223, 184), (119, 191, 244)];
+    for (r, g, b) in fills {
+        let look = name_bar_look_with("", Color32::from_rgb(r, g, b));
+        let contrast = crate::kit::theme::text_contrast(look.ink, look.fill);
+        assert!(contrast >= 4.5, "{contrast:.2} on {r}, {g}, {b}");
+    }
+}
+
 #[test]
 fn the_mute_mark_takes_the_ink_of_the_name_bar_as_drawn() {
     // #1399 review: the mark's ink came from the clip's own bar color, so on a theme's dark bar

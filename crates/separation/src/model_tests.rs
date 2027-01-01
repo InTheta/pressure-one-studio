@@ -467,6 +467,20 @@ mod onnx {
     }
 
     #[test]
+    fn cancelled_preparation_never_opens_a_backend_or_changes_the_model() {
+        let (folder, manifest) = written("onnx-cancel", &gains(&STEREO, &[0.25, 0.75]), 2);
+        let registry = ModelRegistry::new(folder.0.join("models"));
+        let model = registry.add_model(&folder.manifest(&manifest)).unwrap();
+        let cancel = AtomicBool::new(true);
+        assert!(
+            matches!(model.backend_cancellable(&cancel), Err(BackendError(message)) if message.contains("canceled"))
+        );
+        cancel.store(false, Ordering::Relaxed);
+        assert!(model.backend_cancellable(&cancel).is_ok());
+        assert_eq!(std::fs::read_dir(&model.folder).unwrap().count(), 2);
+    }
+
+    #[test]
     fn a_model_added_to_the_registry_separates() {
         let (folder, manifest) = written("onnx-end-to-end", &gains(&STEREO, &[0.25, 0.75]), 2);
         let registry = ModelRegistry::new(folder.0.join("models"));

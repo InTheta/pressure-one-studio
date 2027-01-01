@@ -45,6 +45,13 @@ impl Session {
         run(self)
     }
 
+    /// Called on a dedicated low-priority preparation worker, never the audio or UI thread.
+    pub fn prewarm_splitter(&self, cancel: &AtomicBool) {
+        if let Ok(registry) = self.models_registry() {
+            suhina_separation::OnnxBackend::prewarm(&registry, cancel);
+        }
+    }
+
     fn models_registry(&self) -> Result<ModelRegistry, CommandError> {
         ROOT.with_borrow(|entry| entry.as_ref().filter(|(id, _)| *id == self.identity).map(|(_, root)| root.clone()))
             .or_else(|| suhina_plugins::library::settings_folder().map(|dir| dir.join("models")))
@@ -308,7 +315,7 @@ impl SeparationJob {
             return Err("the source is too long to separate".into());
         }
         let mut backend: Box<dyn Backend> = match &model {
-            Some(model) => model.backend().map_err(|e| e.to_string())?,
+            Some(model) => model.backend_cancellable(cancel).map_err(|e| e.to_string())?,
             None => Box::new(
                 BandSplitter::new(rate, channels, 16384, 8192, Weighting::Hann, &[250.0, 2500.0])
                     .map_err(|e| e.to_string())?,

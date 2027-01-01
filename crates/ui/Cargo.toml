@@ -9,6 +9,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
+suhina-child.workspace = true
 pressure-mix.workspace = true
 suhina-output.workspace = true  # Mastering comparison output
 ebur128 = "0.1.11"  # MIT, offline stereo loudness and true peak

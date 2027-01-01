@@ -60,7 +60,7 @@ fn the_title_actions_draw_a_cog_and_a_centered_key() {
         _ => None,
     });
     let key = shapes.iter().find_map(|shape| match &shape.shape {
-        egui::Shape::Text(text) if text.galley.text() == "F10" => Some(text.galley.rect.translate(text.pos.to_vec2())),
+        egui::Shape::Text(text) if text.galley.text() == ASK => Some(text.galley.rect.translate(text.pos.to_vec2())),
         _ => None,
     });
     let both = spark.expect("the spark").union(key.expect("the key"));
@@ -186,7 +186,7 @@ fn the_account_button_says_its_state_at_every_width() {
         (AccountState::SignedIn, None, "Signed in"),
         (AccountState::SignedIn, Some("Uploading a new copy…"), "Uploading a new copy…"),
     ] {
-        for (width, scale) in [(600., 1.), (777., 1.25), (1440., 1.5)] {
+        for (width, scale) in [(600., 1.), (640., 1.), (777., 1.25), (1440., 1.5)] {
             let pill = Pill { state, busy, hint: state.hint().into() };
             let mut h = Harness::builder()
                 .allow_missing_glyphs()
@@ -205,6 +205,9 @@ fn the_account_button_says_its_state_at_every_width() {
             let name = format!("Pressure One account: {words}");
             let button = h.get_by_label(&name);
             let (account, prefs) = (button.rect(), h.get_by_label("Open Settings").rect());
+            let feedback = h.get_by_label("Report a bug or idea").rect();
+            assert!(feedback.left() >= 0. && feedback.right() <= account.left());
+            assert_eq!(feedback.y_range(), prefs.y_range());
             assert!(account.left() >= 0. && account.right() <= prefs.left(), "{account:?} beside {prefs:?}");
             let text = h.output().shapes.iter().find_map(|shape| match &shape.shape {
                 egui::Shape::Text(text) if text.galley.text() == words => {
@@ -216,7 +219,7 @@ fn the_account_button_says_its_state_at_every_width() {
             assert!(text.is_none_or(|text| text.right() <= account.right()), "{words} is not cut at {width}");
             button.click();
             h.run();
-            assert_eq!(*h.state(), Clicked { settings: false, account: true });
+            assert_eq!(*h.state(), Clicked { settings: false, account: true, feedback: false });
         }
     }
 }

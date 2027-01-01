@@ -67,6 +67,7 @@ def members(archive):
 def resources(source):
     names = members(source)
     required = {"Cargo.toml", "Cargo.lock", "pressure-runtime/Cargo.toml",
+                "crates/child/Cargo.toml", "crates/child/src/lib.rs",
                 "pressure-runtime/Cargo.lock", "LICENSE", "NOTICE", "ATTRIBUTION.md",
                 FAUST + "all.lib", "devices/fm-synth/LICENSE-APACHE",
                 "crates/stretch/LICENSE-signalsmith.txt"}

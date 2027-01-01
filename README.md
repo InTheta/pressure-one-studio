@@ -46,7 +46,25 @@ The video records the first Windows beta, then named **Pressure Studio**. The op
 
 [Release notes](https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.4) · [SHA256SUMS](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/SHA256SUMS)
 
-Run the command for your download in PowerShell or Terminal before extraction. Compare the result with the matching filename in SHA256SUMS. Stop if it differs.
+**Install with one command.** It checks the SHA-256, needs no administrator rights and keeps the version it replaces. On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.ps1 | iex
+```
+
+On macOS or Ubuntu 24.04, in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh
+```
+
+**Or ask your agent.** Paste this into Claude Code or Codex:
+
+> Read https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/skills/pressure-one-setup/SKILL.md and set up Pressure One for me.
+
+This beta is unsigned, so Windows and macOS may warn you the first time you open it. The [setup guide](docs/guide/setup.md) says what you will see and what to press. It also covers connecting agents, an OpenRouter key with a limit, going back a version and removing the app.
+
+**Or download it yourself.** Run the command for your download in PowerShell or Terminal before extraction. Compare the result with the matching filename in SHA256SUMS. Stop if it differs.
 
 - **[Windows x64](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Windows-x64.zip)** — Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it. Verify with `Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip`.
 - **[macOS · Apple silicon and Intel](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-macOS-universal.zip)** — Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled. Verify with `shasum -a 256 Pressure-One-macOS-universal.zip`.
@@ -456,7 +474,7 @@ What comes next, and in what order: [`ROADMAP.md`](ROADMAP.md) and
   take lanes and comping for recorded audio; real-time time-stretching that follows warp markers and
   the song's tempo.
 - **Instruments and effects.** FM Synth (six operators, reads DX7 voices), Subtractive (two
-  oscillators, sub oscillator, 24 dB low-pass, two LFOs, envelopes, modulation matrix and MPE), Violin, Viola, Cello and Double Bass (bowed-string instruments powered by the vendored Spectral FFT engine, with always-on simple four-voice polyphony, sounding point, bow noise, vibrato, articulation, harmonics, mute, expression and room/finish), Sampler (sample, slice
+  oscillators, sub oscillator, 24 dB low-pass, two LFOs, envelopes, modulation matrix and MPE), Drum Synth (one-shot Kick, Snare, Hi-hat, Clap, Tom and Cymbal voices), Violin, Viola, Cello and Double Bass (bowed-string instruments powered by the vendored Spectral FFT engine, with always-on simple four-voice polyphony, sounding point, bow noise, vibrato, articulation, harmonics, mute, expression and room/finish), Sampler (sample, slice
   and grain playback), EQ, Compressor, Drum Enhancer, Multiband, Limiter, Delay, Reverb, Saturator, Overdrive,
   Vinyl Distortion, DJ EQ, Auto Pan, Utility, LFO with up to eight parameter mappings, NAM Amp
   Modeler, NAM Cab Loader and the Pitch MIDI effect. Every change to a control is one undo step,

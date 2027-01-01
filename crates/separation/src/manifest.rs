@@ -207,10 +207,14 @@ impl ModelManifest {
     /// Everything, with the model's files in `folder`: the values, the license, that this build
     /// runs the architecture, and every file's bytes. Reads each file whole.
     pub fn check(&self, folder: &Path) -> Result<(), ManifestError> {
+        self.check_metadata()?;
+        self.check_files(folder)
+    }
+
+    pub(crate) fn check_metadata(&self) -> Result<(), ManifestError> {
         self.check_values()?;
         self.check_license()?;
-        self.check_supported()?;
-        self.check_files(folder)
+        self.check_supported()
     }
 
     /// The ids, names, shape, stems and file list, without looking at the disk.

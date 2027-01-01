@@ -79,6 +79,17 @@ jobs:
           cp LICENSE NOTICE "$res/"
           cp ATTRIBUTION.md "$res/notices/"
           cp -R third_party/faust-libraries "$res/faust"
+      - name: Preserve Linux executable permissions
+        if: runner.os == 'Linux'
+        run: tar -czf pressure-linux.tar.gz package
+      - name: Save Linux package before journey tests
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pressure-e2e-linux-package
+          path: pressure-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 3
       - name: Fetch public rollback fixture (digest pinned by suite)
         run: |
           case "$RUNNER_OS" in

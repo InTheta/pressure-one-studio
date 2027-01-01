@@ -459,6 +459,8 @@ pub(crate) struct StudioRows {
     /// Suno has a further page, and whether it is on its way.
     pub more: bool,
     pub loading_more: bool,
+    /// Nothing can be listed before Suno is connected.
+    pub connect: bool,
     pub location: String,
     pub groups: HashMap<String, String>,
     pub notes: HashMap<String, SongNote>,
@@ -1041,6 +1043,7 @@ impl BrowserState {
         self.studio.message.clear();
         self.studio.more = false;
         self.studio.loading_more = false;
+        self.studio.connect = false;
         self.anchor = None;
         self.stop_preview = true;
         self.rows_key = None;

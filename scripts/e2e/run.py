@@ -219,6 +219,10 @@ def check_binary(path, env):
             raise Failure("unterminated PE imports")
         if MAC:
             import ctypes
+            # Validate the container before relying on the installed developer tools.
+            magic = int.from_bytes(header[:4], "big")
+            require(magic in (0xFEEDFACF, 0xCFFAEDFE, 0xCAFEBABE, 0xBEBAFECA, 0xCAFEBABF, 0xBFBAFECA),
+                    "bad Mach-O header")
             cpus = apple_tool("lipo", "-archs", path, env=env).split()
             require(arch in cpus, "wrong Mach-O architecture")
             deps = apple_tool("otool", "-arch", arch, "-L", path, env=env)
@@ -714,7 +718,8 @@ class Suite:
             raise Skip("no --model or explicit --download-model")
         project = self.demo()
         self.run(self.cli, "render", project, "-o", "source.wav", "--sample-rate", "44100")
-        source = self.work / "source.wav"
+        source = excerpt(self.work / "source.wav", self.args.stem_seconds)
+        self.meta["stem_source_seconds"] = self.args.stem_seconds
         settings = (Path(self.env["APPDATA"]) / "Suhina" if WIN else
                     self.home / "Library/Application Support/Suhina" if MAC else
                     Path(self.env["XDG_CONFIG_HOME"]) / "suhina")
@@ -753,11 +758,17 @@ class Suite:
             self.split_env = self.env
             before = set(self.work.rglob("*.wav"))
             start = time.monotonic()
+            if WIN:
+                initial = cmd.cpu_times()
             print("Starting local separation", flush=True)
             result = cmd("separation.separate", **self.split_args)
             self.meta["split_seconds"] = round(time.monotonic() - start, 3)
+            self.meta["seconds_per_audio_second"] = self.meta["split_seconds"] / self.args.stem_seconds
             if WIN:
-                self.meta["cli_peak_working_set_bytes"] = cmd.peak_windows()
+                final = cmd.cpu_times()
+                cpu, idle, total = (end - begin for begin, end in zip(initial, final))
+                self.meta.update(cli_peak_working_set_bytes=cmd.peak_windows(),
+                                 cli_cpu_seconds=cpu / 1e7, system_busy_percent=100 * (1 - idle / total))
             files = set(self.work.rglob("*.wav")) - before
             require(len(files) == len(result["clips"]) == len(result["tracks"]) == 4, "expected four stems")
             clips = [c for c in cmd("project.clips") if c["id"] in result["clips"]]
@@ -780,14 +791,20 @@ class Suite:
         self.work = self.home / "projects"
         self.data = self.home / "data"
         self.env = self.split_env
-        project = self.work / "Split.p1proj"
+        # A six-second smoke clip fits in one inference window. Cancellation
+        # needs a second window still pending when the first finishes.
+        project = self.work / "Cancel.p1proj"
+        with client(self, self.work / "Demo.p1proj") as cmd:
+            clip = import_sample(cmd, self.work / "source.wav")
+            cmd("project.save", path=str(project), copy=True)
         with self.window(project):
             approve()
             with client(self, project, attached=True) as cmd:
                 require(not cmd("studio.performance")["running"], "editor transport running")
                 before = snapshot(self.work)
                 clips = cmd("project.clips")
-                started = cmd.cancel_split(self.split_args)
+                require(any(c["id"] == clip["id"] and c["audio_file"] for c in clips), "missing cancellation clip")
+                started = cmd.cancel_split(dict(self.split_args, clip=clip["id"]))
                 require(clips == cmd("project.clips"), "cancel added clips")
         require(snapshot(self.work) == before, "cancel left files")
         if not started:
@@ -875,6 +892,23 @@ def import_sample(cmd, path):
     return new[0]
 
 
+def excerpt(path, seconds):
+    """Keep the first complete frames of the demo render in a fresh float WAV."""
+    shape, samples = audio(path)
+    rate, channels, size = shape
+    count = seconds * rate * channels
+    require(count <= size, "demo shorter than requested excerpt")
+    payload = samples[:count].tobytes()
+    header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(payload), b"WAVE", b"fmt ",
+                         16, 3, channels, rate, rate * channels * 4, channels * 4, 32, b"data", len(payload))
+    output = path.with_name("excerpt.wav")
+    with output.open("xb") as f:
+        f.write(header)
+        f.write(payload)
+    require(audio(output)[0] == (rate, channels, count), "wrong excerpt length")
+    return output
+
+
 def audio(path):
     """Decode the engine's float WAVs and integer stem exports, including extensible WAV."""
     import array
@@ -912,7 +946,8 @@ def client(s, project, attached=False):
     stderr = s.home / "mcp.log"
     with stderr.open("ab") as log:
         p = subprocess.Popen([s.cli, "mcp", *args], env=s.env, cwd=s.work, stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=log)
+                             stdout=subprocess.PIPE, stderr=log,
+                             creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS if WIN and s.home.name == "stems" else 0)
     lines = queue.Queue()
 
     def read():
@@ -923,6 +958,16 @@ def client(s, project, attached=False):
     thread = threading.Thread(target=read, daemon=True)
     thread.start()
     seq = 0
+
+    def cpu_times():
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.windll.kernel32
+        process = [ctypes.c_ulonglong() for _ in range(4)]
+        system = [ctypes.c_ulonglong() for _ in range(3)]
+        require(kernel.GetProcessTimes(wintypes.HANDLE(int(p._handle)), *map(ctypes.byref, process))
+                and kernel.GetSystemTimes(*map(ctypes.byref, system)), "Windows CPU counters unavailable")
+        return process[2].value + process[3].value, system[0].value, system[1].value + system[2].value
 
     def peak_windows():
         import ctypes
@@ -1003,6 +1048,7 @@ def client(s, project, attached=False):
             return source
 
         cmd.peak_windows = peak_windows
+        cmd.cpu_times = cpu_times
         cmd.open_night_signal = open_night_signal
 
         def cancel_split(args):
@@ -1054,6 +1100,8 @@ def main():
     parser.add_argument("--disposable-vm", action="store_true", help="confirm this is a fresh disposable VM with no personal profile, keys or editors")
     parser.add_argument("--interactive", action="store_true", help="prompt for isolated editor approval")
     parser.add_argument("--sha256")
+    parser.add_argument("--stem-seconds", type=int, choices=(6, 30), default=6,
+                        help="duration of the demo excerpt for local separation")
     parser.add_argument("--download-model", action="store_true",
                         help="accept the author's scientific-purposes-only terms and download HTDemucs (166 MB)")
     parser.add_argument("--keep-model", type=lambda x: Path(x).resolve(), help="new destination for verified download")

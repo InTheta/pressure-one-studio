@@ -131,6 +131,14 @@ impl App {
             timeline: self.timeline.take(),
             waveforms: std::mem::take(&mut self.waveforms),
         };
+        // What the window keeps for every project stays here for the next one: taken with the rest, a
+        // project opened in a new tab had its headers on the other side, and that was then saved.
+        if let Some(shown) = &stash.arrangement {
+            self.arrangement.headers_left = shown.headers_left;
+            self.arrangement.header_width = shown.header_width;
+            self.arrangement.returns_hidden = shown.returns_hidden;
+            self.arrangement.waveform_zoom = shown.waveform_zoom;
+        }
         self.pending_device_remove = None;
         self.stashes.insert(id, stash);
     }

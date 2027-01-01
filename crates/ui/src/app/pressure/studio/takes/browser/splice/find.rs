@@ -95,6 +95,8 @@ impl Roots {
 #[derive(Default, Debug)]
 pub(super) struct Found {
     pub(super) samples: Option<PathBuf>,
+    /// That folder holds no sample yet.
+    pub(super) empty: bool,
     /// The folder Splice's preferences name, when no samples can be read there now.
     pub(super) missing: Option<PathBuf>,
     pub(super) exports: Option<PathBuf>,
@@ -151,9 +153,9 @@ fn beside(base: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     [base.join("Splice"), base.join("splice")].into_iter().flat_map(|p| layouts(&p))
 }
 
-/// The first of the usual places with samples in it, else the first that is there but empty. Later
+/// The first of the usual places with samples in it, else the first that is there but empty (true). Later
 /// places are read only when the ones before have none: some systems ask the person about each.
-fn search(roots: &Roots, configured: Vec<PathBuf>) -> Option<PathBuf> {
+fn search(roots: &Roots, configured: Vec<PathBuf>) -> (Option<PathBuf>, bool) {
     let homes = || roots.home.iter().chain(&roots.synced);
     let below = |names: &'static [&'static str]| homes().flat_map(move |h| names.iter().map(move |n| h.join(n)));
     // Splice's own defaults: Documents on Windows, the home folder on macOS.
@@ -177,11 +179,12 @@ fn search(roots: &Roots, configured: Vec<PathBuf>) -> Option<PathBuf> {
     let mut empty = None;
     for place in places {
         if has_audio(&place) {
-            return Some(place);
+            return (Some(place), false);
         }
         empty.get_or_insert(place);
     }
-    empty
+    let any = empty.is_some();
+    (empty, any)
 }
 
 /// An app bundle of Splice's in `folder`, by what its own description says.
@@ -233,8 +236,10 @@ pub(super) fn find(roots: &Roots) -> Found {
     let synced = roots.synced.iter();
     // One way to write a path, as the Browser keeps it.
     let plain = |path: PathBuf| std::path::absolute(&path).unwrap_or(path);
+    let (samples, empty) = search(roots, there);
     Found {
-        samples: search(roots, there).map(plain),
+        samples: samples.map(plain),
+        empty,
         missing,
         exports: roots
             .home
@@ -262,13 +267,13 @@ pub(super) fn looking(ctx: &egui::Context) -> Option<mpsc::Receiver<Found>> {
 
 /// Starts `app` on its own, with none of this window's pipes or its working folder.
 pub(super) fn start(app: &Path) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let mut command = if Os::HERE == Os::Mac {
-        let mut open = Command::new("/usr/bin/open");
+        let mut open = suhina_child::command("/usr/bin/open");
         open.arg(app);
         open
     } else {
-        Command::new(app)
+        suhina_child::command(app)
     };
     if let Some(folder) = app.parent() {
         command.current_dir(folder);

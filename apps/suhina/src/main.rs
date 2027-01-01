@@ -36,6 +36,8 @@
 mod crash_log;
 mod data_folder;
 mod gpu_watch;
+#[cfg(target_os = "linux")]
+mod linux_display;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
@@ -251,7 +253,7 @@ fn main() -> ExitCode {
         recent,
         #[cfg(target_os = "macos")]
         mac_menu: None,
-        splash: Some(Splash::new(env!("CARGO_PKG_VERSION"))),
+        splash: Some(Splash::new(suhina_ui::app::project_dialog::version())),
         start_up: Some(StartUp {
             source: args.source,
             output_choice: settings.output_choice(),
@@ -279,6 +281,7 @@ fn main() -> ExitCode {
     }
     let (projects, templates) = default_folders();
     window.app.set_default_folders(projects, templates);
+    window.app.use_music_folder();
     window.app.set_default_themes_folder(themes_env().or(default_themes).unwrap_or_default());
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is
@@ -343,11 +346,14 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    #[cfg(target_os = "linux")]
+    let Ok(display) = linux_display::window(renderer) else { return ExitCode::FAILURE };
     let options = eframe::NativeOptions {
         viewport,
         renderer,
         wgpu_options: wgpu_options(),
-        event_loop_builder: x11_first(),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: Some(display),
         persistence_path,
         ..Default::default()
     };
@@ -687,6 +693,11 @@ impl Window {
             }
         }
         self.answer_agents();
+        if let Some(audio) = self.app.take_export_play_request()
+            && let Err(e) = theme_files::reveal(&audio, false)
+        {
+            self.app.set_status(Status::Error(e));
+        }
         if let Some(backup) = self.app.take_reveal_request()
             && let Err(e) = theme_files::reveal(&backup, true)
         {
@@ -1047,15 +1058,18 @@ impl Window {
 
     /// Makes a new project, blank or from a template, and opens it in a new tab.
     fn new_project(&mut self, new: NewProject) {
+        let starter = matches!(new, NewProject::Blank { .. });
         let made = match new {
             NewProject::Blank { returns } => {
-                Ok((Session::new(suhina_session::blank_project_with(returns)), Vec::new()))
+                suhina_ui::App::starter_session(returns).map(|session| (session, Vec::new()))
             }
             NewProject::Template(path) => Session::from_template(&path, Some(&documents_base())),
         };
         match made {
             Ok((session, warnings)) => {
-                self.show_session(session, warnings, OpenAs::NewTab);
+                if self.show_session(session, warnings, OpenAs::NewTab) && starter {
+                    self.app.starter_opened();
+                }
             }
             Err(e) => self.app.set_status(Status::Error(e.message().to_owned())),
         }
@@ -1389,6 +1403,14 @@ fn with_audio(mut session: Session, choice: &OutputChoice) -> (Session, Vec<Stri
             session.attach_player(opened.player);
             (session, opened.notice.into_iter().collect())
         }
+        #[cfg(target_os = "linux")]
+        Err(e) => (
+            session,
+            vec![format!(
+                "No audio output. Open Settings → Audio and choose a driver and device. If none appears, check system sound settings and select List devices again. {e}"
+            )],
+        ),
+        #[cfg(not(target_os = "linux"))]
         Err(e) => (session, vec![format!("no audio output: {e}")]),
     }
 }
@@ -1415,31 +1437,6 @@ fn open_project_with_audio(app: &mut App, session: Session, mut warnings: Vec<St
         Err(error) => app.set_status(Status::Error(error.to_string())),
     }
     true
-}
-
-/// The main window's native handle, for plug-in editors to float above it (ADR 0006): a Win32
-/// `HWND` or an X11 window id; `None` elsewhere (Wayland, macOS), where the plug-in host cannot
-/// open editors yet.
-/// On Linux the window opens as an X11 one whenever an X server is there (`DISPLAY`): the
-/// desktop's own, or XWayland on a Wayland desktop, which every distribution ships. Plug-in
-/// editors are X11 windows (the hosts open them with `DISPLAY` too), and only an X11 window
-/// can own them or embed them (ADR 0006); a Wayland window could do neither. Without
-/// `DISPLAY` winit chooses as usual (Wayland), and editors do not open: the host opens them
-/// only as X11 windows, so they need an X server.
-#[cfg(target_os = "linux")]
-fn x11_first() -> Option<eframe::EventLoopBuilderHook> {
-    use winit::platform::x11::EventLoopBuilderExtX11;
-    let display = std::env::var("DISPLAY").is_ok_and(|d| !d.is_empty());
-    display.then(|| {
-        Box::new(|builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
-            builder.with_x11();
-        }) as eframe::EventLoopBuilderHook
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn x11_first() -> Option<eframe::EventLoopBuilderHook> {
-    None
 }
 
 // An X11 window id is a `c_ulong`: 32 bits on Windows, 64 on Linux, where `u64::from` changes
@@ -1501,7 +1498,7 @@ mod wgpu_backend_tests {
 /// The height of macOS's title bar and the radius of a window's corners, in points: 32 and 16
 /// from macOS 26 on, 28 and 10 before it.
 fn mac_window_frame() -> (f32, u8) {
-    let version = std::process::Command::new("sw_vers").arg("-productVersion").output().ok();
+    let version = suhina_child::command("sw_vers").arg("-productVersion").output().ok();
     let major = version
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| text.trim().split('.').next().and_then(|n| n.parse::<u32>().ok()));

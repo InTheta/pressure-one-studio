@@ -11,11 +11,13 @@ Open the **Browser** and choose **Splice** in the sidebar, under Studio. It work
 | Splice Bridge | Optional plug-in for catalog previews in the project's tempo and key | [In the desktop app, under Apps & Plug-ins](https://support.splice.com/en/articles/8652856-how-do-i-install-splice-bridge) |
 | Splice Create | Optional separate app. Its exports can be browsed here | [splice.com/create](https://splice.com/create) |
 
-**What to install** in the Splice panel shows the same list with what was found, and so does **Setup guide**. Pressure One needs no Splice key or helper. Splice lists Windows and macOS for its apps. On Linux, download sounds from the website or copy a Splice folder over, then choose that folder.
+**What to install** in the Splice panel shows the same list with what was found, and so does **Setup guide → Connections → Splice**. Pressure One needs no Splice key or helper. Splice lists Windows and macOS for its apps. On Linux, download sounds from the website or copy a Splice folder over, then choose that folder.
 
 ## Browse downloaded samples
 
 The first time, choose **Add samples to Browser**. After that, **Splice** opens straight on your samples. Search by name, preview, see the waveform, and drag a sample into the project, as with any folder. New downloads appear as Splice saves them. All of it works offline.
+
+A folder with no samples in it yet says so. Download one in Splice and it appears.
 
 **Choose folder…** uses any other folder instead, and is remembered.
 
