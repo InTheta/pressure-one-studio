@@ -178,7 +178,7 @@ Right-click an audio clip on the arrangement and choose **Separate stems…**. T
 
 **Check the model's terms first.** The author provides the [weights](https://github.com/facebookresearch/demucs/issues/327) for scientific purposes only. If you make music to release, check whether you may use them. Without the model you still have the frequency split, stems from your own Suno songs and any stems of your own.
 
-Keep about 2 GB of memory free while it works. The app warns you when less is free. A short clip takes under a minute and a whole song can take several. Clips can be up to 30 minutes long. Expect some bleed between parts. **Undo** takes the split back in one step.
+Keep about 2 GB of memory free while it works. The app warns you when less is free. Time depends on your computer: a short clip can take a minute or more, and a whole song much longer. Clips can be up to 30 minutes long. Expect some bleed between parts. **Undo** takes the split back in one step.
 
 You can also add another compatible ONNX model under **Options → Separation models…** if you have permission to use it.
 
