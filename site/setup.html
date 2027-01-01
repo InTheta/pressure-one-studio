@@ -54,10 +54,10 @@
 </div></section>
 
 <section id="first-edit"><h2>Hear something and change it</h2><div>
-<ol><li>Choose <b>Help → Open Night Signal demo</b>.</li>
-<li>Select <b>Arrangement</b> and press <b>Space</b>.</li>
-<li>Turn down <b>Hats</b> and listen.</li>
-<li>Choose <b>Edit → Undo</b>.</li></ol>
+<ol><li>Press <b>Play the demo song</b> on the first screen.</li>
+<li>Press <b>Mute the melody</b> and listen.</li>
+<li>Press <b>Undo my edit</b>. The melody is back.</li></ol>
+<p>Space plays and stops. Then press <b>Start my own song</b>: it has keys and a drum kit ready.</p>
 </div></section>
 
 <section id="agent"><h2>Or ask your agent</h2><div>
@@ -68,18 +68,29 @@
 </div></section>
 
 <section id="stems"><h2>Add stem splitting if you want it</h2><div>
-<p>The HTDemucs 4 model is a separate 166 MB download. Its author allows it for scientific purposes only. You see the size and terms before you accept.</p>
+<p>It splits a song into drums, bass, vocals and other on your computer. It needs HTDemucs 4, which isn’t part of Pressure One. The app downloads it from Hugging Face, 166 MB, after you accept its author’s terms. The download {{stems_choice}}.</p>
+<p>The author provides the <a href="https://github.com/facebookresearch/demucs/issues/327">weights</a> for scientific purposes only. If you make music to release, check whether you may use them. Without the model you can split into Low, Mid and High, or use stems from Suno or your own.</p>
+<p>Keep about 2 GB of memory free while it works.</p>
+</div></section>
+
+<section id="connections"><h2>Connect Splice and Suno</h2><div>
+<p><b>Splice:</b> open <b>Browser → Splice</b>. Pressure One finds the samples you have already downloaded. No key is needed.</p>
+<p><b>Suno:</b> open <b>Setup guide → Connections</b> and follow the Suno row. You sign in with your own account. Browsing spends no credits.</p>
 </div></section>
 
 <section id="openrouter"><h2>Use a separate OpenRouter key</h2><div>
-<p>You only need a key to use OpenRouter inside the app. Make one just for Pressure One, with a small credit limit and an expiry date. Paste it into the app, never into a chat. Model calls are billed to your OpenRouter account.</p>
+<p>You only need a key to use OpenRouter inside the app. Make one just for Pressure One, with a small credit limit and an expiry date. Paste it under <b>Setup guide → Connections</b>, never into a chat. The app shows its limit and expiry. Model calls are billed to your OpenRouter account.</p>
 <p>To stop using it, delete the key on the OpenRouter page.</p>
 </div></section>
 
 <section id="plugins"><h2>Bring your plug-ins</h2><div>
-<p>Third-party plug-ins, such as VST3, run in the desktop app only. Install each one on every computer where you open the project. Built-in effects travel with the project.</p>
-<p>In the cloud, you hear third-party plug-ins through the mix saved with your song. You can play that mix but not change the plug-ins in it.</p>
-<p>Planned: bouncing single tracks for the cloud, and editing a desktop session in the browser.</p>
+<p>Install each third-party plug-in on every computer where you open the project. Built-in effects travel with the project.</p>
+<p>{{cloud_plugins}}</p>
+</div></section>
+
+<section id="report"><h2>Report a problem</h2><div>
+<p>Press <b>Report a bug or idea</b> at the top right of the app and check what it includes. Your projects and audio are never added.</p>
+<p>{{cloud_report}}</p>
 </div></section>
 
 <section id="undo"><h2>Go back or remove it</h2><div>

@@ -548,7 +548,7 @@ open_app() {
 
 SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml"
 # The skill this script belongs to. test_install.py checks that these match the files in the repository.
-SKILL_SUMS="fcd0f5eb3f9d1af9ad47bb4bd67a6e26dc38a26f894920d8aef33d2a3fb05757  SKILL.md
+SKILL_SUMS="19abeccbe8c04246b1515723c4e47269ce98e14a3352a85b8217b72401cfa66b  SKILL.md
 d774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md
 2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml"
 

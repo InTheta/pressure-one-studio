@@ -10,9 +10,9 @@ import subprocess
 
 
 if __package__:
-    from .guides import HOST, build_guides, fill
+    from .guides import HOST, build_guides, fill, read_release
 else:
-    from guides import HOST, build_guides, fill
+    from guides import HOST, build_guides, fill, read_release
 
 
 def domain_name(value):
@@ -94,5 +94,8 @@ if __name__ == "__main__":
     parser.add_argument("--domain", type=domain_name,
                         help="write CNAME and use this host for og:image, such as pressureone.app")
     parser.add_argument("--reels", type=Path, help="folder of verified beta 1 MP4s (default: beside video)")
+    parser.add_argument("--preview", action="store_true", help="build without the release's file sizes, to look at only")
     args = parser.parse_args()
+    if not all(read_release()["bytes"].values()) and not args.preview:
+        parser.error("put the sizes of the published files in release.json first, or use --preview")
     build(args.video, args.output, args.domain, args.reels)
