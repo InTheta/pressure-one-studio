@@ -27,7 +27,7 @@ usage() {
 Install Pressure One for the current user. No administrator rights are needed.
 
   --version V       install this version, such as 0.1.0-beta.4 (default: the newest release)
-  --dir FOLDER      install in this folder instead of the usual one
+  --dir FOLDER      install in this new or empty folder instead of the usual one
   --archive FILE    install a release archive you already have
   --checksums FILE  its SHA256SUMS (default: the one beside the archive)
   --launch          open Pressure One when done
@@ -126,15 +126,19 @@ is_older() {
     awk -v a="$1" -v b="$2" -v final=1 "BEGIN {exit !(key(a) != \"\" && key(a) < key(b))} $version_key"
 }
 
-meta() { cat "$root/$1/$2" 2>/dev/null; }
+meta() { cat "$state/$1/$2" 2>/dev/null; }
 
-# Whether the five programs are the ones this script installed.
-intact() {
-    [ -f "$root/current/programs" ] || return 1
+# Whether the programs in folder $1 are the five, and only the five, recorded in file $2.
+# shellcheck disable=SC2086 # PROGRAMS is a list
+matches() {
+    [ -f "$2" ] || return 1
+    [ "$(awk 'NF {print $NF}' "$2" | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' $PROGRAMS | LC_ALL=C sort | tr '\n' ' ')" ] || return 1
     while read -r sum name; do
-        [ -f "$bin/$name" ] && [ "$(digest "$bin/$name")" = "$sum" ] || return 1
-    done <"$root/current/programs"
+        [ -f "$1/$name" ] && [ -x "$1/$name" ] && [ "$(digest "$1/$name")" = "$sum" ] || return 1
+    done <"$2"
 }
+
+intact() { matches "$bin" "$state/current/programs"; }
 
 editor_running() {
     if [ "$system" = macos ]; then
@@ -169,55 +173,97 @@ remove_listed() {
 
 list_files() { (cd "$1" && find . ! -type d | sed 's|^\./||' | LC_ALL=C sort); }
 
-# Put the unpacked app $1 in place, described by $root/next. Two renames, and recover() finishes
-# or undoes them if this stops between the two.
+# The four files that describe an installed version. Never removes anything else.
+drop_record() {
+    [ -d "$1" ] || return 0
+    rm -f "$1/version" "$1/sha256" "$1/files" "$1/programs"
+    rmdir "$1" 2>/dev/null
+}
+
+# Put the unpacked app $1 in place, described by $state/next. Two renames, and recover() finishes
+# or undoes them if this stops between the two. Returns 1 when nothing changed, 3 when it stopped
+# partway: everything is still there for recover().
 swap() {
     if [ -e "$app" ]; then
-        mkdir "$root/aside" && cp "$root/current/"* "$root/aside/" && mv "$app" "$root/aside/app" || return 1
+        mkdir "$state/aside" || return 1
+        if ! cp "$state/current/version" "$state/current/sha256" "$state/current/files" \
+            "$state/current/programs" "$state/aside/" || ! mv "$app" "$state/aside/app"; then
+            [ -d "$state/aside/app" ] || drop_record "$state/aside"
+            [ ! -d "$state/aside" ] || return 3
+            return 1
+        fi
     fi
     if ! mv "$1" "$app"; then
-        [ ! -d "$root/aside/app" ] || mv "$root/aside/app" "$app"
-        rm -rf "$root/aside"
+        if [ -d "$state/aside/app" ]; then mv "$state/aside/app" "$app" || return 3; fi
+        drop_record "$state/aside"
         return 1
     fi
-    settle
+    settle || return 3
 }
 
 settle() {
-    if [ -d "$root/next" ]; then
-        rm -rf "$root/current"
-        mv "$root/next" "$root/current" || return 1
+    if [ -d "$state/next" ]; then
+        drop_record "$state/current"
+        [ ! -d "$state/current" ] && mv "$state/next" "$state/current" || return 1
     fi
-    [ -d "$root/aside" ] || return 0
+    [ -d "$state/aside" ] || return 0
     if [ "$system" = linux ]; then
         # Something the person saved in the app's folder stays with the app.
-        list_files "$root/aside/app" | LC_ALL=C comm -23 - "$root/aside/files" | while IFS= read -r name; do
+        list_files "$state/aside/app" >"$scratch/there" && LC_ALL=C comm -23 "$scratch/there" "$state/aside/files" >"$scratch/mine" || return 1
+        while IFS= read -r name; do
             [ ! -e "$app/$name" ] || continue
-            mkdir -p "$(dirname "$app/$name")" && mv "$root/aside/app/$name" "$app/$name"
-        done
+            mkdir -p "$(dirname "$app/$name")" && mv "$state/aside/app/$name" "$app/$name" || return 1
+        done <"$scratch/mine"
     fi
-    remove_listed "$root/previous/app" "$root/previous/files"
-    if [ -d "$root/previous/app" ]; then
-        mv "$root/previous" "$root/kept-$(date +%s)"
-    else
-        rm -rf "$root/previous"
-    fi
-    mv "$root/aside" "$root/previous"
+    remove_listed "$state/previous/app" "$state/previous/files"
+    [ -d "$state/previous/app" ] || drop_record "$state/previous"
+    [ ! -d "$state/previous" ] || mv "$state/previous" "$state/kept-$(date +%s)" || return 1
+    mv "$state/aside" "$state/previous"
 }
 
 # An earlier run was cut off: finish it when the new app is in place, or put the old one back.
 recover() {
-    if [ -d "$root/aside" ]; then
-        if [ -e "$app" ] && [ -d "$root/aside/app" ]; then
-            settle
-        elif [ -d "$root/aside/app" ]; then
-            mv "$root/aside/app" "$app" && rm -rf "$root/aside" "$root/next"
+    if [ -d "$state/aside" ]; then
+        if [ -e "$app" ] && [ -d "$state/aside/app" ]; then
+            settle || partway
+        elif [ -d "$state/aside/app" ]; then
+            mv "$state/aside/app" "$app" || partway
+            drop_record "$state/aside"
+            drop_record "$state/next"
         else
-            rm -rf "$root/aside" "$root/next"
+            drop_record "$state/aside"
+            drop_record "$state/next"
         fi
         say "Finished or undid an install that was interrupted earlier."
-    elif [ -d "$root/next" ]; then
-        if [ -e "$app" ] && [ ! -d "$root/current" ]; then settle; else rm -rf "$root/next"; fi
+    elif [ -d "$state/next" ]; then
+        if [ -e "$app" ] && [ ! -d "$state/current" ]; then settle || partway; else drop_record "$state/next"; fi
+    fi
+}
+
+partway() {
+    die "This stopped partway. Both versions are still on the disk, in $app and $state.
+Free some disk space if it is full, then run this again to finish or undo it."
+}
+
+# Whether this script made the folder. Nothing is locked, recovered or removed before this is sure.
+owned() { [ ! -L "$state" ] && grep -Fxq 'Pressure One installer 1' "$state/owner" 2>/dev/null; }
+
+# Whether folder $1 has anything in it besides the installer's own folder.
+has_files() {
+    for item in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        [ -e "$item" ] || [ -L "$item" ] || continue
+        [ "$item" = "$state" ] || return 0
+    done
+    return 1
+}
+
+# A folder that is not ours yet must be new or empty, so no file of the person's can be in the way.
+check_folder() {
+    ! owned || return 0
+    if [ -L "$state" ] || { [ -e "$root" ] && [ ! -d "$root" ]; } ||
+        has_files "$root" || has_files "$state" || [ -e "$app" ]; then
+        die "There is already something this script did not install in $(dirname "$app"). Nothing was changed.
+Choose a new or empty folder with --dir, or move what is there away."
     fi
 }
 
@@ -226,24 +272,44 @@ finish() {
     code=$?
     trap - EXIT
     if [ "$locked" = 1 ]; then
-        rm -rf "$root/staging" "$root/lock"
-        rmdir "$root" 2>/dev/null
+        # Only what this run made.
+        [ -z "$scratch" ] || rm -rf "$scratch"
+        rm -f "$state/lock/pid"
+        rmdir "$state/lock" 2>/dev/null
+        # Nothing installed and nothing else left: take the empty folders away too.
+        if [ "$(ls -A "$state")" = owner ]; then
+            made=$(grep -Fx 'made the folder' "$state/owner")
+            rm -f "$state/owner"
+            rmdir "$state" 2>/dev/null
+            [ -z "$made" ] || rmdir "$root" 2>/dev/null
+        fi
     fi
     exit "$code"
 }
 
 lock() {
     [ "$locked" = 0 ] || return 0
-    mkdir -p "$root" || die "Cannot write to $root. Choose another folder with --dir."
-    if ! mkdir "$root/lock" 2>/dev/null; then
-        owner=$(cat "$root/lock/pid" 2>/dev/null)
+    check_folder
+    made=''
+    [ -d "$root" ] || made='made the folder'
+    mkdir -p "$state" || die "Cannot write to $root. Choose another folder with --dir."
+    if ! owned && ! printf '%s\n' 'Pressure One installer 1' "$made" >"$state/owner"; then
+        rm -f "$state/owner"
+        rmdir "$state" 2>/dev/null
+        die "Cannot write to $root."
+    fi
+    if ! mkdir "$state/lock" 2>/dev/null; then
+        owner=$(cat "$state/lock/pid" 2>/dev/null)
         if [ -z "$owner" ] || kill -0 "$owner" 2>/dev/null; then
-            needs_you "Another install is running. If it is not, delete this folder and try again: $root/lock"
+            needs_you "Another install is running. If it is not, delete this folder and try again: $state/lock"
         fi
     fi
-    printf '%s\n' "$$" >"$root/lock/pid" || die "Cannot write to $root."
+    printf '%s\n' "$$" >"$state/lock/pid" || die "Cannot write to $root."
     locked=1
-    rm -rf "$root/staging"
+    for litter in "$state"/try-*; do
+        [ ! -d "$litter" ] || say "An earlier run was cut off and left this folder. You can delete it: $litter"
+    done
+    scratch=$(mktemp -d "$state/try-XXXXXX") || die "Cannot write to $root. Nothing was changed."
     recover
 }
 
@@ -337,10 +403,10 @@ setup_check() {
         say "After you have opened Pressure One once, check the setup with:"
         say "  \"$bin/pressure-runtime\" setup check"
     else
-        run_setup "$root/setup-output" setup check
+        run_setup "$scratch/setup-output" setup check
         [ $? != 124 ] || say "The setup check took too long and was stopped."
-        [ "$quiet" = 1 ] || cat "$root/setup-output"
-        rm -f "$root/setup-output"
+        [ "$quiet" = 1 ] || cat "$scratch/setup-output"
+        rm -f "$scratch/setup-output"
     fi
 }
 
@@ -370,11 +436,60 @@ open_app() {
     fi
 }
 
+SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml"
+
+# Whether folder $1 holds only skill files this script wrote and nobody has changed. The record
+# names each file with its SHA-256. An identical copy made another way counts too ($2 is the new set).
+skill_is_ours() {
+    [ ! -L "$1" ] && [ -d "$1" ] || return 1
+    list_files "$1" | while IFS= read -r name; do
+        [ "$name" != .installed ] || continue
+        case " $SKILL_FILES " in *" $name "*) ;; *) echo other; break ;; esac
+        if [ -f "$1/.installed" ]; then
+            grep -Fxq -e "$(digest "$1/$name")  $name" "$1/.installed" || { echo changed; break; }
+        else
+            cmp -s "$1/$name" "$2/$name" || { echo changed; break; }
+        fi
+    done | grep -q . && return 1
+    return 0
+}
+
+# Put back what skill_swap moved, for every line "base<tab>work" in $temp/work.
+skill_undo() {
+    while IFS="$tab" read -r base work; do
+        if [ -d "$work/old" ]; then
+            [ ! -e "$base/pressure-one-setup" ] || mv "$base/pressure-one-setup" "$work/new"
+            mv "$work/old" "$base/pressure-one-setup"
+        elif [ ! -d "$work/new" ]; then
+            mv "$base/pressure-one-setup" "$work/new"
+        fi
+    done <"$temp/work"
+}
+
+skill_cleanup() {
+    while IFS="$tab" read -r base work; do
+        # A copy that could not be put back is never deleted.
+        if [ -d "$work/old" ] && [ "$1" = failed ]; then
+            problem "Your earlier copy of the skill is in $work/old"
+        else
+            rm -rf "$work"
+        fi
+    done <"$temp/work"
+    rm -rf "$temp"
+}
+
 install_skill() {
+    tab=$(printf '\t')
+    for folder in "${CLAUDE_CONFIG_DIR:-/}" "${CODEX_HOME:-/}"; do
+        case "$folder" in /*) ;; *) die "CLAUDE_CONFIG_DIR and CODEX_HOME must be full paths. Nothing was changed." ;; esac
+    done
+    claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
+    codex="$HOME/.agents/skills"
+    [ -z "${CODEX_HOME:-}" ] || codex="$CODEX_HOME/skills"
     case "$1" in
-        claude) set -- "$HOME/.claude/skills" ;;
-        codex) set -- "$HOME/.agents/skills" ;;
-        all) set -- "$HOME/.claude/skills" "$HOME/.agents/skills" ;;
+        claude) set -- "$claude" ;;
+        codex) set -- "$codex" ;;
+        all) set -- "$claude" "$codex" ;;
         *) die "Choose --skill claude, codex or all." ;;
     esac
     if [ "$dry" = 1 ]; then
@@ -382,26 +497,79 @@ install_skill() {
         return 0
     fi
     temp=$(mktemp -d) || die "Cannot make a temporary folder."
-    mkdir "$temp/references" "$temp/agents"
-    for file in SKILL.md references/troubleshooting.md agents/openai.yaml; do
-        fetch "$RAW/$file" "$temp/$file" || {
+    : >"$temp/work"
+    mkdir -p "$temp/set/references" "$temp/set/agents"
+    for file in $SKILL_FILES; do
+        fetch "$RAW/$file" "$temp/set/$file" && [ -s "$temp/set/$file" ] || {
             rm -rf "$temp"
-            die "Could not download the skill. Nothing was changed."
+            die "Could not download the whole skill. Nothing was changed."
         }
     done
-    grep -q '^name: pressure-one-setup$' "$temp/SKILL.md" || {
+    grep -q '^name: pressure-one-setup$' "$temp/set/SKILL.md" || {
         rm -rf "$temp"
         die "The skill download is not what was expected. Nothing was changed."
     }
+    # Check every folder before touching any.
     for base; do
-        mkdir -p "$base/pressure-one-setup" && cp -R "$temp/." "$base/pressure-one-setup/" || die "Cannot write to $base."
-        result "Installed the pressure-one-setup skill in $base. Start a new session to use it."
+        place="$base/pressure-one-setup"
+        if [ -e "$place" ] || [ -L "$place" ]; then
+            skill_is_ours "$place" "$temp/set" || {
+                rm -rf "$temp"
+                needs_you "The skill in $place has files that were changed or added after it was installed. Nothing was changed.
+Move that folder somewhere else to keep your changes, then run this again."
+            }
+        fi
     done
-    rm -rf "$temp"
+    for file in $SKILL_FILES; do printf '%s  %s\n' "$(digest "$temp/set/$file")" "$file"; done >"$temp/set/.installed"
+    # Prepare complete copies beside their places, then swap them in by renaming.
+    for base; do
+        mkdir -p "$base" && work=$(mktemp -d "$base/.pressure-one-setup-XXXXXX") || {
+            skill_cleanup failed
+            die "Cannot write to $base. Nothing was changed."
+        }
+        printf '%s\t%s\n' "$base" "$work" >>"$temp/work"
+        cp -R "$temp/set" "$work/new" || {
+            skill_cleanup failed
+            die "Cannot write to $base. Nothing was changed."
+        }
+    done
+    while IFS="$tab" read -r base work; do
+        place="$base/pressure-one-setup"
+        if { [ ! -e "$place" ] || mv "$place" "$work/old"; } && mv "$work/new" "$place"; then continue; fi
+        skill_undo
+        skill_cleanup failed
+        die "Could not put the skill in $base. The copies you had are back."
+    done <"$temp/work"
+    skill_cleanup finished
+    for base; do result "Installed the pressure-one-setup skill in $base. Start a new session to use it."; done
+}
+
+# Read the answer of setup undo from file $1. Prints "changed ID" for an entry the person edited, which
+# stays on purpose, and "open ID" for one of ours that is still there. Fails when the answer is not a
+# complete schema 1 result. Each step's id and state stand together between two opening braces.
+undo_answer() {
+    tr -d '\n\r' <"$1" | grep -q '^ *{.*"schema": *1[,}].*} *$' && grep -q '"steps": *\[' "$1" || return 1
+    tr '{' '\n' <"$1" | awk '
+        function value(name,    text) {
+            if (!match($0, "\"" name "\": *\"[^\"]*\"")) return ""
+            text = substr($0, RSTART, RLENGTH)
+            sub(/^"[a-z]*": *"/, "", text)
+            sub(/"$/, "", text)
+            return text
+        }
+        {
+            id = value("id"); state = value("state")
+            if (id == "" && state == "") next
+            if (id == "" || state == "") {bad = 1; next}
+            # Removed or already gone, and never added by setup.
+            if (state == "ready" || state == "skipped") next
+            print (state == "changed" ? "changed " : "open ") id
+        }
+        END {exit bad}'
 }
 
 uninstall() {
-    [ -d "$root/current" ] || {
+    owned && [ -d "$state/current" ] || {
         result "Pressure One was not installed by this script here. Nothing to remove."
         return 0
     }
@@ -423,21 +591,27 @@ Run this again with one of these:
     by_hand=1
     left=''
     if [ "$agents" != keep ] && has_setup && approved; then
-        run_setup "$root/setup-output" setup undo --json
+        run_setup "$scratch/setup-output" setup undo --json
         code=$?
-        left=$(tr '{' '\n' <"$root/setup-output" | grep '"state": *"changed"' | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | tr '\n' ' ')
-        rm -f "$root/setup-output"
-        case "$code" in
-            0 | 2) by_hand=0 ;;
-            *) die "Could not remove the agent connections that setup added. Nothing was removed.
-Close Claude Code and Codex and try again, or leave the connections alone with --uninstall --agents keep" ;;
-        esac
+        again="Close Claude Code and Codex and run this again. To remove Pressure One anyway and leave those
+connections in place, use --uninstall --agents keep"
+        answer=$(undo_answer "$scratch/setup-output") && [ "$code" -le 2 ] ||
+            die "Could not tell whether the agent connections were removed. Pressure One is still installed.
+$again"
+        open=$(printf '%s\n' "$answer" | sed -n 's/^open //p' | tr '\n' ' ')
+        left=$(printf '%s\n' "$answer" | sed -n 's/^changed //p' | tr '\n' ' ')
+        if [ -n "$open" ] || [ "$code" = 1 ] || { [ "$code" = 2 ] && [ -z "$left" ]; }; then
+            die "These agent connections could not be removed: ${open:-unknown}
+Pressure One is still installed.
+$again"
+        fi
+        by_hand=0
     fi
     [ "$system" = macos ] || desktop_entry remove
-    remove_listed "$app" "$root/current/files"
-    remove_listed "$root/previous/app" "$root/previous/files"
-    [ -d "$app" ] && [ "$system" = linux ] || rm -rf "$root/current"
-    [ -d "$root/previous/app" ] || rm -rf "$root/previous"
+    remove_listed "$app" "$state/current/files"
+    remove_listed "$state/previous/app" "$state/previous/files"
+    [ -d "$app" ] && [ "$system" = linux ] || drop_record "$state/current"
+    [ -d "$state/previous/app" ] || drop_record "$state/previous"
     result "Removed Pressure One. Your projects, settings, saved keys and stem model are still here."
     if [ "$by_hand" = 1 ]; then
         say "If you connected an agent, remove the entries too:"
@@ -469,23 +643,45 @@ another_copy() {
 }
 
 rollback() {
-    [ -d "$root/previous/app" ] || die "There is no earlier version to go back to."
+    owned && [ -d "$state/previous/app" ] || die "There is no earlier version to go back to."
     stop_if_running
+    kept="$state/previous/app"
+    [ "$system" = linux ] || kept="$kept/Contents/MacOS"
     old=$(meta previous version)
+    if [ -z "$old" ] || [ ! -s "$state/previous/files" ] || [ ! -s "$state/previous/sha256" ] ||
+        ! matches "$kept" "$state/previous/programs"; then
+        die "The earlier version is damaged or incomplete, so it was not put back. The installed version is unchanged.
+Install the version you want with --version instead."
+    fi
     if [ "$dry" = 1 ]; then
         result "Would go back from $(meta current version) to $old."
         return 0
     fi
     lock
-    mkdir "$root/next" && cp "$root/previous/version" "$root/previous/sha256" "$root/previous/files" \
-        "$root/previous/programs" "$root/next/" && swap "$root/previous/app" ||
+    mkdir "$state/next" && cp "$state/previous/version" "$state/previous/sha256" "$state/previous/files" \
+        "$state/previous/programs" "$state/next/" || {
+        drop_record "$state/next"
         die "Could not go back. The installed version is unchanged."
+    }
+    swap "$state/previous/app"
+    case $? in
+        0) ;;
+        3) partway ;;
+        *)
+            drop_record "$state/next"
+            die "Could not go back. The installed version is unchanged."
+            ;;
+    esac
     result "Pressure One $old is back. Projects saved by the newer version may not open in it."
+    programs_are
 }
 
-# Unpack $1 into staging and describe it in next/. Everything that can fail happens before swap.
+# The setup skill reads this line.
+programs_are() { say "Programs are in: $bin"; }
+
+# Unpack $1 into the scratch folder and describe it in next/. Everything that can fail happens before swap.
 unpack() {
-    mkdir "$root/staging/files" || return 1
+    mkdir "$scratch/files" || return 1
     if [ "$system" = macos ]; then
         inside="Pressure One.app"
         names=$(unzip -Z1 "$1") || return 1
@@ -499,11 +695,11 @@ unpack() {
         {n = split($0, p, "/"); for (i = 1; i <= n; i++) if (p[i] == "..") bad = 1; if (p[1] != top) bad = 1}
         END {exit !bad}'; then return 1; fi
     if [ "$system" = macos ]; then
-        ditto -x -k "$1" "$root/staging/files" || return 1
+        ditto -x -k "$1" "$scratch/files" || return 1
     else
-        tar -xzf "$1" -C "$root/staging/files" --no-same-owner || return 1
+        tar -xzf "$1" -C "$scratch/files" --no-same-owner || return 1
     fi
-    staged="$root/staging/files/$inside"
+    staged="$scratch/files/$inside"
     staged_bin=$staged
     if [ "$system" = macos ]; then
         staged_bin="$staged/Contents/MacOS"
@@ -512,16 +708,17 @@ unpack() {
         # sets when a person puts an app in its place: it runs from there, not from a random copy.
         xattr -r -w com.apple.quarantine "0181;$(printf %x "$(date +%s)");Pressure One installer;" "$staged" || return 1
     fi
-    mkdir "$root/next" || return 1
+    mkdir "$state/next" || return 1
     for name in $PROGRAMS; do
         [ -s "$staged_bin/$name" ] && [ -x "$staged_bin/$name" ] || return 1
-        printf '%s %s\n' "$(digest "$staged_bin/$name")" "$name" >>"$root/next/programs" || return 1
+        printf '%s %s\n' "$(digest "$staged_bin/$name")" "$name" >>"$state/next/programs" || return 1
     done
-    list_files "$staged" >"$root/next/files" && printf '%s\n' "$2" >"$root/next/version" &&
-        printf '%s\n' "$3" >"$root/next/sha256"
+    list_files "$staged" >"$state/next/files" && printf '%s\n' "$2" >"$state/next/version" &&
+        printf '%s\n' "$3" >"$state/next/sha256"
 }
 
 install_app() {
+    check_folder
     if [ -n "$archive" ]; then
         [ -f "$archive" ] || die "Cannot find $archive"
         [ -n "$checksums" ] || checksums="$(dirname "$archive")/SHA256SUMS"
@@ -548,11 +745,12 @@ install_app() {
         fi
         if [ "$installed" = "$version" ] && intact; then
             result "Pressure One $version is already installed in $app. Nothing changed."
+            programs_are
             [ "$dry" = 1 ] || [ "$system" = macos ] || missing=$(missing_libraries)
             return 0
         fi
     fi
-    if [ -e "$app" ] && [ -z "$installed" ] && [ ! -d "$root/aside" ] && [ ! -d "$root/next" ]; then
+    if [ -e "$app" ] && [ -z "$installed" ]; then
         die "There is already something this script did not install at $app. Move it away, or choose another folder with --dir."
     fi
     stop_if_running
@@ -569,10 +767,9 @@ install_app() {
     fi
 
     lock
-    mkdir "$root/staging" || die "Cannot write to $root. Nothing was changed."
     if [ -z "$archive" ]; then
-        archive="$root/staging/$asset"
-        checksums="$root/staging/SHA256SUMS"
+        archive="$scratch/$asset"
+        checksums="$scratch/SHA256SUMS"
         say "Downloading Pressure One $version, $((size / 1000000)) MB…"
         fetch "$FILES/pressure-one-v$version/SHA256SUMS" "$checksums" &&
             fetch "$FILES/pressure-one-v$version/$asset" "$archive" ||
@@ -588,23 +785,30 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
     say "The SHA-256 matches the one published with the release."
     if [ "$installed" = "$version" ] && [ "$got" = "$(meta current sha256)" ] && intact; then
         result "Pressure One $version is already installed in $app. Nothing changed."
+        programs_are
         return 0
     fi
 
     unpack "$archive" "$version" "$got" || {
-        rm -rf "$root/next"
+        drop_record "$state/next"
         die "Could not unpack the release. The disk may be full or the archive damaged. Nothing was changed."
     }
     if [ "$system" = linux ] && LC_ALL=C ldd "$staged/Pressure" 2>&1 | grep -q 'GLIBC_.*not found'; then
-        rm -rf "$root/next"
+        drop_record "$state/next"
         die "This Linux system is older than the build needs (glibc 2.39, as in Ubuntu 24.04). Nothing was changed."
     fi
     stop_if_running
-    mkdir -p "$(dirname "$app")" && swap "$staged" || {
-        rm -rf "$root/next"
-        die "Could not put the new version in place. The installed version is unchanged."
-    }
+    mkdir -p "$(dirname "$app")" && swap "$staged"
+    case $? in
+        0) ;;
+        3) partway ;;
+        *)
+            drop_record "$state/next"
+            die "Could not put the new version in place. The installed version is unchanged."
+            ;;
+    esac
     result "Installed Pressure One $version in $app"
+    programs_are
     [ -z "$installed" ] || say "Kept $installed. Go back to it with --rollback."
     if [ "$system" = linux ]; then
         desktop_entry add
@@ -616,7 +820,7 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
 
 main() {
     version='' dir='' archive='' checksums='' skill='' agents='' action=install
-    launch=0 dry=0 quiet=0 pinned=0 locked=0 missing=''
+    launch=0 dry=0 quiet=0 pinned=0 locked=0 missing='' scratch=''
     while [ $# -gt 0 ]; do
         case "$1" in
             --version | --dir | --archive | --checksums | --skill | --agents)
@@ -655,11 +859,11 @@ main() {
             ;;
     esac
     [ -n "${HOME:-}" ] || die "HOME is not set."
+    [ -z "${SUDO_USER:-}" ] || die "Run this without sudo. It installs for you alone and needs no administrator rights."
     if [ "$action" = skill ]; then
         install_skill "$skill"
         exit 0
     fi
-    [ -z "${SUDO_USER:-}" ] || die "Run this without sudo. It installs for you alone and needs no administrator rights."
 
     case "$(uname -s)" in
         Darwin)
@@ -683,6 +887,7 @@ main() {
         # Beside the app, so putting it in place stays a rename on one disk.
         [ -z "$dir" ] || root="$dir/.pressure-one-installer"
         bin="$app/Contents/MacOS"
+        state=$root
     else
         root="${dir:-${XDG_DATA_HOME:-$HOME/.local/share}/pressure-one}"
         # These would need escaping in the menu entry.
@@ -696,11 +901,12 @@ main() {
         root=$(cd "$root" && pwd -P)$rest
         app="$root/app"
         bin=$app
+        state="$root/.pressure-one-installer"
     fi
 
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
-    if [ "$dry" = 0 ] && { [ -d "$root/aside" ] || [ -d "$root/next" ]; }; then lock; fi
+    if [ "$dry" = 0 ] && owned && { [ -d "$state/aside" ] || [ -d "$state/next" ]; }; then lock; fi
     case "$action" in
         install) install_app ;;
         rollback) rollback ;;

@@ -9,11 +9,14 @@ Find the symptom, do the step, then run `setup check` again. Retry an install or
 | Pressure One is open | Ask the person to save and close it. Never end the process |
 | An agent is still connected (uninstall) | Ask them to close Claude Code, Codex and similar apps |
 | Another copy of Pressure One is at (uninstall) | Ask whether to remove the agent connections too, then add `-Agents remove` or `-Agents keep` (`--agents`) |
-| Could not remove the agent connections | Nothing was removed. Ask them to close Claude Code and Codex, then retry once. Or use `-Agents keep` |
+| These agent connections could not be removed, or could not tell (uninstall) | Pressure One is still installed. Ask them to close Claude Code and Codex, then retry once. Or, if they agree to leave those entries, use `-Agents keep` (`--agents keep`) |
+| The earlier version is damaged or incomplete | The installed version is unchanged. Install the version they want with `-Version` (`--version`) |
+| This stopped partway | Nothing is lost. Run the same command again |
+| The skill has files that were changed or added | It was left alone. Ask before moving it, then install again |
 | Could not reach GitHub | Check the connection. GitHub also limits anonymous requests per hour. A known version needs no lookup: `-Version 0.1.0-beta.4` or `--version 0.1.0-beta.4` |
 | Does not match its published SHA-256 | Try once more. If it repeats, stop. Do not install the file another way |
 | Not enough disk space | Ask them to free the amount shown, or choose a folder with `-InstallDir` or `--dir` |
-| Something this script did not install | Another copy is there. Ask before moving it, or choose another folder |
+| Something this script did not install | Another copy or other files are there. Choose a new or empty folder. Do not move or delete what is there |
 | ONE MORE STEP (Linux) | The app is installed. Give them the `sudo apt install` line it printed |
 | Older than the build needs (Linux) | The build needs glibc 2.39, as in Ubuntu 24.04. It cannot run on that system |
 
@@ -49,7 +52,7 @@ Find the symptom, do the step, then run `setup check` again. Retry an install or
 - **Missing or changed saved project.** The active tab changed. Read `recover status` again and check that it is Night Signal.
 - **Connection denied.** The person declined. Ask before trying again.
 - **No sound.** Check the output, the system volume and that the demo is playing. An edit can succeed without sound.
-- **Undo reversed something else.** The person edited in between. Tell them and use Edit → Undo or Redo together.
+- **Hats is no longer at -12 when you go to put it back.** Someone changed it. Leave it, and tell the person its earlier level.
 
 ## Connect without the setup engine
 

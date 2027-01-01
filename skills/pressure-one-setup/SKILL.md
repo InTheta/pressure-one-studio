@@ -44,22 +44,14 @@ Then send one message with the whole plan and wait for one yes:
 
 Run the same command without the dry-run option. Exit code 2 means the person has to act first. The message says how. On any other failure the previous version is still in place.
 
-The programs are in:
-
-| System | Folder |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\Programs\Pressure One\app` |
-| macOS | `~/Applications/Pressure One.app/Contents/MacOS` |
-| Linux | `~/.local/share/pressure-one/app` |
-
-Below, `pressure-runtime` means the program in that folder, by full path.
+The installer prints a line that starts with `Programs are in:`. Use that folder. Do not guess it: people can install elsewhere. Below, `pressure-runtime` means the program in that folder, by full path.
 
 Ask the person to open Pressure One now. Pass on the first-launch steps the installer printed.
 
 **On macOS, stop here until they say it opened.** Until then macOS blocks `pressure-runtime` and `suhina-cli` too, with no output and a prompt left waiting. Do not run either before that. Then test once, giving up after 15 seconds:
 
 ```sh
-P="$HOME/Applications/Pressure One.app/Contents/MacOS"
+P="THE FOLDER THE INSTALLER PRINTED"
 "$P/suhina-cli" --version & p=$!; (sleep 15; kill $p 2>/dev/null) & wait $p; echo "exit $?"
 ```
 
@@ -101,22 +93,24 @@ Send one list with only the lines that apply:
 
 For OpenRouter inside the app, they need a separate key. Point them to the [OpenRouter section of the guide](https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/guide/setup.md#openrouter). They enter the key in the app or at the hidden prompt of `pressure-runtime key`, in their own terminal. `pressure-runtime key status --json` tells you whether it is saved.
 
-## 5. Make one edit and undo it
+## 5. Make one edit and put it back
 
-New MCP entries load in the next session, so use the bundled client now.
+New MCP entries load in the next session, so use the bundled client now. Never use `edit.undo` here: while you wait, the person may have made an edit of their own, and it would undo that one.
 
-1. Run `pressure-runtime recover status`. Check that `info` describes Night Signal. If not, ask them to select its tab. Never edit another project.
-2. Send one request on stdin to `pressure-runtime recover command`. Copy `target` exactly from that status:
+1. Run `pressure-runtime recover status`. Check that `info` describes Night Signal. If not, ask them to select its tab. Never edit another project. Keep this `target`.
+2. Send one request on stdin to `pressure-runtime recover command`, with `target` copied exactly:
 
    ```json
    {"target": {}, "id": "project.tracks", "params": {}}
    ```
 
-3. Note the level of **Hats**. Ask the person to play the demo, then send `track.setVolume` with `{"tracks": ["Hats"], "db": -12}`. Read the tracks again to confirm.
-4. Ask if they heard the hats drop. Then send `edit.undo` with `{}` and confirm the old level is back.
+3. Find **Hats**. Note its track ID and its exact `volume_db`. If it is already at -12 dB, skip this edit, say so and go to the report.
+4. Ask the person to play the demo. Then send `track.setVolume` with `{"tracks": ["ID"], "db": -12}` and read the tracks again. Go on only if Hats is at -12.
+5. Ask if they heard the hats drop.
+6. Put it back. Run `recover status` and read the tracks again first. If the `target` is the same as before, the same track ID is still Hats and its level is still -12, send `track.setVolume` for that ID with the exact earlier level, then read it once more. Otherwise stop: change nothing, say what is different and tell them the earlier level. Use `"-inf"` if the earlier level was silence.
 
 If a request is interrupted, read the state before anything else. Never repeat an edit you are unsure about.
 
 ## 6. Report
 
-Run `setup check --json` once more. If an entry you added is gone, a running agent wrote its settings over it: ask them to close that agent, run `apply` again and restart it. Tell them in a few lines what is ready, what they skipped, what still needs them, whether they heard the edit, and that a new agent session will show the `pressure_live` and `pressure` tools. To go back a version or remove the app, run the installer with `-Rollback` or `-Uninstall` (`--rollback`, `--uninstall`). Uninstall also removes the connections setup added. If it stops because another copy is installed, ask the person whether to add `-Agents remove` or `-Agents keep` (`--agents`). Projects stay either way.
+Run `setup check --json` once more. If an entry you added is gone, a running agent wrote its settings over it: ask them to close that agent, run `apply` again and restart it. Tell them in a few lines what is ready, what they skipped, what still needs them, whether they heard the edit, and that a new agent session will show the `pressure_live` and `pressure` tools. To go back a version or remove the app, run the installer with `-Rollback` or `-Uninstall` (`--rollback`, `--uninstall`). Uninstall also removes the connections setup added. If it stops because a connection is still there, pass on the message and ask whether to try again or leave it. If it stops because another copy is installed, ask the person whether to add `-Agents remove` or `-Agents keep` (`--agents`). Projects stay either way.

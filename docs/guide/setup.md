@@ -121,7 +121,7 @@ On macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh -s -- --skill all
 ```
 
-Use `claude` or `codex` instead of `all` for one of them. Claude Code reads it from `~/.claude/skills` and Codex from `~/.agents/skills`. Start a new session, then ask it to set up Pressure One.
+Use `claude` or `codex` instead of `all` for one of them. Claude Code reads it from `~/.claude/skills` and Codex from `~/.agents/skills`. If you set `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, it goes into `skills` there. If you changed the skill yourself, the script leaves it alone and tells you. Start a new session, then ask it to set up Pressure One.
 
 ## Connect an agent yourself
 
@@ -210,7 +210,7 @@ An older version may not open projects saved by a newer one, so keep copies befo
 
 Close Pressure One and your agents. Run the same command as above with `-Uninstall` (Windows) or `--uninstall` (macOS and Linux).
 
-**Needs Beta 5.** This also removes the Claude Code and Codex connections that the setup command added. An entry you changed yourself stays, and the script names it. If another copy of Pressure One is on the computer, the script stops and asks you to add `-Agents remove` or `-Agents keep` (`--agents` on macOS and Linux), because the connections may belong to that copy. In Beta 4, or on a Mac where you never approved the app, the script prints the commands to remove them yourself.
+**Needs Beta 5.** This also removes the Claude Code and Codex connections that the setup command added. An entry you changed yourself stays, and the script names it. If one that setup added cannot be removed, the app stays too, and you can try again or add `-Agents keep`. If another copy of Pressure One is on the computer, the script stops and asks you to add `-Agents remove` or `-Agents keep` (`--agents` on macOS and Linux), because the connections may belong to that copy. In Beta 4, or on a Mac where you never approved the app, the script prints the commands to remove them yourself.
 
 This removes the app, the kept version and the menu entry. Your projects, settings, saved keys and stem model stay.
 
@@ -220,7 +220,7 @@ This removes the app, the kept version and the menu entry. Your projects, settin
 | --- | --- | --- |
 | `-DryRun` | `--dry-run` | Say what would happen and change nothing |
 | `-Version 0.1.0-beta.4` | `--version 0.1.0-beta.4` | Install that version |
-| `-InstallDir FOLDER` | `--dir FOLDER` | Install somewhere else. Use it again for later runs |
+| `-InstallDir FOLDER` | `--dir FOLDER` | Install in another new or empty folder. Use it again for later runs |
 | `-Archive FILE` | `--archive FILE` | Install a release archive you already have, with SHA256SUMS beside it |
 | `-Agents keep` | `--agents keep` | With uninstall: leave the agent connections. `remove` takes them out |
 | `-Launch` | `--launch` | Open the app when done |
