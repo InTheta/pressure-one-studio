@@ -48,10 +48,12 @@ pub struct Session {
 
 impl Session {
     pub(crate) fn execute(&mut self, request: &Value) -> Result<Value, &'static str> {
-        if self.player.is_some() {
-            return Err("stop-renderer-first");
-        }
-        self.history.execute(&mut self.project, request)
+        self.history.execute(&mut self.project, request, &self.pool, |next| {
+            if let Some(player) = &mut self.player {
+                player.controller.update(next).map_err(|_| "engine-busy")?;
+            }
+            Ok(())
+        })
     }
 
     pub(crate) fn unload_player(&mut self) {

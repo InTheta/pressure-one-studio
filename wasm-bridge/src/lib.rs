@@ -4,14 +4,55 @@
 //! The page writes into the buffer `input` returns, calls a function, and reads the buffer that
 //! `output` and `output_length` describe. The module has no files, no network and no threads:
 //! the worker answers every system call it could make.
+#[allow(dead_code)]
 mod commands;
+#[allow(dead_code)]
+mod host;
+use host::*;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/commands/args.rs"]
+mod args;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/audio_timing.rs"]
+mod audio_timing;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/automation.rs"]
+mod automation;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/clip_color.rs"]
+mod clip_color;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/clip_edges.rs"]
+mod clip_edges;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/clip_shape.rs"]
+mod clip_shape;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/colors.rs"]
+mod colors;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/named.rs"]
+mod named;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/notes.rs"]
+mod notes;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/sends.rs"]
+mod sends;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/take_carry.rs"]
+mod take_carry;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/tempo.rs"]
+mod tempo;
+
 pub mod decode;
 #[path = "../../crates/session/src/portable.rs"]
 mod portable;
 pub mod session;
 pub mod view;
 
-use session::{Mix, OpenError, Session};
+use session::{Mix, OpenError, Session as RenderSession};
 use std::cell::RefCell;
 use suhina_engine::LaunchCommand;
 
@@ -22,7 +63,7 @@ const MAX_INPUT: usize = 256 * 1024 * 1024;
 
 #[derive(Default)]
 struct Bridge {
-    session: Option<Session>,
+    session: Option<RenderSession>,
     input: Vec<u8>,
     output: Vec<u8>,
     sound: Vec<f32>,
@@ -37,7 +78,7 @@ fn with<T>(work: impl FnOnce(&mut Bridge) -> T) -> T {
     BRIDGE.with(|bridge| work(&mut bridge.borrow_mut()))
 }
 
-fn session<T: Default>(work: impl FnOnce(&mut Session) -> T) -> T {
+fn session<T: Default>(work: impl FnOnce(&mut RenderSession) -> T) -> T {
     with(|bridge| bridge.session.as_mut().map(work).unwrap_or_default())
 }
 
@@ -76,7 +117,7 @@ mod exports {
         with(|bridge| {
             bridge.session = None;
             let document = std::mem::take(&mut bridge.input);
-            match Session::open(&document, limit) {
+            match RenderSession::open(&document, limit) {
                 Ok(session) => {
                     bridge.session = Some(session);
                     0
@@ -250,5 +291,14 @@ mod exports {
         with(|bridge| bridge.levels.len())
     }
 }
+#[allow(dead_code)]
+#[path = "../../crates/session/src/automation_fit.rs"]
+mod automation_fit;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/automation_range.rs"]
+mod automation_range;
 #[cfg(feature = "probe")]
 pub mod probe;
+#[allow(dead_code)]
+#[path = "../../crates/session/src/selection.rs"]
+mod selection;

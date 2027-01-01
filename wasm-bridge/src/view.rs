@@ -222,6 +222,7 @@ fn clip(clip: &Clip, content: &ClipContent, track: TrackId) -> Value {
         map.insert("file".into(), json!(file));
         map.insert("gain".into(), json!(clip.audio.gain));
         if clip.audio.warped {
+            map.insert("mode".into(), json!(crate::clip_shape::mode_name(clip.audio.stretch)));
             let markers: Vec<Value> = clip.audio.warp_markers.iter().map(|m| json!([m.time, m.audio_time])).collect();
             map.insert("warp".into(), json!(markers));
         } else if clip.audio.transpose != 0.0 {

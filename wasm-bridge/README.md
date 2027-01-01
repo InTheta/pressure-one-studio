@@ -32,15 +32,21 @@ instead. It starts playing, enables implicit tones and returns the latency to di
 frames, or -1 for failure. Process 512-frame blocks including the extra latency at the end.
 This proof does not implement plug-in freezing or additional export tail trimming.
 
-For stopped edits, unload_player releases the renderer while retaining the document
-and history. Pass an object with id and params via input, call execute_command() and
-read the JSON reply from output. The return value is 1 on success, 0 on refusal.
-save_document() writes a newly serialized project document to output. No host paths
-are accepted. Supported commands are clip.move for an unobstructed move in the same
-lane, track.setVolume, device.setParam for a top-level built-in, edit.undo and
-edit.redo. More complex placement, automation and asset edits require the native
-host. The portable host keeps up to 64 snapshot edits. It does not run desktop
-selection, automation capture, disk undo or plug-in callbacks.
+Send the desktop command object with id and params through input, call
+execute_command(), and read the JSON reply from output. The return value is 1
+on success and 0 on refusal. Check src/commands.rs for the exact allowlist.
+Transport remains active. The renderer must accept the update before the
+document and history advance. Keep this work on the render worker and keep
+the output callback fed while preparing a device. unload_player releases the
+renderer and retains the document. save_document() serializes it to output.
+
+The host reuses desktop command bodies, argument parsing and project validation.
+It stores up to 256 snapshots and keeps the id counter monotonic on undo and redo.
+File paths, external plug-ins, recording, grouped gestures and disk history require
+the native host. The portable chain editor handles top-level built-ins and stock
+presets without external assets. Use resident audio for warp editing. The host
+must check the mode exposed in the view before playback. Smooth and High Quality
+are outside the tested cross-target sample tolerance.
 
 For single-thread Wasm direct arrangement playback, call register_source(index, frames,
 pageFrames) once per stereo 48 kHz source before building. Submit independent FLAC pages

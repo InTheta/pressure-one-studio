@@ -1504,6 +1504,7 @@ dependencies = [
  "suhina-engine",
  "suhina-model",
  "suhina-project-file",
+ "suhina-stretch",
  "symphonia",
 ]
 
