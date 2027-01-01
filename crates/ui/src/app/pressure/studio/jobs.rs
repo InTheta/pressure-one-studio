@@ -30,7 +30,6 @@ fn visual(job: &Value) -> bool {
 }
 
 type Worker = (String, Receiver<Result<Value, String>>);
-#[derive(Default)]
 pub(super) struct Jobs {
     current: Option<Value>,
     stem_part: String,
@@ -61,6 +60,42 @@ pub(super) struct Jobs {
     library_update: Option<Value>,
     reveal: Option<&'static str>,
     error: Option<String>,
+}
+
+// A new song opens on Suno. Loading a draft restores its own provider.
+impl Default for Jobs {
+    fn default() -> Self {
+        Self {
+            current: Default::default(),
+            stem_part: Default::default(),
+            brief_start: Default::default(),
+            history: Default::default(),
+            suno: true,
+            editor: Default::default(),
+            attach: Default::default(),
+            writing: Default::default(),
+            form: Default::default(),
+            insight: Default::default(),
+            layout: Default::default(),
+            add_result: Default::default(),
+            validating: Default::default(),
+            quoting: Default::default(),
+            library_request: Default::default(),
+            account: Default::default(),
+            sync: Default::default(),
+            connections: Default::default(),
+            status_id: Default::default(),
+            video_models: Default::default(),
+            picker: Default::default(),
+            request: Default::default(),
+            browse: Default::default(),
+            play: Default::default(),
+            result: Default::default(),
+            library_update: Default::default(),
+            reveal: Default::default(),
+            error: Default::default(),
+        }
+    }
 }
 
 fn fresh(uuid: bool) -> Result<String, String> {

@@ -9,6 +9,9 @@ use egui_kittest::{
 
 fn panel(job: Value) -> Harness<'static, Studio> {
     let mut s = Studio { prompt: "Quiet piano".into(), ..Studio::default() };
+    if job["provider"] == "lyria" {
+        s.jobs.suno = false;
+    }
     s.jobs.current = Some(job);
     Harness::builder()
         .allow_missing_glyphs()

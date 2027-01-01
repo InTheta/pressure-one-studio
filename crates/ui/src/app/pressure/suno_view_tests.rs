@@ -89,6 +89,18 @@ fn window(app: App, size: (f32, f32)) -> Harness<'static, App> {
     h
 }
 
+#[test]
+fn first_open_shows_suno_without_a_draft_or_account() {
+    let mut app = App::new();
+    app.engineer.studio_enabled = true;
+    app.set_session(Session::new(crate::demo::demo_project()), &[]);
+    let mut h = window(app, (1280., 800.));
+    open(&mut h);
+    assert_eq!(request(&h)["provider"], "suno");
+    h.get_by_label("Upload audio…");
+    idle(&h);
+}
+
 fn open(h: &mut Harness<'static, App>) {
     h.get_by_label("Suno view").click();
     h.run_steps(6);

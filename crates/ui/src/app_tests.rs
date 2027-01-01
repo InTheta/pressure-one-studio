@@ -5367,12 +5367,15 @@ fn studio_workspaces_navigate_and_change_main() {
         .build_ui_state(|ui, a: &mut App| a.ui(ui), app);
     crate::kit::theme::install(&h.ctx);
     h.run();
-    for (page, content) in
-        [("Suno view", "Load latest MCP draft"), ("Agents", "Allow this task"), ("Mastering", "Utility")]
-    {
+    for (page, content) in [("Suno view", "Upload audio…"), ("Agents", "Allow this task"), ("Mastering", "Utility")] {
         h.get_by_label(page).click();
         h.run();
         assert!(h.query_by_label(content).is_some(), "{page}");
+        if page == "Suno view" {
+            h.get_by_label("Provider: Lyria 4").click();
+            h.run();
+            h.get_by_label("Load latest MCP draft");
+        }
     }
     h.get_by_label("Utility").click();
     h.run();
