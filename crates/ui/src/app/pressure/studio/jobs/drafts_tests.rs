@@ -147,10 +147,7 @@ fn a_full_store_keeps_each_existing_project() {
 
 #[test]
 fn provider_and_mode_alone_survive_a_tab_change_and_restart() {
-    use egui_kittest::{
-        Harness,
-        kittest::{NodeT, Queryable},
-    };
+    use egui_kittest::{Harness, kittest::Queryable};
     let dir = folder();
     for (name, label, choice) in [
         ("First", "Provider: Lyria 4", json!({"provider":"lyria","prompt":""})),
