@@ -1,0 +1,228 @@
+# Copyright (C) 2026 The Suhina contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Black-box setup test. Pass the built pressure-runtime as the only argument."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+
+
+def fake():
+    client, *args = sys.argv[2:]
+    assert not any(k.upper().startswith("OPENROUTER_") for k in os.environ)
+    assert not any("sk-or-" in a for a in args)
+    print("sk-or-" + "synthetic-private-output", file=sys.stderr)
+    claude = client == "claude"
+    if args == ["auth", "status", "--json"]:
+        print(json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
+        return
+    if args == ["login", "status"]:
+        print("Logged in using ChatGPT", file=sys.stderr)
+        return
+    auth = os.environ.get("FIXTURE_AUTH", "oauth")
+    if args == ["app-server"]:
+        for line in sys.stdin:
+            req = json.loads(line)
+            if "id" not in req:
+                continue
+            method = req["method"]
+            if method == "initialize":
+                result = {}
+            elif method == "mcpServerStatus/list":
+                result = {"data": [{"name":"suno", "authStatus":"notLoggedIn" if auth == "not_logged_in" else "oAuth",
+                                   "tools":{"account-usage":{}}}]}
+            elif method == "thread/start":
+                result = {"thread":{"id":"fixture"}}
+            else:
+                assert method == "mcpServer/tool/call" and req["params"]["tool"] == "account-usage"
+                result = {"structuredContent":{"suno_account":{"plan":{"name":"synthetic-private-output"}}}}
+            print(json.dumps({"id":req["id"],"result":result}), flush=True)
+        return
+    if args == ["mcp", "list", "--json"]:
+        print(json.dumps([dict(name="openrouter",enabled=True,transport={"url":"https://mcp.openrouter.ai/mcp"},auth_status=auth)]))
+        return
+    if args == ["mcp", "get", "openrouter"]:
+        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}[auth])
+        return
+    assert args[0] == "mcp"
+    operation = args[1]
+    rest = args[2:]
+    if claude:
+        assert rest[:2] == ["--scope", "user"]
+        rest = rest[2:]
+        file = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    else:
+        file = Path(os.environ["CODEX_HOME"]) / "config.toml"
+    if operation == "remove":
+        assert rest[0] in file.read_text(encoding="utf8")
+        file.unlink()
+        return
+    assert operation == "add"
+    if "--" in rest:
+        name, sep, command, *argv = rest
+        data = dict(command=command, args=argv)
+    elif claude:
+        assert rest[:2] == ["--transport", "http"]
+        name, url = rest[2:]
+        data = dict(type="http", url=url)
+    else:
+        name, sep, url = rest
+        assert sep == "--url"
+        data = dict(url=url)
+    if claude:
+        body = json.dumps({"mcpServers": {name: data}})
+    else:
+        body = f"[mcp_servers.{name}]\n" + "".join(
+            f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in data.items()
+        )
+    file.write_bytes(body.encode())
+
+
+def test(root):
+    windows = os.name == "nt"
+    suffix = ".exe" if windows else ""
+    app = root / ("app É 'space'" if windows else 'app É "space"')
+    app.mkdir()
+    worker = app / ("pressure-runtime" + suffix)
+    shutil.copy2(sys.argv[1], worker)
+    (app / ("suhina-cli" + suffix)).touch()
+    tools = root / "bin"
+    tools.mkdir()
+    for client in ["claude", "codex"]:
+        shim = tools / (client + (".cmd" if windows else ""))
+        prefix = "@echo off\n" if windows else "#!/bin/sh\nexec "
+        tail = "%*" if windows else '"$@"'
+        shim.write_text(f'{prefix}"{sys.executable}" "{Path(__file__).resolve()}" fake {client} {tail}\n')
+        shim.chmod(0o755)
+    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "SYSTEMROOT") if k in os.environ}
+    for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "TMP", "TEMP", "TMPDIR"):
+        env[key] = str(root)
+    planted = "sk-or-" + uuid.uuid4().hex
+    env.update(PATH=str(tools), OPENROUTER_API_KEY=planted, PYTHONDONTWRITEBYTECODE="1")
+    claude = root / ".claude.json"
+    codex = root / "config.toml"
+    originals = {claude: b'{ "nested": {"s": "x"} }\r\n', codex: b"# untouched\r\n[misc]\r\nx = 3"}
+    for p, content in originals.items():
+        p.write_bytes(content)
+
+    def run(*args, code=2):
+        result = subprocess.run([worker, "setup", *args, "--json"], env=env, cwd=root, capture_output=True, timeout=90)
+        assert planted.encode() not in result.stdout + result.stderr
+        assert b"synthetic-private-output" not in result.stdout + result.stderr
+        report = json.loads(result.stdout)
+        states = {s["id"]: s["state"] for s in report["steps"]}
+        assert result.returncode == code, (result.returncode, states)
+        assert report["schema"] == 1
+        assert report["ok"] == (code == 0)
+        run.steps = {s["id"]: s for s in report["steps"]}
+        return states
+
+    def snapshot():
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    assert run("plan", "--with", "stems")["stems.model"] == "missing"
+    run("apply")
+    assert before == snapshot()
+    opts = ("apply", "--yes", "--with", "suno,openrouter-mcp")
+    states = run(*opts)
+    assert states["codex.suno"] == states["claude.openrouter_mcp"] == "needs_person"
+    assert states["codex.pressure"] == states["claude.pressure_live"] == "ready"
+    saved = snapshot()
+    assert all(planted.encode() not in v[0] for v in saved.values())
+    assert run(*opts) == states
+    assert saved == snapshot()
+    env["SUHINA_DATA"] = str(root)
+    (root / "settings.txt").write_bytes(b"agents = on\n")
+    remotes = ("codex.suno", "codex.openrouter_mcp", "claude.openrouter_mcp")
+    checked = run("check", code=0)
+    assert all(checked[k] == "ready" for k in remotes), checked
+    assert all(run.steps[k]["optional"] for k in ("cloud.account","openrouter.key","stems.model"))
+    env["FIXTURE_AUTH"] = "not_logged_in"
+    checked = run("check")
+    assert all(checked[k] == "needs_person" for k in remotes), checked
+    env["FIXTURE_AUTH"] = "unknown"
+    run("check", code=0)
+    assert all(run.steps[k]["optional"] for k in remotes[1:])
+    current = codex.read_bytes()
+    codex.write_bytes(originals[codex])
+    run("check")
+    assert "restart" in run.steps["codex.pressure"]["detail"]
+    codex.write_bytes(current)
+    (root / "settings.txt").unlink()
+    del env["SUHINA_DATA"]
+    # Reproduce interruption immediately after the atomic profile replacement.
+    journal = root / ".pressure-one/setup.json"
+    data = json.loads(journal.read_bytes())
+    for key, item in data.items():
+        if key.endswith(".codex.pressure"):
+            item["pending"] = hashlib.sha256(codex.read_bytes()).hexdigest()
+    journal.write_bytes(json.dumps(data).encode())
+    assert run(*opts) == states
+    moved = root / "moved"
+    app.rename(moved)
+    worker = moved / worker.name
+    assert run(*opts)["codex.pressure"] == "changed"
+    run("undo", code=0)
+    assert all(p.read_bytes() == content for p, content in originals.items())
+    for p in originals:
+        p.unlink()
+    run("apply", "--yes")
+    run("undo", code=0)
+    assert all(not p.exists() for p in originals)
+    existing = ("[mcp_servers.pressure]\ncommand = " + json.dumps(str(worker), ensure_ascii=False)
+                + '\nargs = ["sources"]\n').encode()
+    codex.write_bytes(existing)
+    assert run("apply", "--yes", "--clients", "codex")["codex.pressure"] == "ready"
+    run("undo", code=0)
+    assert codex.read_bytes() == existing
+    codex.write_bytes(b"[mcp_servers.pressure]\ncommand = 'elsewhere'\n")
+    assert run("apply", "--yes", "--clients", "codex")["codex.pressure"] == "changed"
+    codex.write_bytes(codex.read_bytes().replace(b"--attach", b"--changed"))
+    assert run("undo")["codex.pressure_live"] == "changed"
+    assert b"elsewhere" in codex.read_bytes() and b"--changed" in codex.read_bytes()
+    codex.write_bytes(b"[broken")
+    run("apply", "--yes", "--clients", "codex", code=1)
+    assert "Malformed" in run.steps["codex.cli"]["detail"]
+    assert codex.read_bytes() == b"[broken"
+    codex.write_bytes(b"# read only")
+    codex.chmod(0o444)
+    try:
+        run("apply", "--yes", "--clients", "codex", code=1)
+        assert "read-only" in run.steps["codex.pressure"]["detail"]
+    finally:
+        codex.chmod(0o600)
+    target = root / "dotfiles"
+    codex.rename(target)
+    try:
+        codex.symlink_to(target.name)
+    except OSError:
+        if not windows:
+            raise
+        print("Windows link creation unavailable")
+    else:
+        result = run("apply", "--yes", "--clients", "codex")
+        assert result["codex.pressure"] == "ready", result
+        assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
+        run("undo", code=0)
+        assert codex.is_symlink() and target.read_bytes() == b"# read only"
+        target.unlink()
+        assert run("plan","--clients","codex")["codex.cli"] == "needs_person"
+        codex.unlink()
+    if windows:
+        (tools / "codex.cmd").unlink()
+        assert run("plan", "--clients", "codex")["codex.cli"] == "missing"
+    print("setup fixtures passed")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "fake":
+        fake()
+    else:
+        with tempfile.TemporaryDirectory() as folder:
+            test(Path(folder))
