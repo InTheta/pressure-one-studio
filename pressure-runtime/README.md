@@ -43,9 +43,12 @@ On a fresh Claude profile, plan and check skip the login probe to avoid creating
 A per-user uninstaller with consent to remove all setup registrations can run
 `pressure-runtime setup undo --json` before removing the runtime. Run it as the same
 user with the original client profiles. It requires no prompt. Exit 0 means complete
-or no records for these profiles, 1 indicates a failure and 2 means manual attention
-is needed (for example a missing client or edited entry). Preserve those entries and
-show the returned steps. Undo is user-wide, even if the installation moved.
+or no records. Exit 2 means a changed entry was deliberately preserved. Exit 1
+means cleanup failed. Stop uninstall and show the returned steps. Each registration
+is ready when removed or already absent, skipped only without an ownership record,
+changed when edited, or failed. A failed step can include reason `client_missing`
+when the CLI is absent and safe local cleanup failed, or `owned_skipped` when an
+owned entry could not be processed, including another profile. Undo is user-wide, even if the installation moved.
 
 Check reads saved settings and local credential presence. Subscription probes run
 `claude auth status --json` and `codex login status`. They make no model requests.
@@ -55,7 +58,7 @@ The running editor may have unsaved settings or a different data folder.
 Setup uses the [Claude Code](https://code.claude.com/docs/en/mcp) and
 [Codex](https://developers.openai.com/codex/mcp) user formats. It runs their own
 `mcp add` and `mcp remove` in temporary user profiles and applies only the verified entry
-to your user file. Only check probes configured HTTP connections. Suno uses the worker’s read-only account
+to your user file. If a CLI is missing, undo verifies the saved entry and removes it directly using the same ownership and file checks. Only check probes configured HTTP connections. Suno uses the worker’s read-only account
 status route. OpenRouter uses Codex’s MCP listing and Claude’s server status. If a client
 loses a previously installed entry, close it, reapply setup and restart the client.
 Setup follows safe user-owned configuration links and preserves Unix file modes.

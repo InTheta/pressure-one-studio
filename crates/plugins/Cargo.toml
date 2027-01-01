@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+suhina-child.workspace = true
 suhina-ipc.workspace = true
 interprocess = "2.4"  # 0BSD OR Apache-2.0
 serde_json.workspace = true

@@ -207,12 +207,13 @@ fn studio_worker_uses_the_platform_executable_name() {
 }
 
 pub(super) fn review(payload: Value) -> Result<Value, String> {
-    use std::{
-        io::Write,
-        process::{Command, Stdio},
-    };
+    use std::{io::Write, process::Stdio};
     let exe = studio_worker().map_err(|_| "Could not locate Studio")?;
-    let mut cmd = Command::new(exe);
+    let op = payload["op"].as_str().unwrap_or_default();
+    let needs_router = matches!(op, "status" | "codex_login" | "claude_login")
+        || (matches!(op, "" | "review" | "control" | "studio_writing" | "studio_form")
+            && payload["provider"].as_str().unwrap_or("OpenRouter") == "OpenRouter");
+    let mut cmd = if needs_router { suhina_child::openrouter_worker(exe) } else { suhina_child::command(exe) };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

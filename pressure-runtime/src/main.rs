@@ -68,29 +68,11 @@ fn key() -> R<zeroize::Zeroizing<String>> {
     Ok(setup::keys::local()?.0)
 }
 fn command(path: &Path) -> Command {
-    let mut c = Command::new(path);
+    let mut c = suhina_child::command(path);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x08000000);
-    }
-    for (k, _) in env::vars_os() {
-        if [
-            "ANTHROPIC_",
-            "OPENAI_",
-            "CLAUDE_CODE_",
-            "CLAUDECODE",
-            "CODEX_THREAD",
-            "CODEX_INTERNAL",
-            "OPENROUTER_",
-            "GOOGLE_API_KEY",
-            "GEMINI_API_KEY",
-        ]
-        .iter()
-        .any(|prefix| k.to_string_lossy().to_ascii_uppercase().starts_with(prefix))
-        {
-            c.env_remove(k);
-        }
     }
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     c
@@ -99,14 +81,7 @@ fn command(path: &Path) -> Command {
 /// Subscription probes and agent tasks both use the CLI's own login. Never pass another
 /// integration's credential through the environment.
 fn subscription_command(path: &Path) -> Command {
-    let mut c = command(path);
-    for (key, _) in env::vars_os() {
-        let upper = key.to_string_lossy().to_ascii_uppercase();
-        if ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|s| upper.contains(s)) {
-            c.env_remove(key);
-        }
-    }
-    c
+    command(path)
 }
 fn run(c: Command, text: &str, secs: u64) -> R<String> {
     run_until(c, text, secs, || false)
@@ -247,11 +222,13 @@ fn main() -> R<()> {
     #[cfg(windows)]
     if let Some(real) = env::var_os("PRESSURE_REAL_APPDATA") {
         // Start a clean worker with the normal provider profile. The DAW keeps its own settings.
-        let code = Command::new(env::current_exe()?)
-            .args(env::args_os().skip(1))
-            .env("APPDATA", real)
-            .env_remove("PRESSURE_REAL_APPDATA")
-            .status()?;
+        let exe = env::current_exe()?;
+        let mut worker = match env::args().nth(1).as_deref() {
+            None | Some("key" | "save-router-key" | "setup") => suhina_child::openrouter_worker(exe),
+            _ => suhina_child::command(exe),
+        };
+        let code =
+            worker.args(env::args_os().skip(1)).env("APPDATA", real).env_remove("PRESSURE_REAL_APPDATA").status()?;
         if matches!(env::args().nth(1).as_deref(), Some("setup" | "key")) {
             std::process::exit(code.code().unwrap_or(1))
         }

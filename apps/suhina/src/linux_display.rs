@@ -4,7 +4,6 @@
 //! Explain missing desktop libraries before winit creates a window. These are loaded at
 //! runtime, so even a successful ldd check cannot rule out a keyboard initialisation panic.
 
-use std::process::Command;
 use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
 
 type Library = (&'static str, &'static str);
@@ -83,7 +82,7 @@ fn show(message: &str) {
         ("kdialog", &["--title", "Pressure One", "--error", message][..]),
         ("notify-send", &["Pressure One", message][..]),
     ] {
-        if Command::new(program).args(args).status().is_ok_and(|status| status.success()) {
+        if suhina_child::command(program).args(args).status().is_ok_and(|status| status.success()) {
             break;
         }
     }

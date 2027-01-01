@@ -23,6 +23,7 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 # internal
+suhina-child = { path = "crates/child" }
 suhina-model = { path = "crates/model" }
 suhina-fs = { path = "crates/fs" }
 pressure-mix = { path = "crates/pressure-mix" }

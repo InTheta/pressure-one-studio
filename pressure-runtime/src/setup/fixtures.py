@@ -181,7 +181,21 @@ def test(root):
     app.rename(moved)
     worker = moved / worker.name
     assert run(*opts)["codex.pressure"] == "changed"
-    run("undo", code=0)
+    # A different profile must never silently abandon owned entries.
+    env["CODEX_HOME"] = str(root / "other")
+    assert run("undo", code=1)["app.profiles"] == "failed"
+    assert run.steps["app.profiles"]["reason"] == "owned_skipped"
+    env["CODEX_HOME"] = str(root)
+    old_path = env["PATH"]
+    env["PATH"] = str(root / "no-tools")
+    codex.chmod(0o444)
+    try:
+        assert run("undo", code=1)["codex.pressure"] == "failed"
+        assert run.steps["codex.pressure"]["reason"] == "client_missing"
+    finally:
+        codex.chmod(0o644)
+    assert run("undo", code=0)["codex.pressure"] == "ready"
+    env["PATH"] = old_path
     assert all(p.read_bytes() == content for p, content in originals.items())
     for p in originals:
         p.unlink()
@@ -204,6 +218,10 @@ def test(root):
     codex.write_bytes(codex.read_bytes().replace(b"--attach", b"--changed"))
     assert run("undo")["codex.pressure_live"] == "changed"
     assert b"elsewhere" in codex.read_bytes() and b"--changed" in codex.read_bytes()
+    # The edited registration is still on this profile's ledger. The owner
+    # removes it manually before changing the profile to a symlink below.
+    codex.write_bytes(b"# removed by owner")
+    assert run("undo", code=0)["codex.pressure_live"] == "ready"
     codex.write_bytes(b"[broken")
     run("apply", "--yes", "--clients", "codex", code=1)
     assert "Malformed" in run.steps["codex.cli"]["detail"]

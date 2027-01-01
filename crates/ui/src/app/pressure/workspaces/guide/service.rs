@@ -29,9 +29,14 @@ mod worker {
     fn runtime(args: &[&str], input: Option<&str>, secs: u64) -> Option<(Vec<u8>, Vec<u8>)> {
         use std::{
             io::{Read, Write},
-            process::{Command, Stdio},
+            process::Stdio,
         };
-        let mut command = Command::new(studio_worker().ok()?);
+        let worker = studio_worker().ok()?;
+        let mut command = if matches!(args, ["key", ..] | ["setup", "check", ..] | ["save-router-key"]) {
+            suhina_child::openrouter_worker(worker)
+        } else {
+            suhina_child::command(worker)
+        };
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

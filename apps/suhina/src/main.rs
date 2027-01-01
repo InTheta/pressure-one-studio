@@ -1498,7 +1498,7 @@ mod wgpu_backend_tests {
 /// The height of macOS's title bar and the radius of a window's corners, in points: 32 and 16
 /// from macOS 26 on, 28 and 10 before it.
 fn mac_window_frame() -> (f32, u8) {
-    let version = std::process::Command::new("sw_vers").arg("-productVersion").output().ok();
+    let version = suhina_child::command("sw_vers").arg("-productVersion").output().ok();
     let major = version
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| text.trim().split('.').next().and_then(|n| n.parse::<u32>().ok()));

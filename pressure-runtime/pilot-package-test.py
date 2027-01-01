@@ -39,6 +39,7 @@ class PackageTests(TestCase):
         with ZipFile(args[1].removeprefix("--output="), "x") as source:
             source.comment = args[2].encode()
             for name in ["Cargo.toml", "Cargo.lock", "pressure-runtime/Cargo.toml",
+                         "crates/child/Cargo.toml", "crates/child/src/lib.rs",
                          "pressure-runtime/Cargo.lock", "LICENSE", "NOTICE", "ATTRIBUTION.md",
                          pilot.FAUST + "all.lib", "devices/fm-synth/LICENSE-APACHE",
                          "crates/stretch/LICENSE-signalsmith.txt", pilot.GUIDE, *self.extra]:

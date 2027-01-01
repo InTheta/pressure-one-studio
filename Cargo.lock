@@ -6545,6 +6545,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "suhina-automation",
+ "suhina-child",
  "suhina-device-registry",
  "suhina-engine",
  "suhina-fs",
@@ -6609,6 +6610,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-child"
+version = "0.0.1"
+
+[[package]]
 name = "suhina-cli"
 version = "0.0.1"
 dependencies = [
@@ -6616,6 +6621,7 @@ dependencies = [
  "serde_json",
  "suhina-als",
  "suhina-automation",
+ "suhina-child",
  "suhina-device-api",
  "suhina-device-fm-synth",
  "suhina-device-registry",
@@ -7217,6 +7223,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde_json",
  "suhina-brand",
+ "suhina-child",
  "suhina-device-api",
  "suhina-device-registry",
  "suhina-engine",
@@ -7244,6 +7251,7 @@ dependencies = [
  "md-5",
  "ruzstd",
  "serde_json",
+ "suhina-child",
  "suhina-ipc",
 ]
 
@@ -7302,6 +7310,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "suhina-als",
+ "suhina-child",
  "suhina-dawproject",
  "suhina-device-api",
  "suhina-device-fm-synth",
@@ -7434,6 +7443,7 @@ dependencies = [
  "rustfft",
  "serde_json",
  "suhina-brand",
+ "suhina-child",
  "suhina-device-api",
  "suhina-device-compressor",
  "suhina-device-eq",
@@ -7474,6 +7484,7 @@ dependencies = [
  "semver",
  "serde_json",
  "sha2 0.11.3",
+ "suhina-child",
  "tar",
  "zip",
 ]
