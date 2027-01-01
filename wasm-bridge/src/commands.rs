@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! In-memory project commands. Desktop-only requests must go back to the native host.
 pub(crate) use crate::args::Args;
 pub(crate) use crate::portable::to_db;

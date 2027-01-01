@@ -1,3 +1,4 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /// The selection as the commands answer it: nothing selected is null fields, and the device is

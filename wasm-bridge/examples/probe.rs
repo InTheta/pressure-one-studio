@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 #[cfg(feature = "probe")]
 fn main() -> std::io::Result<()> {
     for (i, info) in suhina_device_registry::DEVICES.iter().enumerate() {

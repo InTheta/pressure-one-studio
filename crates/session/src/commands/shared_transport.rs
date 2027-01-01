@@ -1,3 +1,4 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 fn set_tempo(session: &mut Session, params: &Value) -> Result<Value, CommandError> {

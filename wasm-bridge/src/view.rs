@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! What the browser draws: the project as the desktop reads it, reduced to plain JSON. Nothing
 //! here is a path, a script or plug-in state.
 use serde_json::{Value, json};

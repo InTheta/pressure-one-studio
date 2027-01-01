@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! The desktop engine for a browser worker.
 //!
 //! The page writes into the buffer `input` returns, calls a function, and reads the buffer that

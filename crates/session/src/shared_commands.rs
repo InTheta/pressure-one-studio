@@ -475,6 +475,8 @@ fn track_name(p: &Project, track: TrackId) -> String {
     p.track(track).map_or_else(|| track.0.to_string(), |_| p.shown_track_name(track))
 }
 
+/// Where a clip an edit command names is: on the arrangement (`index`) or in a launcher slot
+/// (`scene`).
 #[derive(Debug, Clone, Copy)]
 enum ClipAt {
     Arrangement { lane: usize, index: usize },

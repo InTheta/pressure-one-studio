@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Project edits shared by the desktop and portable command hosts.
 use serde_json::{Value, json};
 use suhina_model::{AutomationLane, Channel, Clip, Device, DeviceParam, Project, TrackId};

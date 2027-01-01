@@ -992,9 +992,6 @@ pub(crate) fn folder_tracks(session: &mut Session, params: &Value) -> Result<Val
     Ok(json!({ "track": id.0 }))
 }
 
-/// Where a clip an edit command names is: on the arrangement (`index`) or in a launcher slot
-/// (`scene`).
-
 /// `clip.renameMany {clips, name}` (#693).
 fn rename_clips(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
     let name = match Args::new(params).value("name") {

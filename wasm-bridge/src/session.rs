@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! One opened project: read, loaded, played and mixed by the desktop's own engine.
 use crate::{decode, view};
 use serde_json::{Value, json};

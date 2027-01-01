@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! In-memory context for the desktop's document commands.
 use crate::args::Args;
 use crate::commands::content_at;

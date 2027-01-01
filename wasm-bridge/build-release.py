@@ -1,4 +1,6 @@
+# Copyright (C) 2026 The Suhina contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
+
 """Build the public reactor from a clean checkout and record a local receipt."""
 import argparse
 import hashlib

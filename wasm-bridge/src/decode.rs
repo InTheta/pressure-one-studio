@@ -1,4 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Decodes a sample from memory, as the desktop does (`core/crates/media/src/lib.rs`), and
 //! draws its waveform overview.
 use std::io::Cursor;

@@ -19,7 +19,7 @@ jobs:
       - run: cargo check --locked --manifest-path wasm-bridge/Cargo.toml --target wasm32-wasip1 --all-features
       - run: cargo test --locked -p suhina-engine --lib --target wasm32-wasip1 nested -- --test-threads=1
         env:
-          CARGO_TARGET_WASM32_WASIP1_RUNNER: node wasm-bridge/test-runner.cjs
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node ${{ github.workspace }}/wasm-bridge/test-runner.cjs
 
   device-parity:
     runs-on: ubuntu-latest
