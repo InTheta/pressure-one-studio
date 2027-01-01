@@ -1105,6 +1105,11 @@ fn check_writable(direction: DeviceDirection, state: alsa::pcm::State) -> bool {
         )
 }
 
+#[inline]
+fn has_period(available: alsa::pcm::Frames, frames: usize) -> bool {
+    available >= frames as alsa::pcm::Frames
+}
+
 enum Poll {
     Pending,
     Ready {
@@ -1213,7 +1218,7 @@ fn available_period(stream: &StreamInner, _timed_out: bool) -> Result<Poll, Erro
     //
     // Compare in Frames (i64) so that a negative avail_frames from a buggy driver
     // naturally fails the guard rather than wrapping to a huge usize that passes it.
-    if avail_frames < stream.period_size as alsa::pcm::Frames {
+    if !has_period(avail_frames, stream.period_size) {
         return Ok(Poll::Pending);
     }
     #[cfg(target_os = "linux")]
@@ -1798,5 +1803,45 @@ impl From<alsa::Error> for Error {
             libc::EPIPE => ErrorKind::Xrun.into(),
             _ => Error::with_message(ErrorKind::BackendError, err.to_string()),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod timeout_tests {
+    use super::*;
+    use alsa::pcm::State;
+
+    #[test]
+    fn deadline_covers_two_negotiated_periods_and_preserves_explicit_poll_modes() {
+        assert_eq!(period_timeout(100, 512, 48_000), 100);
+        assert_eq!(period_timeout(100, 4096, 44_100), 186);
+        assert_eq!(period_timeout(100, 8192, 8000), 2048);
+        assert_eq!(period_timeout(0, 8192, 8000), 0);
+        assert_eq!(period_timeout(-1, 8192, 8000), -1);
+    }
+
+    #[test]
+    fn only_active_playback_checks_for_a_lost_wakeup() {
+        for state in [State::Running, State::Prepared] {
+            assert!(check_writable(DeviceDirection::Output, state));
+            assert!(!check_writable(DeviceDirection::Input, state));
+        }
+        for state in [
+            State::Paused,
+            State::Suspended,
+            State::Disconnected,
+            State::XRun,
+        ] {
+            assert!(!check_writable(DeviceDirection::Output, state));
+        }
+    }
+
+    #[test]
+    fn insufficient_room_always_requires_another_poll() {
+        for available in [-32, -1, 0, 511] {
+            assert!(!has_period(available, 512));
+        }
+        assert!(has_period(512, 512));
+        assert!(has_period(1024, 512));
     }
 }
