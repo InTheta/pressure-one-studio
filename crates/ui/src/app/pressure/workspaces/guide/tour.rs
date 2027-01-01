@@ -18,6 +18,9 @@ pub(super) enum Kind {
     Stems,
 }
 
+/// The demo track that plays the melody.
+const MELODY: &str = "Signal";
+
 #[derive(Default)]
 pub(super) struct Tour {
     pub(super) kind: Option<Kind>,
@@ -29,6 +32,10 @@ pub(super) struct Tour {
     /// Play once the project and its sound output are there: the press that opened it asked for it.
     play: bool,
     edited: bool,
+    /// The melody was out in the frame before.
+    muted: bool,
+    /// An undo brought the melody back.
+    melody_back: bool,
     /// How many undo steps the project had made when the tour began.
     made: u64,
     beat: Option<Receiver<Result<PathBuf, String>>>,
@@ -224,10 +231,16 @@ impl App {
         let (made, playing) = (session.undo_steps().1, session.player().is_some_and(|p| p.monitor().running()));
         let (sound, undo, redo) = (session.player().is_some(), session.can_undo(), session.can_redo());
         let nothing = empty(session);
+        let muted = melody_muted(session);
+        let ready = self.typing.on && has_instrument(session);
         let tour = &mut self.engineer.workspace.guide.tour;
         if tour.target.is_none() || tour.target != target {
             return;
         }
+        // An edit made by hand leaves nothing to redo, so only an undo counts.
+        tour.melody_back = redo && !muted && (tour.muted || tour.melody_back);
+        tour.muted = muted;
+        let (back, melody) = (redo && !muted, tour.melody_back);
         tour.heard |= playing;
         tour.edited |= tour.heard && made > tour.made;
         let Some(step) = tour.step(nothing) else { return };
@@ -249,6 +262,7 @@ impl App {
                 }
             };
             let text = match step {
+                Step::Fill if ready => "Your song is ready. Play the keys A to K, or add a beat to start from.",
                 Step::Fill => "Your song is empty. Add a beat to start from, or drop in your own audio files.",
                 Step::Listen if !sound => {
                     "No sound output is open, so nothing can be heard yet. Choose your speakers or headphones."
@@ -256,7 +270,9 @@ impl App {
                 Step::Listen if demo => "Press Play. Space does the same.",
                 Step::Listen => "Now listen. Space plays and stops too.",
                 Step::Edit => "This is Night Signal. Space stops and plays it. Now change it: take the melody out.",
-                Step::Done if demo => "You edited a song. Undo brings the melody back.",
+                Step::Done if demo && back && melody => "The melody is back.",
+                Step::Done if demo && back => "Your change is undone.",
+                Step::Done if demo => "You edited a song. Undo takes the last change back.",
                 Step::Done => "That is a start. Drag in more sounds from the Browser, then save it from the File menu.",
                 Step::Stems if redo && !undo => "The split is undone. The mix plays as before.",
                 Step::Stems => "One mix is now four tracks: drums, bass, other and vocals. Mute one to hear the rest.",
@@ -286,9 +302,13 @@ impl App {
                     }
                     Step::Edit => act(ui, "Mute the melody", true, true, Press::Mute),
                     Step::Done => {
-                        act(ui, "Set up extras", true, true, Press::Extras);
+                        // The edit is put back first. Then the way on is the main action.
+                        let first = demo && undo && !back;
+                        if first {
+                            act(ui, "Undo my edit", true, true, Press::Undo);
+                        }
+                        act(ui, "Set up extras", !first, true, Press::Extras);
                         if demo {
-                            act(ui, "Undo my edit", false, undo, Press::Undo);
                             act(ui, "Take the 2-minute mastering tour", false, true, Press::Mastering);
                         } else {
                             act(ui, "Open Browser", false, true, Press::Browser);
@@ -324,7 +344,7 @@ impl App {
                 self.engineer.open_workspace(ui.ctx(), View::Mastering);
             }
             Press::Heard => self.engineer.workspace.guide.tour.heard = true,
-            Press::Mute => self.run(&Run::new("track.setMute", json!({"tracks":["Signal"],"mute":true}))),
+            Press::Mute => self.run(&Run::new("track.setMute", json!({"tracks":[MELODY],"mute":true}))),
             Press::Undo => self.run(&Run::new("edit.undo", json!({}))),
             Press::Redo => self.run(&Run::new("edit.redo", json!({}))),
             Press::Extras => {
@@ -367,6 +387,20 @@ impl App {
         tx.send(result).unwrap();
         self.engineer.workspace.guide.tour.beat = Some(rx);
     }
+}
+
+/// Whether the demo plays without its melody.
+fn melody_muted(session: &Session) -> bool {
+    let p = session.project();
+    let track = p.tracks.iter().find(|t| t.name == MELODY);
+    track.and_then(|t| t.channel).and_then(|c| p.channel(c)).is_some_and(|c| c.mute)
+}
+
+/// Whether a track that plays notes has something to play them with.
+fn has_instrument(session: &Session) -> bool {
+    let p = session.project();
+    let mut tracks = p.tracks.iter().filter(|t| t.content.notes);
+    tracks.any(|t| t.channel.and_then(|c| p.channel(c)).is_some_and(|c| !c.devices.is_empty()))
 }
 
 /// Whether nothing is in the song yet, on the timeline or in a slot.

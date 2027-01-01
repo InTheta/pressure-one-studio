@@ -189,11 +189,33 @@ fn the_demo_is_heard_edited_and_put_back_in_a_press_each() {
     assert!(signal(&h));
     h.run_steps(3);
     assert!(says(&h, "Step 3 of 3"));
+    // Putting the edit back is the main action, and then the way on is.
+    let (undo, extras) = (h.get_by_label("Undo my edit").rect(), h.get_by_label("Set up extras").rect());
+    assert!(undo.right() <= extras.left() && says(&h, "Undo takes the last change back."));
     press(&mut h, "Undo my edit");
     assert!(!signal(&h));
+    assert!(says(&h, "Step 3 of 3. The melody is back.") && !shown(&h, "Undo my edit"));
     press(&mut h, "Set up extras");
     assert!(guide(&mut h).page == Page::Stems && guide(&mut h).open);
     assert!(!guide(&mut h).line.busy() && !guide(&mut h).stems.loading(), "nothing was started or asked");
+}
+
+/// The first page says what each way holds, and the demo's words stand right above its button.
+#[test]
+fn the_first_page_says_what_is_ready_beside_each_button() {
+    for size in SIZES {
+        let h = on(Page::Music, size);
+        let note = h.get_by_label_contains("You can change it with one click.").rect();
+        let button = h.get_by_label("Play the demo song").rect();
+        let gap = button.top() - note.bottom();
+        assert!((0. ..16.).contains(&gap) && button.bottom() < size.1, "{size:?}: {note:?} {button:?}");
+        assert!(says(&h, "Keys and drums are ready."));
+    }
+    // And they are, in the project that button asks for.
+    let song = App::starter_session(false).unwrap();
+    let names: Vec<_> = song.project().tracks.iter().take(2).map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Keys", "Drums"]);
+    assert!(song.project().channels.iter().filter(|c| !c.devices.is_empty()).count() >= 2);
 }
 
 /// Any edit of their own counts as the step, not only the button's.
@@ -208,7 +230,9 @@ fn an_edit_made_in_the_editor_finishes_the_step_and_the_demo_is_not_made_twice()
     press(&mut h, "Go on without sound");
     h.state_mut().run(&crate::kit::widgets::Action::new("track.setVolume", json!({"tracks":["Kick"],"db":-6.})));
     h.run_steps(3);
-    assert!(says(&h, "Step 3 of 3"));
+    assert!(says(&h, "Step 3 of 3. You edited a song. Undo takes the last change back."));
+    press(&mut h, "Undo my edit");
+    assert!(says(&h, "Your change is undone."));
     press(&mut h, "Done");
     assert!(!says(&h, "Step "));
     let tabs = h.state().projects.ids().len();
@@ -257,6 +281,19 @@ fn a_song_of_ones_own_starts_with_a_beat() {
     assert!(loudness(&mut renderer) > 0.1);
     h.run_steps(3);
     assert!(says(&h, "Step 3 of 3"));
+}
+
+/// A new song comes with keys and drums, so it is not called empty.
+#[test]
+fn a_song_with_instruments_is_ready_to_play() {
+    let mut app = studio();
+    app.set_session(App::starter_session(false).unwrap(), &[]);
+    app.starter_opened();
+    let mut h = bar(app, (850., 490.));
+    press(&mut h, "Start my own song");
+    assert!(h.state_mut().take_new_request().is_none());
+    assert!(says(&h, "Your song is ready. Play the keys A to K") && !says(&h, "Your song is empty"));
+    assert!(shown(&h, "Add a starter beat"));
 }
 
 #[test]

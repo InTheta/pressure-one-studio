@@ -40,6 +40,8 @@ pub(in crate::app) struct Explorer {
 struct Remote {
     /// The list waits for Suno to be connected.
     connect: bool,
+    /// Codex or its Suno connection is not there yet, so signing in cannot help.
+    missing: bool,
     location: String,
     folder: String,
     query: String,
@@ -105,6 +107,7 @@ impl Remote {
         self.failed = reply["ok"] != true;
         // With nothing to show, every refusal but a spent limit leads to the connection.
         self.connect = self.failed && self.songs.is_empty() && reply["code"] != "quota_exhausted";
+        self.missing = reply["code"] == "provider_missing";
         if self.connect && matches!(reply["code"].as_str(), Some("provider_missing" | "sign_in_required")) {
             self.message =
                 "Connect Suno to see your songs here. Songs already on this computer are under Local audio.".into();
@@ -785,6 +788,15 @@ impl App {
         Ok(())
     }
 
+    /// To the steps that get Codex while it is missing. Checking again would only say so again.
+    fn connect_suno(&mut self) {
+        if self.engineer.explorer.remote.missing {
+            self.open_suno_steps();
+        } else {
+            self.open_connections();
+        }
+    }
+
     /// Plays the remote song at `key`, or stops waiting for it.
     fn listen_remote(&mut self, key: &str, song: &str) -> Result<(), String> {
         self.engineer.explorer.adding = None;
@@ -850,7 +862,7 @@ impl App {
                     None => Err("Suno gave no page for this song".into()),
                 },
                 "connect" => {
-                    self.open_connections();
+                    self.connect_suno();
                     Ok(())
                 }
                 "refresh" | "next" => self
