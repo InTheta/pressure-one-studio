@@ -27,19 +27,32 @@ struct Draft {
 pub(in crate::app::pressure::studio) struct Drafts {
     parked: BTreeMap<(u32, u64), Draft>,
     file: Option<PathBuf>,
-    /// The file's drafts by project, once it was read.
+    /// Drafts by project, including edits awaiting a successful write.
+    pending_write: bool,
+    unreadable: bool,
     saved: Option<serde_json::Map<String, Value>>,
     /// The project the form on screen is written under.
     project: Option<((u32, u64), String)>,
     changed: Option<f64>,
 }
 
-fn read(path: &Path) -> serde_json::Map<String, Value> {
+fn read(path: &Path) -> Option<serde_json::Map<String, Value>> {
     use std::io::Read;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Default::default()),
+        Err(_) => return None,
+    };
     let mut text = String::new();
-    let read = std::fs::File::open(path).and_then(|file| file.take(LARGEST).read_to_string(&mut text));
-    let value: Value = if read.is_ok() { serde_json::from_str(&text).unwrap_or_default() } else { Value::Null };
-    value["projects"].as_object().cloned().unwrap_or_default()
+    file.take(LARGEST).read_to_string(&mut text).ok()?;
+    if text.len() as u64 >= LARGEST {
+        return None;
+    }
+    let value: Value = serde_json::from_str(&text).ok()?;
+    if value.get("version").is_some_and(|v| v != 1) {
+        return None;
+    }
+    value["projects"].as_object().cloned()
 }
 
 fn write(path: &Path, projects: &serde_json::Map<String, Value>) -> std::io::Result<()> {
@@ -121,11 +134,17 @@ impl Studio {
         let name = source.to_string_lossy().into_owned();
         if self.drafts.project.as_ref().is_none_or(|(known, path)| *known != target || *path != name) {
             let first = self.drafts.project.as_ref().is_none_or(|(known, _)| *known != target);
-            let saved = self.drafts.saved.get_or_insert_with(|| read(&file));
+            if self.drafts.saved.is_none() && !self.drafts.unreadable {
+                self.drafts.saved = read(&file);
+                if self.drafts.saved.is_none() {
+                    self.drafts.unreadable = true;
+                    self.status = "Could not read the draft file. Save a separate copy before restarting.".into();
+                }
+            }
             if first
                 && self.prompt.trim().is_empty()
                 && self.jobs.editor.blank()
-                && let Some(known) = saved.get(&name)
+                && let Some(known) = self.drafts.saved.as_ref().and_then(|saved| saved.get(&name))
             {
                 self.prompt = known["prompt"].as_str().unwrap_or_default().chars().take(4000).collect();
                 self.jobs.suno = known["suno"] == true;
@@ -149,36 +168,36 @@ impl Studio {
     /// Writes the form on screen if it differs from the file.
     pub(in crate::app) fn flush_drafts(&mut self) -> bool {
         self.drafts.changed = None;
-        let (Some(file), Some((target, name))) = (self.drafts.file.clone(), self.drafts.project.clone()) else {
-            return true;
-        };
-        if self.destination != Some(target) {
-            return true;
-        }
-        let blank = self.blank_form();
-        let value = self.form_value();
-        let Some(current) = &self.drafts.saved else { return true };
-        if (blank && !current.contains_key(&name)) || (!blank && current.get(&name) == Some(&value)) {
-            return true;
-        }
-        // Commit to the cache only after the atomic file replacement succeeds.
-        let mut saved = current.clone();
-        if blank {
-            saved.remove(&name);
-        } else {
-            if saved.len() >= MOST
-                && !saved.contains_key(&name)
-                && let Some(first) = saved.keys().next().cloned()
-            {
-                saved.remove(&first);
-            }
-            saved.insert(name, value);
-        }
-        if write(&file, &saved).is_err() {
-            self.status = "Could not keep this draft for the next start. Save draft keeps a copy.".into();
+        if self.drafts.unreadable {
             return false;
         }
-        self.drafts.saved = Some(saved);
+        let Some(file) = &self.drafts.file else { return true };
+        let edit = self.drafts.project.as_ref().and_then(|(target, name)| {
+            (self.destination == Some(*target)).then(|| (name.clone(), self.blank_form(), self.form_value()))
+        });
+        let Some(saved) = &mut self.drafts.saved else { return true };
+        if let Some((name, blank, value)) = edit {
+            if blank {
+                self.drafts.pending_write |= saved.remove(&name).is_some();
+            } else if saved.get(&name) != Some(&value) {
+                if saved.len() >= MOST
+                    && !saved.contains_key(&name)
+                    && let Some(first) = saved.keys().next().cloned()
+                {
+                    saved.remove(&first);
+                }
+                saved.insert(name, value);
+                self.drafts.pending_write = true;
+            }
+        }
+        // Retry the entire store even if the visible tab is unchanged or has no saved project.
+        if self.drafts.pending_write {
+            if write(file, saved).is_err() {
+                self.status = "Could not keep this draft for the next start. Save draft keeps a copy.".into();
+                return false;
+            }
+            self.drafts.pending_write = false;
+        }
         true
     }
 }
@@ -292,6 +311,42 @@ mod tests {
         assert!(s.flush_drafts());
         assert!(!path.exists());
         assert!(std::fs::read_to_string(moved).unwrap().contains("after move"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_is_retried_from_a_different_tab() {
+        let dir = folder();
+        let file = dir.join("drafts.json");
+        let block = file.with_extension("json.new");
+        let mut s = Studio::default();
+        s.keep_drafts_in(file.clone());
+        s.set_destination(Some((1, 1)), "A");
+        s.follow_draft(Some(&dir.join("A.p1proj")), &egui::Context::default());
+        s.edit_draft(&song("from A"), false).unwrap();
+        std::fs::create_dir(&block).unwrap();
+        s.set_destination(Some((2, 2)), "B");
+        assert!(!s.flush_drafts());
+        std::fs::remove_dir(block).unwrap();
+        assert!(s.flush_drafts());
+        assert!(std::fs::read_to_string(file).unwrap().contains("from A"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_store_is_never_replaced_by_an_empty_one() {
+        let dir = folder();
+        let file = dir.join("drafts.json");
+        for text in ["{".to_string(), " ".repeat(LARGEST as usize), r#"{"version":2,"projects":{}}"#.into()] {
+            std::fs::write(&file, &text).unwrap();
+            let mut s = Studio::default();
+            s.keep_drafts_in(file.clone());
+            s.set_destination(Some((1, 1)), "A");
+            s.follow_draft(Some(&dir.join("A.p1proj")), &egui::Context::default());
+            s.edit_draft(&song("new"), false).unwrap();
+            assert!(!s.flush_drafts());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
