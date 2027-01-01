@@ -128,11 +128,16 @@ is_older() {
 
 meta() { cat "$state/$1/$2" 2>/dev/null; }
 
-# Whether the programs in folder $1 are the five, and only the five, recorded in file $2.
+# Whether file $1 records the five programs, each once.
 # shellcheck disable=SC2086 # PROGRAMS is a list
+names_ok() {
+    ! grep -Eqv '^[0-9a-f]{64} [A-Za-z-]+$' "$1" &&
+        [ "$(awk '{print $2}' "$1" | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' $PROGRAMS | LC_ALL=C sort | tr '\n' ' ')" ]
+}
+
+# Whether the programs in folder $1 are the ones recorded in file $2.
 matches() {
-    [ -f "$2" ] || return 1
-    [ "$(awk 'NF {print $NF}' "$2" | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' $PROGRAMS | LC_ALL=C sort | tr '\n' ' ')" ] || return 1
+    [ -f "$2" ] && names_ok "$2" || return 1
     while read -r sum name; do
         [ -f "$1/$name" ] && [ -x "$1/$name" ] && [ "$(digest "$1/$name")" = "$sum" ] || return 1
     done <"$2"
@@ -173,29 +178,35 @@ remove_listed() {
 
 list_files() { (cd "$1" && find . ! -type d | sed 's|^\./||' | LC_ALL=C sort); }
 
-# The four files that describe an installed version. Never removes anything else.
+# Put record $1, a folder with the four files that describe a version, out of the way. It goes with
+# this run's scratch folder. One with anything else in it is kept.
 drop_record() {
     [ -d "$1" ] || return 0
-    rm -f "$1/version" "$1/sha256" "$1/files" "$1/programs"
-    rmdir "$1" 2>/dev/null
+    if [ "$(list_files "$1" | tr '\n' ' ')" = "files programs sha256 version " ]; then
+        mv "$1" "$(mktemp -d "$scratch/record-XXXXXX")/"
+    else
+        mv "$1" "$(mktemp -d "$state/kept-XXXXXX")/"
+    fi
 }
 
-# Put the unpacked app $1 in place, described by $state/next. Two renames, and recover() finishes
-# or undoes them if this stops between the two. Returns 1 when nothing changed, 3 when it stopped
-# partway: everything is still there for recover().
+# Put the unpacked app $1 in place, described by the record $2. The record goes to $state/next and
+# the old version to $state/aside, each in one rename, so recover() can finish or undo the rest if
+# this is cut off. Returns 1 when nothing changed, 3 when it stopped partway.
 swap() {
     if [ -e "$app" ]; then
-        mkdir "$state/aside" || return 1
-        if ! cp "$state/current/version" "$state/current/sha256" "$state/current/files" \
-            "$state/current/programs" "$state/aside/" || ! mv "$app" "$state/aside/app"; then
-            [ -d "$state/aside/app" ] || drop_record "$state/aside"
-            [ ! -d "$state/aside" ] || return 3
-            return 1
-        fi
+        mkdir "$scratch/aside" && cp "$state/current/version" "$state/current/sha256" "$state/current/files" \
+            "$state/current/programs" "$scratch/aside/" || return 1
+    fi
+    mv "$2" "$state/next" || return 1
+    if [ -e "$app" ] && { ! mv "$scratch/aside" "$state/aside" || ! mv "$app" "$state/aside/app"; }; then
+        drop_record "$state/aside"
+        drop_record "$state/next"
+        return 1
     fi
     if ! mv "$1" "$app"; then
         if [ -d "$state/aside/app" ]; then mv "$state/aside/app" "$app" || return 3; fi
         drop_record "$state/aside"
+        drop_record "$state/next"
         return 1
     fi
     settle || return 3
@@ -204,7 +215,7 @@ swap() {
 settle() {
     if [ -d "$state/next" ]; then
         drop_record "$state/current"
-        [ ! -d "$state/current" ] && mv "$state/next" "$state/current" || return 1
+        mv "$state/next" "$state/current" || return 1
     fi
     [ -d "$state/aside" ] || return 0
     if [ "$system" = linux ]; then
@@ -216,8 +227,7 @@ settle() {
         done <"$scratch/mine"
     fi
     remove_listed "$state/previous/app" "$state/previous/files"
-    [ -d "$state/previous/app" ] || drop_record "$state/previous"
-    [ ! -d "$state/previous" ] || mv "$state/previous" "$state/kept-$(date +%s)" || return 1
+    drop_record "$state/previous" || return 1
     mv "$state/aside" "$state/previous"
 }
 
@@ -245,8 +255,80 @@ partway() {
 Free some disk space if it is full, then run this again to finish or undo it."
 }
 
-# Whether this script made the folder. Nothing is locked, recovered or removed before this is sure.
-owned() { [ ! -L "$state" ] && grep -Fxq 'Pressure One installer 1' "$state/owner" 2>/dev/null; }
+# Whether folder $1 is a complete record: four plain files, the five programs with their hashes, and
+# a list that names nothing outside the app.
+record_ok() {
+    for item in version sha256 files programs; do [ -f "$1/$item" ] && [ -s "$1/$item" ] || return 1; done
+    grep -Eqx '[0-9A-Za-z.-]+' "$1/version" && grep -Eqx '[0-9a-f]{64}' "$1/sha256" || return 1
+    names_ok "$1/programs" || return 1
+    ! grep -Eq '^/|^$|(^|/)\.\.?(/|$)' "$1/files"
+}
+
+# Ownership is the marker together with records that fit it. The marker holds where the folder is
+# and an ID that this script's other names carry. Returns 0 for ours, 1 for not ours, and 2 when
+# there is a marker but the rest does not fit: then nobody knows, and nothing may be changed.
+ownership() {
+    id=''
+    [ -f "$state/owner" ] && grep -Fxq 'Pressure One installer 2' "$state/owner" || return 1
+    id=$(sed -n 's/^id //p' "$state/owner")
+    printf '%s\n' "$id" | grep -Eqx '[0-9a-f]{32}' || return 2
+    records=0
+    for item in current next aside previous; do
+        [ -e "$state/$item" ] || continue
+        record_ok "$state/$item" || return 2
+        [ "$item" = previous ] || records=1
+    done
+    [ "$records" = 0 ] || return 0
+    # No version is recorded, as after a first install that was cut off. Then there may be nothing
+    # here but this script's own working folders.
+    [ ! -e "$app" ] || return 2
+    [ "$root" = "$state" ] || ! has_files "$root" || return 2
+    for item in "$state"/* "$state"/.[!.]* "$state"/..?*; do
+        [ -e "$item" ] || continue
+        case "$item" in
+            "$state/owner" | "$state/try-$id-"*) ;;
+            "$state/lock-"*) [ "$(cat "$item/id" 2>/dev/null)" = "$id" ] || return 2 ;;
+            *) return 2 ;;
+        esac
+    done
+}
+
+owned() { [ "$own" = 0 ]; }
+
+# The real path of a file or folder whose parent exists.
+real() { printf '%s/%s\n' "$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" "$(basename "$1")"; }
+
+link_found() {
+    die "Found a link, or a folder that is no longer where it was installed: $1
+Following it could change files that are not part of Pressure One. Nothing was changed.
+Put the real folder back, or remove the link yourself, then run this again."
+}
+
+# Runs before anything is moved or deleted. Nothing this script owns may be a link, at any depth,
+# and the folder must still really be where it was installed. find does not follow links.
+check_place() {
+    for item in "$asked" "$root" "$state" "$app" "$state/owner"; do
+        [ ! -L "$item" ] || link_found "$item"
+    done
+    # Every link in the folder first, so nothing below reads through one.
+    if [ -f "$state/owner" ] && grep -q '^Pressure One installer' "$state/owner"; then
+        link=$(find "$state" -type l 2>/dev/null | head -n 1)
+        [ -z "$link" ] || link_found "$link"
+    fi
+    own=0
+    ownership || own=$?
+    [ "$own" != 2 ] || die "Cannot tell whether $(dirname "$app") holds a Pressure One install. Its records are incomplete or do not fit together.
+Nothing was changed. Choose a new or empty folder with --dir. If you are sure nothing in there is yours, delete it yourself:
+  $state"
+    owned || return 0
+    grep -Fxq -e "path $(real "$state")" "$state/owner" || link_found "$state"
+    if [ -e "$app" ]; then grep -Fxq -e "app $(real "$app")" "$state/owner" || link_found "$app"; fi
+    for item in "$root" "$state" "$app"; do
+        [ -d "$item" ] || continue
+        link=$(find "$item" -type l 2>/dev/null | head -n 1)
+        [ -z "$link" ] || link_found "$link"
+    done
+}
 
 # Whether folder $1 has anything in it besides the installer's own folder.
 has_files() {
@@ -261,7 +343,7 @@ has_files() {
 check_folder() {
     ! owned || return 0
     if [ -L "$state" ] || { [ -e "$root" ] && [ ! -d "$root" ]; } ||
-        has_files "$root" || has_files "$state" || [ -e "$app" ]; then
+        has_files "$root" || has_files "$state" || [ -e "$app" ] || [ -L "$app" ]; then
         die "There is already something this script did not install in $(dirname "$app"). Nothing was changed.
 Choose a new or empty folder with --dir, or move what is there away."
     fi
@@ -271,50 +353,63 @@ Choose a new or empty folder with --dir, or move what is there away."
 finish() {
     code=$?
     trap - EXIT
-    if [ "$locked" = 1 ]; then
-        # Only what this run made.
+    # Only what this run made, and not through a link that appeared while it ran.
+    if [ -n "$mine" ] && [ ! -L "$state" ] && [ ! -L "$root" ] && grep -Fxq -e "path $(real "$state")" "$state/owner"; then
         [ -z "$scratch" ] || rm -rf "$scratch"
-        rm -f "$state/lock/pid"
-        rmdir "$state/lock" 2>/dev/null
-        # Nothing installed and nothing else left: take the empty folders away too.
-        if [ "$(ls -A "$state")" = owner ]; then
-            made=$(grep -Fx 'made the folder' "$state/owner")
-            rm -f "$state/owner"
-            rmdir "$state" 2>/dev/null
-            [ -z "$made" ] || rmdir "$root" 2>/dev/null
+        rm -f "$mine/id"
+        rmdir "$mine" 2>/dev/null
+        # Nothing installed any more: the mark goes, and the folders if they are empty. Only leftovers
+        # of earlier runs keep the mark, so the next run still knows them.
+        if [ ! -e "$state/current" ] && [ ! -e "$state/next" ] && [ ! -e "$state/aside" ]; then
+            own=0
+            ownership || own=$?
+            if [ "$own" != 0 ] || [ "$(ls -A "$state")" = owner ]; then
+                made=$(grep -Fx 'made the folder' "$state/owner")
+                rm -f "$state/owner"
+                rmdir "$state" 2>/dev/null
+                [ -z "$made" ] || rmdir "$root" 2>/dev/null
+            fi
         fi
     fi
     exit "$code"
 }
 
 lock() {
-    [ "$locked" = 0 ] || return 0
+    [ -z "$mine" ] || return 0
     check_folder
-    made=''
-    [ -d "$root" ] || made='made the folder'
-    mkdir -p "$state" || die "Cannot write to $root. Choose another folder with --dir."
-    if ! owned && ! printf '%s\n' 'Pressure One installer 1' "$made" >"$state/owner"; then
-        rm -f "$state/owner"
-        rmdir "$state" 2>/dev/null
-        die "Cannot write to $root."
-    fi
-    if ! mkdir "$state/lock" 2>/dev/null; then
-        owner=$(cat "$state/lock/pid" 2>/dev/null)
-        if [ -z "$owner" ] || kill -0 "$owner" 2>/dev/null; then
-            needs_you "Another install is running. If it is not, delete this folder and try again: $state/lock"
+    if ! owned; then
+        made=''
+        [ -d "$root" ] || made='made the folder'
+        mkdir -p "$state" "$(dirname "$app")" || die "Cannot write to $root. Choose another folder with --dir."
+        id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        if ! printf '%s\n' 'Pressure One installer 2' "id $id" "path $(real "$state")" "app $(real "$app")" "$made" >"$state/owner"; then
+            rm -f "$state/owner"
+            rmdir "$state" 2>/dev/null
+            die "Cannot write to $root."
         fi
     fi
-    printf '%s\n' "$$" >"$state/lock/pid" || die "Cannot write to $root."
-    locked=1
-    for litter in "$state"/try-*; do
+    # Each run has a lock of its own and removes only that one. Two at once both see the other.
+    mkdir "$state/lock-$$" || die "Cannot write to $root. Nothing was changed."
+    mine="$state/lock-$$"
+    printf '%s\n' "$id" >"$mine/id" || die "Cannot write to $root. Nothing was changed."
+    for other in "$state"/lock-*; do
+        [ "$other" != "$mine" ] && [ "$(cat "$other/id" 2>/dev/null)" = "$id" ] || continue
+        kill -0 "${other##*-}" 2>/dev/null || continue
+        needs_you "Another install is running. If it is not, delete this folder and try again: $other"
+    done
+    for litter in "$state/try-$id-"*; do
         [ ! -d "$litter" ] || say "An earlier run was cut off and left this folder. You can delete it: $litter"
     done
-    scratch=$(mktemp -d "$state/try-XXXXXX") || die "Cannot write to $root. Nothing was changed."
+    scratch=$(mktemp -d "$state/try-$id-XXXXXX") || die "Cannot write to $root. Nothing was changed."
     recover
 }
 
 desktop_entry() {
     entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/pressure-one.desktop"
+    if [ -L "$entry" ]; then
+        say "Left the application menu entry alone, because it is a link: $entry"
+        return 0
+    fi
     if [ "$1" = remove ]; then
         ! grep -Fxq -e "X-Pressure-One-Folder=$root" "$entry" 2>/dev/null || rm -f "$entry"
         return 0
@@ -437,19 +532,19 @@ open_app() {
 }
 
 SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml"
+# The skill this script belongs to. test_install.py checks that these match the files in the repository.
+SKILL_SUMS="fcd0f5eb3f9d1af9ad47bb4bd67a6e26dc38a26f894920d8aef33d2a3fb05757  SKILL.md
+d774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md
+2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml"
 
 # Whether folder $1 holds only skill files this script wrote and nobody has changed. The record
-# names each file with its SHA-256. An identical copy made another way counts too ($2 is the new set).
+# names each file with its SHA-256. Without a record it is someone else's copy, even an identical one.
 skill_is_ours() {
-    [ ! -L "$1" ] && [ -d "$1" ] || return 1
+    [ ! -L "$1" ] && [ -d "$1" ] && [ -z "$(find "$1" -type l | head -n 1)" ] && [ -f "$1/.installed" ] || return 1
     list_files "$1" | while IFS= read -r name; do
         [ "$name" != .installed ] || continue
         case " $SKILL_FILES " in *" $name "*) ;; *) echo other; break ;; esac
-        if [ -f "$1/.installed" ]; then
-            grep -Fxq -e "$(digest "$1/$name")  $name" "$1/.installed" || { echo changed; break; }
-        else
-            cmp -s "$1/$name" "$2/$name" || { echo changed; break; }
-        fi
+        grep -Fxq -e "$(digest "$1/$name")  $name" "$1/.installed" || { echo changed; break; }
     done | grep -q . && return 1
     return 0
 }
@@ -505,22 +600,23 @@ install_skill() {
             die "Could not download the whole skill. Nothing was changed."
         }
     done
-    grep -q '^name: pressure-one-setup$' "$temp/set/SKILL.md" || {
+    for file in $SKILL_FILES; do printf '%s  %s\n' "$(digest "$temp/set/$file")" "$file"; done >"$temp/set/.installed"
+    [ "$(cat "$temp/set/.installed")" = "$SKILL_SUMS" ] || {
         rm -rf "$temp"
-        die "The skill download is not what was expected. Nothing was changed."
+        die "The skill files do not belong to this version of the script. They may have just been updated. Nothing was changed.
+Get this script again in a few minutes and retry."
     }
     # Check every folder before touching any.
     for base; do
         place="$base/pressure-one-setup"
         if [ -e "$place" ] || [ -L "$place" ]; then
-            skill_is_ours "$place" "$temp/set" || {
+            skill_is_ours "$place" || {
                 rm -rf "$temp"
-                needs_you "The skill in $place has files that were changed or added after it was installed. Nothing was changed.
+                needs_you "The skill in $place was changed, or this script did not install it. Nothing was changed.
 Move that folder somewhere else to keep your changes, then run this again."
             }
         fi
     done
-    for file in $SKILL_FILES; do printf '%s  %s\n' "$(digest "$temp/set/$file")" "$file"; done >"$temp/set/.installed"
     # Prepare complete copies beside their places, then swap them in by renaming.
     for base; do
         mkdir -p "$base" && work=$(mktemp -d "$base/.pressure-one-setup-XXXXXX") || {
@@ -545,21 +641,29 @@ Move that folder somewhere else to keep your changes, then run this again."
 }
 
 # Read the answer of setup undo from file $1. Prints "changed ID" for an entry the person edited, which
-# stays on purpose, and "open ID" for one of ours that is still there. Fails when the answer is not a
-# complete schema 1 result. Each step's id and state stand together between two opening braces.
+# stays on purpose, and "open ID" for one of ours that is still there. Fails unless the whole answer is
+# valid JSON in the one shape the worker prints: a flat object with a numeric schema 1 and a list of
+# steps, each with an id and a state.
 undo_answer() {
-    tr -d '\n\r' <"$1" | grep -q '^ *{.*"schema": *1[,}].*} *$' && grep -q '"steps": *\[' "$1" || return 1
-    tr '{' '\n' <"$1" | awk '
-        function value(name,    text) {
-            if (!match($0, "\"" name "\": *\"[^\"]*\"")) return ""
-            text = substr($0, RSTART, RLENGTH)
-            sub(/^"[a-z]*": *"/, "", text)
-            sub(/"$/, "", text)
-            return text
+    text='"([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*"'
+    plain="($text|true|false|null|-?(0|[1-9][0-9]*)(\\.[0-9]+)?)"
+    flat="\\{($text:$plain(,$text:$plain)*)?\\}"
+    step="\\{$text:($plain|$flat)(,$text:($plain|$flat))*\\}"
+    steps="\"steps\":\\[($step(,$step)*)?\\]"
+    member="$text:$plain"
+    [ "$(wc -l <"$1" | tr -d ' ')" -le 1 ] &&
+        LC_ALL=C grep -Eqx "\\{($member,)*$steps(,$member)*\\}" "$1" &&
+        LC_ALL=C grep -Eqx "\\{(($member|$steps),)*\"schema\":1(,($member|$steps))*\\}" "$1" || return 1
+    # Only the steps, one on a line, each without its action.
+    LC_ALL=C grep -Eo "$steps" "$1" | sed 's/^"steps":\[//' | LC_ALL=C grep -Eo "$step" |
+        LC_ALL=C sed -E "s/$text:$flat,?//g" | awk '
+        function value(name,    at) {
+            if (!match($0, "[{,]\"" name "\":\"[^\"\\\\]*\"")) return ""
+            at = substr($0, RSTART + length(name) + 5, RLENGTH - length(name) - 6)
+            return at
         }
         {
             id = value("id"); state = value("state")
-            if (id == "" && state == "") next
             if (id == "" || state == "") {bad = 1; next}
             # Removed or already gone, and never added by setup.
             if (state == "ready" || state == "skipped") next
@@ -607,6 +711,7 @@ $again"
         fi
         by_hand=0
     fi
+    check_place
     [ "$system" = macos ] || desktop_entry remove
     remove_listed "$app" "$state/current/files"
     remove_listed "$state/previous/app" "$state/previous/files"
@@ -658,19 +763,15 @@ Install the version you want with --version instead."
         return 0
     fi
     lock
-    mkdir "$state/next" && cp "$state/previous/version" "$state/previous/sha256" "$state/previous/files" \
-        "$state/previous/programs" "$state/next/" || {
-        drop_record "$state/next"
+    check_place
+    mkdir "$scratch/next" && cp "$state/previous/version" "$state/previous/sha256" "$state/previous/files" \
+        "$state/previous/programs" "$scratch/next/" ||
         die "Could not go back. The installed version is unchanged."
-    }
-    swap "$state/previous/app"
+    swap "$state/previous/app" "$scratch/next"
     case $? in
         0) ;;
         3) partway ;;
-        *)
-            drop_record "$state/next"
-            die "Could not go back. The installed version is unchanged."
-            ;;
+        *) die "Could not go back. The installed version is unchanged." ;;
     esac
     result "Pressure One $old is back. Projects saved by the newer version may not open in it."
     programs_are
@@ -679,7 +780,7 @@ Install the version you want with --version instead."
 # The setup skill reads this line.
 programs_are() { say "Programs are in: $bin"; }
 
-# Unpack $1 into the scratch folder and describe it in next/. Everything that can fail happens before swap.
+# Unpack $1 into the scratch folder and describe it in its next/. Everything that can fail happens before swap.
 unpack() {
     mkdir "$scratch/files" || return 1
     if [ "$system" = macos ]; then
@@ -708,13 +809,13 @@ unpack() {
         # sets when a person puts an app in its place: it runs from there, not from a random copy.
         xattr -r -w com.apple.quarantine "0181;$(printf %x "$(date +%s)");Pressure One installer;" "$staged" || return 1
     fi
-    mkdir "$state/next" || return 1
+    mkdir "$scratch/next" || return 1
     for name in $PROGRAMS; do
         [ -s "$staged_bin/$name" ] && [ -x "$staged_bin/$name" ] || return 1
-        printf '%s %s\n' "$(digest "$staged_bin/$name")" "$name" >>"$state/next/programs" || return 1
+        printf '%s %s\n' "$(digest "$staged_bin/$name")" "$name" >>"$scratch/next/programs" || return 1
     done
-    list_files "$staged" >"$state/next/files" && printf '%s\n' "$2" >"$state/next/version" &&
-        printf '%s\n' "$3" >"$state/next/sha256"
+    list_files "$staged" >"$scratch/next/files" && printf '%s\n' "$2" >"$scratch/next/version" &&
+        printf '%s\n' "$3" >"$scratch/next/sha256"
 }
 
 install_app() {
@@ -789,23 +890,18 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
         return 0
     fi
 
-    unpack "$archive" "$version" "$got" || {
-        drop_record "$state/next"
+    unpack "$archive" "$version" "$got" ||
         die "Could not unpack the release. The disk may be full or the archive damaged. Nothing was changed."
-    }
     if [ "$system" = linux ] && LC_ALL=C ldd "$staged/Pressure" 2>&1 | grep -q 'GLIBC_.*not found'; then
-        drop_record "$state/next"
         die "This Linux system is older than the build needs (glibc 2.39, as in Ubuntu 24.04). Nothing was changed."
     fi
     stop_if_running
-    mkdir -p "$(dirname "$app")" && swap "$staged"
+    check_place
+    mkdir -p "$(dirname "$app")" && swap "$staged" "$scratch/next"
     case $? in
         0) ;;
         3) partway ;;
-        *)
-            drop_record "$state/next"
-            die "Could not put the new version in place. The installed version is unchanged."
-            ;;
+        *) die "Could not put the new version in place. The installed version is unchanged." ;;
     esac
     result "Installed Pressure One $version in $app"
     programs_are
@@ -820,7 +916,7 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
 
 main() {
     version='' dir='' archive='' checksums='' skill='' agents='' action=install
-    launch=0 dry=0 quiet=0 pinned=0 locked=0 missing='' scratch=''
+    launch=0 dry=0 quiet=0 pinned=0 mine='' own=1 id='' missing='' scratch=''
     while [ $# -gt 0 ]; do
         case "$1" in
             --version | --dir | --archive | --checksums | --skill | --agents)
@@ -888,10 +984,12 @@ main() {
         [ -z "$dir" ] || root="$dir/.pressure-one-installer"
         bin="$app/Contents/MacOS"
         state=$root
+        asked=$root
     else
         root="${dir:-${XDG_DATA_HOME:-$HOME/.local/share}/pressure-one}"
         # These would need escaping in the menu entry.
         case "$root" in *[\"\\\`\$%]*) die "Choose a folder without quotes, backslashes, dollar or percent signs." ;; esac
+        asked=$root
         # The running editor is found by its real path.
         rest=''
         while [ ! -d "$root" ]; do
@@ -906,6 +1004,7 @@ main() {
 
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
+    check_place
     if [ "$dry" = 0 ] && owned && { [ -d "$state/aside" ] || [ -d "$state/next" ]; }; then lock; fi
     case "$action" in
         install) install_app ;;

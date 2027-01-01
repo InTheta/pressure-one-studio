@@ -105,7 +105,7 @@ New MCP entries load in the next session, so use the bundled client now. Never u
    ```
 
 3. Find **Hats**. Note its track ID and its exact `volume_db`. If it is already at -12 dB, skip this edit, say so and go to the report.
-4. Ask the person to play the demo. Then send `track.setVolume` with `{"tracks": ["ID"], "db": -12}` and read the tracks again. Go on only if Hats is at -12.
+4. Ask the person to play the demo and listen. Then read the tracks again, because they may have moved Hats meanwhile. Note its level now: this is the earlier level to put back. If it is now at -12 dB, skip this edit and say so. Otherwise send `track.setVolume` with `{"tracks": ["ID"], "db": -12}` and read the tracks once more. Go on only if Hats is at -12.
 5. Ask if they heard the hats drop.
 6. Put it back. Run `recover status` and read the tracks again first. If the `target` is the same as before, the same track ID is still Hats and its level is still -12, send `track.setVolume` for that ID with the exact earlier level, then read it once more. Otherwise stop: change nothing, say what is different and tell them the earlier level. Use `"-inf"` if the earlier level was silence.
 

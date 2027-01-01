@@ -183,11 +183,84 @@ $outcome = & {
         $true
     }
 
+    # Links, junctions and other special folders. Asks about the item itself, never where it leads.
+    function Test-Link([string]$Path) {
+        try { [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) } catch { $false }
+    }
+    # The first link at or under a path, without going into any.
+    function Find-Link([string]$Path) {
+        $todo = New-Object System.Collections.Stack
+        $todo.Push($Path)
+        while ($todo.Count) {
+            $one = $todo.Pop()
+            if (Test-Link $one) { return $one }
+            if ([IO.Directory]::Exists($one)) { foreach ($entry in [IO.Directory]::GetFileSystemEntries($one)) { $todo.Push($entry) } }
+        }
+    }
+    # Where a path really is, when a parent folder is a link.
+    function Resolve-Real([string]$Path) {
+        $real = [IO.Path]::GetFullPath($Path)
+        for ($turn = 0; $turn -lt 32; $turn++) {
+            $at = [IO.Path]::GetPathRoot($real)
+            $rest = @($real.Substring($at.Length).Split('\') | Where-Object { $_ })
+            $moved = $false
+            for ($i = 0; $i -lt $rest.Count; $i++) {
+                $at = Join-Path $at $rest[$i]
+                if (!(Test-Link $at)) { continue }
+                $target = [string]@((Get-Item -LiteralPath $at -Force).Target)[0]
+                # Not every special folder leads elsewhere. Synced folders do not.
+                if (!$target) { continue }
+                if (![IO.Path]::IsPathRooted($target)) { $target = Join-Path (Split-Path -Parent $at) $target }
+                foreach ($name in @($rest | Select-Object -Skip ($i + 1))) { $target = Join-Path $target $name }
+                $real = [IO.Path]::GetFullPath($target)
+                $moved = $true
+                break
+            }
+            if (!$moved) { return $real.TrimEnd('\') }
+        }
+        throw "Too many links in $Path"
+    }
+    function Stop-AtLink([string]$Path) {
+        Stop-Install ("Found a link, or a folder that is no longer where it was installed: $Path`n" +
+            "Following it could change files that are not part of Pressure One. Nothing was changed.`n" +
+            'Put the real folder back, or remove the link yourself, then run this again.')
+    }
+    # Runs before anything is moved or deleted. Nothing this script owns may be a link, at any depth,
+    # and the folder must still really be where it was installed.
+    function Assert-Place {
+        if (Test-Link $root) { Stop-AtLink $root }
+        if (Test-Link $owner) { Stop-AtLink $owner }
+        if (!(Test-Path -LiteralPath $owner -PathType Leaf) -or [IO.File]::ReadAllText($owner) -cnotmatch '^Pressure One installer') { return }
+        # Every link first, so nothing below reads through one.
+        $link = Find-Link $root
+        if ($link) { Stop-AtLink $link }
+        switch (Get-Ownership) {
+            'no' { return }
+            'unclear' {
+                Stop-Install ("Cannot tell whether $root holds a Pressure One install. Its records are incomplete or do not fit together.`n" +
+                    "Nothing was changed. Choose a new or empty folder with -InstallDir. If you are sure nothing in there is yours, delete it yourself.")
+            }
+        }
+        if (@([IO.File]::ReadAllLines($owner)) -notcontains "path $(Resolve-Real $root)") { Stop-AtLink $root }
+    }
+    # Delete a folder this run made. A link inside goes, and what it leads to stays.
+    function Remove-Tree([string]$Path) {
+        if (!(Test-Link $Path) -and [IO.Directory]::Exists($Path)) {
+            foreach ($entry in [IO.Directory]::GetFileSystemEntries($Path)) { Remove-Tree $entry }
+        }
+        if ([IO.Directory]::Exists($Path) -or ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory)) {
+            [IO.Directory]::Delete($Path)
+        } else { [IO.File]::Delete($Path) }
+    }
+
     # Delete only the files a release put there, so anything else in the folder survives.
     # Returns whether the folder is gone.
     function Remove-Listed([string]$Folder, $Record) {
         if (!(Test-Path -LiteralPath $Folder)) { return $true }
+        $link = Find-Link $Folder
+        if ($link) { Stop-AtLink $link }
         foreach ($name in $Record.files) {
+            if (!(Test-SafeName $name)) { continue }
             $path = Join-Path $Folder $name
             if (Test-Path -LiteralPath $path -PathType Leaf) {
                 try { [IO.File]::Delete($path) } catch { Write-Verbose "In use: $path" }
@@ -205,9 +278,7 @@ $outcome = & {
 
     # Put back what a stopped or failed swap moved. Safe to run twice.
     function Undo-Swap($Journal) {
-        if ($Journal.backup -notmatch '^rollback-studio-[0-9a-f]{32}$' -or !$Journal.from.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) {
-            Stop-Install "The record of an interrupted install is damaged: $journalFile. Nothing was changed."
-        }
+        if (!(Test-Journal $Journal)) { Stop-Install "The record of an interrupted install is damaged: $journalFile. Nothing was changed." }
         $backup = Join-Path $root $Journal.backup
         foreach ($name in $Journal.new) {
             $there = Join-Path $app $name
@@ -282,7 +353,7 @@ $outcome = & {
         try {
             $shell = New-Object -ComObject WScript.Shell
             $exe = Join-Path $app 'Pressure.exe'
-            if ((Test-Path -LiteralPath $shortcut) -and $shell.CreateShortcut($shortcut).TargetPath -ne $exe) {
+            if ((Test-Link $shortcut) -or ((Test-Path -LiteralPath $shortcut) -and $shell.CreateShortcut($shortcut).TargetPath -ne $exe)) {
                 Say 'Left the existing Start menu entry for another copy alone.'
                 return
             }
@@ -298,7 +369,7 @@ $outcome = & {
     }
     function Remove-Shortcut {
         try {
-            if ((Test-Path -LiteralPath $shortcut) -and
+            if (!(Test-Link $shortcut) -and (Test-Path -LiteralPath $shortcut) -and
                 (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -eq (Join-Path $app 'Pressure.exe')) {
                 [IO.File]::Delete($shortcut)
             }
@@ -340,15 +411,24 @@ $outcome = & {
         if ($answer.Text) { Say $answer.Text } else { Say 'The setup check did not finish.' }
     }
 
-    # The steps of a complete schema 1 answer, or nothing. ready: removed or already gone. skipped: setup
-    # never added it. changed: the person edited it, so it stays. Anything else is still there.
+    # The steps of setup undo's answer, or nothing unless the whole answer is valid JSON in the one
+    # shape the worker prints: a flat object with a numeric schema 1 and a list of steps, each with an
+    # id and a state. PowerShell 7 alone would also take JSON with mistakes in it.
     function Read-Undo([string]$Text) {
+        $string = '"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"'
+        $plain = "(?:$string|true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?)"
+        $flat = "\{(?:${string}:$plain(?:,${string}:$plain)*)?\}"
+        $step = "\{${string}:(?:$plain|$flat)(?:,${string}:(?:$plain|$flat))*\}"
+        $steps = "`"steps`":\[(?:$step(?:,$step)*)?\]"
+        $member = "${string}:$plain"
+        if ($Text -cnotmatch "\A\{(?:$member,)*$steps(?:,$member)*\}\z" -or
+            $Text -cnotmatch "\A\{(?:(?:$member|$steps),)*`"schema`":1(?:,(?:$member|$steps))*\}\z") { return $null }
         try {
             $answer = $Text | ConvertFrom-Json
-            if ($answer.schema -isnot [ValueType] -or $answer.schema -ne 1) { return $null }
-            $steps = @($answer.steps)
-            foreach ($step in $steps) { if (!($step.id -is [string] -and $step.id) -or !($step.state -is [string] -and $step.state)) { return $null } }
-            return , $steps
+            if ($answer.schema -isnot [int] -and $answer.schema -isnot [long]) { return $null }
+            $list = @($answer.steps)
+            foreach ($one in $list) { if (!($one.id -is [string] -and $one.id) -or !($one.state -is [string] -and $one.state)) { return $null } }
+            return , $list
         } catch { return $null }
     }
 
@@ -398,9 +478,67 @@ $outcome = & {
     $lock = $null
     $scratch = $null
     $owner = Join-Path $root '.pressure-one-installer'
-    $ownerLine = 'Pressure One installer 1'
+    $ownerLine = 'Pressure One installer 2'
+    $lockFile = Join-Path $root 'install.lock'
+    # Whether a record is complete: a version, the five programs with their hashes, and a list that
+    # names nothing outside the app folder.
+    function Test-Record($Record) {
+        try {
+            if ($Record.version -cnotmatch '^[0-9A-Za-z.-]+$' -or $Record.sha256 -cnotmatch '^[0-9a-f]{64}$') { return $false }
+            $names = @($Record.programs.PSObject.Properties.Name)
+            if ($names.Count -ne $programs.Count) { return $false }
+            foreach ($name in $programs) {
+                if ($names -notcontains $name -or $Record.programs.$name -cnotmatch '^[0-9a-f]{64}$' -or @($Record.files) -notcontains $name) { return $false }
+            }
+            foreach ($name in $Record.files) { if (!(Test-SafeName $name)) { return $false } }
+            $true
+        } catch { $false }
+    }
+    function Test-SafeName([string]$Name) { $Name -and $Name -notmatch '^[\\/]|\\|:|(^|/)\.{1,2}(/|$)|//|/$' }
+    function Test-Journal($Journal) {
+        try {
+            if ($Journal.backup -cnotmatch '^rollback-studio-[0-9a-f]{32}$' -or $Journal.receipt -cnotmatch '^\.clients-[0-9a-f]{32}$') { return $false }
+            $from = [string]$Journal.from
+            if (!$from.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) -or
+                $from.Substring($root.Length + 1) -cnotmatch "^(rollback-studio-[0-9a-f]{32}|try-$($script:ownerId)-[0-9a-f]{32}\\files)$") { return $false }
+            foreach ($name in @($Journal.old) + @($Journal.new)) { if (!(Test-SafeName $name) -or $name.Contains('/')) { return $false } }
+            if ($Journal.current -and !(Test-Record $Journal.current)) { return $false }
+            if ($Journal.previous -and (!(Test-Record $Journal.previous) -or $Journal.previous.folder -cnotmatch '^rollback-studio-[0-9a-f]{32}$')) { return $false }
+            $true
+        } catch { $false }
+    }
+    # Ownership is the marker together with records that fit it. The marker holds where the folder is
+    # and an ID that this script's other names carry. 'yes', 'no', or 'unclear' when there is a marker
+    # but the rest does not fit: then nobody knows, and nothing may be changed.
+    $script:ownerId = ''
+    $script:handle = $null
+    function Get-Ownership {
+        if (!(Test-Path -LiteralPath $owner -PathType Leaf)) { return 'no' }
+        $lines = @([IO.File]::ReadAllLines($owner))
+        if ($lines -cnotcontains $ownerLine) { return 'no' }
+        $ids = @($lines | Where-Object { $_ -cmatch '^id [0-9a-f]{32}$' })
+        if ($ids.Count -ne 1) { return 'unclear' }
+        $script:ownerId = $ids[0].Substring(3)
+        $ownerId = $script:ownerId
+        try {
+            $now = Read-Json $currentFile
+            $kept = Read-Json $previousFile
+            $journal = Read-Json $journalFile
+        } catch { return 'unclear' }
+        if ((Test-Path -LiteralPath $journalFile) -and !(Test-Journal $journal)) { return 'unclear' }
+        if ((Test-Path -LiteralPath $currentFile) -and !(Test-Record $now)) { return 'unclear' }
+        if ((Test-Path -LiteralPath $previousFile) -and (!(Test-Record $kept) -or $kept.folder -cnotmatch '^rollback-studio-[0-9a-f]{32}$')) { return 'unclear' }
+        if ($now -or $journal) { return 'yes' }
+        # No version is recorded, as after a first install that was cut off. Then there may be nothing
+        # here but this script's own working folders.
+        foreach ($entry in Get-ChildItem -LiteralPath $root -Force) {
+            if ($script:handle -and $entry.FullName -eq $lockFile) { continue }
+            if ($entry.FullName -ne $owner -and $entry.Name -cnotmatch "^try-$ownerId-[0-9a-f]{32}$") { return 'unclear' }
+        }
+        'yes'
+    }
     # Whether this script made the folder. Nothing is locked, recovered or removed before this is sure.
-    function Test-Owned { (Test-Path -LiteralPath $owner -PathType Leaf) -and @([IO.File]::ReadAllLines($owner)) -contains $ownerLine }
+    function Test-Owned { (Get-Ownership) -eq 'yes' }
     # A folder that is not ours yet must be new or empty, so no file of the person's can be in the way.
     function Assert-Folder {
         if (Test-Owned) { return }
@@ -416,10 +554,15 @@ $outcome = & {
         try {
             $made = !(Test-Path -LiteralPath $root)
             $null = New-Item -ItemType Directory -Force -Path $root
-            if (!(Test-Owned)) { [IO.File]::WriteAllLines($owner, [string[]]@($ownerLine, $(if ($made) { 'made the folder' } else { '' }))) }
-            $script:handle = [IO.File]::Open((Join-Path $root 'install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+            if (!(Test-Owned)) {
+                $script:ownerId = [guid]::NewGuid().ToString('N')
+                [IO.File]::WriteAllLines($owner, [string[]]@($ownerLine, "id $script:ownerId", "path $(Resolve-Real $root)", $(if ($made) { 'made the folder' } else { '' })))
+            }
+            # Made new by this run and deleted by Windows when it ends, even if it is killed. One that is
+            # already there belongs to another run, or to someone else, and is left alone.
+            $script:handle = New-Object IO.FileStream $lockFile, ([IO.FileMode]::CreateNew), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 4096, ([IO.FileOptions]::DeleteOnClose)
         } catch [IO.IOException] {
-            Stop-Install "Cannot use $root. Another install may be running." 2
+            Stop-Install "Cannot use $root. Another install may be running, or there is a file of that name already: $lockFile" 2
         } catch {
             Stop-Install "Cannot write to $root. Choose another folder with -InstallDir."
         }
@@ -429,13 +572,13 @@ $outcome = & {
             Undo-Swap $journal
             Say 'Undid an install that was interrupted earlier.'
         }
-        Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object { $_.Name -match '^try-[0-9a-f]{32}$' } | ForEach-Object {
+        Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object { $_.Name -cmatch "^try-$($script:ownerId)-[0-9a-f]{32}$" } | ForEach-Object {
             Say "An earlier run was cut off and left this folder. You can delete it: $($_.FullName)"
         }
     }
     # A new folder for this run alone.
     function New-Scratch {
-        $path = Join-Path $root ('try-' + [guid]::NewGuid().ToString('N'))
+        $path = Join-Path $root ("try-$($script:ownerId)-" + [guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $path
         $path
     }
@@ -443,6 +586,10 @@ $outcome = & {
     try {
         if ($Skill) {
             $set = 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml'
+            # The skill this script belongs to. test_install.py checks that these match the files in the repository.
+            $pins = 'fcd0f5eb3f9d1af9ad47bb4bd67a6e26dc38a26f894920d8aef33d2a3fb05757  SKILL.md',
+            'd774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md',
+            '2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml'
             # The same profiles that Claude Code and Codex use.
             foreach ($name in 'CLAUDE_CONFIG_DIR', 'CODEX_HOME') {
                 $value = [Environment]::GetEnvironmentVariable($name)
@@ -466,30 +613,32 @@ $outcome = & {
                     try { Get-Web "$raw/$file" $target } catch { Stop-Install 'Could not download the whole skill. Nothing was changed.' }
                     if (!(Get-Item -LiteralPath $target).Length) { Stop-Install 'Could not download the whole skill. Nothing was changed.' }
                 }
-                if ([IO.File]::ReadAllText((Join-Path $temp 'SKILL.md')) -notmatch '(?m)^name: pressure-one-setup\r?$') {
-                    Stop-Install 'The skill download is not what was expected. Nothing was changed.'
+                foreach ($pin in $pins) {
+                    if ((Get-Sha (Join-Path $temp $pin.Substring(66))) -ne $pin.Substring(0, 64)) {
+                        Stop-Install ("The skill files do not belong to this version of the script. They may have just been updated. Nothing was changed.`n" +
+                            'Get this script again in a few minutes and retry.')
+                    }
                 }
                 # Check every folder before touching any. The record names each file with its SHA-256.
                 foreach ($base in $bases) {
                     $place = Join-Path $base 'pressure-one-setup'
                     if (!(Test-Path -LiteralPath $place)) { continue }
                     $item = Get-Item -LiteralPath $place -Force
-                    $ours = $item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                    $ours = $item.PSIsContainer -and !(Find-Link $place)
                     if ($ours) {
+                        # Without a record it is someone else's copy, even an identical one.
                         $recordFile = Join-Path $place '.installed'
-                        $lines = if (Test-Path -LiteralPath $recordFile) { [IO.File]::ReadAllLines($recordFile) } else { $null }
+                        $lines = @(if (Test-Path -LiteralPath $recordFile) { [IO.File]::ReadAllLines($recordFile) })
+                        if (!$lines.Count) { $ours = $false }
                         foreach ($found in @(Get-ChildItem -LiteralPath $place -Recurse -File -Force)) {
                             $name = $found.FullName.Substring($place.Length + 1).Replace('\', '/')
                             if ($name -eq '.installed') { continue }
                             if ($set -notcontains $name) { $ours = $false; break }
-                            $sha = Get-Sha $found.FullName
-                            # An identical copy made another way counts as ours too.
-                            if ($null -ne $lines) { if ($lines -notcontains "$sha  $name") { $ours = $false; break } }
-                            elseif ($sha -ne (Get-Sha (Join-Path $temp $name))) { $ours = $false; break }
+                            if ($lines -cnotcontains "$(Get-Sha $found.FullName)  $name") { $ours = $false; break }
                         }
                     }
                     if (!$ours) {
-                        Stop-Install ("The skill in $place has files that were changed or added after it was installed. Nothing was changed.`n" +
+                        Stop-Install ("The skill in $place was changed, or this script did not install it. Nothing was changed.`n" +
                             'Move that folder somewhere else to keep your changes, then run this again.') 2
                     }
                 }
@@ -527,13 +676,14 @@ $outcome = & {
             } finally {
                 foreach ($one in $work) {
                     # A copy that could not be put back is never deleted.
-                    if ($one.Kept) { Result "Your earlier copy of the skill is in $($one.Folder)" } else { Remove-Item -LiteralPath $one.Folder -Recurse -Force }
+                    if ($one.Kept) { Result "Your earlier copy of the skill is in $($one.Folder)" } else { Remove-Tree $one.Folder }
                 }
                 if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
             }
             return 0
         }
 
+        Assert-Place
         $owned = Test-Owned
         if (!$DryRun -and $owned -and (Test-Path -LiteralPath $journalFile)) {
             Assert-Closed
@@ -573,13 +723,14 @@ $outcome = & {
                 if ($null -eq $steps -or 0, 1, 2 -notcontains $answer.Code) {
                     Stop-Install "Could not tell whether the agent connections were removed. Pressure One is still installed.`n$again"
                 }
-                $left = @($steps | Where-Object { $_.state -eq 'changed' } | ForEach-Object { $_.id })
-                $open = @($steps | Where-Object { 'ready', 'skipped', 'changed' -notcontains $_.state } | ForEach-Object { $_.id })
+                $left = @($steps | Where-Object { $_.state -ceq 'changed' } | ForEach-Object { $_.id })
+                $open = @($steps | Where-Object { 'ready', 'skipped', 'changed' -cnotcontains $_.state } | ForEach-Object { $_.id })
                 if ($open.Count -or $answer.Code -eq 1 -or ($answer.Code -eq 2 -and !$left.Count)) {
                     $names = if ($open.Count) { $open -join ' ' } else { 'unknown' }
                     Stop-Install "These agent connections could not be removed: $names`nPressure One is still installed.`n$again"
                 }
             }
+            Assert-Place
             Remove-Shortcut
             if (Test-Path -LiteralPath $app) {
                 # Copies the app's own updater moved aside, and connection notes.
@@ -614,6 +765,7 @@ $outcome = & {
             }
             if ($DryRun) { Result "Would go back from $($current.version) to $($previous.version)."; return 0 }
             if (!$lock) { $lock = Open-Root }
+            Assert-Place
             $from = Join-Path $root $previous.folder
             Invoke-Swap $from $previous
             Result "Pressure One $($previous.version) is back. Projects saved by the newer version may not open in it."
@@ -709,6 +861,7 @@ $outcome = & {
             Stop-Install "Could not unpack the release. Nothing was changed. $($_.Exception.Message)"
         }
         Assert-Closed
+        Assert-Place
         Invoke-Swap $unpacked $record
         Set-Shortcut
         Result "Installed Pressure One $Version in $app"
@@ -735,17 +888,24 @@ The first time you open it
         return $code
     } finally {
         if ($lock) {
-            $lock.Dispose()
             # Only what this run made. A journal still here means the files are needed to undo the swap next time.
-            if ($scratch -and !(Test-Path -LiteralPath $journalFile) -and (Test-Path -LiteralPath $scratch)) {
-                Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+            # Nothing through a link that appeared while this ran.
+            $safe = try {
+                $lines = @([IO.File]::ReadAllLines($owner))
+                !(Test-Link $root) -and !(Test-Link $owner) -and $lines -ccontains "id $script:ownerId" -and $lines -contains "path $(Resolve-Real $root)"
+            } catch { $false }
+            if ($safe -and $scratch -and !(Test-Path -LiteralPath $journalFile) -and (Test-Path -LiteralPath $scratch)) {
+                try { Remove-Tree $scratch } catch { Result "Could not delete $scratch" }
             }
-            Remove-Item -LiteralPath (Join-Path $root 'install.lock') -Force -ErrorAction SilentlyContinue
-            # Nothing installed and nothing else left: take the empty folder away too, if this script made it.
-            if (@(Get-ChildItem -LiteralPath $root -Force).Count -eq 1 -and (Test-Owned)) {
-                $made = @([IO.File]::ReadAllLines($owner)) -contains 'made the folder'
-                [IO.File]::Delete($owner)
-                if ($made) { [IO.Directory]::Delete($root) }
+            $lock.Dispose()
+            # Windows deletes the lock on closing it. A virus scan can hold it for a moment longer.
+            for ($turn = 0; $turn -lt 20 -and [IO.File]::Exists($lockFile); $turn++) { Start-Sleep -Milliseconds 100 }
+            # Nothing installed any more: the mark goes, and the folder if it is empty and this script made it.
+            # Only leftovers of earlier runs keep the mark, so the next run still knows them.
+            if ($safe -and ![IO.File]::Exists($currentFile) -and ![IO.File]::Exists($previousFile) -and ![IO.File]::Exists($journalFile)) {
+                $rest = @(Get-ChildItem -LiteralPath $root -Force | Where-Object { $_.FullName -ne $owner })
+                if (!$rest.Count -or @($rest | Where-Object { $_.Name -cnotmatch "^try-$($script:ownerId)-[0-9a-f]{32}$" }).Count) { [IO.File]::Delete($owner) }
+                if (!$rest.Count -and $lines -ccontains 'made the folder') { [IO.Directory]::Delete($root) }
             }
         }
     }
