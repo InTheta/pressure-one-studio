@@ -162,7 +162,7 @@ where
             // A device unplugged ends its input; the output plays on, waking the render thread
             // again itself, and the next reopen finds the input gone.
             move |_: cpal::Error| on_error.set_input_wakes_render(false),
-            None,
+            crate::poll_timeout(device),
         )
         .map_err(|e| format!("could not open audio input {device}: {e}"))
 }
