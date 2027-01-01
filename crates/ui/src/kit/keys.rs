@@ -40,8 +40,6 @@ struct State {
     held: bool,
     /// The title row of an egui window, which is passed over.
     title: Option<Id>,
-    /// The ring's ink and the window's color around it, read where the theme is in effect.
-    ring: (egui::Color32, egui::Color32),
 }
 
 fn key() -> Id {
@@ -269,7 +267,6 @@ pub fn begin(ctx: &Context, start: bool, guide: bool, free: bool) {
     let focus_inside = focused(ctx).and_then(|id| place(ctx, id)).is_some_and(|(at, ..)| Some(at) == layer);
     state.held = !matches!(top, None | Some(Level::Other)) && (!beside || focus_inside);
     state.last = focused(ctx);
-    state.ring = (crate::kit::element::accent_ink(), crate::kit::element::app_fill("window"));
     change(ctx, |s| *s = state);
 }
 
@@ -298,7 +295,8 @@ pub fn ring(ctx: &Context) {
     let painter = ctx
         .layer_painter(LayerId::new(egui::Order::Tooltip, Id::unique("keyboard-ring")))
         .with_clip_rect(seen.expand(5.0));
-    let (ink, around) = change(ctx, |s| s.ring);
+    let ink = crate::kit::element::accent_ink();
+    let around = crate::kit::element::app_fill("window");
     for (gap, width, color) in [(1.5, 5.0, around), (1.5, 2.0, ink)] {
         painter.rect_stroke(rect.expand(gap), 5.0, egui::Stroke::new(width, color), egui::StrokeKind::Middle);
     }

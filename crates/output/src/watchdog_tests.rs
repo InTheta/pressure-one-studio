@@ -1,4 +1,4 @@
-// Copyright (C) 2027 The Suhina contributors
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;

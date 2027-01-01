@@ -4222,7 +4222,6 @@ impl App {
             self.arrangement.headers_left = headers_left(None);
         }
         self.ui_content(ui);
-        crate::kit::keys::ring(ui.ctx());
         // The surface programs read this from `project.info`: the Arrangement keeps the
         // transport's Play/Stop even while the pads show the sequencer.
         // The row as it is drawn: Main and returns have heights of their own, which
@@ -4285,6 +4284,12 @@ impl App {
         );
         // egui's widgets follow the sheet: the root's `Visuals` the frame's setup rebuilt.
         theme::follow_root_visuals(ui);
+        self.themed_content(ui, backdrop);
+        // Keep the frame's style scope alive until the focus ring has read its colors.
+        crate::kit::keys::ring(ui.ctx());
+    }
+
+    fn themed_content(&mut self, ui: &mut Ui, backdrop: Result<(), String>) {
         // Restore the active project's view before the selection follows it or the frame's
         // snapshot is taken, so a device a command set on the newly active project is neither
         // overwritten by the previous project's pick nor mistaken for this frame's click.
