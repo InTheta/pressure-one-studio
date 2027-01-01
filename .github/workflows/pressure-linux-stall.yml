@@ -1,0 +1,181 @@
+# Copyright (C) 2026 The Suhina contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Pressure One Linux stall test
+on:
+  push:
+    branches: [build/linux-stall-test]
+permissions:
+  contents: read
+concurrency:
+  group: linux-stall-test
+  cancel-in-progress: true
+env:
+  PRESSURE_ONE_VERSION: 0.1.0-beta.5
+  SOURCE: 221fb35915b0d6aa27211364025c8ac14237477d
+jobs:
+  package:
+    if: github.repository == 'InTheta/pressure-one-studio'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libssl-dev libdbus-1-dev xvfb xauth openbox libgl1-mesa-dri libegl1 libgl1 libfontconfig1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrender1
+      - uses: ./.github/actions/rust
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'x86_64-apple-darwin' || '' }}
+      - name: Build the editor and all helpers
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          case "$RUNNER_OS" in
+            Windows) triples=x86_64-pc-windows-msvc ;;
+            Linux) triples=x86_64-unknown-linux-gnu ;;
+            macOS) triples="aarch64-apple-darwin x86_64-apple-darwin" ;;
+          esac
+          for triple in $triples; do
+            cargo build --release --locked --target "$triple" -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
+            cargo build --release --locked --target "$triple" --manifest-path pressure-runtime/Cargo.toml
+          done
+      - name: Package
+        run: |
+          set -euo pipefail
+          python -B pressure-runtime/pilot-package-test.py
+          test "$RUNNER_OS" = Windows || python -B pressure-runtime/unix-package-test.py
+          work="$RUNNER_TEMP/work"; out="$RUNNER_TEMP/out"
+          mkdir -p "$work" "$out"
+          git archive --format=zip -o "$work/source.zip" HEAD
+          if [ "$RUNNER_OS" = Linux ]; then cp "$work/source.zip" "$out/Pressure-One-source.zip"; fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            native=aarch64-apple-darwin
+            mkdir "$work/input"
+            cp target/$native/release/{suhina,suhina-cli,suhina-plugin-host,suhina-lua-runner} pressure-runtime/target/$native/release/pressure-runtime "$work/input/"
+            python pressure-runtime/unix-package.py macos arm64 0.1.0 "$work/input" "$work/staged" --dry-run
+            cd "$work/staged"
+            app="Pressure One.app"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:1 string p1proj' "$app/Contents/Info.plist"
+            for f in "$app"/Contents/MacOS/*; do
+              name="$(basename "$f")"
+              case "$name" in
+                Pressure) intel="$GITHUB_WORKSPACE/target/x86_64-apple-darwin/release/suhina" ;;
+                pressure-runtime) intel="$GITHUB_WORKSPACE/pressure-runtime/target/x86_64-apple-darwin/release/$name" ;;
+                *) intel="$GITHUB_WORKSPACE/target/x86_64-apple-darwin/release/$name" ;;
+              esac
+              lipo -create "$f" "$intel" -output "$work/fat"
+              mv "$work/fat" "$f"
+              chmod 755 "$f"
+              lipo "$f" -verify_arch arm64 x86_64
+              codesign --force --sign - "$f"
+            done
+            codesign --force --sign - "$app"
+            codesign --verify --strict --deep "$app"
+            ditto -c -k --keepParent "$app" "$out/Pressure-One-macOS-universal.zip"
+          else
+            python -B - "$work" "$out" <<'PY'
+          import os, runpy, subprocess, sys, tarfile, zipfile
+          from pathlib import Path
+          work, out = map(Path, sys.argv[1:])
+          windows = os.name == "nt"
+          triple = "x86_64-pc-windows-msvc" if windows else "x86_64-unknown-linux-gnu"
+          exe = ".exe" if windows else ""
+          version = os.environ["PRESSURE_ONE_VERSION"]
+          start = """Pressure One 0.1.0 Beta 5
+          1. Open Pressure One (@APP@).
+          2. Press Play the demo song. No account needed.
+          3. Press Space to stop.
+          Keep all the files in this folder together. Work on copies of your projects: this is a beta.
+          @EXTRA@
+          Notes and downloads:
+          https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.5
+          """
+          if windows:
+              start = start.replace("@APP@", "Pressure.exe").replace("@EXTRA@", "This build is not signed yet. Extract the whole ZIP to a new folder first.")
+          else:
+              start = start.replace("@APP@", "./Pressure").replace("@EXTRA@", "If it does not open, run ./Pressure in a terminal. On Ubuntu 24.04 it needs libasound2t64 and libxkbcommon-x11-0.")
+          def program(name):
+              stem = "suhina" if name in ("Pressure", "suhina") else name
+              base = Path("pressure-runtime/target" if stem == "pressure-runtime" else "target")
+              return base / triple / "release" / (stem + exe)
+          with zipfile.ZipFile(work / "source.zip") as source:
+              assert source.comment.decode() == os.environ["SOURCE"]
+              if windows:
+                  p = runpy.run_path("pressure-runtime/pilot-package.py")
+                  files = p["resources"](source)
+                  files.pop("PILOT.md", None)
+                  with zipfile.ZipFile(out / "Pressure-One-Windows-x64.zip", "x", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
+                      for name, member in files.items():
+                          z.writestr("Pressure One/" + name, source.read(member))
+                      for name in p["BINS"]:
+                          data = program(name.removesuffix(".exe")).read_bytes()
+                          p["check_pe"](data, name)
+                          z.writestr("Pressure One/" + name, data)
+                      z.writestr("Pressure One/START-HERE.txt", start.replace("\n", "\r\n"))
+              else:
+                  u = runpy.run_path("pressure-runtime/unix-package.py")
+                  candidate = work / "candidate"
+                  candidate.mkdir()
+                  for name in u["BINS"]:
+                      (candidate / name).write_bytes(program(name).read_bytes())
+                  app = work / "Pressure-One-Linux-x86_64"
+                  u["stage"](candidate, app, "linux", "x86_64", version, source)
+                  (app / "START-HERE.txt").write_text(start, newline="\n")
+                  epoch = subprocess.check_output(["git", "log", "-1", "--format=%ct"], text=True).strip()
+                  subprocess.run(["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@" + epoch,
+                                  "-C", str(work), "-czf", str(out / "Pressure-One-Linux-x86_64.tar.gz"), app.name], check=True)
+          PY
+          fi
+          cd "$out"
+          python -c "import hashlib,pathlib; [print(hashlib.sha256(p.read_bytes()).hexdigest(), p.name) for p in sorted(pathlib.Path('.').iterdir())]" | tee "$RUNNER_TEMP/hashes.txt"
+      - name: Save release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-${{ runner.os }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          compression-level: 0
+      - name: Check the packaged programs
+        run: |
+          set -euo pipefail
+          verify="$RUNNER_TEMP/verify"; mkdir -p "$verify/profile" "$verify/home"; cd "$verify"
+          case "$RUNNER_OS" in
+            Windows) python -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('.')" "$RUNNER_TEMP/out/Pressure-One-Windows-x64.zip"; bin="$PWD/Pressure One"; ext=.exe ;;
+            Linux) tar xzf "$RUNNER_TEMP/out/Pressure-One-Linux-x86_64.tar.gz"; bin="$PWD/Pressure-One-Linux-x86_64"; ext= ;;
+            macOS) ditto -x -k "$RUNNER_TEMP/out/Pressure-One-macOS-universal.zip" .; codesign --verify --strict --deep "Pressure One.app"; bin="$PWD/Pressure One.app/Contents/MacOS"; ext= ;;
+          esac
+          grep -aqF "$PRESSURE_ONE_VERSION" "$bin/Pressure$ext"
+          "$bin/suhina-cli$ext" --version
+          "$bin/suhina-cli$ext" save --demo -o demo.suhina
+          "$bin/suhina-cli$ext" render demo.suhina -o demo.wav
+          test "$(wc -c < demo.wav)" -gt 10000
+          echo '{"op":"status"}' | "$bin/pressure-runtime$ext" | python -c 'import json,sys; assert json.load(sys.stdin)["cli_task_options"] == 1'
+          export HOME="$verify/home"
+          "$bin/pressure-runtime$ext" setup check --json > check.json || true
+          python -c 'import json; d=json.load(open("check.json")); assert d["schema"] == 1; print([(s["id"], s["state"]) for s in d["steps"]])'
+          if [ "$RUNNER_OS" = Linux ]; then
+            for f in Pressure suhina-cli suhina-plugin-host suhina-lua-runner pressure-runtime; do ! ldd "$bin/$f" | grep 'not found'; done
+            xvfb-run -a bash -c 'openbox & "$0" --data-dir "$1" >editor.log 2>&1 & p=$!; sleep 15; kill -0 $p' "$bin/Pressure" "$verify/profile" || { tail -40 editor.log; exit 1; }
+          elif [ "$RUNNER_OS" = macOS ]; then
+            "$bin/Pressure" --data-dir "$verify/profile" >editor.log 2>&1 &
+            editor=$!; sleep 12
+            kill -0 "$editor" || { tail -40 editor.log; exit 1; }
+            kill "$editor"
+          fi
