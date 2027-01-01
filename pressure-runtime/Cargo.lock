@@ -1091,9 +1091,11 @@ dependencies = [
  "sha2",
  "symphonia",
  "tempfile",
+ "toml_edit",
  "ureq",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

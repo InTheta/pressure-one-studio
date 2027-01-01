@@ -11,6 +11,7 @@ mod paired;
 mod platform;
 mod recover;
 mod rpc;
+mod setup;
 mod soundcloud;
 mod t3;
 mod writing;
@@ -40,20 +41,30 @@ fn valid_key(value: String) -> Option<String> {
     (!value.is_empty() && value.bytes().all(|b| b.is_ascii_graphic())).then(|| value.to_owned())
 }
 fn resolve_key(stored: impl FnOnce() -> R<Vec<u8>>, variable: Option<String>, env_first: bool) -> R<String> {
-    let variable = variable.and_then(valid_key);
-    if env_first && let Some(value) = variable {
+    use zeroize::Zeroizing;
+    let variable = variable.map(Zeroizing::new);
+    let from_env = || {
+        variable
+            .as_ref()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic()))
+            .map(str::to_owned)
+    };
+    if env_first && let Some(value) = from_env() {
         return Ok(value);
     }
     stored()
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(valid_key)
-        .or(variable)
+        .map(Zeroizing::new)
+        .and_then(|bytes| {
+            let v = std::str::from_utf8(&bytes).ok()?.trim();
+            (!v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic())).then(|| v.to_owned())
+        })
+        .or_else(from_env)
         .ok_or_else(|| "No usable OpenRouter key. Run pressure-runtime key or set OPENROUTER_API_KEY.".into())
 }
-fn key() -> R<String> {
-    // Preserve the Windows launcher's explicit environment override.
-    resolve_key(|| Ok(entry()?.get_secret()?), env::var("OPENROUTER_API_KEY").ok(), cfg!(windows))
+fn key() -> R<zeroize::Zeroizing<String>> {
+    Ok(setup::keys::local()?.0)
 }
 fn command(path: &Path) -> Command {
     let mut c = Command::new(path);
@@ -75,7 +86,7 @@ fn command(path: &Path) -> Command {
             "GEMINI_API_KEY",
         ]
         .iter()
-        .any(|prefix| k.to_string_lossy().starts_with(prefix))
+        .any(|prefix| k.to_string_lossy().to_ascii_uppercase().starts_with(prefix))
         {
             c.env_remove(k);
         }
@@ -165,7 +176,7 @@ fn http_with_timeout(timeout: Duration) -> ureq::Agent {
 fn router(body: V) -> R<ureq::Body> {
     let r = http()
         .post("https://openrouter.ai/api/v1/chat/completions")
-        .header("Authorization", format!("Bearer {}", key()?))
+        .header("Authorization", format!("Bearer {}", setup::keys::verified()?.as_str()))
         .send_json(body)?;
     if r.status().as_u16() != 200 {
         return Err("OpenRouter failed".into());
@@ -239,6 +250,9 @@ fn main() -> R<()> {
             .env("APPDATA", real)
             .env_remove("PRESSURE_REAL_APPDATA")
             .status()?;
+        if matches!(env::args().nth(1).as_deref(), Some("setup" | "key")) {
+            std::process::exit(code.code().unwrap_or(1))
+        }
         if !code.success() {
             return Err("Worker failed".into());
         }
@@ -251,31 +265,14 @@ fn main() -> R<()> {
         Some("recover") => recover::run(),
         Some("sources") => rpc::serve(None),
         Some("session") => rpc::serve(Some(PathBuf::from(env::args_os().nth(2).ok_or("Missing scope")?))),
-        // Private stdin only. No key in argv, project data, agent payloads or replies.
-        Some("save-router-key") => {
-            let mut input = String::new();
-            io::stdin().take(513).read_to_string(&mut input)?;
-            let secret = router_secret(&input).ok_or("Invalid OpenRouter key")?;
-            entry()?.set_secret(secret.as_bytes()).map_err(|_| "Cannot save OpenRouter key")?;
-            if entry()?.get_secret().map_err(|_| "Cannot read OpenRouter key")? != secret.as_bytes() {
-                return Err("Could not verify the saved key".into());
-            }
-            println!("saved");
-            Ok(())
-        }
-        Some("key") => {
-            let k = rpassword::prompt_password("OpenRouter API key (hidden): ")?;
-            if k.trim().is_empty() || !k.trim().bytes().all(|b| b.is_ascii_graphic()) {
-                return Err("Invalid key".into());
-            }
-            entry()?
-                .set_secret(k.trim().as_bytes())
-                .map_err(|_| "Could not save OpenRouter key. Set OPENROUTER_API_KEY.")?;
-            #[cfg(not(windows))]
-            println!("Saved to the system credential store.");
-            #[cfg(windows)]
-            println!("Saved to Windows Credential Manager.");
-            Ok(())
+        Some("setup") => std::process::exit(setup::run(&env::args().skip(2).collect::<Vec<_>>())),
+        Some(op @ ("key" | "save-router-key")) => {
+            let code = setup::keys::run(&env::args().skip(2).collect::<Vec<_>>(), op == "save-router-key")
+                .unwrap_or_else(|_| {
+                    eprintln!("OpenRouter credential operation failed.");
+                    1
+                });
+            std::process::exit(code)
         }
         None => {
             let v: V = serde_json::from_reader(io::stdin().take(4_000_000))?;
