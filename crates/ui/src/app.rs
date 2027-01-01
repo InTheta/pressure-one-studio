@@ -17,11 +17,13 @@ pub mod closing_dialog;
 mod color_window;
 mod control_bar;
 mod detail_area;
+mod feedback;
 mod main_waveform;
 use detail_area::DetailInsets;
 mod drops;
 pub use drops::is_theme_package;
 mod account;
+mod destination;
 pub mod export_dialog;
 mod exports;
 pub mod folder_drop_dialog;
@@ -46,6 +48,7 @@ mod separation;
 mod source_editor;
 pub mod splash;
 pub mod start_panel;
+mod starter;
 mod tabs;
 mod themed_toolbar;
 mod typing_keys;
@@ -522,6 +525,7 @@ struct SaveWorker {
 
 pub struct App {
     account: account::Account,
+    feedback: feedback::Dialog,
     engineer: pressure::Engineer,
     pressure_was_visible: bool,
     color_window: color_window::ColorWindow,
@@ -606,6 +610,7 @@ pub struct App {
     /// The tempo field's drag: the step of the place grabbed (1, 0.1, 0.01 or 0.001 BPM) and
     /// the tempo it started from, kept until release (#829).
     tempo_grab: Option<(f64, f64)>,
+    starter_hints: Vec<ProjectId>,
     /// Notes from the computer keyboard (#944).
     typing: typing_keys::TypingKeys,
     open_request: Option<(PathBuf, OpenAs)>,
@@ -928,6 +933,8 @@ pub struct App {
     recovery: Vec<suhina_session::backup::Leftover>,
     recovery_open: Option<suhina_session::backup::Leftover>,
     reveal: Option<PathBuf>,
+    export_receipt: Option<PathBuf>,
+    play_export: Option<PathBuf>,
     /// The program's RAM (resident), as last measured, and when to measure again: the control
     /// bar shows it and once a second is often enough for a number that moves that slowly.
     ram: Option<u64>,
@@ -1055,9 +1062,11 @@ impl App {
             tempo_drag: None,
             tempo_sent: None,
             tempo_grab: None,
+            starter_hints: Vec::new(),
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
             account: account::Account::default(),
+            feedback: feedback::Dialog::default(),
             engineer: pressure::Engineer::for_desktop(),
             pressure_was_visible: false,
             revision: 0,
@@ -1196,6 +1205,8 @@ impl App {
             recovery: Vec::new(),
             recovery_open: None,
             reveal: None,
+            export_receipt: None,
+            play_export: None,
             ram: None,
             held_cpu: None,
             next_ram: None,
@@ -2778,8 +2789,10 @@ impl App {
                 }
             }
             own => {
-                let folder =
-                    own.as_deref().and_then(Path::parent).map_or_else(|| self.projects_folder(), Path::to_path_buf);
+                let folder = own
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map_or_else(|| self.first_save_destination(), Path::to_path_buf);
                 let name = self.projects.name(id).unwrap_or("Untitled").to_string();
                 self.save_prompt = Some(SavePrompt {
                     template: false,
@@ -2796,7 +2809,12 @@ impl App {
 
     /// The project's own native file, once it has been saved or was opened from one.
     fn own_file(&self, id: ProjectId) -> Option<PathBuf> {
-        self.projects.get(id)?.source().filter(|s| suhina_session::is_project_file(s)).map(Path::to_path_buf)
+        let session = self.projects.get(id)?;
+        let path = session.source().filter(|s| suhina_session::is_project_file(s))?;
+        if self.engineer.is_staged_demo(id.0, session, path) {
+            return None;
+        }
+        Some(path.to_owned())
     }
 
     /// Asks for a name to save the active project as a template under.
@@ -4439,10 +4457,11 @@ impl App {
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
-        if !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
+        let feedback_keyboard = self.feedback.open || ui.memory(|m| m.has_focus(egui::Id::unique("pressure-feedback")));
+        if !feedback_keyboard && !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
             keys_for_shortcuts(ui.ctx());
         }
-        if !device_keyboard {
+        if !device_keyboard && !feedback_keyboard {
             self.launch_keys(ui, &mut actions);
         }
         self.launch_notes(ui.ctx());
@@ -4599,9 +4618,8 @@ impl App {
                 )
             })
             .unwrap_or_default();
-        // The application bar is the window's title bar where Suhina draws its own (Windows); where
-        // the system draws one, it would be a second.
-        if crate::kit::platform::current().draws_own_title_bar() {
+        // Keep Pressure actions available with native window controls too.
+        if crate::kit::platform::current().draws_own_title_bar() || account::enabled() {
             let bar = crate::kit::element::APPLICATION_BAR.enter();
             egui::Panel::top("application-bar")
                 .exact_size(bar_height(ui, &bar, 28.0))
@@ -4614,6 +4632,9 @@ impl App {
                         let pill = self.account_pill();
                         let clicked =
                             application_bar::show(ui, &bar, self.settings.view, &project_info, &timing, pill.as_ref());
+                        if clicked.feedback {
+                            self.open_feedback();
+                        }
                         self.settings_open |= clicked.settings;
                         if clicked.account {
                             self.show_account();
@@ -4621,6 +4642,7 @@ impl App {
                     })
                 });
         }
+        self.feedback.show(ui.ctx(), self.account_state() == start_panel::AccountState::SignedIn);
         if pressure::visible(ui.ctx()) && self.engineer.full() {
             self.engineer.show_arrangement();
         }
@@ -4630,6 +4652,8 @@ impl App {
         if self.session().is_some() {
             let project_info = self.engineer.preview_title(ui.ctx()).unwrap_or(&project_info);
             self.studio_navigation(ui, project_info, &timing);
+            self.starter_hint(ui);
+            self.show_export_receipt(ui);
         } else {
             self.start_guide(ui);
         }

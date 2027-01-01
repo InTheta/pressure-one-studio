@@ -16,15 +16,11 @@ pub(super) struct RememberedExport {
 }
 
 impl App {
-    /// File › Export…: the dialog filled with the project's own name and folder, a .wav beside
-    /// its .suhina file.
+    /// File › Export starts in Music or the last successful destination.
     pub(super) fn open_export(&mut self) {
         let Some(id) = self.projects.active() else { return };
-        let name = self.projects.name(id).unwrap_or("Untitled").to_string();
-        let folder = self
-            .own_file(id)
-            .and_then(|path| path.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| self.projects_folder());
+        let name =
+            self.projects.name(id).unwrap_or("Untitled").replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
         if !self.close_settings() {
             return;
         }
@@ -55,10 +51,22 @@ impl App {
         }
         let mut export = match saved {
             Some(mut form) => {
+                form.overwrite = false;
                 form.focus = false;
                 form
             }
-            None => ExportDialog::new(folder.join(format!("{name}.wav"))),
+            None => {
+                let ext = self
+                    .settings
+                    .export_destination
+                    .as_ref()
+                    .map(|(_, ext)| ext.as_str())
+                    .filter(|e| matches!(*e, "wav" | "flac" | "ogg" | "mp3"))
+                    .unwrap_or("wav");
+                let mut form = ExportDialog::new(self.music_destination().join(format!("{name}.{ext}")));
+                form.depth = 1;
+                form
+            }
         };
         // A restarted dialog over an export the worker is still running shows its settings and
         // progress; over one still gathering its states it shows Preparing… with a working Cancel.
@@ -276,6 +284,16 @@ impl App {
                         self.export_dialog = None;
                         let where_to = summary["path"].as_str().unwrap_or("the file").to_string();
                         self.account.note_export(&where_to);
+                        let path = PathBuf::from(&where_to);
+                        if path.is_absolute()
+                            && let Some(folder) = path.parent()
+                            && let Some(ext) = path.extension().and_then(|s| s.to_str()).map(str::to_ascii_lowercase)
+                            && matches!(ext.as_str(), "wav" | "flac" | "ogg" | "mp3")
+                        {
+                            self.settings.export_destination = Some((folder.display().to_string(), ext));
+                            self.settings_changed = true;
+                            self.export_receipt = Some(path);
+                        }
                         let warnings = summary["warnings"]
                             .as_array()
                             .into_iter()
@@ -297,6 +315,7 @@ impl App {
                     // A failed export keeps the dialog open with its settings.
                     Err(e) => {
                         if let Some(dialog) = self.export_dialog.as_mut() {
+                            dialog.overwrite = false;
                             dialog.busy = false;
                             dialog.gathering = false;
                             dialog.progress = suhina_session::ExportProgressSnapshot::default();
@@ -323,5 +342,31 @@ impl App {
                 self.status = Status::Error(format!("the export of {name} stopped without a result"));
             }
         }
+    }
+}
+
+impl App {
+    /// Ask the desktop to open the rendered audio in the user's player.
+    pub fn take_export_play_request(&mut self) -> Option<PathBuf> {
+        self.play_export.take()
+    }
+
+    pub(super) fn show_export_receipt(&mut self, ui: &mut Ui) {
+        let Some(path) = self.export_receipt.clone() else { return };
+        egui::Panel::top("export-result").show(ui, |ui| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            ui.add(egui::Label::new(format!("Exported {name}")).wrap()).on_hover_text(path.display().to_string());
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Play").clicked() {
+                    self.play_export = Some(path.clone());
+                }
+                if ui.button("Show in folder").clicked() {
+                    self.reveal = Some(path);
+                }
+                if ui.button("Dismiss").clicked() {
+                    self.export_receipt = None;
+                }
+            });
+        });
     }
 }

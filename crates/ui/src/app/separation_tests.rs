@@ -328,7 +328,7 @@ fn a_canceled_split_stops_its_worker_and_adds_nothing_even_when_it_had_finished(
     app.separation.cancel = Some(cancel.clone());
     app.separation.progress.store(LOADING, Ordering::Relaxed);
     h.step();
-    h.get_by_label("Loading the model…");
+    h.get_by_label("Getting the splitter ready…");
     h.get_by_label("Cancel separation").click();
     h.step();
     h.step();
@@ -365,7 +365,7 @@ fn separation_says_when_the_model_loads_and_when_a_canceled_one_still_stops() {
         state,
     );
     h.run();
-    h.get_by_label("Loading the model…");
+    h.get_by_label("Getting the splitter ready…");
     h.get_by_label("Cancel separation");
     h.state().progress.store(40, Ordering::Relaxed);
     h.run();
@@ -428,5 +428,5 @@ fn a_first_split_downloads_and_splits_in_one_press() {
 fn little_free_memory_is_said_and_an_unknown_amount_is_not() {
     assert_eq!(memory_warning(0), None);
     assert_eq!(memory_warning(8 << 30), None);
-    assert!(memory_warning(3 << 30).is_some_and(|text| text.starts_with("Only 3.0 GB of memory is free.")));
+    assert!(memory_warning(1 << 30).is_some_and(|text| text.starts_with("Only 1.0 GB of memory is free.")));
 }

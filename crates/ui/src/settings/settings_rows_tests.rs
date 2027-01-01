@@ -6,7 +6,9 @@ use crate::settings::Settings;
 
 /// Kept in `settings.json` but changed outside the Settings window: the browser, the map window
 /// and the plug-in manager's table as they were left.
-const NOT_IN_THE_WINDOW: [&str; 22] = [
+const NOT_IN_THE_WINDOW: [&str; 23] = [
+    // The Export dialog remembers the last successful folder and format.
+    "export_destination",
     // Preserved for upstream compatibility. Pressure One offers only its public releases.
     "update_channel",
     "developer_mode",

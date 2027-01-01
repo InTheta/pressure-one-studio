@@ -42,6 +42,7 @@ pub(super) struct Manager {
     worker: Option<mpsc::Receiver<Outcome>>,
     cancel: Option<Arc<AtomicBool>>,
     progress: Arc<AtomicUsize>,
+    warming: Option<Warmup>,
     /// The other models, one's own file and what a split does to its source.
     more: bool,
     /// The download was asked for together with the split of the clip.
@@ -49,6 +50,17 @@ pub(super) struct Manager {
     since: Option<std::time::Instant>,
     /// What to say about the memory that was free when the dialog opened.
     memory: Option<String>,
+}
+
+struct Warmup {
+    cancel: Arc<AtomicBool>,
+    worker: std::thread::JoinHandle<()>,
+}
+
+impl Drop for Warmup {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 enum Choice {
@@ -79,9 +91,9 @@ pub(in crate::app) const DOWNLOAD: &str = "Accept terms and download (166 MB)";
 pub(in crate::app) const TERMS_TEXT: &str =
     "Terms: its author provides the model only for scientific purposes, not under the MIT license.";
 const DOWNLOAD_AND_SPLIT: &str = "Accept terms, download (166 MB) and split";
-pub(in crate::app) const MEMORY: &str = "It needs about 4 GB of memory while it works.";
+pub(in crate::app) const MEMORY: &str = "It needs up to 2 GB of memory while it works.";
 /// Below this much free memory a split can push other programs out, or fail.
-const ENOUGH: u64 = 5 << 30;
+const ENOUGH: u64 = 2 << 30;
 
 /// A warning when little memory is free now.
 pub(in crate::app) fn low_memory() -> Option<String> {
@@ -100,7 +112,7 @@ fn memory_warning(free: u64) -> Option<String> {
     })
 }
 
-/// [`Manager::progress`] until the model is loaded, which takes a minute or more.
+/// [`Manager::progress`] until inference starts.
 const LOADING: usize = usize::MAX;
 const LICENSE_LINK: &str = "HTDemucs weights license (GitHub)";
 const PATH_LABEL: &str = "Local file path • htdemucs_fp16weights.onnx or manifest.json";
@@ -153,6 +165,19 @@ impl Manager {
         }
     }
 
+    fn warm_selected(&mut self) {
+        self.warming = None;
+        if self.models.get(self.index).is_some_and(|m| m["id"] == HTDEMUCS && unavailable(m).is_none()) {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let token = cancel.clone();
+            if let Ok(worker) = std::thread::Builder::new().name("splitter-prepare".into()).spawn(move || {
+                Session::new(Default::default()).prewarm_splitter(&token);
+            }) {
+                self.warming = Some(Warmup { cancel, worker });
+            }
+        }
+    }
+
     fn set_models(&mut self, models: Vec<Value>, added: Option<String>) {
         if added.is_some() {
             self.preferred = added;
@@ -194,6 +219,7 @@ impl Manager {
     }
 
     fn refresh(&mut self, command: Option<(&'static str, Value)>) {
+        self.warming = None;
         self.message = "Checking local models…".into();
         self.confirm = false;
         self.start(move || {
@@ -259,15 +285,18 @@ impl Manager {
 
     fn controls(&mut self, ui: &mut Ui) -> Option<Choice> {
         if self.worker.is_some() {
-            line(ui, &self.message);
+            let progress = self.progress.load(Ordering::Relaxed);
+            if self.cancel.is_none() || self.downloading || progress != LOADING {
+                line(ui, &self.message);
+            }
             if self.cancel.is_some() {
-                match self.progress.load(Ordering::Relaxed) {
+                match progress {
                     100 if self.downloading => {
                         line(ui, "Checking the model and saving it on this computer…");
                         return None;
                     }
                     percent if self.downloading => line(ui, &format!("Download: {percent}%")),
-                    LOADING => line(ui, "Loading the model…"),
+                    LOADING => line(ui, "Getting the splitter ready…"),
                     percent => line(ui, &format!("Inference: {percent}%")),
                 }
                 // The model works in long pieces, so the time says more than the percentage.
@@ -282,6 +311,14 @@ impl Manager {
                 }
             }
             return None;
+        }
+        if let Some(warmup) = &self.warming {
+            if warmup.worker.is_finished() {
+                self.warming = None;
+            } else {
+                line(ui, "Getting the splitter ready…");
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+            }
         }
         let offer = !self.models.iter().any(|model| model["id"] == HTDEMUCS);
         let mut choice = None;
@@ -380,6 +417,7 @@ impl Manager {
                 };
                 self.message.clear();
                 self.mix = None;
+                self.warm_selected();
                 self.preferred = self.models.get(self.index).and_then(|m| m["id"].as_str()).map(str::to_owned);
                 self.confirm = false;
             }
@@ -497,6 +535,7 @@ impl App {
                 }
                 match result {
                     Ok(Reply::List(models, added)) => {
+                        let prepare = state.target.is_some() || added.is_some();
                         state.set_models(models, added);
                         // Asked for in one press with the download.
                         split_now = std::mem::take(&mut state.then_split)
@@ -504,6 +543,10 @@ impl App {
                                 .models
                                 .get(state.index)
                                 .is_some_and(|m| m["id"] == HTDEMUCS && unavailable(m).is_none());
+                        // A split loads the model itself.
+                        if prepare && !split_now {
+                            state.warm_selected();
+                        }
                     }
                     Ok(Reply::Stems(result)) => {
                         match self.projects.session_mut(None).and_then(|s| s.finish_separation(*result)) {
@@ -536,6 +579,7 @@ impl App {
         let choice = if split_now && choice.is_none() { Some(Choice::Split) } else { choice };
         match choice {
             Some(Choice::Close) => {
+                state.warming = None;
                 state.open = false;
                 if let Some(cancel) = &state.cancel {
                     cancel.store(true, Ordering::Relaxed);

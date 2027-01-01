@@ -17,6 +17,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 mod browser_login;
 mod cloud;
 mod import;
+mod preview;
 
 /// Whether this build has accounts at all: an offline build sets `PRESSURE_ACCOUNTS=0`.
 pub(super) fn enabled() -> bool {
@@ -37,6 +38,7 @@ impl App {
     pub(super) fn draw_account(&mut self, ctx: &egui::Context) {
         self.account.at_start = self.start_panel_open();
         self.account.poll(ctx);
+        self.poll_cloud_audio(ctx);
         self.account.draw_import(ctx);
         if let Some(signed_in) = self.account.known.take()
             && (self.settings.cloud_signed_in != signed_in || (signed_in && !self.settings.cloud_choice_made))
@@ -70,6 +72,8 @@ impl App {
         if !self.account.open {
             return;
         }
+        self.account.cloud.local_plugins =
+            source.and_then(|(id, _)| self.projects.get(id)).map(preview::plugin_list).unwrap_or_default();
         self.account.project_open = active.is_some();
         self.account.guide = self.studio_enabled();
         if let Some(path) = self.account.draw(ctx, source) {
@@ -274,6 +278,30 @@ impl Account {
             }
             result => result.unwrap_or_default(),
         };
+        if let Some(bytes) = reply["receivedBytes"].as_u64()
+            && let Some((received, total)) = &mut self.cloud.download
+        {
+            *received = bytes.min(*total);
+            ctx.request_repaint();
+            return;
+        }
+        if let Some(stage) = reply["previewStage"].as_str() {
+            self.cloud.encoding = (stage == "encode").then(|| reply["fraction"].as_f64().unwrap_or(0.) as f32);
+            self.cloud.rendering = stage == "render";
+            self.message = if self.cloud.encoding.is_some() {
+                "Cloud copy saved. Encoding MP3..."
+            } else if self.cloud.rendering {
+                "Cloud copy saved. Rendering MP3…"
+            } else {
+                "Cloud copy saved. Uploading MP3…"
+            };
+            ctx.request_repaint();
+            return;
+        }
+        self.cloud.download = None;
+        self.cloud.encoding = None;
+        self.cloud.progress = None;
+        self.cloud.rendering = false;
         self.pending = None;
         if reply["state"] == "browser_pending" {
             self.browser_pending(ctx, &reply);
@@ -288,11 +316,17 @@ impl Account {
     /// a copy asked for with Open.
     fn receive(&mut self, reply: Value) {
         let open = std::mem::take(&mut self.open_after);
+        if reply["ownerChanged"] == true {
+            self.apply(&json!({"error":"changed_account"}));
+        }
         self.apply(&reply);
         match reply["state"].as_str() {
             Some("signed_in") if self.signed_in() => self.list(),
             Some("cloud_list") if self.at_start && self.signed_in() => self.list_mixes(),
-            Some("cloud_restored") if open => self.ready = self.cloud.take_downloaded(),
+            Some("cloud_restored") if open && self.cloud.missing.is_empty() && self.cloud.listen.is_none() => {
+                self.ready = self.cloud.take_downloaded()
+            }
+            Some("cloud_restored") if open => self.open = true,
             _ => {}
         }
     }
@@ -321,8 +355,16 @@ impl Account {
             self.wire = Some((request, tx));
         }
         #[cfg(not(test))]
+        let progress = if matches!(request["action"].as_str(), Some("cloud_save" | "cloud_restore")) {
+            self.cloud.progress = Some(Default::default());
+            self.cloud.progress.clone()
+        } else {
+            None
+        };
+        #[cfg(not(test))]
         let _ = std::thread::Builder::new().name("pressure-account".into()).spawn(move || {
-            let _ = tx.send(super::pressure::review(request).unwrap_or_default());
+            let reply = preview::process(request, progress, &tx, super::pressure::review);
+            let _ = tx.send(reply);
         });
         rx
     }
@@ -430,6 +472,27 @@ impl Account {
                     self.draw_browser(ui);
                 } else if self.pending.is_some() {
                     ui.spinner();
+                    if let Some(progress) = &self.cloud.progress {
+                        if let Some((received, total)) = self.cloud.download {
+                            let fraction = received as f32 / total.max(1) as f32;
+                            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                            if received == total && total > 0 {
+                                ui.label("Verifying and unpacking...");
+                            }
+                            if button(ui, "Cancel download").clicked() {
+                                progress.cancel();
+                            }
+                        } else if self.cloud.rendering || self.cloud.encoding.is_some() {
+                            let fraction = self.cloud.encoding.unwrap_or_else(|| progress.snapshot().fraction());
+                            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                            if button(ui, "Cancel preview").clicked() {
+                                progress.cancel();
+                            }
+                        }
+                        if progress.cancelled() {
+                            ui.label("Cancelling...");
+                        }
+                    }
                 } else if self.session {
                     if self.email.is_empty() {
                         if button(ui, "Retry sign-in check").clicked() {

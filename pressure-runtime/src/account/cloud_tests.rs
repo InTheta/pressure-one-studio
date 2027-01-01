@@ -269,3 +269,6 @@ fn upload_admission_only_reports_known_codes() {
         assert_eq!(upload_reply(&mut reply), Err(if code == "private" { "upload_conflict" } else { code }));
     }
 }
+
+#[path = "cloud/loopback.rs"]
+mod loopback;
