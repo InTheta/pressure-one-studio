@@ -1432,15 +1432,31 @@ impl Projects {
     /// is back and, when it is, moves the output there, keeping the transport (as
     /// `audio.setOutput` does). Returns what the user should hear about.
     pub fn check_output(&mut self) -> Vec<String> {
-        let Some(info) = self.session_mut(None).ok().and_then(|s| s.player()).and_then(crate::Player::output_info)
-        else {
+        use crate::audio::OutputRecovery;
+        let Some(player) = self.session_mut(None).ok().and_then(|s| s.player_mut().ok()) else {
             return Vec::new();
         };
-        if info.failed {
+        let Some(info) = player.output_info() else { return Vec::new() };
+        let recovery = player.poll_recovery(&info);
+        match recovery {
+            OutputRecovery::Started => {
+                suhina_plugins::trace!("audio callbacks stopped: {} on {}", info.device, info.host);
+                return vec!["The audio device stopped responding. Trying to reconnect.".into()];
+            }
+            OutputRecovery::Closing => return Vec::new(),
+            OutputRecovery::Healthy | OutputRecovery::Closed => {}
+        }
+        if info.failed || recovery == OutputRecovery::Closed {
             if self.devices.output_retried.is_some_and(|t| t.elapsed() < OUTPUT_RETRY) {
                 return Vec::new();
             }
             self.devices.output_retried = Some(std::time::Instant::now());
+            if recovery == OutputRecovery::Closed {
+                return match self.reopen_output() {
+                    Ok(notice) => notice.into_iter().collect(),
+                    Err(e) => vec![e.message],
+                };
+            }
             let why = info.failure.unwrap_or("the audio device reported an error");
             suhina_plugins::trace!("audio output failed: {why} ({} on {})", info.device, info.host);
             return match self.reopen_output() {

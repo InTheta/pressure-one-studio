@@ -821,7 +821,7 @@ fn dropping_an_owner_requests_close_even_when_live_output_keeps_a_sender() {
         back_tx.send(None).unwrap();
     });
     thread.join().unwrap();
-    drop(Owner { close, back: Some(back), wait_without_timeout: true });
+    drop(Owner { close, back: Some(back), watchdog: watchdog::Watchdog::default(), wait_without_timeout: true });
     assert!(matches!(requests.try_recv(), Ok(OwnerRequest::Close { keep_plugins: false })));
     drop(live_sender);
 }

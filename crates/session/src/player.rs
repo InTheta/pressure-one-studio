@@ -15,6 +15,11 @@ use crate::{CommandError, LiveOutput, OutputInfo, ParamEdit};
 /// Device output shutdown is bounded: if it does not finish in time, the output
 /// layer refuses another open until the previous audio thread has ended.
 pub trait OutputHandle: Send {
+    /// Observe a live device on the control thread. Must never wait for shutdown.
+    fn poll_recovery(&mut self, _running: bool, _info: &OutputInfo) -> crate::audio::OutputRecovery {
+        crate::audio::OutputRecovery::Healthy
+    }
+
     /// Whether the output supports retaining complete project engines.
     fn can_exchange_renderer(&self) -> bool {
         false
@@ -88,6 +93,13 @@ impl Player {
             live_input: None,
             ara_preview: None,
         }
+    }
+
+    pub(crate) fn poll_recovery(&mut self, info: &OutputInfo) -> crate::audio::OutputRecovery {
+        let running = self.monitor().running() && !self.control_panel_open();
+        self.keep_alive
+            .as_mut()
+            .map_or(crate::audio::OutputRecovery::Healthy, |owner| owner.poll_recovery(running, info))
     }
 
     pub(crate) fn can_park(&self) -> bool {

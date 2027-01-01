@@ -304,7 +304,19 @@ unfinished shutdown. Once shutdown finishes, an explicit output selection can
 retry. A panicked audio thread keeps the slot unavailable until app restart.
 Project data and the requested output settings remain intact.
 
-This applies to device changes, failed startup, automatic output recovery and
+During playback the control thread checks the output ring's existing read counter
+on all hosts, including exclusive WASAPI. Two seconds without a read, or four
+buffer periods if longer, allows time for ordinary scheduling jitter. A gap of
+more than 750 ms between checks restarts observation after sleep or a debugger
+pause. A stopped transport, an open driver panel, and a renderer change reset
+the observation. Offline renderers have no device owner to watch.
+
+If reads stop, the window reports the problem once and requests closure on the
+existing owner. It checks for completion without waiting on driver teardown.
+Until the joiner finishes there is no automatic reopen. Once it finishes the
+usual retry limit, chosen device, fallback and transport restoration apply.
+
+The five-second limit applies to device changes, failed startup, explicit driver errors and
 application shutdown. Project changes use the retained stream described above.
 Closing a project transfers the device to the idle engine before returning the
 session for background cleanup. Ordinary disposal
