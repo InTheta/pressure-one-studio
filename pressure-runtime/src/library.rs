@@ -18,7 +18,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::io::{BufRead, BufReader};
 
 /// Suno is reached through Codex. Without it there is nothing to sign in to yet.
-const GET_CODEX: &str = "Suno connects through Codex, which is not installed on this computer. Get Codex first.";
+const GET_CODEX: &str = "Suno connects through Codex, which was not found on this computer. Get Codex first.";
 
 /// Why the Suno account could not be read, each with its own next step.
 fn account_refused(error: &str) -> V {
