@@ -50,8 +50,17 @@ pub struct Session {
 
 impl Session {
     pub(crate) fn execute(&mut self, request: &Value) -> Result<Value, &'static str> {
-        self.history.execute(&mut self.project, request, &self.pool, |next| {
+        self.history.execute(&mut self.project, request, &self.pool, |next, edits| {
             if let Some(player) = &mut self.player {
+                // A single fader message is atomic. A multi-strip edit must either
+                // land together or leave the entire playing graph untouched.
+                if let [e] = edits {
+                    match player.controller.set_device_param(e.track, e.device, e.param, e.value) {
+                        Ok(()) => return Ok(()),
+                        Err(suhina_engine::ControlError::NeedsGraph(_)) => (),
+                        Err(_) => return Err("engine-busy"),
+                    }
+                }
                 player.controller.update(next).map_err(|_| "engine-busy")?;
             }
             Ok(())

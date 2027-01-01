@@ -108,3 +108,12 @@ pub(crate) fn resolve_track_or_main(p: &Project, value: Option<&Value>, key: &st
         _ => resolve_track(p, value, key),
     }
 }
+
+/// The `gesture` of a call: 1 to 128 bytes of text, or none.
+pub(crate) fn gesture_of(params: &Value) -> Result<Option<&str>, crate::CommandError> {
+    match crate::commands::Args::new(params).value("gesture") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => Ok(Some(s.as_str())),
+        Some(_) => Err("gesture must be 1 to 128 bytes of text".into()),
+    }
+}

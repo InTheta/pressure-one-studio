@@ -8,6 +8,7 @@ use crate::portable::*;
 use crate::{CommandError, Session, editing, files, notes};
 #[path = "../../crates/session/src/commands/track/lifecycle.rs"]
 mod lifecycle;
+include!("../../crates/session/src/commands/shared_main.rs");
 include!("../../crates/session/src/commands/shared_selection.rs");
 include!("../../crates/session/src/commands/shared_transport.rs");
 use crate::named::find_one;
@@ -22,6 +23,7 @@ use suhina_engine::model::*;
 #[derive(Default)]
 pub(crate) struct History {
     selection: crate::selection::Selection,
+    gesture: Option<String>,
     past: Vec<Project>,
     future: Vec<Project>,
 }
@@ -128,11 +130,13 @@ fn edit(ctx: &mut Session, id: &str, p: &Value) -> ResultValue {
                 "clip.transients" => {
                     (crate::clip_audio::transients, &["track", "clip", "index", "scene", "transients"])
                 }
-                "track.setVolume" => (set_volume, &["tracks", "db"]),
-                "track.setPan" => (set_pan, &["tracks", "pan"]),
+                "mixer.setMainVolume" => (set_main_volume, &["db", "gesture"]),
+                "track.setVolume" => (set_volume, &["tracks", "db", "gesture"]),
+                "track.setPan" => (set_pan, &["tracks", "pan", "gesture"]),
                 "track.setMute" => (set_mute, &["tracks", "mute"]),
                 "track.setSolo" => (set_solo, &["tracks", "solo", "exclusive"]),
-                "track.setSend" => (crate::sends::set_send, &["track", "return", "level"]),
+                "track.setSend" => (crate::sends::set_send, &["track", "return", "level", "gesture"]),
+                "track.setSendMode" => (crate::sends::set_send_mode, &["track", "return", "mode"]),
                 "track.group" => (group_tracks, &["tracks", "name"]),
                 "track.setGroup" => (set_group, &["track", "group", "index", "removeGroupProcessing"]),
                 "track.ungroup" => (ungroup_track, &["track", "removeGroupProcessing"]),
@@ -190,22 +194,36 @@ impl History {
         project: &mut Project,
         request: &Value,
         audio: &suhina_engine::AudioPool,
-        apply: impl FnOnce(&Project) -> Result<(), &'static str>,
+        apply: impl FnOnce(&Project, &[crate::ParamEdit]) -> Result<(), &'static str>,
     ) -> ResultValue {
         let id = request["id"].as_str().ok_or("missing-id")?;
         let params = &request["params"];
         if matches!(id, "edit.undo" | "edit.redo") {
             fields(params, &[])?;
+            self.gesture = None;
             let undo = id == "edit.undo";
             let (from, to) = if undo { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
-            apply(from.last().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?)?;
+            apply(from.last().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?, &[])?;
             let mut restore = from.pop().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?;
             // Never reissue a stable id after undo. See Session::undo.
             restore.next_id = restore.next_id.max(project.next_id);
             to.push(std::mem::replace(project, restore));
             return Ok(if undo { json!({"undone":true}) } else { json!({"redone":true}) });
         }
-        if !params.is_object() || params.get("gesture").is_some() {
+        let gesture = gesture_of(params).map_err(|_| "invalid-parameters")?;
+        if id == "history.endGesture" {
+            fields(params, &["gesture"])?;
+            let name = gesture.ok_or("invalid-parameters")?;
+            let ended = self.gesture.as_deref() == Some(name);
+            if ended {
+                self.gesture = None;
+            }
+            return Ok(json!({"ended":ended}));
+        }
+        if !params.is_object()
+            || (params.get("gesture").is_some()
+                && !matches!(id, "track.setVolume" | "track.setPan" | "mixer.setMainVolume" | "track.setSend"))
+        {
             return Err("unsupported-parameters");
         }
         let mut ctx = Session {
@@ -244,13 +262,20 @@ impl History {
             }
         }
         next.validate().map_err(|_| "invalid-project")?;
+        let joins = gesture.is_some() && self.gesture.as_deref() == gesture;
         if next != *project {
-            apply(&next)?;
-            if self.past.len() >= 256 {
-                self.past.remove(0);
+            apply(&next, &ctx.sync.mixer_edits)?;
+            let before = std::mem::replace(project, next);
+            if !joins {
+                if self.past.len() >= 256 {
+                    self.past.remove(0);
+                }
+                self.past.push(before);
+                self.gesture = gesture.map(str::to_owned);
             }
-            self.past.push(std::mem::replace(project, next));
             self.future.clear();
+        } else if !joins && !matches!(id, "clip.select" | "clip.transients") {
+            self.gesture = None;
         }
         self.selection = ctx.selection;
         Ok(reply)
@@ -367,6 +392,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn drag_groups_until_matching_end_and_commits_every_move() {
+        let mut history = History::default();
+        let mut project = Project::default();
+        let audio = suhina_engine::AudioPool::new();
+        let mut run = |id: &str, params: Value| {
+            history.execute(&mut project, &json!({"id":id,"params":params}), &audio, |_, _| Ok(()))
+        };
+        assert!(run("return.add", json!({"name":"Room"})).is_ok());
+        for db in [-7, -9] {
+            assert!(run("track.setVolume", json!({"tracks":["Room"],"gesture":"drag","db":db})).is_ok());
+        }
+        assert_eq!(run("history.endGesture", json!({"gesture":"other"})), Ok(json!({"ended":false})));
+        assert_eq!(run("history.endGesture", json!({"gesture":"drag"})), Ok(json!({"ended":true})));
+        assert!(run("track.setPan", json!({"tracks":["Room"],"pan":0.5,"gesture":"drag"})).is_ok());
+        assert!(run("edit.undo", json!({})).is_ok());
+        assert_eq!(run("history.endGesture", json!({"gesture":"drag"})), Ok(json!({"ended":false})));
+        assert!(run("edit.undo", json!({})).is_ok());
+        assert_eq!(history.past.len(), 1);
+        assert_eq!(history.future.len(), 2);
+        assert_eq!(project.channels[0].volume, 1.);
+        assert_eq!(history.future[1].channels[0].volume, gain_of_db(-9.));
+    }
+
+    #[test]
     fn live_decline_does_not_consume_an_edit_or_undo() {
         let mut history = History::default();
         let mut project = Project::default();
@@ -374,12 +423,12 @@ mod tests {
         let audio = suhina_engine::AudioPool::new();
         let edit = json!({"id":"transport.setTempo","params":{"bpm":147.0}});
         let undo = json!({"id":"edit.undo","params":{}});
-        assert_eq!(history.execute(&mut project, &edit, &audio, |_| Err("engine-busy")), Err("engine-busy"));
+        assert_eq!(history.execute(&mut project, &edit, &audio, |_, _| Err("engine-busy")), Err("engine-busy"));
         assert_eq!(initial, project);
-        assert!(history.execute(&mut project, &edit, &audio, |_| Ok(())).is_ok());
-        assert_eq!(history.execute(&mut project, &undo, &audio, |_| Err("engine-busy")), Err("engine-busy"));
+        assert!(history.execute(&mut project, &edit, &audio, |_, _| Ok(())).is_ok());
+        assert_eq!(history.execute(&mut project, &undo, &audio, |_, _| Err("engine-busy")), Err("engine-busy"));
         assert_eq!(project.transport.tempo_bpm, 147.);
-        assert!(history.execute(&mut project, &undo, &audio, |_| Ok(())).is_ok());
+        assert!(history.execute(&mut project, &undo, &audio, |_, _| Ok(())).is_ok());
         assert_eq!(initial, project);
     }
 
@@ -392,7 +441,7 @@ mod tests {
             [("transport.setTempo", "unsupported-parameters"), ("device.loadPreset", "unsupported-operation")]
         {
             let request = json!({"id":id,"params":{"bpm":146,"extra":true}});
-            assert_eq!(history.execute(&mut project, &request, &audio, |_| Ok(())), Err(reason));
+            assert_eq!(history.execute(&mut project, &request, &audio, |_, _| Ok(())), Err(reason));
         }
         assert!(history.past.is_empty());
         assert_eq!(project, Project::default());

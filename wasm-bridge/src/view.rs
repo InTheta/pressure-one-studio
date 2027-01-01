@@ -274,6 +274,7 @@ impl Row<'_> {
             "mute": self.channel.is_some_and(|c| c.mute),
             "solo": self.channel.is_some_and(|c| c.solo),
             "sends": sends,
+            "sendModes": self.channel.into_iter().flat_map(|c| &c.sends).map(|s| if s.pre_fader {"pre"} else {"post"}).collect::<Vec<_>>(),
             "devices": devices(chain, 0),
             "missing": absent,
             "silent": silent,
