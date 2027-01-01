@@ -572,7 +572,9 @@ async fn run_bridge(
                     }
                     let wait = if list { Duration::from_secs(30) } else { Duration::ZERO };
                     let greeting = init.as_deref().unwrap_or_default();
-                    match await_connection(key, greeting, wait, &mut input, &mut output, id).await? {
+                    let connect = reconnect(key, greeting, wait);
+                    let deadline = tokio::time::sleep(wait + Duration::from_secs(5));
+                    match await_connection(connect, deadline, &mut input, &mut output, id).await? {
                         Opening::Ready(reader) => pipe = Some(reader),
                         Opening::Failed => {
                             offline(&mut output, id).await?;
@@ -636,21 +638,19 @@ enum Opening {
 /// Service the client while an endpoint starts or a desktop handshake is in flight.
 /// Dropping the future closes a partial connection without delivering the tool call.
 async fn await_connection<R: tokio::io::AsyncBufRead + Unpin>(
-    key: &str,
-    greeting: &str,
-    wait: Duration,
+    connect: impl Future<Output = io::Result<BufReader<Box<dyn Stream>>>>,
+    deadline: impl Future<Output = ()>,
     input: &mut tokio::io::Lines<R>,
     output: &mut (impl tokio::io::AsyncWrite + Unpin),
     id: &Value,
 ) -> Result<Opening, String> {
-    let connect = tokio::time::timeout(wait + Duration::from_secs(5), reconnect(key, greeting, wait));
-    tokio::pin!(connect);
+    tokio::pin!(connect, deadline);
     loop {
         tokio::select! {
-            result = &mut connect => return Ok(match result {
-                Ok(Ok(reader)) => Opening::Ready(reader),
-                _ => Opening::Failed,
-            }),
+            // The deadline still expires under continuous traffic. Until then, process
+            // queued cancellation or EOF before handing the original request to the editor.
+            biased;
+            () = &mut deadline => return Ok(Opening::Failed),
             line = input.next_line() => {
                 let Some(line) = line.map_err(|e| e.to_string())? else { return Ok(Opening::InputClosed) };
                 let v = serde_json::from_str::<Value>(&line).unwrap_or_default();
@@ -664,7 +664,11 @@ async fn await_connection<R: tokio::io::AsyncBufRead + Unpin>(
                         offline(output, other).await?;
                     }
                 }
-            }
+            },
+            result = &mut connect => return Ok(match result {
+                Ok(reader) => Opening::Ready(reader),
+                Err(_) => Opening::Failed,
+            }),
         }
     }
 }

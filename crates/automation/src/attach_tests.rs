@@ -3,6 +3,38 @@
 
 use super::*;
 
+fn ready_handshake() -> impl Future<Output = io::Result<BufReader<Box<dyn Stream>>>> {
+    let (stream, _) = tokio::io::duplex(64);
+    std::future::ready(Ok(BufReader::new(Box::new(stream) as Box<dyn Stream>)))
+}
+
+#[tokio::test]
+async fn queued_cancellation_and_eof_beat_a_ready_handshake() {
+    let ping = r#"{"jsonrpc":"2.0","method":"ping","id":8}"#;
+    let cancel = r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#;
+    for tail in [Some(cancel), None] {
+        // All stdin bytes and the handshake are ready before the first poll.
+        let bytes = format!("{ping}\n{}", tail.map_or(String::new(), |line| format!("{line}\n")));
+        let mut input = BufReader::new(bytes.as_bytes()).lines();
+        let mut output = Vec::new();
+        let result = await_connection(ready_handshake(), std::future::pending(), &mut input, &mut output, &json!(7))
+            .await
+            .unwrap();
+        assert!(matches!((tail, result), (Some(_), Opening::Cancelled) | (None, Opening::InputClosed)));
+        assert_eq!(serde_json::from_slice::<Value>(&output).unwrap(), json!({"jsonrpc":"2.0","id":8,"result":{}}));
+    }
+}
+
+#[tokio::test]
+async fn an_expired_handshake_deadline_beats_queued_input() {
+    let mut input = BufReader::new(&b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":8}\n"[..]).lines();
+    let mut output = Vec::new();
+    let result =
+        await_connection(ready_handshake(), std::future::ready(()), &mut input, &mut output, &json!(7)).await.unwrap();
+    assert!(matches!(result, Opening::Failed));
+    assert!(output.is_empty());
+}
+
 /// Exercise the complete stdio bridge against a private endpoint and no desktop.
 /// Each scenario has a wall-clock bound well below the 30-second reconnect wait.
 async fn with_bridge<F>(name: &str, scenario: F)
