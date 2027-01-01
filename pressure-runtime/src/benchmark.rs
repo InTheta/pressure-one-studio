@@ -84,7 +84,7 @@ fn classify(stats: &V, scenario: &str, view: &str, buffer: u32) -> &'static str 
 // the platform profile, so give each child a disposable profile and copy only
 // catalog metadata and opt-outs. Never inherit projects or credentials.
 fn isolated(exe: &Path, root: &Path, profile: Option<&Path>) -> R<Command> {
-    let mut cmd = Command::new(exe);
+    let mut cmd = suhina_child::command(exe);
     #[cfg(windows)]
     cmd.env("APPDATA", root);
     #[cfg(not(windows))]

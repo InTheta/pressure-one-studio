@@ -11,7 +11,7 @@ fn music() -> Option<PathBuf> {
     use std::os::windows::process::CommandExt;
     // MyMusic follows the user's Known Folder relocation, including OneDrive.
     let shell = PathBuf::from(std::env::var_os("SystemRoot")?).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let result = std::process::Command::new(shell)
+    let result = suhina_child::command(shell)
         .creation_flags(0x08000000)
         .args([
             "-NoProfile",
@@ -19,7 +19,6 @@ fn music() -> Option<PathBuf> {
             "-Command",
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('MyMusic')",
         ])
-        .env_remove("OPENROUTER_API_KEY")
         .output()
         .ok()?;
     let path = PathBuf::from(std::str::from_utf8(&result.stdout).ok()?.trim_start_matches('\u{feff}').trim());

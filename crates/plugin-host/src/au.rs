@@ -23,7 +23,6 @@ use std::fs;
 use std::io::Read;
 use std::mem::{MaybeUninit, size_of};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::ptr::{NonNull, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -2302,7 +2301,7 @@ fn audio_component_triples(components: &NSArray, prefix: &str) -> Vec<String> {
 /// each extension's `Info.plist` names the components it publishes.
 fn au3_bundles() -> HashMap<String, PathBuf> {
     let mut bundles = HashMap::new();
-    let Ok(output) = Command::new("/usr/bin/pluginkit").args(["-m", "-v"]).output() else { return bundles };
+    let Ok(output) = suhina_child::command("/usr/bin/pluginkit").args(["-m", "-v"]).output() else { return bundles };
     let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
         let Some((_, path)) = line.rsplit_once('\t') else { continue };

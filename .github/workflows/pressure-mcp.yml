@@ -16,7 +16,8 @@ on:
       - pressure-runtime/**
       - crates/**
       - devices/**
-      - apps/suhina-cli/**
+      - apps/**
+      - scripts/check_child_commands.py
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -50,6 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: python scripts/check_child_commands.py
       - name: No agent CLI or provider key on this runner
         shell: bash
         run: |
@@ -65,6 +67,7 @@ jobs:
         with:
           workspaces: pressure-runtime
           save-if: ${{ github.event_name == 'push' }}
+      - run: cargo test --locked -p suhina-child
       - run: cargo fmt --manifest-path pressure-runtime/Cargo.toml --check
       - run: cargo clippy --locked --manifest-path pressure-runtime/Cargo.toml --all-targets -- -D warnings
       - name: Unit tests and offline agent tasks

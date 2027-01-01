@@ -3,7 +3,7 @@
 //! Upload only the immutable, single-render measurement, after an explicit account check.
 use super::*;
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::Sender;
 
 enum Event {
@@ -74,7 +74,7 @@ fn run(events: &Sender<Event>, audio: Arc<Audio>, rate: u32, channels: u16, appr
     let path = std::env::current_exe()
         .map_err(|_| ())?
         .with_file_name(format!("pressure-runtime{}", std::env::consts::EXE_SUFFIX));
-    let mut cmd = Command::new(path);
+    let mut cmd = suhina_child::command(path);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

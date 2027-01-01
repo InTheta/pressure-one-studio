@@ -267,13 +267,13 @@ pub(super) fn looking(ctx: &egui::Context) -> Option<mpsc::Receiver<Found>> {
 
 /// Starts `app` on its own, with none of this window's pipes or its working folder.
 pub(super) fn start(app: &Path) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let mut command = if Os::HERE == Os::Mac {
-        let mut open = Command::new("/usr/bin/open");
+        let mut open = suhina_child::command("/usr/bin/open");
         open.arg(app);
         open
     } else {
-        Command::new(app)
+        suhina_child::command(app)
     };
     if let Some(folder) = app.parent() {
         command.current_dir(folder);

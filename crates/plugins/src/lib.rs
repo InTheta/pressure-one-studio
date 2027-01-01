@@ -1951,7 +1951,7 @@ impl Drop for Plugin {
 /// editors) still open.
 pub fn host_command(host: &std::path::Path) -> Command {
     #[allow(unused_mut)]
-    let mut command = Command::new(host);
+    let mut command = suhina_child::command(host);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
