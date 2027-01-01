@@ -23,3 +23,8 @@ packs/** -text
 # textures by a hash of this text, so it is LF on every system (apps/theme-render/tests/painted.rs).
 *.svg text eol=lf
 *.css text eol=lf
+
+# Keep the shell installer runnable from WSL and the setup skill hashes identical to GitHub.
+site/install.sh text eol=lf
+site/install.ps1 text eol=lf
+skills/pressure-one-setup/** text eol=lf
