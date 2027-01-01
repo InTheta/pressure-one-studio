@@ -283,6 +283,12 @@ fn main() -> ExitCode {
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
     if let Some(folder) = data_dir() {
         window.app.keep_suno_drafts_in(folder.join(data_folder::DRAFTS));
+        // A different editor may have switched the settings pointer while this one was starting.
+        // Do not run against the old settings with the generation of the newly vacated folder.
+        if suhina_plugins::library::resolve_data_folder(data_override(), default_data_dir()).as_ref() != Some(&folder) {
+            eprintln!("The settings folder moved during startup. Open Pressure One again.");
+            return ExitCode::FAILURE;
+        }
     }
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is
     // only to drop files in ([docs/spec/nam-amp-and-cab.md]). The defaults are the library's
@@ -1175,7 +1181,8 @@ impl Window {
             }
             self.app.set_file_library(suhina_library::Library::new(None));
             let switch = || data_folder::point(&default, pointer);
-            let moved = data_folder::move_data(&from, &to, false, extensions_rides, switch);
+            let moved =
+                self.app.move_suno_drafts(&to, || data_folder::move_data(&from, &to, false, extensions_rides, switch));
             if moved.is_ok()
                 && let Ok(mut current) = MOVED_DATA_DIR.lock()
             {
@@ -1191,7 +1198,6 @@ impl Window {
         self.folder_moved = true;
         match moved {
             Ok(data_folder::Moved { backup, files, left }) => {
-                self.app.keep_suno_drafts_in(to.join(data_folder::DRAFTS));
                 let settings_kept = self.use_kept_files(ctx, &to, &files);
                 self.app.projects_mut().backups_moved_to(to.join(suhina_session::backup::SETTINGS_SUBFOLDER), &files);
                 crash_log::set_folder(to.join(CRASHES_FOLDER));

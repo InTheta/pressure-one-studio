@@ -111,7 +111,9 @@ impl Editor {
     /// Nothing was written or chosen here, in any of its forms.
     pub(super) fn blank(&self) -> bool {
         let own = self.settings.as_object().into_iter().flatten().all(|(key, _)| key == "model" && !self.model_chosen);
-        own && self.source.is_empty()
+        own && !self.custom
+            && !self.model_chosen
+            && self.source.is_empty()
             && self.references.trim().is_empty()
             && self.operation.is_empty()
             && self.alternate_speech.as_object().is_none_or(serde_json::Map::is_empty)
