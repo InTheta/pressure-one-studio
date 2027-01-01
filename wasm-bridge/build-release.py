@@ -25,10 +25,28 @@ def clean_head():
     return run("git", "rev-parse", "HEAD")
 
 commit = clean_head()
-flags = ["-Ctarget-feature=+simd128"]
-for path, name in [(root, "/source"), (cargo, "/cargo"), (rustup, "/toolchain"), (target, "/target")]:
-    flags.append(f"--remap-path-prefix={path}={name}")
-env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=chr(31).join(flags))
+# Cargo includes RUSTFLAGS in crate metadata. Add the variable portions only
+# after Cargo has chosen its crate hashes, including on Windows without a shell.
+wrapper = r"""
+use std::{env,process::{Command,exit}};
+fn main() {
+    let mut args = env::args_os().skip(1);
+    let mut cmd = Command::new(args.next().unwrap());
+    cmd.args(args);
+    for name in ["SOURCE","CARGO","TOOLCHAIN","TARGET"] {
+        cmd.arg(env::var_os(format!("REMAP_{name}")).unwrap());
+    }
+    exit(cmd.status().unwrap().code().unwrap_or(1));
+}
+"""
+env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="-Ctarget-feature=+simd128")
+for path, name in [(root, "source"), (cargo, "cargo"), (rustup, "toolchain"), (target, "target")]:
+    env["REMAP_" + name.upper()] = f"--remap-path-prefix={path}=/{name}"
+target.mkdir(parents=True, exist_ok=True)
+tool = target / ("remap.exe" if os.name == "nt" else "remap")
+subprocess.run(["rustc", "--crate-name", "remap", "-", "-o", tool], cwd=root,
+               text=True, input=wrapper, check=True)
+env["RUSTC_WRAPPER"] = str(tool)
 cmd = ["cargo", "build", "--locked", "--release", "--manifest-path",
        "wasm-bridge/Cargo.toml", "--target", "wasm32-wasip1", "--lib"]
 subprocess.run(cmd, cwd=root, env=env, check=True)

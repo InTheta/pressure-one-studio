@@ -6,6 +6,13 @@ client or plug-in host. It requires a single thread and a WASI Preview 1 host. N
 preopens, environment or network access are needed. Provide entropy for random_get, a
 monotonic clock for clock_time_get and return EBADF for unavailable descriptors.
 
+For distribution, use a clean checkout with the pinned Rust toolchain, Python 3
+and the wasm32-wasip1 target. From the repository root run
+`python3 wasm-bridge/build-release.py ../suhina_web.wasm`. The release-module job
+uses this same recipe. Keep the accompanying .json receipt with the SIMD module.
+Use a dedicated CARGO_TARGET_DIR for each checkout. Compare hashes on the same
+host toolchain. The local path check runs before the module is copied out.
+
 From this directory, with the repository toolchain and wasm32-wasip1 installed, run
 `cargo build --locked --release --lib --target wasm32-wasip1`. For a separate SIMD artifact,
 set RUSTFLAGS to `-Ctarget-feature=+simd128`. Keep a scalar variant for hosts without SIMD.
