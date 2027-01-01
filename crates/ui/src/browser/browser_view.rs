@@ -1732,7 +1732,11 @@ fn results_view(
         };
         // A folder is carried too: a tag row it is dropped on tags the folder as a whole; the
         // project and the file manager take only the files ([#1254] review).
-        let items: Vec<BrowserItem> = items.into_iter().filter(|i| i.kind != ItemKind::Heading).collect();
+        let songs = state.studio.accepts_songs;
+        let items: Vec<BrowserItem> = items
+            .into_iter()
+            .filter(|i| i.kind != ItemKind::Heading || songs && state.studio.songs.contains_key(&i.key))
+            .collect();
         if !items.is_empty() {
             // The preview goes on while dragging (a press held still also starts a drag); it
             // stops when the items are dropped into the project.

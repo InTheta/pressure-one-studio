@@ -2687,9 +2687,7 @@ impl App {
                 return;
             }
             PickField::SunoAudio => {
-                if self.engineer.creating() {
-                    self.engineer.studio.stage_upload(&[path]);
-                }
+                self.engineer.studio.picked_file(path);
                 return;
             }
             PickField::SeparationModel => {
@@ -3778,6 +3776,10 @@ impl App {
             }
             return;
         }
+        if action.id == "studio.clipUpload" && self.studio_enabled() {
+            self.clip_to_suno(&action.params);
+            return;
+        }
         if action.id == "studio.browser.action" && self.studio_enabled() {
             if let Some(ctx) = self.frame_ctx.clone() {
                 match self.engineer.studio.create_from_browser(
@@ -4492,6 +4494,7 @@ impl App {
         suhina_plugins::trace::timed("sample map analysis poll", || self.projects.poll_sound_map());
         self.frame_trace.mark("sample map analysis");
         let dropped = self.dropped_files(ui);
+        self.suno_paste(ui.ctx());
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
@@ -4748,7 +4751,9 @@ impl App {
             }
             if let Some(source) = self.engineer.studio.requested_source() {
                 if source == "suno" {
+                    let lent = self.engineer.creating() && !self.settings.browser_open;
                     self.set_browser_open(true);
+                    self.engineer.workspace.browser_lent |= lent;
                     self.browser.place = Some(crate::browser::Place::Studio("suno"));
                     self.browser.switch_source();
                 } else if let Err(message) =
@@ -4817,6 +4822,8 @@ impl App {
         // theme moves them). Each region draws in its rectangle and takes input only there; a
         // region the grid gives none is not drawn.
         self.missing.sync(&mut self.projects, self.revision);
+        self.follow_suno_view(ui.ctx());
+        let suno = self.engineer.creating() && grid.is_some();
         let prompting = self.open_prompt.is_some() || self.zip_prompt.is_some();
         let missing_bar = !prompting && self.missing.bar_shows();
         // A newer build is offered in a bar over an open project; the start panel has its own
@@ -4995,7 +5002,7 @@ impl App {
                 self.plugin_configure_project = None;
             }
             self.plugin_configure = None;
-            if !self.detail_open {
+            if !self.detail_open || suno {
                 detail_view::close_configure(ui.ctx());
                 self.plugin_configure_project = None;
             }
@@ -5090,7 +5097,7 @@ impl App {
             self.begin_clip_carry(ui.ctx());
             // A drag from the browser, or files from the system: the views say what is under the
             // pointer.
-            let dragged = if over_editor {
+            let dragged = if over_editor || suno {
                 None
             } else {
                 self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()))
@@ -5135,6 +5142,7 @@ impl App {
                 self.device_carry = Some(start);
             }
             let probe = match (&self.carry, self.device_carry, ui.ctx().pointer_latest_pos()) {
+                _ if suno => None,
                 (Some(_), _, Some(pointer)) => Some(DropProbe::for_clip(pointer)),
                 (None, Some(_), Some(pointer)) => Some(DropProbe::for_device(pointer)),
                 _ => probe,
@@ -5171,7 +5179,12 @@ impl App {
             let styled_ui = main_style.ui(ui);
             let mut styled_ui = styled_ui.clipped_to(inner);
             let ui = &mut *styled_ui;
-            if self.sample_map.view.large && dragged.is_none() && inner.is_positive() {
+            if suno {
+                if inner.is_positive() {
+                    self.suno_page(ui, inner);
+                }
+                self.frame_trace.mark("suno view");
+            } else if self.sample_map.view.large && dragged.is_none() && inner.is_positive() {
                 let (panel, browser, projects, settings) =
                     (&mut self.sample_map, &mut self.browser, &mut self.projects, &mut self.settings);
                 if panel.show(ui, inner, browser, projects, settings, self.revision) {

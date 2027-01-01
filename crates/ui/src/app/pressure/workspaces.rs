@@ -114,9 +114,12 @@ pub(in crate::app) struct Workspace {
     latency: Option<latency::Proposal>,
     pub(super) preview_peak: Option<f32>,
     tab_ids: [Option<egui::Id>; 4],
+    tab_rects: [Option<egui::Rect>; 4],
+    /// The switch something dragged is held over, and since when.
+    tab_hover: Option<(View, f64)>,
+    /// A step of the Suno form opened the browser, which was closed.
+    pub(in crate::app) browser_lent: bool,
     view: View,
-    pub(in crate::app) create_height: f32,
-    open_create: bool,
     save_cloud: bool,
     goal: String,
     threads: Threads,
@@ -344,6 +347,21 @@ fn workspace_columns(width: f32) -> usize {
     (width / 370.).floor().clamp(1., 3.) as usize
 }
 
+/// Page Down and Page Up move the scroll area that `ui` is in.
+pub(super) fn page_keys(ui: &mut Ui) {
+    if ui.ctx().text_edit_focused() {
+        return;
+    }
+    let pages = ui.input_mut(|i| {
+        i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::PageDown) as f32
+            - i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::PageUp) as f32
+    });
+    if pages != 0. {
+        let clip = ui.clip_rect();
+        ui.scroll_to_rect(clip.translate(egui::vec2(0., pages * clip.height() * 0.85)), Some(egui::Align::Min));
+    }
+}
+
 fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usize)) {
     let height = ui.available_height().max(320.);
     // Scrollbar visibility can change between frames. Base the breakpoints on the viewport.
@@ -352,19 +370,7 @@ fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usi
     ui.with_layout(layout, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8., 6.);
         egui::ScrollArea::vertical().id_salt(("studio-page", view)).auto_shrink([false, false]).show(ui, |ui| {
-            if !ui.ctx().text_edit_focused() {
-                let pages = ui.input_mut(|i| {
-                    i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::PageDown) as f32
-                        - i.count_and_consume_key(egui::Modifiers::NONE, egui::Key::PageUp) as f32
-                });
-                if pages != 0. {
-                    let clip = ui.clip_rect();
-                    ui.scroll_to_rect(
-                        clip.translate(egui::vec2(0., pages * clip.height() * 0.85)),
-                        Some(egui::Align::Min),
-                    );
-                }
-            }
+            page_keys(ui);
             for first in (0..3).step_by(columns) {
                 if first > 0 {
                     ui.separator();
@@ -420,7 +426,7 @@ fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usi
 const TABS: [(View, &str); 4] = [
     // The editor with both its views. The switch at its right end says which one shows.
     (View::Arrangement, "Editor"),
-    (View::Generation, "Generation"),
+    (View::Generation, "Suno"),
     (View::Agents, "Agents"),
     (View::Mastering, "Mastering"),
 ];
@@ -428,11 +434,9 @@ const TABS: [(View, &str); 4] = [
 use super::studio::show_focus;
 
 impl crate::app::App {
+    /// Opens the Suno view, where every draft is made. The editor's panels stay as they are.
     pub(in crate::app) fn open_studio_create(&mut self, ctx: &Context, audio_id: Option<&str>) {
         self.engineer.open_workspace(ctx, View::Generation);
-        self.engineer.workspace.open_create = false;
-        self.detail_open = true;
-        self.set_browser_open(true);
         if let Some(id) = audio_id {
             let _ = self.engineer.studio.create_from_browser(id, "", "create");
         }
@@ -446,6 +450,7 @@ impl crate::app::App {
         });
         self.engineer.workspace.icons = self.settings.view.view_icons;
         self.engineer.navigation(ui, project, timing);
+        self.hover_workspace(ui.ctx());
         self.setup_guide(ui);
         self.show_beat_grid(ui);
         if self.engineer.workspace.take_float_click() {
@@ -457,9 +462,6 @@ impl crate::app::App {
         }
         if std::mem::take(&mut self.engineer.workspace.save_cloud) {
             self.save_to_cloud();
-        }
-        if std::mem::take(&mut self.engineer.workspace.open_create) {
-            self.open_studio_create(ui.ctx(), None);
         }
         if !self.engineer.full() || self.projects.len() < 2 || self.dialog_holds_actions() {
             return;
@@ -510,10 +512,45 @@ impl crate::app::App {
     }
 }
 
+impl crate::app::App {
+    /// Something dragged and held over the Editor's or Suno's switch opens that view, so a clip, a
+    /// browser row or a file can be let go there.
+    fn hover_workspace(&mut self, ctx: &Context) {
+        let w = &self.engineer.workspace;
+        let carrying =
+            self.browser.drag.is_some() || self.carrying_clip(ctx) || ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let over = (carrying && !self.dialog_holds_actions() && !self.settings_open)
+            .then(|| self.drag_pointer(ctx))
+            .flatten()
+            .and_then(|at| {
+                let mut tabs = TABS.iter().zip(w.tab_rects);
+                tabs.find(|(_, rect)| rect.is_some_and(|rect| rect.contains(at))).map(|((view, _), _)| *view)
+            })
+            .filter(|view| *view != w.view && matches!(view, View::Arrangement | View::Generation));
+        let Some(view) = over else {
+            self.engineer.workspace.tab_hover = None;
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        let since = match w.tab_hover {
+            Some((known, since)) if known == view => since,
+            _ => now,
+        };
+        if now - since < crate::app::SWITCH_HOVER {
+            self.engineer.workspace.tab_hover = Some((view, since));
+            ctx.request_repaint_after(Duration::from_secs_f64(crate::app::SWITCH_HOVER / 4.));
+            return;
+        }
+        self.engineer.workspace.tab_hover = None;
+        self.engineer.open_workspace(ctx, view);
+    }
+}
+
 impl Engineer {
     pub(in crate::app) fn studio_keyboard(&self, ctx: &Context) -> bool {
         self.studio_enabled
             && (self.full()
+                || self.creating()
                 || ctx.memory(|m| m.focused()).is_some_and(|id| {
                     self.workspace.tab_ids.contains(&Some(id)) || self.workspace.beside_keys == Some(id)
                 }))
@@ -534,7 +571,6 @@ impl Engineer {
             toggle(ctx);
         }
         self.workspace.view = page;
-        self.workspace.open_create = page == View::Generation;
         self.workspace.consent = false;
         if page == View::Mastering {
             self.studio.refresh_plugins = true;
@@ -621,14 +657,23 @@ impl Engineer {
                         }
                         for (index, (page, title)) in TABS.into_iter().enumerate() {
                             let on = self.workspace.view == page;
+                            // The browser and the form have a "Suno" of their own.
+                            let name = if page == View::Generation { "Suno view" } else { title };
                             let response = if self.workspace.icons {
-                                super::studio::page_icon(ui, title, on)
+                                super::studio::page_icon(ui, name, on)
                             } else {
-                                choice_word(ui, title, title, on)
+                                choice_word(ui, title, name, on)
                             }
-                            .on_hover_text(format!("{title} · F6 focuses workspaces, Left and Right switch them"));
+                            .on_hover_text(if page == View::Generation {
+                                format!("{title} · the whole song form (F7) · F6 focuses workspaces")
+                            } else {
+                                format!("{title} · F6 focuses workspaces, Left and Right switch them")
+                            });
                             if let Some(id) = self.workspace.tab_ids.get_mut(index) {
                                 *id = Some(response.id);
+                            }
+                            if let Some(rect) = self.workspace.tab_rects.get_mut(index) {
+                                *rect = Some(response.rect);
                             }
                             if focus == Some(page) {
                                 response.request_focus();

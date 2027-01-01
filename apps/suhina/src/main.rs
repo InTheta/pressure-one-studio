@@ -283,6 +283,9 @@ fn main() -> ExitCode {
     window.app.use_music_folder();
     window.app.set_default_themes_folder(themes_env().or(default_themes).unwrap_or_default());
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
+    if let Some(folder) = data_dir() {
+        window.app.keep_suno_drafts_in(folder.join("suno-drafts.json"));
+    }
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is
     // only to drop files in ([docs/spec/nam-amp-and-cab.md]). The defaults are the library's
     // Sounds folders ([issue 1279]).
@@ -602,6 +605,7 @@ impl eframe::App for Window {
         {
             suhina_plugins::trace!("cannot save tab positions: {error}");
         }
+        self.app.flush_suno_drafts();
         let finished_in_time = self.app.finish_backups();
         suhina_plugins::trace!("quit: backups written ({finished_in_time}) at {:?}", started.elapsed());
         let let_go_in_time = self.app.let_go_of_projects();

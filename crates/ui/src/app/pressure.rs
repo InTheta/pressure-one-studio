@@ -18,6 +18,7 @@ pub(super) mod explorer;
 mod master;
 mod playback;
 mod studio;
+mod suno_view;
 mod workspaces;
 use studio::Page;
 use workspaces::composer;

@@ -353,6 +353,7 @@ pub(super) fn clip_box<'a>(
             && let Some(audio) = &clip.audio_view
         {
             crate::App::suno_clip_actions(ui, &audio.file, &clip.name, actions);
+            crate::App::suno_upload_action(ui, lane.track.0, clip.id.0, actions);
         }
         // Consolidate joins every clip of the menu's on this track, from the first start to the
         // last end, so two selected clips become one.

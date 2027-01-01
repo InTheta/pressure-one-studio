@@ -250,15 +250,20 @@ impl App {
         {
             // The Configure dialog leaves the computer keyboard's held notes no release event to
             // read; end them here instead of letting them sound on.
-            if self.plugin_configure.is_some() || self.engineer.full() {
+            if self.plugin_configure.is_some() || self.engineer.full() || self.engineer.creating() {
                 self.release_typing_keys();
             }
             return;
         }
         // Full Studio pages own Tab, arrows and page keys. Never edit an invisible
         // Arrangement selection or play notes while moving around their controls.
-        if self.engineer.full() {
+        // The Suno view covers the same ones. It has the browser beside it, with its own keys.
+        let suno = self.engineer.creating();
+        if self.engineer.full() || suno {
             self.release_typing_keys();
+            if suno && self.browser_part > 0.001 {
+                crate::browser::browser_view::list_keys(ui, &mut self.browser);
+            }
             let pressed = ui.input_mut(|input| {
                 self.keymap.pressed(input, |id| {
                     id.starts_with("file.")
@@ -271,7 +276,9 @@ impl App {
                                 | "view.zoomIn"
                                 | "view.zoomOut"
                                 | "view.zoomReset"
+                                | "view.suno"
                         )
+                        || suno && matches!(id, "view.browser" | "browser.search" | "browser.nextView")
                 })
             });
             for action in pressed {

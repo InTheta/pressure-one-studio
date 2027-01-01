@@ -344,6 +344,9 @@ impl App {
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
+        if self.suno_system_drop(ui.ctx(), &dropped) {
+            return Vec::new();
+        }
         let is = |path: &PathBuf, ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
         let mut opened = false;
         let mut clips = Vec::new();
@@ -484,8 +487,9 @@ impl App {
             }
             return;
         }
-        if self.create_audio_drop(ui, pointer, &items, released) {
+        if self.suno_browser_drop(ui, pointer, &items, released) {
             if released {
+                browser_view::stop_preview(&mut self.browser, &mut self.projects);
                 self.browser.drag = None;
                 self.map_window.drag = None;
                 self.browser.drop_folder = None;
@@ -828,25 +832,6 @@ impl App {
         }
     }
 
-    fn create_audio_drop(&mut self, ui: &Ui, pointer: Option<Pos2>, items: &[BrowserItem], released: bool) -> bool {
-        if !self.engineer.creating() || self.dialog_holds_actions() || self.settings_open {
-            return false;
-        }
-        let Some(pos) = pointer.filter(|p| self.engineer.studio.upload_contains(ui, *p)) else { return false };
-        let files = drag_out_files(items);
-        if released {
-            if items.len() == 1 {
-                self.engineer.studio.stage_upload(&files);
-            } else {
-                self.engineer.studio.stage_upload(&[]);
-            }
-        } else {
-            let one = files.len() == 1 && items.len() == 1;
-            drag_pill(ui, pos, if one { "Review audio for Suno" } else { "Drop one local WAV or MP3" }, one);
-        }
-        true
-    }
-
     /// Samples and MIDI files from the system over the window: the label beside the pointer while
     /// they hover, and the drop where the views say. Without a pointer position (an OS drag on a
     /// platform that does not report one) they go where Enter puts them.
@@ -866,8 +851,13 @@ impl App {
             self.arrangement.drop = None;
             return;
         }
-        if self.create_audio_drop(ui, pointer, &items, dropped) {
+        // Its drop was taken before the view was drawn (`suno_system_drop`).
+        if !dropped && self.suno_system_hover(ui) {
             self.system_separate = None;
+            return;
+        }
+        if dropped && self.engineer.creating() {
+            self.status = Status::Hint("Drop audio on the Suno view, or go back to the editor to add it there".into());
             return;
         }
         let target = pointer.and_then(|at| self.pointer_drop_target(ui, &items, Some(at), dropped));
@@ -1150,6 +1140,7 @@ impl App {
             return;
         }
         self.switch_hover = None;
+        self.engineer.show_arrangement();
         self.shown = view;
         self.close_large_map();
     }
@@ -1195,7 +1186,7 @@ impl App {
             self.carry = Some(Carry { from: CarryFrom::Slot { track, scene }, name });
         }
         if self.carry.is_none()
-            && self.shown == View::Session
+            && (self.shown == View::Session || self.engineer.creating())
             && let Some((track, id)) = self.arrangement.dragged_clip()
         {
             // A clip deleted while its press or drag was held makes no carry: its release
@@ -1228,6 +1219,10 @@ impl App {
         // Ctrl (Cmd on macOS) held at the drop: a copy, as the keymap's rule has it.
         let copy = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
         let Some(carry) = carry else { return };
+        if self.engineer.creating() {
+            self.suno_carry(ui, &carry);
+            return;
+        }
         let (released, escape, pointer) =
             ui.input(|i| (!i.pointer.primary_down(), i.key_pressed(Key::Escape), i.pointer.latest_pos()));
         let target = match self.shown {

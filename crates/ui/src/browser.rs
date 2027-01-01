@@ -449,6 +449,8 @@ type CoverReader = fn(&str) -> Option<Vec<u8>>;
 #[derive(Default)]
 pub(crate) struct StudioRows {
     pub enabled: bool,
+    /// The Suno form is on screen, which takes songs that are not on this computer too.
+    pub accepts_songs: bool,
     pub source: Option<&'static str>,
     pub entries: Vec<Row>,
     pub songs: HashMap<String, String>,

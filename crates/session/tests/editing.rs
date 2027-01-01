@@ -433,6 +433,27 @@ fn break_lab_drag_renders_just_the_cut_and_preserves_the_source() {
 }
 
 #[test]
+fn a_clip_for_upload_is_rendered_to_a_file_of_its_own_and_may_be_longer() {
+    let dir = temp_dir("clip-upload");
+    let file = sine(&dir, "long.wav", 30.0, 220.0);
+    let session = audio_session(&dir, &[&file], 1.0);
+    let clip = lane_clips(&session, 3)[0].clone();
+    let before = render(&session);
+    let history = session.undo_steps();
+    assert!(session.clip_drag_file(TrackId(3), clip.id).is_err(), "too long for a transfer");
+    let made = session.clip_upload_file(TrackId(3), clip.id).unwrap();
+    assert_eq!(made.parent().unwrap().file_name().unwrap(), "Clip uploads");
+    let audio = suhina_media::decode_file(&made).unwrap();
+    let seconds = 60.0 * clip.length / session.project().transport.tempo_bpm;
+    assert!((audio.frames() as f64 / f64::from(audio.sample_rate) - seconds).abs() < 0.01);
+    assert!(audio.samples.iter().any(|s| s.abs() > 0.1), "it is not silent");
+    assert_eq!(render(&session), before);
+    assert!(session.clip_upload_file(TrackId(4), clip.id).is_err());
+    assert_eq!(session.undo_steps(), history);
+    assert!(!session.has_unsaved_changes());
+}
+
+#[test]
 fn arrangement_ab_changes_playback_without_editing_the_current_song() {
     let dir = temp_dir("arrangement-ab");
     let file = sine(&dir, "test.wav", 2.0, 220.0);

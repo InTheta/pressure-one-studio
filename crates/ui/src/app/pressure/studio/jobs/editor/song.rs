@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The song page: its sources, then lyrics, styles, options and where it is saved, one card each.
 //! With room for columns the cards stand side by side.
+use super::super::attach::{FORMATS, Slot};
 use super::super::cards::{
     Glyph, Hit, Layout, chip, flip_term, has_term, model_picker, section, share, source, source_row, switch,
 };
@@ -18,8 +19,8 @@ use crate::kit::{
     menu,
 };
 
-/// A column needs room for a row of chips. The panel is wide and low under the arrangement.
-const COLUMN: f32 = 310.;
+/// A column needs room for a row of chips.
+pub(super) const COLUMN: f32 = 310.;
 
 /// Terms to start from, a page at a time. They describe sounds, never an artist.
 const STYLES: [[&str; 6]; 4] = [
@@ -42,6 +43,10 @@ pub(super) struct Form<'a> {
     pub close_picker: bool,
     /// Show the Suno browser, where songs are chosen by name.
     pub browse: bool,
+    /// Where the source buttons are, for what is dropped on them.
+    pub row: Option<egui::Rect>,
+    /// Ask for a local file for this slot.
+    pub choose: Option<Slot>,
 }
 
 impl Form<'_> {
@@ -155,9 +160,32 @@ impl Editor {
         pick
     }
 
+    /// A local file on its way to the account, which is an operation of its own.
+    pub(super) fn upload_page(
+        &mut self,
+        ui: &mut Ui,
+        f: &mut Form,
+        takes: &BTreeMap<Take, Vec<TakeFile>>,
+    ) -> Option<&'static str> {
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Upload audio");
+            if action(ui, if self.source.is_empty() { "Choose file…" } else { "Replace file…" }, None) {
+                f.choose = Some(Slot::Audio);
+            }
+            if action(ui, "New song", None) {
+                pick = Some("");
+            }
+        });
+        self.sources(ui, f, &mut pick);
+        self.upload(ui, takes);
+        pick
+    }
+
     fn cards(&mut self, ui: &mut Ui, f: &mut Form) {
         let groups = if self.custom { 3 } else { 2 };
         let count = ((ui.available_width() / COLUMN) as usize).clamp(1, groups);
+        f.layout.roomy = count == 3 && ui.clip_rect().height() > 560.;
         ui.columns(count, |columns| {
             // The words come first and the options last, whatever shares a column.
             let last = columns.len().saturating_sub(1);
@@ -169,8 +197,12 @@ impl Editor {
             {
                 self.styles(ui, f);
             }
+            // The options are the tallest card, so the title stands in the column before it.
             if let Some(ui) = columns.get_mut(last) {
                 self.options_card(ui, f);
+            }
+            let under = last.saturating_sub(1);
+            if let Some(ui) = columns.get_mut(under) {
                 self.save_card(ui, f);
             }
         });
@@ -189,6 +221,9 @@ impl Editor {
                 }
             } else {
                 ui.strong(title(&self.operation));
+            }
+            if action(ui, "Upload audio…", None) {
+                f.choose = Some(Slot::Audio);
             }
             let narrow = ui.available_size_before_wrap().x < 144.;
             if narrow {
@@ -247,6 +282,7 @@ impl Editor {
     /// Audio, voice and inspiration, then a line for each one chosen.
     fn sources(&mut self, ui: &mut Ui, f: &mut Form, pick: &mut Option<&'static str>) {
         let row = source_row(ui);
+        f.row = Some(row);
         let remix = !self.operation.is_empty();
         let audio = source(ui, share(row, 0, 3), "Audio", remix, None).on_hover_text("Work from a song or a file");
         egui::Popup::menu(&audio).show(|ui| {
@@ -267,9 +303,9 @@ impl Editor {
             entry(ui, "full_song", "Join full song · free");
             entry(ui, "split", "Split stems · paid");
             menu::separator(ui);
-            entry(ui, "upload", "Upload audio…");
+            entry(ui, "upload", "Upload a file…");
         });
-        let reason = if matches!(self.operation.as_str(), "mashup" | "split" | "full_song") {
+        let reason = if matches!(self.operation.as_str(), "mashup" | "split" | "full_song" | "upload") {
             Some("This operation takes no voice")
         } else if f.account.is_object() && !has(f.account, "features", "voices") {
             Some("Voices are not offered to this Suno account")
@@ -302,11 +338,19 @@ impl Editor {
                 f.browse = true;
                 ui.close();
             }
+            if menu::entry(ui, "Upload a file for Inspo…", None, true).clicked() {
+                f.choose = Some(Slot::Inspo);
+                ui.close();
+            }
             if menu::item(ui, "Paste song IDs", f.layout.paste_references).clicked() {
                 f.layout.paste_references ^= true;
                 ui.close();
             }
         });
+        ui.small(format!("Drop {FORMATS}, or Suno songs here. Nothing is sent before you review it."));
+        if self.operation == "upload" {
+            return;
+        }
         if remix {
             self.source_song(ui, f, pick);
         } else if !self.custom {
@@ -412,7 +456,7 @@ impl Editor {
         if action(ui, "Find existing stems", None) {
             f.browse = true;
         }
-        ui.small("Splitting separates a finished song. To write a new part instead, open New stem brief above and copy the text to Suno Studio.");
+        ui.small("Splitting separates a finished song. To write a new part instead, open New stem brief and copy the text to Suno Studio.");
     }
 
     /// What the song says: a description, or lyrics.
@@ -461,7 +505,7 @@ impl Editor {
     fn lyrics(&mut self, ui: &mut Ui, f: &mut Form) {
         let instrumental = matches!(self.operation.as_str(), "" | "extend");
         let v = &mut self.settings;
-        let tall = f.layout.tall_lyrics;
+        let (tall, roomy) = (f.layout.tall_lyrics, f.layout.roomy);
         let tools = [
             (Glyph::Grow, if tall { "Shorter lyrics field" } else { "Taller lyrics field" }, true),
             (Glyph::Clear, "Clear lyrics", v["lyrics"].is_string()),
@@ -478,9 +522,15 @@ impl Editor {
                 return;
             }
             draft = draft_row(ui, f, ("lyrics", "lyrics"), v);
-            let height = if tall { f32::INFINITY } else { 150. };
+            let height = if tall {
+                f32::INFINITY
+            } else if roomy {
+                300.
+            } else {
+                150.
+            };
             egui::ScrollArea::vertical().id_salt("lyrics-text").max_height(height).show(ui, |ui| {
-                field_for(ui, v, &self.operation, "lyrics", "Lyrics", if tall { 18 } else { 7 });
+                field_for(ui, v, &self.operation, "lyrics", "Lyrics", if tall || roomy { 18 } else { 7 });
             });
             ui.horizontal_wrapped(|ui| {
                 for name in ["Verse", "Chorus", "Bridge", "Outro"] {
@@ -645,7 +695,7 @@ impl Editor {
 
     /// The row that shows the settings most songs leave alone.
     pub(super) fn details(&mut self, ui: &mut Ui) {
-        let fold = disclosure(ui, "Timing and IDs", self.advanced);
+        let fold = disclosure(ui, "Model, voice and workspace IDs", self.advanced);
         show_focus(ui, &fold);
         if fold.clicked() {
             self.advanced = !self.advanced;

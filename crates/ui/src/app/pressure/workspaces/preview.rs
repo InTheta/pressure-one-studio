@@ -49,7 +49,6 @@ impl crate::App {
                 e.studio.preview_create();
                 self.settings.browser_open = true;
                 self.browser.place = Some(crate::browser::Place::Studio("takes"));
-                self.detail_open = true;
             }
             View::Agents => {
                 e.provider = usize::from(scene == "agents-error");

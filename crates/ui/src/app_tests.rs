@@ -5368,7 +5368,7 @@ fn studio_workspaces_navigate_and_change_main() {
     crate::kit::theme::install(&h.ctx);
     h.run();
     for (page, content) in
-        [("Generation", "Load latest MCP draft"), ("Agents", "Allow this task"), ("Mastering", "Utility")]
+        [("Suno view", "Load latest MCP draft"), ("Agents", "Allow this task"), ("Mastering", "Utility")]
     {
         h.get_by_label(page).click();
         h.run();
@@ -5399,17 +5399,13 @@ fn studio_workspace_headers_clear_transport_at_multiple_widths() {
             .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
         crate::kit::theme::install(&h.ctx);
         h.run();
-        for (page, header) in
-            [("Agents", "Agent"), ("Generation", "Return to clip / devices"), ("Mastering", "Signal chain")]
-        {
+        for (page, header) in [("Agents", "Agent"), ("Suno view", "Provider: Suno"), ("Mastering", "Signal chain")] {
             h.get_by_label(page).click();
             h.run();
             let tab = h.get_by_label(page).rect();
             let heading = h.get_by_label(header).rect();
-            let names: &[&str] = if page == "Generation" {
+            let names: &[&str] = if page == "Suno view" {
                 assert!(h.state().engineer.creating());
-                assert!(h.state().settings.browser_open);
-                assert!(h.state().detail_open);
                 &["Play", "Stop", "Record into the arrangement"]
             } else {
                 &["Play", "Stop", "Record into the arrangement", "Undo", "Main level: silent"]
@@ -5489,16 +5485,21 @@ fn create_accepts_audio_from_the_picker_browser_and_system_without_sending_it() 
         .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
     crate::kit::theme::install(&h.ctx);
     h.run();
-    h.get_by_label("Generation").click();
+    h.get_by_label("Suno view").click();
     h.run();
-    h.get_by_label("Browse audio…").click();
+    h.get_by_label("Provider: Suno").click();
+    h.run();
+    h.get_by_label("Upload audio…").click();
     h.run();
     let field = h.state_mut().take_pick_request().unwrap().field;
     assert_eq!(field, PickField::SunoAudio);
     assert_eq!(field.extensions(), ["wav", "mp3"]);
+    let folder = std::env::temp_dir().join(format!("suno-choose-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
     for name in ["picked.wav", "local.mp3", "system.wav"] {
-        let file = std::env::temp_dir().join(name);
-        let target = h.get_by_label("Browse audio…").rect().center();
+        let file = folder.join(name);
+        std::fs::write(&file, [0; 64]).unwrap();
+        let target = h.get_by_label("Audio").rect().center();
         h.hover_at(target);
         h.step();
         match name {
@@ -5527,6 +5528,7 @@ fn create_accepts_audio_from_the_picker_browser_and_system_without_sending_it() 
         assert_eq!(snapshot["editor"]["upload_path"], json!(file), "{name}");
         assert!(snapshot["job"].is_null() && snapshot["pending"] == false);
     }
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// A dialog open over the window owns Escape: the press closes the dialog and leaves Map mode

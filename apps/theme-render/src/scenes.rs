@@ -215,7 +215,7 @@ pub fn scenes() -> Vec<Scene> {
 pub fn studio() -> Vec<Scene> {
     let mut list = Vec::new();
     for (page, heading) in [
-        ("generation", "Return to clip / devices"),
+        ("generation", "Create song"),
         ("agents-busy", "Agent"),
         ("agents-error", "Agent"),
         ("mastering", "Signal chain"),

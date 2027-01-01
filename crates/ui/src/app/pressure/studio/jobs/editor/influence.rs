@@ -128,6 +128,7 @@ fn track(ui: &mut Ui, control: &Control, value: Option<f64>) -> Option<Change> {
 fn row(ui: &mut Ui, operation: &str, control: &Control, value: Option<f64>, reason: Option<&str>) -> Option<Change> {
     let mut change = None;
     ui.push_id(control.key, |ui| {
+        ui.spacing_mut().item_spacing.y = 1.;
         ui.horizontal_wrapped(|ui| {
             help::named(ui, control.name, help::text(operation, control.key));
             if control.unit.is_empty()

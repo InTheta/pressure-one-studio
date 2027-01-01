@@ -16,6 +16,9 @@ mod jobs;
 mod takes;
 mod waves;
 pub(in crate::app) use context::Context;
+#[cfg(test)]
+pub(in crate::app) use jobs::WORKERS;
+pub(in crate::app) use jobs::{Carried, Slot, pasted_files};
 pub(super) use takes::Checklist;
 use takes::{Take, TakeFile};
 
@@ -250,7 +253,7 @@ pub(super) fn page_icon(ui: &mut Ui, name: &str, on: bool) -> egui::Response {
             bar(0., 1., 3.);
         }
         // A spark.
-        "Generation" => {
+        "Suno view" => {
             let star = (0..8).map(|i| {
                 let angle = i as f32 * std::f32::consts::FRAC_PI_4 - std::f32::consts::FRAC_PI_2;
                 let radius = if i % 2 == 0 { 7.5 } else { 2.6 };
@@ -309,6 +312,7 @@ pub(in crate::app) struct Studio {
     takes: BTreeMap<Take, Vec<TakeFile>>,
     active: Take,
     jobs: jobs::Jobs,
+    drafts: jobs::drafts::Drafts,
     pub(super) reveal_brief: bool,
     /// What the open project says about its music, read again each frame.
     pub(super) context: Option<Context>,

@@ -301,6 +301,24 @@ impl Session {
     /// Copy only the grabbed audio clip, with its offset, warping, loops and fades.
     /// Never modify the arrangement, add an undo step or include a neighboring clip.
     pub fn clip_drag_file(&self, track: TrackId, id: suhina_model::ClipId) -> Result<PathBuf, CommandError> {
+        let why = "WAV transfer accepts 0.05–20 seconds. Split the clip first, then drag the section.";
+        self.clip_file(track, id, (20.0, why), "Break Lab Transfers")
+    }
+
+    /// [`Self::clip_drag_file`] for a whole phrase or song section, to review as an upload: the
+    /// clip as it sounds on the timeline, before its track's devices and fader.
+    pub fn clip_upload_file(&self, track: TrackId, id: suhina_model::ClipId) -> Result<PathBuf, CommandError> {
+        let why = "An upload from the timeline takes 0.05 seconds to 10 minutes. Split the clip first.";
+        self.clip_file(track, id, (600.0, why), "Clip uploads")
+    }
+
+    fn clip_file(
+        &self,
+        track: TrackId,
+        id: suhina_model::ClipId,
+        (longest, why): (f64, &str),
+        folder: &str,
+    ) -> Result<PathBuf, CommandError> {
         let p = self.project();
         let clip = p
             .arrangement
@@ -322,18 +340,14 @@ impl Session {
             return Err("Missing clip audio".into());
         }
         let seconds = 60.0 * clip.length / p.transport.tempo_bpm;
-        if !(0.05..=20.0).contains(&seconds) {
-            return Err("WAV transfer accepts 0.05–20 seconds. Split the clip first, then drag the section.".into());
+        if !(0.05..=longest).contains(&seconds) {
+            return Err(why.into());
         }
         let mut single = clip.clone();
         single.enabled = true;
         let (rate, samples) = range_samples(self, track, &[single], clip.start, clip.start + clip.length)?;
-        let folder = self
-            .source()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Break Lab Transfers");
+        let folder =
+            self.source().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir).join(folder);
         std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create clip folder: {e}"))?;
         let path = free_path(&folder, &format!("Clip {} - {} BPM", id.0, p.transport.tempo_bpm))?;
         suhina_media::write::write_audio_file(

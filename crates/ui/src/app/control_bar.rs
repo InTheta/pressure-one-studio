@@ -547,7 +547,9 @@ impl App {
                     Pos2::new(rect.left() + VIEW_WIDTH * 0.5, rect.center().y),
                     Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
                 );
-                let on = self.mixer_open();
+                // The Suno view has the room of all three: a press on one leads back to it.
+                let suno = self.engineer.creating();
+                let on = self.mixer_open() && !suno;
                 let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
                     .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
                 response.widget_info(|| {
@@ -566,6 +568,7 @@ impl App {
                     painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
                 }
                 if response.clicked() {
+                    self.engineer.show_arrangement();
                     self.mixer_visible = Some(!on);
                 }
                 // The view switch, the current view underlined. A clip dragged in the Arrangement
@@ -578,7 +581,8 @@ impl App {
                 let (shown_ink, other_ink) = (scope.color(), caption_ink());
                 let target = crate::kit::element::DROP_TARGET.attribute("kind", "area").look().color();
                 for (view, name) in [(View::Session, "Launcher"), (View::Arrangement, "Arrangement")] {
-                    let color = if self.shown == view { shown_ink } else { other_ink };
+                    let on = self.shown == view && !suno;
+                    let color = if on { shown_ink } else { other_ink };
                     let label = (!self.settings.view.view_icons)
                         .then(|| widgets::fitted(painter, name, theme::ui_font(theme::TEXT), color, 120.0));
                     let width = label.as_ref().map_or(VIEW_WIDTH, |g| g.size().x);
@@ -586,18 +590,15 @@ impl App {
                     left = at.right() + gap;
                     let response = widgets::button_area(ui, at, Id::unique(("view", name)), format!("{name} view"));
                     if response.clicked() {
+                        self.engineer.show_arrangement();
                         self.shown = view;
                     }
                     // Only where the button shows: a button cut by its group or the bar is not a target.
                     let shown_at = ui.clip_rect();
-                    if carrying
-                        && self.shown != view
-                        && pointer.is_some_and(|p| at.expand(4.0).contains(p) && shown_at.contains(p))
-                    {
+                    if carrying && !on && pointer.is_some_and(|p| at.expand(4.0).contains(p) && shown_at.contains(p)) {
                         *hovered_switch = Some(view);
                         painter.rect_stroke(at.expand(3.0), 0.0, theme::hairline(target), egui::StrokeKind::Inside);
                     }
-                    let on = self.shown == view;
                     let face = crate::kit::element::BUTTON
                         .attribute("kind", "view")
                         .attr(crate::kit::element::Checked, on)
@@ -617,7 +618,7 @@ impl App {
                         view_icon(painter, at.center(), view, color);
                         (at.center().x - 9.0, at.center().y + 10.0, 18.0, shown_ink)
                     };
-                    if self.shown == view {
+                    if on {
                         *underline = Some(line);
                     }
                 }

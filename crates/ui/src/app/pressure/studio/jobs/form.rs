@@ -191,10 +191,14 @@ impl Studio {
         Ok(())
     }
 
-    pub(super) fn form_panel(&mut self, ui: &mut Ui) {
+    /// `beside`: it has a column of its own, where it is open from the start. Elsewhere it waits
+    /// folded, so it never takes the form's room.
+    pub(super) fn form_panel(&mut self, ui: &mut Ui, beside: bool) {
         let open = std::mem::take(&mut self.reveal_brief).then_some(true);
-        // Keep the editor in view until the user opens the brief or an action requests it.
-        let header = egui::CollapsingHeader::new("Draft from one brief").open(open);
+        let header = egui::CollapsingHeader::new("Draft from one brief")
+            .id_salt(("create-brief", beside))
+            .default_open(beside)
+            .open(open);
         header.show(ui, |ui| {
             let current = self.editor_request();
             let key_known = self.jobs.connections.key_status();
@@ -286,7 +290,7 @@ mod tests {
         let mut h = Harness::builder()
             .allow_missing_glyphs()
             .with_size(egui::vec2(296., 960.))
-            .build_ui_state(|ui, studio: &mut Studio| studio.form_panel(ui), Studio::default());
+            .build_ui_state(|ui, studio: &mut Studio| studio.form_panel(ui, false), Studio::default());
         h.run();
         h.get_by_label("Draft from one brief");
         assert!(h.query_by_label("Review text request").is_none());

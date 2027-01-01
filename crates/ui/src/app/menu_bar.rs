@@ -72,7 +72,8 @@ impl App {
         let missing = self.missing.rows.len();
         let devices = self.detail_open && self.detail_showing == detail_view::Showing::Devices;
         let (zoom, limits) = (self.settings.zoom, crate::settings::ZOOMS);
-        let view = vec![
+        let suno = self.engineer.creating();
+        let mut view = vec![
             item("view.session", "Launcher").enabled(has_project).into(),
             item("view.arrangement", "Arrangement").enabled(has_project).into(),
             item(
@@ -89,15 +90,15 @@ impl App {
             .into(),
             item("view.browser", if self.settings.browser_open { "Hide browser" } else { "Show browser" }).into(),
             item("view.detail", if self.detail_open { "Hide detail area" } else { "Show detail area" })
-                .enabled(has_project)
+                .enabled(has_project && !suno)
                 .into(),
             // The selected clip's editor (› Least height and closing in ui-clip-editor.md).
             item("view.editor", if self.detail_open { "Hide editor" } else { "Show editor" })
-                .enabled(has_project && self.shown_clip().is_some())
+                .enabled(has_project && !suno && self.shown_clip().is_some())
                 .into(),
             // The detail area's Clip / Devices switch, for a clip with an editor.
             item("view.devices", if devices { "Show clip" } else { "Show devices" })
-                .enabled(has_project && self.piano_clip(self.shown_clip()).is_some())
+                .enabled(has_project && !suno && self.piano_clip(self.shown_clip()).is_some())
                 .into(),
             Entry::Separator,
             item("view.zoomIn", "Zoom in").enabled(zoom < limits.1).into(),
@@ -107,6 +108,15 @@ impl App {
                 .enabled(zoom != crate::settings::ZOOM)
                 .into(),
         ];
+        if self.studio_enabled() {
+            view.insert(
+                2,
+                item("view.suno", "Suno")
+                    .enabled(has_project)
+                    .hint("The whole song form, with room for every option")
+                    .into(),
+            );
+        }
         let mut projects = vec![
             item("project.next", "Next project").enabled(several).into(),
             item("project.previous", "Previous project").enabled(several).into(),
@@ -178,7 +188,8 @@ impl App {
     pub fn run_menu_item(&mut self, id: &str, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let has_project = self.session().is_some();
         // These show or change parts of the editor: a full Studio page gives way to it.
-        if id.starts_with("view.") && !id.starts_with("view.zoom") {
+        let beside = matches!(id, "view.suno") || id == "view.browser" && self.engineer.creating();
+        if id.starts_with("view.") && !id.starts_with("view.zoom") && !beside {
             self.engineer.show_arrangement();
         }
         match id {
@@ -220,6 +231,11 @@ impl App {
             "view.arrangement" if has_project => {
                 if self.close_settings() {
                     self.shown = View::Arrangement;
+                }
+            }
+            "view.suno" if has_project && self.engineer.studio_enabled => {
+                if self.close_settings() {
+                    self.open_studio_create(ctx, None);
                 }
             }
             "view.sampleMapWindow" => self.toggle_map_window(),

@@ -181,8 +181,25 @@ fn import(rows: &[TakeFile], single: bool) -> Result<TakeImport, &'static str> {
 }
 
 impl Studio {
+    pub(super) fn add_verified_result(&mut self, take: &Take, index: usize) -> Result<(), String> {
+        if self.destination.is_none() || self.pending.is_some() || self.add.is_some() || self.take_import.is_some() {
+            return Err("Wait for a project and an idle take library.".into());
+        }
+        let row = self.takes.get_mut(take).and_then(|rows| rows.get_mut(index)).ok_or("Refresh the take library.")?;
+        // Import exactly this file. Preserve any unrelated selections in the browser.
+        let selected = std::mem::replace(&mut row.selected, true);
+        let batch = import(std::slice::from_ref(row), true);
+        row.selected = selected;
+        self.take_import = Some(batch?);
+        self.take_review = None;
+        self.cue = Some(None);
+        self.status = "Adding audio to the arrangement…".into();
+        Ok(())
+    }
+
     pub(in crate::app) fn set_destination(&mut self, target: Option<(u32, u64)>, name: &str) {
         if self.destination != target || self.destination_name != name {
+            self.park_draft();
             self.jobs = Default::default();
             self.library = Default::default();
             self.prompt.clear();
@@ -201,6 +218,7 @@ impl Studio {
                 }
             }
             self.destination = target;
+            self.take_draft();
         }
         if self.destination_name != name {
             self.destination_name = name.into();

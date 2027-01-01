@@ -17,7 +17,7 @@ pub(super) fn sounds_available(account: &Value) -> bool {
 /// Operations on one song that is already in the account.
 const SOURCED: [&str; 5] = ["cover", "extend", "split", "mashup", "full_song"];
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Editor {
     custom: bool,
     model_chosen: bool,
@@ -33,9 +33,147 @@ pub(super) struct Editor {
     spoken_prompt: bool,
     alternate_speech: Value,
     show_takes: bool,
+    /// The file to upload becomes a reference song once Suno has it.
+    upload_to_inspo: bool,
 }
 
 impl Editor {
+    /// Whether the form reworks a song of the account.
+    pub(super) fn reworks(&self) -> bool {
+        SOURCED.contains(&self.operation.as_str())
+    }
+
+    /// A local file waits to be uploaded, for the source audio or for Inspo.
+    pub(super) fn attach_upload(&mut self, path: &str, inspo: bool) {
+        self.set_upload_file(path);
+        self.upload_to_inspo = inspo;
+    }
+
+    /// Leaves the upload page with nothing waiting on it.
+    pub(super) fn forget_upload(&mut self) {
+        self.switch("");
+        self.saved.remove("upload");
+    }
+
+    /// A song of the account to rework. The name of what is done with it.
+    pub(super) fn attach_source(&mut self, id: &str, title: &str) -> Result<&'static str, String> {
+        let title: String = title.chars().take(160).collect();
+        if self.operation == "mashup" && !self.source.is_empty() && !self.settings["additional_audio_id"].is_string() {
+            if self.source == id {
+                return Err("Choose a different second song.".into());
+            }
+            self.settings["additional_audio_id"] = json!(id);
+            self.names.insert("additional_audio_id".into(), (id.into(), title));
+            return Ok("the second song of a Mashup");
+        }
+        if !self.reworks() {
+            self.switch("cover");
+        }
+        if self.settings["additional_audio_id"] == id {
+            return Err("It is the second song of this Mashup already.".into());
+        }
+        self.source = id.into();
+        self.source_name = title;
+        Ok(match self.operation.as_str() {
+            "extend" => "the song to Extend",
+            "mashup" => "the first song of a Mashup",
+            "split" => "the song to split",
+            "full_song" => "the extension to join",
+            _ => "a Cover",
+        })
+    }
+
+    /// Adds songs of the account to the references of a new song. True when that took the form to
+    /// Simple, where Suno takes them. What Advanced holds stays there.
+    pub(super) fn attach_references(&mut self, songs: &[(String, String)]) -> Result<bool, String> {
+        let form = if self.operation.is_empty() { Some(&*self) } else { self.saved.get("") };
+        let (known, named) =
+            form.map_or((String::new(), String::new()), |f| (f.references.clone(), f.source_name.clone()));
+        let mut ids: Vec<&str> = known.split(',').map(str::trim).filter(|id| !id.is_empty()).collect();
+        let unnamed = !ids.is_empty() && named.is_empty();
+        let mut names: Vec<&str> = if named.is_empty() { Vec::new() } else { vec![&named] };
+        for (id, title) in songs {
+            if !ids.contains(&id.as_str()) {
+                ids.push(id);
+                names.push(title);
+            }
+        }
+        if ids.len() > 10 {
+            return Err("Inspo takes at most ten songs.".into());
+        }
+        let (references, name) = (ids.join(", "), names.join(", ").chars().take(160).collect());
+        self.switch("");
+        self.references = references;
+        self.source_name = if unnamed { String::new() } else { name };
+        Ok(std::mem::take(&mut self.custom))
+    }
+
+    /// Nothing was written or chosen here, in any of its forms.
+    pub(super) fn blank(&self) -> bool {
+        let own = self.settings.as_object().into_iter().flatten().all(|(key, _)| key == "model" && !self.model_chosen);
+        own && self.source.is_empty()
+            && self.references.trim().is_empty()
+            && self.operation.is_empty()
+            && self.alternate_speech.as_object().is_none_or(serde_json::Map::is_empty)
+            && self.saved.iter().all(|(operation, form)| {
+                form.source.is_empty() && Self { operation: String::new(), ..form.clone() }.blank()
+                    || operation == "upload" && form.settings.as_object().is_none_or(serde_json::Map::is_empty)
+            })
+    }
+
+    /// The form to keep between runs. The path of a file to upload stays out of it.
+    pub(super) fn to_value(&self) -> Value {
+        let upload = self.operation == "upload";
+        let saved: serde_json::Map<_, _> =
+            self.saved.iter().map(|(operation, form)| (format!("form:{operation}"), form.to_value())).collect();
+        json!({"operation":self.operation,"custom":self.custom,"model_chosen":self.model_chosen,
+            "settings":self.settings,"source":if upload {""} else {self.source.as_str()},
+            "source_name":if upload {""} else {self.source_name.as_str()},"names":self.names,
+            "references":self.references,"visual_refs":self.visual_refs,"advanced":self.advanced,
+            "spoken_prompt":self.spoken_prompt,"alternate_speech":self.alternate_speech,"saved":saved})
+    }
+
+    /// A form [`Self::to_value`] kept. What is not one of its kind is left out.
+    pub(super) fn from_value(v: &Value) -> Self {
+        let mut form = Self::one(v).unwrap_or_default();
+        for (key, other) in v["saved"].as_object().into_iter().flatten().take(16) {
+            if let Some(operation) = key.strip_prefix("form:")
+                && let Some(other) = Self::one(other)
+                && other.operation == operation
+                && operation != form.operation
+            {
+                form.saved.insert(operation.into(), other);
+            }
+        }
+        form
+    }
+
+    fn one(v: &Value) -> Option<Self> {
+        let operation = v["operation"].as_str()?;
+        if !matches!(operation, "" | "upload" | "speech" | "image" | "video" | "sounds")
+            && !SOURCED.contains(&operation)
+        {
+            return None;
+        }
+        let text = |key: &str, most: usize| v[key].as_str().unwrap_or_default().chars().take(most).collect::<String>();
+        let object = |key: &str| if v[key].is_object() { v[key].clone() } else { Value::Null };
+        Some(Self {
+            operation: operation.into(),
+            custom: v["custom"] == true,
+            model_chosen: v["model_chosen"] == true,
+            settings: object("settings"),
+            source: text("source", 128),
+            source_name: text("source_name", 160),
+            names: serde_json::from_value(v["names"].clone()).unwrap_or_default(),
+            references: text("references", 1299),
+            visual_refs: text("visual_refs", 4096),
+            advanced: v["advanced"] == true,
+            spoken_prompt: v["spoken_prompt"] == true,
+            alternate_speech: object("alternate_speech"),
+            ..Self::default()
+        })
+    }
+
     pub(super) fn stage_loop(&mut self, description: &str, context: &Context) {
         self.switch("sounds");
         self.settings = json!({"description":description,"loop":true});
@@ -90,6 +228,7 @@ impl Editor {
     pub(super) fn set_upload_file(&mut self, path: &str) {
         self.switch("upload");
         self.source = path.into();
+        self.upload_to_inspo = false;
     }
 
     fn has_audio_source(&self) -> bool {
@@ -186,6 +325,16 @@ impl Studio {
             }
         }
         names
+    }
+
+    /// Where the upload under review goes once Suno has it: the slot and the file's name.
+    pub(super) fn upload_for(&self) -> Option<(&'static str, String)> {
+        let e = &self.jobs.editor;
+        (self.uploading() && e.upload_to_inspo).then(|| {
+            let name =
+                std::path::Path::new(&e.source).file_stem().map(|n| n.to_string_lossy().chars().take(160).collect());
+            ("inspo", name.unwrap_or_default())
+        })
     }
 
     pub(super) fn uploading(&self) -> bool {
@@ -347,6 +496,21 @@ impl Studio {
         self.invalidate_job();
         self.status = "Draft updated locally.".into();
         Ok(())
+    }
+
+    pub(super) fn review_label(&self) -> &'static str {
+        if !self.jobs.suno {
+            return "Create music";
+        }
+        match self.jobs.editor.operation.as_str() {
+            "upload" => "Review upload",
+            "split" => "Review stems",
+            "video" | "image" => "Review visual",
+            "sounds" => "Create sound",
+            "speech" => "Create speech",
+            "full_song" => "Review join",
+            _ => "Create song",
+        }
     }
 
     pub(in crate::app) fn create_from_browser(&mut self, id: &str, title: &str, action: &str) -> Result<(), String> {

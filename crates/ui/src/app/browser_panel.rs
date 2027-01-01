@@ -16,6 +16,7 @@ impl App {
     pub(super) fn toggle_browser(&mut self) {
         self.settings.browser_open = !self.settings.browser_open;
         self.settings_changed = true;
+        self.engineer.workspace.browser_lent = false;
         if !self.settings.browser_open {
             browser_view::stop_preview(&mut self.browser, &mut self.projects);
             self.browser.drag = None;

@@ -27,6 +27,18 @@ impl App {
     pub(in crate::app) fn enable_suno_clip_actions(&self, ctx: &Context) {
         ctx.data_mut(|d| d.insert_temp(Id::unique("studio-clip-source"), self.studio_enabled()));
     }
+    /// Renders an audio clip and opens it in the Suno view, for review.
+    pub(crate) fn suno_upload_action(ui: &mut Ui, track: u32, clip: u32, actions: &mut Vec<Action>) {
+        if ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("studio-clip-source")).unwrap_or(false))
+            && menu::entry(ui, "Use clip in Suno…", None, true)
+                .on_hover_text("Renders this clip to a WAV and opens the upload review. Nothing is sent yet.")
+                .clicked()
+        {
+            actions.push(Action::new("studio.clipUpload", json!({"track":track,"clip":clip})));
+            ui.close();
+        }
+    }
+
     pub(crate) fn suno_clip_actions(ui: &mut Ui, file: &str, title: &str, actions: &mut Vec<Action>) {
         if !ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("studio-clip-source")).unwrap_or(false)) {
             return;
