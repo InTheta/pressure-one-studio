@@ -262,3 +262,29 @@ fn an_unconnected_suno_list_leads_to_the_connection() {
         assert!(!remote.connect);
     }
 }
+
+/// Without Codex the button opens the steps that get it. A check would only send people back here.
+#[test]
+fn the_suno_button_opens_the_steps_to_get_codex_when_it_is_missing() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    for (code, steps) in [("provider_missing", true), ("sign_in_required", false)] {
+        let mut app = App::new();
+        app.engineer.studio_enabled = true;
+        app.set_session(suhina_session::Session::new(suhina_session::blank_project()), &[]);
+        let remote = &mut app.engineer.explorer.remote;
+        remote.receive(&json!({"ok":false,"code":code,"message":"","request":{"source":"songs","query":""}}));
+        assert!(remote.connect);
+        app.connect_suno();
+        let mut h = Harness::builder().allow_missing_glyphs().with_size((900., 600.)).build_ui_state(
+            |ui, app: &mut App| {
+                app.frame_ctx = Some(ui.ctx().clone());
+                app.studio_navigation(ui, "Example", "120 BPM");
+            },
+            app,
+        );
+        crate::kit::theme::install(&h.ctx);
+        h.run_steps(3);
+        assert_eq!(h.query_by_label("1. Install Codex and sign in to it.").is_some(), steps, "{code}");
+        assert_eq!(h.query_by_label("Copy Suno command").is_some(), steps, "{code}");
+    }
+}

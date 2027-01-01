@@ -16,7 +16,7 @@ mod setup;
 mod soundcloud;
 mod t3;
 mod writing;
-use platform::{binary, sibling_cli};
+use platform::{binary, no_codex, sibling_cli};
 use serde_json::{Value as V, json};
 use std::{
     env, fs,

@@ -86,6 +86,8 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
 #[derive(Default)]
 struct Main {
     label: Option<&'static str>,
+    /// What it does, right above it.
+    note: Option<&'static str>,
     pressed: Option<&'static str>,
 }
 
@@ -96,6 +98,9 @@ impl Main {
     }
 
     fn draw(&mut self, ui: &mut Ui) {
+        if let Some(note) = self.note {
+            ui.small(note);
+        }
         if let Some(label) = self.label
             && primary(ui, label)
         {
@@ -175,12 +180,11 @@ impl Guide {
         if self.main.ask("Play the demo song") {
             go = Some(Go::Demo);
         }
-        ui.small("Six tracks, made on this computer. Then change it in one press.");
-        ui.add_space(4.);
+        self.main.note = Some("The demo song has six tracks, made on this computer. You can change it with one click.");
         if click(ui, "Start my own song", true) {
             go = Some(Go::Song);
         }
-        ui.small("An empty song. Add a starter beat or your own audio files.");
+        ui.small("Keys and drums are ready. Add a starter beat or your own audio files.");
         go
     }
 
@@ -356,6 +360,13 @@ impl App {
         self.open_guide(Page::Connections);
     }
 
+    /// The steps that connect Suno for the first time, from the Browser.
+    pub(in crate::app) fn open_suno_steps(&mut self) {
+        if self.open_guide(Page::More) {
+            self.engineer.workspace.guide.section = Some(more::SUNO_SECTION);
+        }
+    }
+
     /// The guide from its beginning, from the start panel.
     pub(in crate::app) fn open_setup_guide(&mut self) {
         self.open_guide(Page::Music);
@@ -491,11 +502,13 @@ impl App {
                 ui.set_width(width);
                 guide.steps(ui);
                 let had_main = guide.main.label.take().is_some();
+                // Two lines in the narrowest window.
+                let note = if guide.main.note.take().is_some() { 40. } else { 0. };
                 egui::ScrollArea::vertical()
                     .id_salt(("setup-page", guide.page))
                     // The buttons below stay where they are while a check fills in.
                     .auto_shrink([false, false])
-                    .max_height((room.height() - if had_main { 222. } else { 185. }).clamp(52., 340.))
+                    .max_height((room.height() - if had_main { 222. } else { 185. }).clamp(52., 340.) - note)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 7.;
                         go = guide.body(ui, &facts);

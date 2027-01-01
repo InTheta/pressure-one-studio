@@ -862,7 +862,6 @@ install_app() {
         if [ "$installed" = "$version" ] && intact; then
             result "Pressure One $version is already installed in $app. Nothing changed."
             programs_are
-            [ "$dry" = 1 ] || [ "$system" = macos ] || missing=$(missing_libraries)
             return 0
         fi
     fi
@@ -923,7 +922,6 @@ Try again later. If it happens twice, report it: https://github.com/$REPO/issues
     [ -z "$installed" ] || say "Kept $installed. Go back to it with --rollback."
     if [ "$system" = linux ]; then
         desktop_entry add
-        missing=$(missing_libraries)
     fi
     [ -n "$missing" ] || setup_check
     [ "$quiet" = 1 ] || first_launch
@@ -1020,6 +1018,8 @@ main() {
     trap finish EXIT
     trap 'exit 1' HUP INT TERM
     check_place
+    # On every run, also when nothing has to be installed: without them the app cannot start.
+    [ "$system" = macos ] || [ "$dry" = 1 ] || missing=$(missing_libraries)
     if [ "$dry" = 0 ] && owned && { [ -d "$state/aside" ] || [ -d "$state/next" ]; }; then lock; fi
     case "$action" in
         install) install_app ;;
