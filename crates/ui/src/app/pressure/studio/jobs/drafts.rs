@@ -45,7 +45,7 @@ fn read(path: &Path) -> serde_json::Map<String, Value> {
 fn write(path: &Path, projects: &serde_json::Map<String, Value>) -> std::io::Result<()> {
     let text = json!({"version":1,"projects":projects}).to_string();
     if text.len() as u64 >= LARGEST {
-        return Ok(());
+        return Err(std::io::Error::other("Draft store is too large"));
     }
     // A full disk or a crash leaves the file that was there.
     let next = path.with_extension("json.new");
@@ -147,23 +147,24 @@ impl Studio {
     }
 
     /// Writes the form on screen if it differs from the file.
-    pub(in crate::app) fn flush_drafts(&mut self) {
+    pub(in crate::app) fn flush_drafts(&mut self) -> bool {
         self.drafts.changed = None;
         let (Some(file), Some((target, name))) = (self.drafts.file.clone(), self.drafts.project.clone()) else {
-            return;
+            return true;
         };
         if self.destination != Some(target) {
-            return;
+            return true;
         }
         let blank = self.blank_form();
         let value = self.form_value();
-        let Some(saved) = &mut self.drafts.saved else { return };
+        let Some(current) = &self.drafts.saved else { return true };
+        if (blank && !current.contains_key(&name)) || (!blank && current.get(&name) == Some(&value)) {
+            return true;
+        }
+        // Commit to the cache only after the atomic file replacement succeeds.
+        let mut saved = current.clone();
         if blank {
-            if saved.remove(&name).is_none() {
-                return;
-            }
-        } else if saved.get(&name) == Some(&value) {
-            return;
+            saved.remove(&name);
         } else {
             if saved.len() >= MOST
                 && !saved.contains_key(&name)
@@ -173,9 +174,12 @@ impl Studio {
             }
             saved.insert(name, value);
         }
-        if write(&file, saved).is_err() {
+        if write(&file, &saved).is_err() {
             self.status = "Could not keep this draft for the next start. Save draft keeps a copy.".into();
+            return false;
         }
+        self.drafts.saved = Some(saved);
+        true
     }
 }
 
@@ -260,6 +264,35 @@ mod tests {
         std::fs::write(&file, hostile.to_string()).unwrap();
         assert_eq!(open().editor_request(), json!({"provider":"suno","mode":"simple","suno":{}}));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn failed_flush_can_be_retried_before_moving_the_folder() {
+        let dir = std::env::temp_dir().join(format!("pressure-draft-retry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("drafts.json");
+        let mut s = Studio::default();
+        s.keep_drafts_in(path.clone());
+        s.set_destination(Some((1, 1)), "Song");
+        s.follow_draft(Some(&dir.join("Song.p1proj")), &egui::Context::default());
+        s.edit_draft(&song("first"), false).unwrap();
+        assert!(s.flush_drafts());
+        let block = path.with_extension("json.new");
+        std::fs::create_dir(&block).unwrap();
+        s.edit_draft(&song("revised"), false).unwrap();
+        assert!(!s.flush_drafts());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("first"));
+        std::fs::remove_dir(block).unwrap();
+        assert!(s.flush_drafts());
+        let moved = dir.join("moved.json");
+        std::fs::rename(&path, &moved).unwrap();
+        s.keep_drafts_in(moved.clone());
+        assert!(std::fs::read_to_string(&moved).unwrap().contains("revised"));
+        s.edit_draft(&song("after move"), false).unwrap();
+        assert!(s.flush_drafts());
+        assert!(!path.exists());
+        assert!(std::fs::read_to_string(moved).unwrap().contains("after move"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

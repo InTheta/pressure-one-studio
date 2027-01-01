@@ -282,7 +282,7 @@ fn main() -> ExitCode {
     window.app.set_default_themes_folder(themes_env().or(default_themes).unwrap_or_default());
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
     if let Some(folder) = data_dir() {
-        window.app.keep_suno_drafts_in(folder.join("suno-drafts.json"));
+        window.app.keep_suno_drafts_in(folder.join(data_folder::DRAFTS));
     }
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is
     // only to drop files in ([docs/spec/nam-amp-and-cab.md]). The defaults are the library's
@@ -1162,7 +1162,9 @@ impl Window {
         let old_themes = from.join(THEMES_FOLDER);
         // A link stays where it is, and so does a Themes folder setting that names it.
         let themes_ride = data_folder::is_folder(&old_themes);
-        let moved = if self.app.projects_mut().pause_backups(MOVE_WAIT) {
+        let moved = if !self.app.flush_suno_drafts() {
+            Err("The settings folder stayed in place because the Suno draft could not be saved.".into())
+        } else if self.app.projects_mut().pause_backups(MOVE_WAIT) {
             if self.themes_folder.as_ref() == Some(&old_themes) {
                 self.release_themes();
             }
@@ -1184,6 +1186,7 @@ impl Window {
         self.folder_moved = true;
         match moved {
             Ok(data_folder::Moved { backup, files, left }) => {
+                self.app.keep_suno_drafts_in(to.join(data_folder::DRAFTS));
                 let settings_kept = self.use_kept_files(ctx, &to, &files);
                 self.app.projects_mut().backups_moved_to(to.join(suhina_session::backup::SETTINGS_SUBFOLDER), &files);
                 crash_log::set_folder(to.join(CRASHES_FOLDER));

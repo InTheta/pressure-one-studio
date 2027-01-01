@@ -256,9 +256,9 @@ impl App {
         self.engineer.studio.keep_drafts_in(file);
     }
 
-    /// Writes what the form holds now, as the app quits.
-    pub fn flush_suno_drafts(&mut self) {
-        self.engineer.studio.flush_drafts();
+    /// Flush before exit or a data-folder move. A failed write must stop the move.
+    pub fn flush_suno_drafts(&mut self) -> bool {
+        self.engineer.studio.flush_drafts()
     }
 }
 

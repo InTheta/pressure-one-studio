@@ -126,6 +126,25 @@ fn named(folder: &Path) -> Vec<PathBuf> {
 /// A folder that could not be put in use leaves the old one whole and in use, and the new one
 /// as it was, so the next try moves what the old one holds by then (#1010).
 #[test]
+fn moving_drafts_keeps_both_stores_on_conflict_and_moves_tab_recovery() {
+    let base = fresh("drafts");
+    let (from, to) = (base.join("old"), base.join("chosen"));
+    put(&from, DRAFTS, "source");
+    put(&from, "last-tabs.json", "tabs");
+    put(&to, DRAFTS, "destination");
+    assert!(move_data(&from, &to, false, false, || panic!("must not switch")).is_err());
+    assert_eq!(text(from.join(DRAFTS)), "source");
+    assert_eq!(text(to.join(DRAFTS)), "destination");
+    std::fs::remove_file(to.join(DRAFTS)).unwrap();
+    let moved = move_data(&from, &to, false, false, || Ok(())).unwrap();
+    assert_eq!(text(moved.backup.join(DRAFTS)), "source");
+    assert_eq!(text(to.join(DRAFTS)), "source");
+    assert_eq!(text(to.join("last-tabs.json")), "tabs");
+    assert!(!from.join(DRAFTS).exists());
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn a_move_that_cannot_switch_changes_nothing_and_can_be_tried_again() {
     let base = fresh("switch");
     let (from, to) = (base.join("from"), base.join("new/to"));

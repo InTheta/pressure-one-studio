@@ -13,7 +13,8 @@ pub use suhina_plugins::library::{DATA_POINTER as POINTER, pointed_data_folder a
 /// The files that move with the folder: the settings, keys, recent projects and the browser's
 /// library. What else is there stays: the window's storage and [`POINTER`] belong to the default
 /// folder.
-const FILES: &[&str] = &["settings.txt", "keymap.json", "recent.txt", "browser.json"];
+const FILES: &[&str] = &["settings.txt", "keymap.json", "recent.txt", "browser.json", DRAFTS, "last-tabs.json"];
+pub const DRAFTS: &str = "suno-drafts.json";
 /// The folders that move with it: the themes, the library's indexes with the sample map's analysis
 /// and the kinds set by hand, the backups of projects never saved, and the crash files.
 const FOLDERS: &[&str] = &["themes", "library", suhina_session::backup::SETTINGS_SUBFOLDER, crate::CRASHES_FOLDER];
@@ -81,6 +82,16 @@ pub fn move_data(
     }
     if only_themes && !is_folder(from) {
         return Err(format!("{} is a link or not there, so nothing in it moves", from.display()));
+    }
+    if !only_themes {
+        // The running editor continues to use its in-memory drafts. Never overwrite another store.
+        match std::fs::symlink_metadata(to.join(DRAFTS)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("Choose a folder without an existing Suno draft file.".into()),
+        }
+        if std::fs::symlink_metadata(from.join(DRAFTS)).is_ok_and(|m| !m.is_file()) {
+            return Err("The Suno draft file must be a regular file to move it.".into());
+        }
     }
     let stamp = suhina_session::backup::file_stamp_now();
     let name = from.file_name().map_or_else(|| "suhina".into(), |n| n.to_string_lossy().into_owned());
