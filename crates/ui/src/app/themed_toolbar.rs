@@ -182,6 +182,7 @@ impl App {
 
     pub(super) fn save_toolbar_skin(&mut self, skin: skin::Skin) {
         if let Some(id) = self.themes.request(&self.settings.theme, ThemeRequest::EditSkin(skin)) {
+            self.settings.follow_system_theme = false;
             self.settings.theme = id;
             self.settings_changed = true;
         }

@@ -1540,6 +1540,10 @@ impl App {
         }
         // A theme package opened with Suhina (a double-click on it) is brought in, not opened.
         if is_theme_package(&path) {
+            if self.pressure_appearance() {
+                self.status = Status::Hint("Choose Light or Dark in Settings → Appearance.".into());
+                return;
+            }
             self.status = Status::Hint(format!("Bringing in the theme {}", path.display()));
             self.themes.import(path);
             return;
@@ -2179,9 +2183,19 @@ impl App {
         true
     }
 
+    /// The desktop uses the compact appearance controls. Theme tools keep their gallery.
+    pub fn enable_pressure_appearance(&mut self) {
+        self.page.pressure_appearance = true;
+    }
+
+    pub fn pressure_appearance(&self) -> bool {
+        self.page.pressure_appearance
+    }
+
     pub fn use_theme(&mut self, ctx: &egui::Context, id: &str) {
         if self.themes.get(id).is_some() {
             self.themes.keep_draft_of(id);
+            self.settings.follow_system_theme = false;
             self.settings.theme = id.to_string();
             self.settings_changed = true;
             ctx.request_repaint();
@@ -4211,6 +4225,9 @@ impl App {
 
     /// Draws the window into `ui` and runs what the user asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
+        if self.pressure_appearance() && self.settings.follow_system_theme {
+            self.settings.resolve_pressure_theme(ui.ctx().system_theme());
+        }
         let frame_start = self.engineer.studio_enabled.then(std::time::Instant::now);
         self.float_prompt_keys(ui.ctx());
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F10)) {
@@ -5508,7 +5525,7 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-            drop_overlay(ui, view_area);
+            drop_overlay(ui, view_area, self.pressure_appearance());
             // Never over a dialog or a device's own panel, nor over where something carried can land.
             let carrying =
                 system.is_some() || self.browser.drag.is_some() || self.carry.is_some() || self.device_carry.is_some();

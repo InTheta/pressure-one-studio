@@ -71,7 +71,7 @@ usage: suhina [<project.p1proj> | <project.suhina> | <project.als> | --demo] [--
   --no-animations    turn the interface's animations off this time
   --new-instance     start another window even though this build is running (for
                      development); it serves no agents
-  --data-dir <folder>  keep the settings, keys, themes and recent projects in <folder> this
+  --data-dir <folder>  keep the settings, keys and recent projects in <folder> this
                      time, for a portable or test install; SUHINA_DATA=<folder> does the same
   --trace <file>     append a diagnostic log to <file>, the plug-in hosts' too (for
                      development, docs/debugging.md); SUHINA_TRACE=<file> does the same
@@ -81,9 +81,8 @@ Options > Settings > Agents and updates > AI agents edit projects is on.
 Without a project the window opens what Options > Settings > Projects and backups > Startup project says (the
 New or open dialog unless changed); Ctrl+T makes a new one or opens one, and a .p1proj or .suhina
 or .als or .flp file dropped on it opens.
-Settings are kept in settings.txt, the keys in keymap.json and themes in themes/<name>/,
-in Suhina's folder of the user's app data (or --data-dir). Themes can be kept elsewhere:
-Options > Settings > Theme > Themes folder, or SUHINA_THEMES=<folder>, which wins over it.";
+Settings are kept in settings.txt and the keys in keymap.json
+in Suhina's folder of the user's app data (or --data-dir).";
 
 /// The folder eframe keeps Suhina's window state in; the settings file lives beside it.
 const APP_ID: &str = "Suhina";
@@ -368,11 +367,11 @@ fn main() -> ExitCode {
             // an explicit choice of Suhina Studio.
             if first_start {
                 settings.view.browser_view = suhina_ui::settings::view_settings::BrowserView::Wave;
-                settings.theme = match cc.egui_ctx.system_theme() {
-                    Some(eframe::egui::Theme::Light) => "pressure-night@light",
-                    _ => "pressure-night",
-                }
-                .into();
+                settings.follow_system_theme = true;
+            }
+            window.app.enable_pressure_appearance();
+            if settings.follow_system_theme {
+                settings.resolve_pressure_theme(cc.egui_ctx.system_theme());
             }
             suhina_ui::kit::theme::install(&cc.egui_ctx);
             // The graphics card's adapter, a lost device and its errors, and each frame's size, in
@@ -1040,8 +1039,7 @@ impl Window {
     /// Opens a project in a new tab or in place of the active project: imports it, decodes its
     /// audio and starts playing it, stopped.
     fn open(&mut self, path: &Path, how: OpenAs) {
-        // A theme package (a double-click on it, or handed over by a second start) is brought in.
-        // A zipped project asks where to unpack it first (the app's prompt), then opens from there.
+        // The app rejects theme packages in Pressure One and prompts before unpacking zipped projects.
         if suhina_ui::app::is_theme_package(path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
             self.app.request_open(path.to_path_buf());
             return;

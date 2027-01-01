@@ -164,6 +164,7 @@ fn settings_survive_a_round_trip() {
         plugin_editor_on_add: true,
         plugin_window_shortcuts: false,
         theme: "Night blue".into(),
+        follow_system_theme: true,
         background_image: "C:/Pictures/background.png".into(),
         projects_folder: "C:/Music/Songs = mine".into(),
         export_destination: Some(("C:/Music/Été = 東京".into(), "flac".into())),

@@ -507,6 +507,8 @@ pub struct Settings {
     /// The theme in use: [`crate::kit::theme::BUILT_IN`] or the name of a file in the themes folder,
     /// without `.json`.
     pub theme: String,
+    /// Keep the resolved id for older readers, separately from the user's preference.
+    pub follow_system_theme: bool,
     /// Where new projects are saved and templates are kept; empty for the defaults the app gives
     /// (`App::set_default_folders`).
     pub projects_folder: String,
@@ -676,6 +678,7 @@ impl Default for Settings {
             plugin_editor_on_add: false,
             plugin_window_shortcuts: true,
             theme: crate::kit::theme::BUILT_IN.into(),
+            follow_system_theme: false,
             projects_folder: String::new(),
             export_destination: None,
             templates_folder: String::new(),
@@ -747,6 +750,14 @@ const MAX_DEVICE_NAME: usize = 1024;
 const MAX_DEVICE_INPUTS_LINE: usize = 262_144;
 
 impl Settings {
+    /// Resolve OS changes without changing the saved preference or writing on every frame.
+    pub fn resolve_pressure_theme(&mut self, system: Option<egui::Theme>) {
+        let id = if system == Some(egui::Theme::Light) { "pressure-night@light" } else { "pressure-night" };
+        if self.theme != id {
+            self.theme = id.into();
+        }
+    }
+
     /// The most bytes the files of frozen tracks may take; `None` is no limit.
     pub fn freeze_limit(&self) -> Option<u64> {
         let gb = match self.freeze_space {

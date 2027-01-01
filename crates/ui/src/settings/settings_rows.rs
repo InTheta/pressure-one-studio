@@ -1212,6 +1212,14 @@ pub(crate) static ROWS: &[Entry] = &[
     row(
         Page::Appearance,
         "Window",
+        "Color mode",
+        "Follow the system or keep Pressure One light or dark",
+        &["follow_system_theme"],
+        |cx, r| cx.color_mode(r),
+    ),
+    row(
+        Page::Appearance,
+        "Window",
         "Window zoom",
         "How large everything in the window is drawn",
         &["zoom"],
