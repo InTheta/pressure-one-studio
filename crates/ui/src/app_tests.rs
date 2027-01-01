@@ -2310,7 +2310,8 @@ fn another_projects_export_during_a_running_export_drops_restoration_but_keeps_t
     app.open_export();
     let reopened = app.export_dialog.as_ref().unwrap();
     assert_eq!(reopened.format, 0, "the first project's dialog starts fresh after finishing");
-    assert!(reopened.path.ends_with(".wav"), "{}", reopened.path);
+    // The last export's folder and file type are offered to every project, its other settings not.
+    assert!(!reopened.path.contains("First"), "{}", reopened.path);
 }
 
 /// A real worker failure after Cancel keeps its error instead of being reported as cancelled.
