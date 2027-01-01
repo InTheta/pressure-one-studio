@@ -238,6 +238,19 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option
                 Ok(Some(false)) => {
                     return action(step(id, "needs_person", "Sign in through your browser."), "command", &command);
                 }
+                Err(ref e) if id == "codex.suno" && e.to_string() == "quota_exhausted" => {
+                    return step(id, "ready", "Signed in. The Suno usage limit is reached for now.");
+                }
+                Err(ref e) if id == "codex.suno" && e.to_string() == "access_denied" => {
+                    let mut v = step(
+                        id,
+                        "needs_person",
+                        "Suno answered without account access. Check its permissions in Codex.",
+                    );
+                    v["optional"] = json!(true);
+                    v["code"] = json!("access_denied");
+                    return v;
+                }
                 _ => {
                     let timed =
                         result.err().is_some_and(|e| matches!(e.to_string().as_str(), "timeout" | "Provider timeout"));

@@ -188,6 +188,8 @@ pub(super) enum State {
     Changed,
     /// An older worker cannot tell a missing app from a missing sign-in.
     Unclear,
+    /// It answered, and the account may not do this.
+    Denied,
     Failed,
     Unchecked,
 }
@@ -200,6 +202,7 @@ impl State {
             Self::Missing => "Not set up",
             Self::Changed => "Set up differently",
             Self::Unclear => "Not signed in or not installed",
+            Self::Denied => "No access",
             Self::Failed => "Could not check",
             Self::Unchecked => "Not checked yet",
         }
@@ -299,6 +302,7 @@ impl Services {
                 Some("needs_person") if name == "Suno" && step.is_some_and(|s| s["indeterminate"] == true) => {
                     State::Failed
                 }
+                Some("needs_person") if step.is_some_and(|s| s["code"] == "access_denied") => State::Denied,
                 Some("needs_person") => State::SignIn,
                 Some("missing" | "skipped") => State::Missing,
                 Some("changed") => State::Changed,
@@ -322,7 +326,8 @@ impl Services {
             return match v["code"].as_str() {
                 _ if v["ok"] == true => State::Ready,
                 Some("quota_exhausted") => State::Ready,
-                Some("sign_in_required" | "access_denied") => State::SignIn,
+                Some("sign_in_required") => State::SignIn,
+                Some("access_denied") => State::Denied,
                 Some("provider_missing") => State::Missing,
                 Some("connection_changed") => State::Changed,
                 _ => State::Failed,
@@ -345,7 +350,7 @@ impl Services {
         };
         // The state says the rest.
         let state = self.state(name);
-        if !matches!(state, State::Failed | State::Changed) {
+        if !matches!(state, State::Failed | State::Changed | State::Denied) {
             return "";
         }
         Self::step(self.checked.as_ref(), id).and_then(|s| s["detail"].as_str()).unwrap_or(match state {

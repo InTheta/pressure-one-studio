@@ -189,6 +189,9 @@ pub(super) fn auth(server: &Server, exe: &Path) -> R<Option<bool>> {
             Some(true)
         } else if reply["needs_login"] == true || reply["code"] == "sign_in_required" {
             Some(false)
+        } else if let Some(reason @ ("access_denied" | "quota_exhausted")) = reply["code"].as_str() {
+            // Suno answered. Another sign-in would not change either of these.
+            return Err(reason.into());
         } else {
             None
         });

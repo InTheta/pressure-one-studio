@@ -686,6 +686,31 @@ fn a_silent_suno_offers_another_check_and_another_sign_in() {
     assert!(h.query_by_label("Sign in to Suno again").is_none());
 }
 
+/// Suno answered, so the guide never answers with another sign-in.
+#[test]
+fn a_suno_permission_or_limit_is_not_a_sign_in() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["code"] = json!("access_denied");
+    reply["steps"][1]["detail"] = json!("Check its permissions in Codex.");
+    answer(&mut h, reply);
+    for _ in 0..2 {
+        h.get_by_label("Suno: No access");
+        h.get_by_label("Check its permissions in Codex.");
+        for label in ["Sign in to Suno", "Sign in to Suno again"] {
+            assert!(h.query_by_label(label).is_none(), "{label}");
+        }
+        press(&mut h, "Check Suno");
+        let denied = json!({"ok":false,"code":"access_denied","message":"Check its permissions in Codex."});
+        is_ask(&answer(&mut h, denied), &Ask::Suno("suno_status"));
+    }
+    press(&mut h, "Check Suno");
+    answer(&mut h, json!({"ok":false,"code":"quota_exhausted","message":"Check the Suno usage limit."}));
+    h.get_by_label("Browse Suno songs");
+    assert!(h.query_by_label("Sign in to Suno again").is_none());
+}
+
 /// A worker from before the setup engine: what it cannot tell apart is said so.
 #[test]
 fn an_older_worker_still_shows_every_service() {

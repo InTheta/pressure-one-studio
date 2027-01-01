@@ -50,7 +50,14 @@ fn api_credentials_do_not_qualify_as_subscription_sign_ins() -> R<()> {
 /// A timed-out probe gives no reason to start another browser sign-in.
 pub(super) fn check_sign_in(name: &str) -> R<bool> {
     match name {
-        "Claude Code" => claude_signed_in(setup::cli::invoke(&binary(name)?, &["auth", "status", "--json"], None, 15)),
+        "Claude Code" => {
+            let probe = setup::cli::invoke(&binary(name)?, &["auth", "status", "--json"], None, 15);
+            match claude_signed_in(probe) {
+                // It answered, only not in a form that proves a sign-in.
+                Err(e) if e.is::<serde_json::Error>() => Ok(false),
+                answer => answer,
+            }
+        }
         "Codex" => chatgpt_subscription(setup::cli::invoke(&binary(name)?, &["login", "status"], None, 15)),
         _ => Ok(false),
     }

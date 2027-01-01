@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 
@@ -22,7 +23,17 @@ def fake():
         config = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
         if not config.exists():
             config.touch()
-        print(json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
+        probe = os.environ.get("FIXTURE_CLAUDE")
+        if probe == "silent":
+            time.sleep(18)
+        if probe == "refused":
+            print(json.dumps(dict(loggedIn=False)))
+            raise SystemExit(1)
+        print("Welcome" if probe == "banner" else json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
+        return
+    if args == ["auth", "login", "--claudeai"]:
+        assert claude
+        (Path(os.environ["CLAUDE_CONFIG_DIR"]) / "claude-login").touch()
         return
     if args == ["login", "status"]:
         print("Logged in using ChatGPT", file=sys.stderr)
@@ -45,12 +56,14 @@ def fake():
                 result = {}
             elif method == "mcpServerStatus/list":
                 result = {"data": [{"name":"suno", "authStatus":"notLoggedIn" if auth == "not_logged_in" else "oAuth",
-                                   "tools":{} if auth == "empty" else {"account-usage":{}}}]}
+                                   "tools":{"empty":{}, "no_access":{"audio-list":{}}}.get(auth, {"account-usage":{}})}]}
             elif method == "thread/start":
                 result = {"thread":{"id":"fixture"}}
             else:
                 assert method == "mcpServer/tool/call" and req["params"]["tool"] == "account-usage"
                 result = {"structuredContent":{"suno_account":{"plan":{"name":"synthetic-private-output"}}}}
+                if auth == "quota":
+                    result = {"isError":True,"structuredContent":{"code":"quota_exhausted"}}
             print(json.dumps({"id":req["id"],"result":result}), flush=True)
         return
     if args == ["mcp", "list", "--json"]:
@@ -246,6 +259,24 @@ def test(root):
     reply = json.loads(subprocess.run([worker], env=env, cwd=root, input=b'{"op":"suno_status"}',
                                       capture_output=True, timeout=90, check=True).stdout)
     assert reply["ok"] is False and reply["code"] == "unreachable" and reply["needs_login"] is False
+    # Suno answered, so another sign-in is never the advice.
+    env["FIXTURE_AUTH"] = "no_access"
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    refused = run.steps["codex.suno"]
+    assert refused["code"] == "access_denied" and refused["action"]["kind"] == "none"
+    assert "indeterminate" not in refused and "permissions" in refused["detail"]
+    env["FIXTURE_AUTH"] = "quota"
+    assert run("check", code=0)["codex.suno"] == "ready"
+    assert "limit" in run.steps["codex.suno"]["detail"] and run.steps["codex.suno"]["action"]["kind"] == "none"
+    # A Claude that answers without proving a sign-in can sign in. One that says nothing starts no browser.
+    marker = root / "claude-login"
+    for probe, opens in (("refused", True), ("banner", True), ("silent", False)):
+        env["FIXTURE_CLAUDE"] = probe
+        subprocess.run([worker], env=env, cwd=root, input=b'{"op":"claude_login"}',
+                       capture_output=True, timeout=90, check=True)
+        assert marker.exists() == opens, probe
+        marker.unlink(missing_ok=True)
+    del env["FIXTURE_CLAUDE"]
     del env["FIXTURE_AUTH"]
     assert run("check", code=0)["codex.suno"] == "ready"
     assert "indeterminate" not in run.steps["codex.suno"]
