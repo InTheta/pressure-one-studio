@@ -427,6 +427,7 @@ impl App {
         }
         let mut split = false;
         egui::Panel::top("studio-setup-stems").show(ui, |ui| {
+            crate::kit::keys::bar(ui.ctx(), ui.max_rect());
             ui.horizontal_wrapped(|ui| {
                 if stems.load.is_some() {
                     stems.transfer(ui);

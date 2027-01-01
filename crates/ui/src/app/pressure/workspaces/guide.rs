@@ -150,6 +150,12 @@ enum Go {
     Leave,
 }
 
+impl Engineer {
+    pub(in crate::app) fn guide_open(&self) -> bool {
+        self.studio_enabled && self.workspace.guide.open
+    }
+}
+
 impl Workspace {
     pub(in crate::app::pressure) fn setup_agent(&mut self, name: &str) {
         self.guide.show(if name == "OpenRouter" { Page::Key } else { Page::Connections });
@@ -449,6 +455,7 @@ impl App {
         let mut go = None;
         if self.first_run() && !self.engineer.workspace.guide.open && arrangement && project {
             egui::Panel::top("studio-setup-invite").min_size(34.).show(ui, |ui| {
+                crate::kit::keys::bar(ui.ctx(), ui.max_rect());
                 ui.horizontal_wrapped(|ui| {
                     if primary_word(ui, "Play the demo song", true) {
                         go = Some(Go::Demo);
@@ -504,6 +511,7 @@ impl App {
             .default_pos(corner)
             .default_width(width)
             .show(ctx, |ui| {
+                crate::kit::keys::window(ui, true);
                 ui.set_width(width);
                 guide.steps(ui);
                 let had_main = guide.main.label.take().is_some();
@@ -517,6 +525,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 7.;
                         go = guide.body(ui, &facts);
+                        crate::kit::keys::reveal(ui);
                     });
                 guide.main.draw(ui);
                 ui.separator();

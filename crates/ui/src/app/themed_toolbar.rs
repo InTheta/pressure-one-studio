@@ -51,7 +51,7 @@ impl App {
     /// The toolbar's right-click menu over `rect`, its whole box: Edit toolbar (the modules'
     /// offsets) and Restore default toolbar. Returns the theme's skin the toolbar is drawn with.
     pub(super) fn toolbar_menu(&mut self, ui: &mut Ui, rect: Rect) -> std::sync::Arc<skin::Skin> {
-        let response = ui.interact(rect, Id::unique("toolbar-context"), Sense::click());
+        let response = ui.interact(rect, Id::unique("toolbar-context"), Sense::CLICK);
         ui.ctx().data_mut(|d| d.insert_temp(rects_id(), Vec::<(String, Rect, Rect)>::new()));
         ui.ctx().data_mut(|d| {
             if d.get_temp::<EditDraft>(edit_id()).is_some_and(|draft| draft.theme_id != self.settings.theme) {

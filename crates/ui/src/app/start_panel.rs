@@ -203,6 +203,7 @@ pub fn show(
     let mut styled_ui = page.ui(ui);
     let ui = &mut *styled_ui;
     ui.allocate_rect(area, Sense::hover());
+    crate::kit::keys::page(ui.ctx(), area);
     let painter = ui.painter_at(area);
     // What the page holds goes in its content box, inside its border and padding (#1336).
     let area = page.paint(&painter, area).content;

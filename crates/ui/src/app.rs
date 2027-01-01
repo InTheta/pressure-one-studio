@@ -4222,6 +4222,7 @@ impl App {
             self.arrangement.headers_left = headers_left(None);
         }
         self.ui_content(ui);
+        crate::kit::keys::ring(ui.ctx());
         // The surface programs read this from `project.info`: the Arrangement keeps the
         // transport's Play/Stop even while the pads show the sequencer.
         // The row as it is drawn: Main and returns have heights of their own, which
@@ -4472,11 +4473,19 @@ impl App {
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
-        let feedback_keyboard = self.feedback.open || ui.memory(|m| m.has_focus(egui::Id::unique("pressure-feedback")));
-        if !feedback_keyboard && !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
+        // The start screen, the setup guide and the dialogs are gone through with Tab.
+        let guide = self.engineer.guide_open();
+        crate::kit::keys::begin(ui.ctx(), self.start_panel_open(), guide, self.settings_open || device_keyboard);
+        let held = crate::kit::keys::held(ui.ctx());
+        if !held
+            && !crate::kit::keys::in_bar(ui.ctx())
+            && !self.color_window_owns_keyboard(ui.ctx())
+            && !device_keyboard
+            && !studio_keyboard
+        {
             keys_for_shortcuts(ui.ctx());
         }
-        if !device_keyboard && !feedback_keyboard {
+        if !device_keyboard && !held {
             self.launch_keys(ui, &mut actions);
         }
         self.launch_notes(ui.ctx());
@@ -6206,6 +6215,10 @@ fn headers_left(side: Option<Side>) -> bool {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "app/keyboard_tests.rs"]
+mod keyboard_tests;
 
 /// What a copy or cut put on the clipboards last, for Ctrl+V.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

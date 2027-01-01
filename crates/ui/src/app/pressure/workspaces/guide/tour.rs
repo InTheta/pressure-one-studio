@@ -84,6 +84,7 @@ enum Press {
     Beat,
     Browser,
     Play,
+    Stop,
     Audio,
     Heard,
     Mastering,
@@ -256,6 +257,7 @@ impl App {
         let error = tour.error.clone();
         let mut press = None;
         egui::Panel::top("studio-first-steps").min_size(34.).show(ui, |ui| {
+            crate::kit::keys::bar(ui.ctx(), ui.max_rect());
             let mut act = |ui: &mut Ui, label: &str, main: bool, on: bool, what: Press| {
                 let pressed = if main { primary_word(ui, label, on) } else { click(ui, label, on) };
                 if pressed {
@@ -319,7 +321,12 @@ impl App {
                         }
                     }
                     Step::Stems => {
-                        act(ui, "Play the stems", true, sound && !playing, Press::Play);
+                        // Off only without a sound output. While it plays it stops, which the undo needs.
+                        if playing {
+                            act(ui, "Stop the stems", true, true, Press::Stop);
+                        } else {
+                            act(ui, "Play the stems", true, sound, Press::Play);
+                        }
                         if redo && !undo {
                             act(ui, "Redo split", false, true, Press::Redo);
                         } else {
@@ -342,6 +349,7 @@ impl App {
             Press::Beat => self.make_beat(),
             Press::Browser => self.set_browser_open(true),
             Press::Play => self.run(&Run::new("transport.play", json!({}))),
+            Press::Stop => self.run(&Run::new("transport.stop", json!({}))),
             Press::Audio => self.show_audio_settings(),
             Press::Mastering => {
                 self.engineer.workspace.guide.tour = Tour::default();

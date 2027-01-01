@@ -15,6 +15,7 @@ pub mod floating;
 pub mod floating_list;
 pub mod frame_trace;
 pub mod gradient;
+pub mod keys;
 pub mod liquid;
 pub mod logo;
 pub mod menu;
