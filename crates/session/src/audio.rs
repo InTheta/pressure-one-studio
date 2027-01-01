@@ -336,6 +336,19 @@ pub struct InputInfo {
     pub sample_rates: Vec<u32>,
 }
 
+/// Poll result for a device that may have stopped making callbacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputRecovery {
+    /// Normal operation, including hosts without a watchdog.
+    Healthy,
+    /// One nonblocking shutdown request has been sent.
+    Started,
+    /// Waiting for the old driver and its owner to finish.
+    Closing,
+    /// The normal transport-preserving reopen can proceed.
+    Closed,
+}
+
 /// What an open output runs with now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OutputInfo {
