@@ -1,15 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url><loc>https://www.pressureone.app/</loc></url>
   <url><loc>https://www.pressureone.app/get-started/</loc></url>
   <url><loc>https://www.pressureone.app/open-source-daw/</loc></url>
+  <url><loc>https://www.pressureone.app/choose-open-source-daw/</loc></url>
   <url><loc>https://www.pressureone.app/agentic-music-production/</loc></url>
   <url><loc>https://www.pressureone.app/create-ai-music/</loc></url>
+  <url><loc>https://www.pressureone.app/suno-stems/</loc></url>
   <url><loc>https://www.pressureone.app/ai-mastering/</loc></url>
   <url><loc>https://www.pressureone.app/stem-splitter/</loc></url>
   <url><loc>https://www.pressureone.app/ableton-alternative/</loc></url>
+  <url><loc>https://www.pressureone.app/ableton-live-alternatives/</loc></url>
   <url><loc>https://www.pressureone.app/cloud/</loc></url>
   <url><loc>https://www.pressureone.app/sample-browser/</loc></url>
+  <url><loc>https://www.pressureone.app/logic-splice/</loc></url>
   <url><loc>https://www.pressureone.app/music-production/</loc></url>
   <url><loc>https://www.pressureone.app/audio-plugins/</loc></url>
+  <url><loc>https://www.pressureone.app/daw-mcp/</loc></url>
+  <url><loc>https://www.pressureone.app/logic-pro-workflow/</loc></url>
+  <url><loc>https://www.pressureone.app/watch/sunshine-motel/</loc><video:video><video:thumbnail_loc>https://www.pressureone.app/codex.png</video:thumbnail_loc><video:title>Watch Codex edit Sunshine Motel in Pressure One</video:title><video:description>Hear the original mix, a vocal chop and a drum break, then compare the edited mix and master at matched loudness in this 94-second MCP demo.</video:description><video:content_loc>https://www.pressureone.app/sunshine.mp4</video:content_loc><video:publication_date>2026-12-26T22:36:26Z</video:publication_date></video:video></url>
 </urlset>
