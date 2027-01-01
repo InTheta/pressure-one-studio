@@ -129,21 +129,21 @@ fn copies() -> Value {
 }
 
 #[test]
-fn a_first_start_offers_both_ways_and_contacts_nothing() {
+fn a_first_start_asks_for_no_account_and_contacts_nothing() {
     for width in [420., 960.] {
-        let mut h = window(App::new(), (width, 640.));
+        let mut app = App::new();
+        app.engineer.studio_enabled = true;
+        let mut h = window(app, (width, 640.));
         assert!(h.state().account.wire.is_none(), "no check before the user asks");
         assert_eq!(h.state().account_state(), AccountState::Offline);
-        let (sign_in, offline) =
-            (h.get_by_label("Sign in or create account").rect(), h.get_by_label("Continue offline").rect());
-        assert_eq!(sign_in.size(), offline.size(), "two equal ways");
-        assert!(offline.right() <= width);
-        press(&mut h, "Continue offline");
-        assert!(h.query_by_label("Continue offline").is_none());
+        assert!(h.query_by_label("Sign in or create account").is_none(), "music first");
+        press(&mut h, "Start my own song");
+        assert!(h.state_mut().take_new_request().is_some());
+        assert!(h.query_by_label("Start my own song").is_none());
         assert!(h.state().account.wire.is_none());
         let kept = crate::settings::Settings::from_text(&h.state().settings.to_text()).0;
-        assert!(kept.cloud_choice_made && !kept.cloud_signed_in, "it is not asked again");
-        // The way back stays in sight.
+        assert!(kept.studio_guide_seen && !kept.cloud_signed_in, "it is not asked again");
+        // The way to an account stays in sight.
         press(&mut h, "Cloud projects");
         press(&mut h, "Sign in or create account");
         assert!(h.state().account.open);

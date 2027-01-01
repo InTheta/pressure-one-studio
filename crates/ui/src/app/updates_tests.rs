@@ -272,3 +272,32 @@ fn local_builds_only_link_to_the_release_list() {
     h.run();
     assert_eq!(h.state(), &Some(Choice::Open(RELEASES.into())));
 }
+
+/// A failed check says what to do, offers it, and keeps the network's words behind a button.
+#[test]
+fn a_failed_check_is_told_in_plain_words_with_its_details_on_request() {
+    let raw = "(28) Resolving timed out after 5493 milliseconds";
+    assert!(check_trouble(raw).contains("Check your internet connection"));
+    assert!(check_trouble("the answer could not be read").contains("in a few minutes"));
+    let mut h = start_panel_under_the_dialog(Phase::CheckFailed(raw.into()));
+    h.run();
+    assert!(h.query_by_label_contains("Resolving timed out").is_none());
+    h.get_by_label("Details of the failed check").click();
+    h.run();
+    h.get_by_label_contains("Resolving timed out");
+    h.get_by_label("Try again").click();
+    h.run();
+    assert_eq!(h.state(), &(None, Some(Choice::Check)));
+}
+
+/// The published version reads the same in every window.
+#[test]
+fn a_published_version_is_shown_in_words() {
+    use project_dialog::{VERSION, shown_version};
+    assert_eq!(shown_version("0.1.0-beta.4"), "0.1.0 Beta 4");
+    assert_eq!(shown_version("1.0.0"), "1.0.0");
+    assert_eq!(shown_version("0.1.0-beta.x"), "0.1.0-beta.x");
+    assert_eq!(shown_version(""), VERSION);
+    let version = project_dialog::version();
+    assert!(project_dialog::version_line().starts_with(&format!("Pressure One {version} build ")));
+}

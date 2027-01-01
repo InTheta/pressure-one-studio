@@ -692,6 +692,8 @@ pub struct App {
     queued: Vec<String>,
     /// Items picked from the system's menu bar, run with the next frame (`run_menu_item`).
     queued_menu_items: Vec<String>,
+    /// Actions picked on a full Studio page that need the editor: it shows, then they run.
+    held_actions: Vec<Action>,
     /// A device removal awaiting its undo or redo: the track, the index it left, how long the
     /// chain was, and where the selection pointed before it followed the removal. Window state.
     pending_device_remove: Option<(TrackId, usize, usize, usize)>,
@@ -1099,6 +1101,7 @@ impl App {
             after_removal: None,
             queued: Vec::new(),
             queued_menu_items: Vec::new(),
+            held_actions: Vec::new(),
             pending_device_remove: None,
             detail_open: true,
             detail_height: DETAIL_HEIGHT,
@@ -2475,7 +2478,7 @@ impl App {
         };
         let area = ui.max_rect();
         let now = std::time::SystemTime::now();
-        let version = env!("CARGO_PKG_VERSION");
+        let version = project_dialog::version();
         let notice = self.updates.notice();
         let extras = self.start_extras();
         let (start, lists) = (&mut self.start, &self.project_lists);
@@ -4465,6 +4468,7 @@ impl App {
         // A menu bar item chosen while a dialog asks something is passed over, as its key is.
         let queued = std::mem::take(&mut self.queued);
         let menu_items = std::mem::take(&mut self.queued_menu_items);
+        actions.append(&mut self.held_actions);
         if !self.dialog_holds_actions() && self.plugin_configure.is_none() {
             for id in queued {
                 self.do_action(&id, &mut actions);
@@ -4671,6 +4675,19 @@ impl App {
         self.pressure_was_visible = pressure::visible(ui.ctx());
         let studio_full = self.engineer.full() && self.session().is_some();
         self.enable_suno_clip_actions(ui.ctx());
+        // The menus are the window's in every view. The grid below draws them for the editor.
+        if studio_full && self.settings.view.menu_bar {
+            let bar = crate::kit::element::MENU_BAR.enter();
+            egui::Panel::top("studio-menu-bar")
+                .exact_size(bar_height(ui, &bar, theme::MENU_BAR))
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    let inside = bar_box(ui, &bar, egui::CornerRadius::ZERO).shrink2(Vec2::new(4.0, 0.0));
+                    let area = egui::UiBuilder::new().max_rect(inside);
+                    ui.scope_builder(area, |ui| self.menu_bar(ui, &bar, &mut actions))
+                });
+        }
         if self.pressure_was_visible || studio_full || self.studio_enabled() || self.engineer.creating() {
             let id = self.projects.active().map(|p| p.0);
             let name = self.projects.active().and_then(|id| self.projects.name(id)).unwrap_or("Untitled");
@@ -4745,6 +4762,7 @@ impl App {
             if self.settings_open {
                 self.settings_dialog(ui, window);
             }
+            self.run_from_full_page(actions, ui.ctx());
             crate::kit::liquid::finish_surfaces(ui.ctx());
             return;
         }
@@ -5752,6 +5770,23 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// What the keys and the menus asked for on a full Studio page. Playing and undoing act there;
+    /// anything else needs the editor and its questions, so that shows first.
+    fn run_from_full_page(&mut self, actions: Vec<Action>, ctx: &egui::Context) {
+        if self.dialog_holds_actions() {
+            return;
+        }
+        for action in actions {
+            if action.id.starts_with("transport.") || matches!(action.id, "edit.undo" | "edit.redo") {
+                self.run(&action);
+            } else {
+                self.engineer.show_arrangement();
+                self.held_actions.push(action);
+            }
+            ctx.request_repaint();
+        }
     }
 
     fn mixer_open(&self) -> bool {

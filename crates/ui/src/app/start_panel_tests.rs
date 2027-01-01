@@ -196,8 +196,8 @@ fn ages_read_in_words() {
 }
 
 fn cloud(state: AccountState, rows: Option<Vec<CloudRow>>) -> Extras {
-    let view = CloudView { state, welcome: false, busy: None, message: "", rows, usage: None };
-    Extras { connections: true, cloud: Some(view) }
+    let view = CloudView { state, busy: None, message: "", rows, usage: None };
+    Extras { connections: true, first_run: false, cloud: Some(view) }
 }
 
 fn remote(id: &str, name: &str) -> CloudRow {
@@ -255,11 +255,11 @@ fn the_cloud_tab_checks_only_a_saved_sign_in_and_holds_its_rows_while_busy() {
 fn connections_are_offered_only_where_there_is_a_guide() {
     let mut h = panel(lists(), Vec2::new(900.0, 600.0));
     h.run();
-    assert!(h.query_by_label("Connect agents and services").is_none());
+    assert!(h.query_by_label("Open the setup guide").is_none());
     assert!(h.query_by_label("Cloud projects").is_none(), "no accounts in this build");
     let mut h = panel_of(lists(), Vec2::new(900.0, 600.0), None, cloud(AccountState::Offline, None));
     h.run();
-    h.get_by_label("Connect agents and services").click();
+    h.get_by_label("Open the setup guide").click();
     h.run();
     assert_eq!(h.state().1, Some(StartChoice::Connections));
 }
@@ -276,14 +276,15 @@ fn stem_splitting_is_offered_on_the_start_page_of_every_build() {
     }
 }
 
-/// At a first start the offline way comes first, and everything on the page stays inside it and
-/// apart, at each width and scale: narrower than the app allows, and as short as it allows.
+/// At a first start the two ways to begin come before everything else, and everything on the page
+/// stays inside it and apart, at each width and scale: narrower than the app allows, and as short
+/// as it allows.
 #[test]
 fn a_first_start_fits_every_width_and_scale() {
     for (width, height) in [(420.0, 640.0), (600.0, 640.0), (640.0, 330.0), (777.0, 640.0), (1440.0, 900.0)] {
         for scale in [1.0, 1.25, 1.5] {
             let mut extras = cloud(AccountState::Offline, None);
-            extras.cloud.as_mut().unwrap().welcome = true;
+            extras.first_run = true;
             let mut h = panel_of(lists(), Vec2::new(width, height) * scale, None, extras);
             h.set_pixels_per_point(scale);
             h.run();
@@ -291,16 +292,15 @@ fn a_first_start_fits_every_width_and_scale() {
             assert!((h.ctx.content_rect().size() - Vec2::new(width, height)).length() < 1.0);
             let at = format!("{width} × {height} pt at {scale}");
             let order = [
+                "Hear some music first",
+                "Six tracks, made on this computer. No account needed.",
+                HEAR,
+                OWN,
                 "New project",
                 "Open a project",
-                "Connect agents and services",
+                "Open the setup guide",
                 "Set up stem splitting",
                 DROP_HINT,
-                "Start offline, no account needed",
-                "Edit, save and export for free. A Pressure One account is optional and adds cloud projects.",
-                "AI agents and sound sources are separate. Connect them any time under Agents and services…",
-                "Continue offline",
-                "Sign in or create account",
                 "Recent projects",
                 "Audio settings",
             ];
@@ -314,14 +314,16 @@ fn a_first_start_fits_every_width_and_scale() {
                     assert!(!rect.shrink(0.5).intersects(other.shrink(0.5)), "{} over {} {at}", order[i], order[j]);
                 }
             }
-            let offline = h.get_by_label("Continue offline").rect();
-            let account = h.get_by_label("Sign in or create account").rect();
-            assert_eq!(offline.size(), account.size(), "{at}");
-            assert!(offline.left() < account.left() || offline.top() < account.top(), "{at}");
+            let (demo, song) = (h.get_by_label(HEAR).rect(), h.get_by_label(OWN).rect());
+            assert_eq!(demo.size(), song.size(), "{at}");
+            assert!(demo.left() < song.left() || demo.top() < song.top(), "{at}");
+            assert!(demo.bottom() <= h.get_by_label("New project").rect().top(), "{at}");
             h.get_by_label("Open Night drive");
-            h.get_by_label("Continue offline").click();
-            h.run();
-            assert_eq!(h.state().1, Some(StartChoice::WorkOffline), "{at}");
+            for (label, choice) in [(HEAR, StartChoice::Demo), (OWN, StartChoice::FirstSong)] {
+                h.get_by_label(label).click();
+                h.run();
+                assert_eq!(h.state().1, Some(choice), "{at}");
+            }
         }
     }
 }
@@ -330,7 +332,7 @@ fn a_first_start_fits_every_width_and_scale() {
 #[test]
 fn the_first_start_buttons_words_are_not_cut() {
     let mut h = Harness::builder().build_ui(|ui| {
-        for text in ["Continue offline", "Sign in or create account"] {
+        for text in [HEAR, OWN] {
             let width = widgets::text_width(ui, text, theme::ui_font(theme::TEXT));
             assert!(width + 2.0 * PAD <= *WELCOME_BUTTON.start(), "{text}: {width}");
         }

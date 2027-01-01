@@ -58,6 +58,21 @@ fn picture(image: &egui::ColorImage) -> Option<Picture> {
     None
 }
 
+/// The published version, such as `0.1.0-beta.5`, or the workspace's in a local build.
+fn release_version() -> &'static str {
+    let published = suhina_update::version::pressure_version();
+    if published.is_empty() { super::project_dialog::VERSION } else { published }
+}
+
+/// The commit this was built from, so a report names one build.
+fn build() -> &'static str {
+    match super::project_dialog::BUILD.rsplit_once('+') {
+        Some((_, commit)) if commit.len() >= 7 && commit.bytes().all(|b| b.is_ascii_hexdigit()) => commit,
+        _ if cfg!(debug_assertions) => "debug",
+        _ => "release",
+    }
+}
+
 fn driver(host: &str) -> &'static str {
     match host.to_ascii_lowercase().as_str() {
         "asio" => "ASIO",
@@ -99,8 +114,8 @@ impl App {
                 "Session"
             };
             let mut fields = vec![
-                ("version", json!(env!("CARGO_PKG_VERSION")), true),
-                ("build", json!(if cfg!(debug_assertions) { "debug" } else { "release" }), true),
+                ("version", json!(release_version()), true),
+                ("build", json!(build()), true),
                 ("system", json!(std::env::consts::OS), true),
                 ("screen", json!(screen), true),
             ];

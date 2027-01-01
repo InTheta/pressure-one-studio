@@ -191,13 +191,6 @@ impl Studio {
         Ok(())
     }
 
-    pub(in crate::app::pressure) fn example_brief(&mut self, example: &str) {
-        let form = &mut self.jobs.form;
-        if form.brief.trim().is_empty() {
-            form.brief = example.into();
-        }
-    }
-
     pub(super) fn form_panel(&mut self, ui: &mut Ui) {
         let open = std::mem::take(&mut self.reveal_brief).then_some(true);
         // Keep the editor in view until the user opens the brief or an action requests it.

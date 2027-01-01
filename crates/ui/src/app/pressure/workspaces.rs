@@ -504,15 +504,13 @@ impl Engineer {
                 }))
     }
 
-    pub(super) fn show_demo(&mut self, ctx: &Context) {
-        if std::mem::take(&mut self.workspace.guide.demo_edit) {
-            self.workspace.switch_mode(false, false);
-            if self.workspace.goal.trim().is_empty() {
-                self.workspace.goal = guide::EDIT.into();
-            }
-            self.open_workspace(ctx, View::Agents);
-        } else {
+    /// A person hears and edits the demo where every project is edited. An agent's request opens the
+    /// mastering `review`, which its next commands act on.
+    pub(super) fn show_demo(&mut self, ctx: &Context, review: bool) {
+        if review {
             self.open_workspace(ctx, View::Mastering);
+        } else {
+            self.show_arrangement();
         }
         self.studio.refresh_plugins = false;
     }

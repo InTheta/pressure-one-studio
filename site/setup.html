@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up Pressure One on Windows, Mac or Ubuntu | Pressure One</title>
+<meta name="description" content="Install Pressure One with one command, or ask Claude Code or Codex to do it. See what your computer will say the first time you open it and what to press.">
+<link rel="canonical" href="https://www.pressureone.app/setup/"><link rel="icon" href="/mark.svg">
+<meta property="og:type" content="article"><meta property="og:url" content="https://www.pressureone.app/setup/">
+<meta property="og:title" content="Set up Pressure One | Pressure One">
+<meta property="og:description" content="Install with one command, or ask your agent to do it.">
+<meta property="og:image" content="https://www.pressureone.app/night-arrangement.png"><meta property="og:image:alt" content="MIDI tracks and clips on the arrangement grid">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css">
+<style>
+.setup pre{margin:12px 0 0;padding:16px 18px;background:var(--deck);color:#fcfff5;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:600 14px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;user-select:all}
+.setup h3{margin:26px 0 8px;font-size:20px;letter-spacing:-.03em}
+.setup section>div>:first-child{margin-top:0}
+.setup ol,.setup ul{margin:12px 0 0;padding-left:22px;line-height:1.7;max-width:65ch}
+.setup :is(pre,ol,p)+p{margin-top:14px}
+.guide .setup section:last-child:before{content:counter(guide-step,decimal-leading-zero)}
+</style></head>
+<body class="guide"><header><nav class="wrap" aria-label="Main">
+<a class="brand" href="/"><img width="36" height="36" src="/mark.svg" alt="">Pressure One</a>
+<a href="/#guides">All guides</a></nav></header>
+<main class="wrap"><article><div class="intro"><div>
+<span class="cap-kicker">Desktop beta</span><h1>Set up Pressure One</h1>
+<p>Install it with one command, or ask your agent to do it. You can hear the demo and make an edit without an account.</p>
+<div class="go"><a href="#install">Install it yourself</a><a href="#agent">Ask your agent</a></div>
+</div><figure><a href="/night-arrangement.png"><img src="/night-arrangement.png" alt="MIDI tracks and clips on the arrangement grid"></a>
+<figcaption>MIDI tracks and clips on the arrangement grid · Desktop source preview with sample data</figcaption></figure></div>
+<div class="recipe setup">
+
+<section id="install"><h2>Install it yourself</h2><div>
+<h3>Windows</h3>
+<p>Open PowerShell, paste this and press Enter. You need 64-bit Windows 10 or 11 on an Intel or AMD processor.</p>
+<pre tabindex="0">irm https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.ps1 | iex</pre>
+<h3>Mac and Ubuntu</h3>
+<p>Open Terminal, paste this and press Enter. You need macOS 13 or later, or Ubuntu 24.04 on an Intel or AMD processor.</p>
+<pre tabindex="0">curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh</pre>
+<p>The script checks that the download is complete and unchanged. It installs for you alone and never asks for administrator rights. A standard Ubuntu desktop has everything it needs. If something is missing, the last line tells you what to run.</p>
+</div></section>
+
+<section id="first-launch"><h2>Open it the first time</h2><div>
+<p>This beta has no paid Windows or Apple signature, so your computer may warn you once. The checksum shows the file is the one we published on GitHub. It can’t show who built it.</p>
+<h3>Windows</h3>
+<ol><li>When you see <b>Windows protected your PC</b>, choose <b>More info</b>.</li>
+<li>Check that the app is <b>Pressure.exe</b>, then choose <b>Run anyway</b>.</li></ol>
+<p>If Smart App Control blocks it, this beta can’t run on that PC. Leave Smart App Control on.</p>
+<h3>Mac</h3>
+<ol><li>Open Pressure One from Applications in your home folder. macOS says it cannot check the app. Close that message, but don’t move the app to the Trash.</li>
+<li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b> and choose <b>Open</b> beside the note about Pressure One. Then choose <b>Open Anyway</b>. Do this within about an hour.</li>
+<li>Enter your login password when asked.</li></ol>
+<h3>Ubuntu</h3>
+<p>There is no warning. Open Pressure One from your applications.</p>
+</div></section>
+
+<section id="first-edit"><h2>Hear something and change it</h2><div>
+<ol><li>Choose <b>Help → Open Night Signal demo</b>.</li>
+<li>Select <b>Arrangement</b> and press <b>Space</b>.</li>
+<li>Turn down <b>Hats</b> and listen.</li>
+<li>Choose <b>Edit → Undo</b>.</li></ol>
+</div></section>
+
+<section id="agent"><h2>Or ask your agent</h2><div>
+<p>Paste this into Claude Code or Codex.</p>
+<pre tabindex="0">Read https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/skills/pressure-one-setup/SKILL.md and set up Pressure One for me.</pre>
+<p>It shows you one plan and waits for your yes. You still open the app the first time, finish any sign-ins in your browser and turn on agent access in the app. It should never ask for a password or key in the chat.</p>
+<p>It can connect Claude Code, Codex, Suno and OpenRouter for you.</p>
+</div></section>
+
+<section id="stems"><h2>Add stem splitting if you want it</h2><div>
+<p>The HTDemucs 4 model is a separate 166 MB download. Its author allows it for scientific purposes only. You see the size and terms before you accept.</p>
+</div></section>
+
+<section id="openrouter"><h2>Use a separate OpenRouter key</h2><div>
+<p>You only need a key to use OpenRouter inside the app. Make one just for Pressure One, with a small credit limit and an expiry date. Paste it into the app, never into a chat. Model calls are billed to your OpenRouter account.</p>
+<p>To stop using it, delete the key on the OpenRouter page.</p>
+</div></section>
+
+<section id="plugins"><h2>Bring your plug-ins</h2><div>
+<p>Third-party plug-ins, such as VST3, run in the desktop app only. Install each one on every computer where you open the project. Built-in effects travel with the project.</p>
+<p>In the cloud, you hear third-party plug-ins through the mix saved with your song. You can play that mix but not change the plug-ins in it.</p>
+<p>Planned: bouncing single tracks for the cloud, and editing a desktop session in the browser.</p>
+</div></section>
+
+<section id="undo"><h2>Go back or remove it</h2><div>
+<p>The script keeps the version it replaced, so you can go back. Removing the app leaves your projects, settings and saved keys alone. The <a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/guide/setup.md">full setup guide</a> has the commands.</p>
+</div></section>
+
+</div></article></main>
+<footer class="wrap"><a href="/">Pressure One</a><a href="/#compare">Compare features</a>
+<a href="https://github.com/InTheta/pressure-one-studio/tree/pressure">Source code</a></footer></body></html>

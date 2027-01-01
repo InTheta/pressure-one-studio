@@ -1923,7 +1923,7 @@ impl App {
 
     /// `actions` with the transients the window found in the background given to the commands
     /// that look for them in a clip's file (`clip.addWarpMarkersAtTransients`,
-    /// `clip.quantizeWarpMarkers`, as `transients`), so the analysis never runs on the window's
+    /// `clip.quantizeWarpMarkers`, `clip.splitAtTransients`, as `transients`), so the analysis never runs on the window's
     /// thread. One whose file's transients are still being found waits, with the commands that
     /// waited before, and goes once they are (the analysis draws the window again then), in the
     /// project it was made in only. One that waits names its clip by id rather than by its slot,
@@ -1933,7 +1933,8 @@ impl App {
     /// is. Each frame runs it on the actions the views made, unless a dialog holds them (the
     /// waiting ones then stay); public for tests.
     pub fn with_transients(&mut self, ctx: &egui::Context, actions: Vec<Action>) -> Vec<Action> {
-        const LOOKS: [&str; 2] = ["clip.addWarpMarkersAtTransients", "clip.quantizeWarpMarkers"];
+        const LOOKS: [&str; 3] =
+            ["clip.addWarpMarkersAtTransients", "clip.quantizeWarpMarkers", "clip.splitAtTransients"];
         use crate::detail::audio_editor::Transients;
         let project = self.projects.active();
         let reset: Vec<ClipId> = actions

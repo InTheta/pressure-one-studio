@@ -2,7 +2,7 @@
   {
     "slug": "get-started",
     "title": "Get started with Pressure One",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "anywhere",
     "summary": "Install the desktop beta, play a demo, make one edit and export a WAV. Then connect an agent or continue on another computer.",
@@ -40,7 +40,7 @@
   {
     "slug": "open-source-daw",
     "title": "Free open-source desktop DAW",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "editor",
     "summary": "Record, arrange and mix in a native Rust digital audio workstation. Export locally without a subscription or a Pressure One account.",
@@ -96,7 +96,7 @@
   {
     "slug": "create-ai-music",
     "title": "Create AI music with Suno and a DAW",
-    "edition": "Cloud beta · Desktop beta 4",
+    "edition": "Cloud beta · Desktop {{beta}}",
     "image": "night-create",
     "anchor": "agents",
     "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and Pressure One fit into the process.",
@@ -119,14 +119,14 @@
       ],
       [
         "Does the free DAW include Suno credits?",
-        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop beta 4 can preview an eligible unlocked download after caching it."
+        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop {{beta}} can preview an eligible unlocked download after caching it."
       ]
     ]
   },
   {
     "slug": "ai-mastering",
     "title": "AI-assisted mastering and loudness checks",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-master",
     "anchor": "tools",
     "summary": "Compare a mix and master at matched loudness. Use native EQ, dynamics and metering to test an agent’s recommendations before exporting.",
@@ -152,10 +152,10 @@
   {
     "slug": "stem-splitter",
     "title": "Local AI stem splitter with HTDemucs",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop beta 4.",
+    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop {{beta}}.",
     "sections": [
       [
         "Choose a splitter",
@@ -243,7 +243,7 @@
       ],
       [
         "Continue on desktop",
-        "Save your mix in Cloud Studio. In desktop beta 4, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
+        "Save your mix in Cloud Studio. In desktop {{beta}}, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
       ],
       [
         "Send a mix back to the browser",
@@ -251,7 +251,7 @@
       ],
       [
         "Keep the desktop session",
-        "In desktop beta 4, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
+        "In desktop {{beta}}, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
       ],
       [
         "Hear the saved master",
@@ -262,14 +262,14 @@
   {
     "slug": "sample-browser",
     "title": "Splice samples, drum slicing and breakbeats",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-artwork",
     "anchor": "editor",
     "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or the cloud Pattern editor.",
     "sections": [
       [
         "Find the right sound",
-        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop beta 4, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop {{beta}}, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
       ],
       [
         "Align the first hit",
@@ -288,7 +288,7 @@
   {
     "slug": "music-production",
     "title": "Music production with MIDI, loops and automation",
-    "edition": "Desktop beta 4",
+    "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "engine",
     "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
@@ -307,7 +307,7 @@
       ],
       [
         "How can I check a busy arrangement?",
-        "In desktop beta 4, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
+        "In desktop {{beta}}, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
       ]
     ]
   },

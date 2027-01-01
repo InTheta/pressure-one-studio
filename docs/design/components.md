@@ -597,13 +597,13 @@ chosen in the field; cancelling leaves it as it was. The dialog opens in the fie
 
 ## Start panel
 
-Pressure One offers **Continue offline** and **Sign in or create account** at first setup, as
-two buttons of one size. The card says that saving and exporting need no account, and that agents
-and sound sources connect separately. Its words wrap and its buttons stack in a narrow window.
-The Cloud tab lists verified account projects beside local work. Opening a desktop
-copy downloads it into a new folder and opens a separate tab. **File › Save to Cloud…**
-shows a review before upload. **Agents and services…** opens the setup guide on **What you can
-connect**: the account, AI agents and sound sources, each optional, with a button to its topic.
+At a first start Pressure One asks one question over everything else on the page: **Hear and edit
+the demo** or **Start my own song**, two buttons of one size with the demo's the main one. The card
+says that no account is needed. It goes once either is chosen or the setup guide is put away.
+The Cloud tab lists verified account projects beside local work, and is where to sign in. Opening
+a desktop copy downloads it into a new folder and opens a separate tab. **File › Save to Cloud…**
+shows a review before upload. **Agents and services…** opens the setup guide on **Connections** and
+**Stem splitting…** on **Stem splitting** ([spec](../spec/pressure.md#first-run)).
 
 While no project is open, the start panel (`start_panel.rs`) fills the area below the menu and
 control bar on `window.background`; the browser is hidden while it shows (Ctrl+B's setting keeps

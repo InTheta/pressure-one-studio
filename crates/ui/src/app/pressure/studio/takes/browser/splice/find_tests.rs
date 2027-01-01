@@ -25,7 +25,8 @@ fn every_system_finds_its_own_default_folder() {
         assert!(find(&roots(os, &temp)).samples.is_none(), "{os:?}: nothing there");
         let sample = temp.file(&format!("{default}/Samples/packs/One/kick.wav"));
         let samples = sample.ancestors().nth(3).unwrap().to_path_buf();
-        assert_eq!(find(&roots(os, &temp)).samples, Some(samples), "{os:?}");
+        let found = find(&roots(os, &temp));
+        assert_eq!((found.samples, found.empty), (Some(samples), false), "{os:?}");
     }
 }
 
@@ -35,7 +36,8 @@ fn an_empty_default_does_not_hide_the_samples_on_another_drive() {
         let temp = Temp::new();
         let empty = temp.0.join("home/Splice/Samples");
         fs::create_dir_all(&empty).unwrap();
-        assert_eq!(find(&roots(os, &temp)).samples, Some(empty), "{os:?}: better than none");
+        let only = find(&roots(os, &temp));
+        assert_eq!((only.samples, only.empty), (Some(empty), true), "{os:?}: better than none, and said to be empty");
         temp.file("drive/Production/Splice/sounds/packs/Two/snare.wav");
         assert_eq!(find(&roots(os, &temp)).samples, Some(temp.0.join("drive/Production/Splice/sounds")), "{os:?}");
         temp.file("drive/Splice/Samples/packs/Three/hat.wav");

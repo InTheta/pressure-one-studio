@@ -41,6 +41,14 @@ For an email code, enter your address in the desktop app and choose **Email me a
 
 To transfer without signing the desktop into Cloud Studio, run `pressure-runtime copy-pack "Song.p1proj" "Song.p1copy"` locally. Upload that archive in the browser. Keep the printed SHA-256. On the receiving machine run `pressure-runtime copy-restore "Song.p1copy" SHA256` with that value. This checks the archive and writes a new folder under Music/Pressure/Cloud copies. Only open projects from a trusted source.
 
+## Third-party plug-ins
+
+Third-party plug-ins, such as VST3, run in the desktop app only. Install and license each one on every computer where you open the project. Pressure One does not copy them for you.
+
+- **Built-in effects** travel with the project and need no install.
+- **In the cloud**, you hear third-party plug-ins through the mix saved with your song. **Needs Beta 5.** That mix is finished audio: you can play it, but not change the plug-ins in it.
+- **Planned, not in Beta 5:** bouncing single tracks for the cloud, and editing a desktop session in the browser.
+
 ## Integrated timeline and Main waveform
 
 ![Cloud Studio at 4K with five tracks from Sunshine Motel and the mixer](../../assets/pressure-one/cloud-desktop-4k.png)
@@ -68,7 +76,7 @@ To transfer without signing the desktop into Cloud Studio, run `pressure-runtime
 
 To check account access, open the mix name → **Connections → Connect Splice**. Select **Continue to Splice** and approve in the new tab within five minutes. Return to the studio and look for the number of verified MCP tools. Reopen **Connections** to refresh the status. This only checks which tools Splice offers for this session. It does not search the catalog, sync files or spend credits. Use **Disconnect Splice** to end the connection.
 
-**Desktop beta 4.** Open **Setup guide → What you can connect → Set up Suno**. Choose **Check Suno plan** first. This reads account and credit information without generating music. If already connected, open **Browser → Suno**.
+**Desktop.** Open **Setup guide → Connections**. The Suno row has the one button you need. Checking reads account and credit information without generating music. If already connected, open **Browser → Suno**.
 
 If setup is needed, follow the steps shown. Install the Codex CLI if prompted. Choose **Copy Suno command** and paste it into a terminal once to preserve both hyphens in `--url`. Choose **Sign in to Suno**, finish in the browser and return to **Check Suno plan**. Desktop Suno uses Codex even when another writer drafts the text.
 
@@ -87,7 +95,7 @@ Follow [Splice’s installation steps](https://support.splice.com/en/articles/86
 - **Add songs to Arrange** allows downloads of eligible songs and stems. Choose MP3 or WAV, then **Add to Arrange**. A locked song stays locked. **Download file** saves a separate copy if the file exceeds the mix limits.
 - **Generate and split stems** allows paid requests. Review the song, action and credit cost before confirming a new split or generation. If the result is uncertain, check Suno activity before trying again.
 
-**Desktop.** Open **Setup guide → Connect Suno**. Install the Codex CLI if needed, use **Copy Suno command** and run the copied command in a terminal. Choose **Sign in to Suno**, finish in the browser and return to **Check Suno plan**. This reads account and credit information. Desktop Suno uses Codex even when another writer drafts the text. Cloud sign-in is separate.
+**Desktop.** Open **Setup guide → Connections**. When the Suno row says **Not set up**, choose **Show steps**: install Codex, use **Copy Suno command**, run the copied command in a terminal, then choose **Sign in to Suno** and finish in the browser. Checking reads account and credit information. Desktop Suno uses Codex even when another writer drafts the text. Cloud sign-in is separate.
 
 In the desktop browser, open **Suno → My songs** and choose **Refresh**. Use **Local audio** for files already on the computer. If a song requires an unlock, stop before approving a charge.
 
@@ -100,7 +108,7 @@ In the desktop browser, open **Suno → My songs** and choose **Refresh**. Use *
 Open **Create** and choose one route. Review the brief and attached text before sending. Model usage can count against your plan or incur charges.
 
 - **OpenRouter.** Choose **Connect OpenRouter** and return to the original tab, or enter a key for one request. Choose a model and review its rates. Set spending limits with OpenRouter. The connected key stays in this tab until disconnect or sign-out.
-- **Desktop subscription.** Expand **Use a desktop subscription instead**, select **Codex** or **Claude Code**, then **Pair desktop → Copy private code**. On your computer, open **Setup guide → Choose a writer**, check the matching CLI sign-in and paste the code under **Cloud Studio · desktop agents**. Choose **Pair desktop** there and leave the guide open. Back in the browser, choose **Check pairing**. If the code expired, request a new one.
+- **Desktop subscription.** Expand **Use a desktop subscription instead**, select **Codex** or **Claude Code**, then **Pair desktop → Copy private code**. On your computer, open **Setup guide → Connections**, check that the agent is **Ready**, then open **More ways to connect… → Pair with Cloud Studio** and paste the code. Choose **Pair desktop** there and leave the guide open. Back in the browser, choose **Check pairing**. If the code expired, request a new one.
 
 For an edit, select **What to edit** and choose **Ask for a preview**. On the paired route, inspect each request on the computer and choose **Run once** or **Decline**. Review the returned proposal before applying it. **Disconnect desktop** ends pairing.
 
@@ -110,7 +118,7 @@ Where enabled, save the mix and open **Create → Control a project from Claude 
 
 ### Work in the desktop editor
 
-- **Agents → In-app.** Turn on **AI agents edit projects** under **Options → Settings → Agents and updates**. It is off by default. Check the writer under **Setup guide → Choose a writer**. Select the project and provider, describe the task and review the mix data you will share. Select **Allow this task** and **Run with** the chosen provider. Each task needs fresh approval.
+- **Agents → In-app.** Turn on **AI agents edit projects** under **Options → Settings → Agents and updates**. It is off by default. Check that the agent is **Ready** under **Setup guide → Connections**. Select the project and provider, describe the task and review the mix data you will share. Select **Allow this task** and **Run with** the chosen provider. Each task needs fresh approval.
 - **Agents → T3 Code.** Enter an idle thread’s ID and choose **Check T3 thread**. Verify the provider and model, review the prompt, select **Approve this external prompt** and choose **Send to T3 Code**. This text handoff needs no live editor access. The thread retains its own tool permissions.
 - **Agents → External MCP.** Enable **AI agents edit projects** in Settings. Choose **Copy MCP config**, add the configuration to a compatible client and start the connection. Approve the expected client in the editor. Have it run `project.list` and `project.info` to confirm the intended tab before editing. Copying the configuration alone grants no access.
 

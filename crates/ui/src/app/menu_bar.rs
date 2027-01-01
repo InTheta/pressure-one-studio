@@ -177,6 +177,10 @@ impl App {
     /// Runs the menu item `id` (`menus`), picked from the window's bar or the system's.
     pub fn run_menu_item(&mut self, id: &str, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let has_project = self.session().is_some();
+        // These show or change parts of the editor: a full Studio page gives way to it.
+        if id.starts_with("view.") && !id.starts_with("view.zoom") {
+            self.engineer.show_arrangement();
+        }
         match id {
             // The start panel already offers new and open; the dialog would only cover it.
             "file.new" if !self.start_panel_open() => self.open_project_dialog(false),
@@ -249,7 +253,7 @@ impl App {
             }
             "menu.separationModels" => self.open_separation(None),
             "settings.open" => self.settings_open = true,
-            "menu.nightSignal" => self.request_night_signal(),
+            "menu.nightSignal" => self.open_night_signal(),
             "menu.checkUpdates" => self.updates.open_dialog(),
             "help.about" => self.about_open = true,
             recent if recent.starts_with("menu.recent.") => {

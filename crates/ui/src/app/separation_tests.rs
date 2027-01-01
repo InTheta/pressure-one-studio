@@ -106,10 +106,17 @@ fn separation_errors_are_readable_and_unavailable_models_cannot_split() {
     harness.get_by_label(incompatible);
     harness.get_by_label("Copy error details");
     assert!(harness.query_by_label("Separate stems").is_none());
+    assert!(harness.query_by_label(PATH_LABEL).is_none(), "a file of one's own is no first step");
+    harness.get_by_label("More options").click();
+    harness.run();
+    harness.get_by_label("Next model").scroll_to_me();
+    harness.run();
     harness.get_by_label("Next model").click();
     harness.run();
     harness.get_by_label("Model missing. Install its local file, then refresh.");
     assert!(harness.query_by_label("Separate stems").is_none());
+    harness.get_by_label("Next model").scroll_to_me();
+    harness.run();
     harness.get_by_label("Next model").click();
     harness.run();
     harness.get_by_label("Split frequency bands");
@@ -158,7 +165,7 @@ fn separation_dialog_holds_shortcuts_and_discards_closed_jobs() {
 #[test]
 fn stem_mix_is_optional_and_follows_model_order() {
     use egui_kittest::{Harness, kittest::Queryable};
-    let mut state = Manager { target: Some((1, 7)), ..Default::default() };
+    let mut state = Manager { target: Some((1, 7)), more: true, ..Default::default() };
     state.set_models(vec![json!({"id":"local","name":"Local","installed":true,"usable":true,"stems":[{"name":"Bass"},{"name":"Voice"}]})],None);
     let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(380., 680.)).build_ui_state(
         |ui, state: &mut Manager| {
@@ -191,7 +198,7 @@ fn separation_offers_the_download_under_its_terms_until_it_is_installed() {
         },
         (Manager::default(), false),
     );
-    let terms = "Terms: its author provides the model only for scientific purposes, not under the MIT license.";
+    let terms = TERMS_TEXT;
     let bands = json!({"id":BANDS,"installed":true,"usable":true});
     // Another model does not hide the offer.
     let other = json!({"id":"duo","installed":true,"usable":true,"stems":[1,2]});
@@ -203,7 +210,7 @@ fn separation_offers_the_download_under_its_terms_until_it_is_installed() {
         terms_at.bottom() <= source.top() && source.bottom() <= button.rect().top(),
         "the terms and link come before the button"
     );
-    h.get_by_label("Install model");
+    assert!(h.query_by_label("Install model").is_none(), "behind More options");
     assert!(!h.state().1, "opening the dialog downloads nothing");
     h.get_by_label(DOWNLOAD).click();
     h.run();
@@ -265,7 +272,7 @@ fn ready_to_split() -> (egui_kittest::Harness<'static, App>, std::path::PathBuf)
     let mut app = App::new();
     let target = Some((session.studio_identity(), u64::from(clip)));
     app.projects.add(session, None).unwrap();
-    app.separation = Manager { open: true, target, ..Default::default() };
+    app.separation = Manager { open: true, target, more: true, ..Default::default() };
     app.separation.set_models(vec![json!({"id":BANDS,"installed":true,"usable":true})], None);
     let harness =
         egui_kittest::Harness::builder().allow_missing_glyphs().with_size(egui::vec2(500., 480.)).build_ui_state(
@@ -371,4 +378,53 @@ fn separation_says_when_the_model_loads_and_when_a_canceled_one_still_stops() {
         assert!(matches!(&app.status, Status::Hint(hint) if hint.starts_with(words)));
         assert!(!app.separation.open);
     }
+}
+
+/// What someone who never split a song sees over a clip: what it does, the terms, one button.
+#[test]
+fn a_first_split_downloads_and_splits_in_one_press() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, folder) = ready_to_split();
+    h.state_mut().separation.more = false;
+    h.step();
+    h.get_by_label("Split into drums, bass, vocals and other");
+    h.get_by_label(TERMS_TEXT);
+    h.get_by_label("Runs on this computer. Your audio is not uploaded.");
+    for hidden in ["Split frequency bands", "Browse…", "Install model", PATH_LABEL] {
+        assert!(h.query_by_label(hidden).is_none(), "{hidden}");
+    }
+    let button = h.get_by_label(DOWNLOAD_AND_SPLIT).rect();
+    assert!(button.bottom() < h.get_by_label("More options").rect().top());
+
+    // The model comes in: the clip is split without another question.
+    let (tx, rx) = mpsc::channel();
+    let state = &mut h.state_mut().separation;
+    (state.worker, state.then_split) = (Some(rx), true);
+    let there = json!({"id":HTDEMUCS,"installed":true,"usable":true,"stems":[1,2,3,4]});
+    tx.send(Ok(Reply::List(vec![there], Some(HTDEMUCS.into())))).unwrap();
+    h.step();
+    let state = &h.state().separation;
+    assert!(!state.then_split && (state.worker.is_some() || !state.message.is_empty()), "the split was started");
+    if let Some(cancel) = &state.cancel {
+        cancel.store(true, Ordering::Relaxed);
+    }
+    drop(h);
+    let _ = std::fs::remove_dir_all(folder);
+
+    // A download that failed splits nothing later.
+    let (mut h, folder) = ready_to_split();
+    let (tx, rx) = mpsc::channel();
+    let state = &mut h.state_mut().separation;
+    (state.worker, state.then_split) = (Some(rx), true);
+    tx.send(Err("Download canceled".into())).unwrap();
+    h.step();
+    assert!(!h.state().separation.then_split && h.state().separation.worker.is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn little_free_memory_is_said_and_an_unknown_amount_is_not() {
+    assert_eq!(memory_warning(0), None);
+    assert_eq!(memory_warning(8 << 30), None);
+    assert!(memory_warning(1 << 30).is_some_and(|text| text.starts_with("Only 1.0 GB of memory is free.")));
 }

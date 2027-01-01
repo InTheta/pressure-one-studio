@@ -28,7 +28,11 @@ const AUDIO_WIDTH: f32 = 240.0;
 const ACTION: Vec2 = Vec2::new(132.0, 24.0);
 const NOTICE_BUTTON: Vec2 = Vec2::new(150.0, 18.0);
 /// The first-start card's buttons: side by side where both get their least width, else stacked.
-const WELCOME_BUTTON: std::ops::RangeInclusive<f32> = 160.0..=190.0;
+const WELCOME_BUTTON: std::ops::RangeInclusive<f32> = 160.0..=230.0;
+const WELCOME_HEIGHT: f32 = 28.0;
+/// The two ways to begin.
+const HEAR: &str = "Play the demo song";
+const OWN: &str = "Start my own song";
 
 /// Which list the panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,8 +98,6 @@ pub struct CloudRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudView {
     pub state: AccountState,
-    /// Ask whether to sign in or work offline: until one was chosen.
-    pub welcome: bool,
     /// What a worker is doing; the rows wait for it.
     pub busy: Option<&'static str>,
     pub message: &'static str,
@@ -110,6 +112,8 @@ pub struct CloudView {
 pub struct Extras {
     /// There is a guide to connect agents and services.
     pub connections: bool,
+    /// Ask what to do first: until the guide was used or put away once.
+    pub first_run: bool,
     /// None in a build without accounts.
     pub cloud: Option<CloudView>,
 }
@@ -151,8 +155,10 @@ pub enum StartChoice {
     UpdatePage(String),
     /// The account window, to sign in or create an account.
     SignIn,
-    /// Work without an account and stop asking.
-    WorkOffline,
+    /// Hear and edit the demo.
+    Demo,
+    /// A first song of one's own.
+    FirstSong,
     /// The guide that connects agents and services.
     Connections,
     /// The stem models, with the optional download.
@@ -209,14 +215,21 @@ pub fn show(
         return None;
     }
     let mut choice = None;
+    // At a first start, what to do first comes before everything else.
+    let mut first = content.top();
+    if extras.first_run {
+        let (bottom, chosen) = welcome(ui, &painter, content.min, content.width());
+        choice = chosen;
+        first = bottom + PAD;
+    }
 
     // The actions along the top, on as many lines as the width needs.
-    let (mut x, mut y) = (content.left(), content.top());
+    let (mut x, mut y) = (content.left(), first);
     for (text, label, chosen) in [
         ("New project", "New project", Some(StartChoice::NewBlank)),
         ("From a template", "From a template", None),
         ("Open…", "Open a project", Some(StartChoice::Browse)),
-        ("Agents and services…", "Connect agents and services", Some(StartChoice::Connections)),
+        ("Setup guide…", "Open the setup guide", Some(StartChoice::Connections)),
         ("Stem splitting…", "Set up stem splitting", Some(StartChoice::StemModels)),
     ] {
         if chosen == Some(StartChoice::Connections) && !extras.connections {
@@ -257,14 +270,6 @@ pub fn show(
         top = line.bottom() + 2.0 * PAD;
     }
 
-    // Until one was chosen: work offline, or sign in.
-    if extras.cloud.as_ref().is_some_and(|cloud| cloud.welcome) {
-        let (bottom, chosen) =
-            welcome(ui, &painter, Pos2::new(content.left(), top), content.width(), extras.connections);
-        choice = chosen.or(choice);
-        top = bottom + PAD;
-    }
-
     // The list, and the audio card beside it or under it.
     let body = Rect::from_min_max(Pos2::new(content.left(), top), Pos2::new(content.right(), footer.top() - PAD));
     let audio_height = 4.0 * LINE + BUTTON.y + 3.0 * PAD;
@@ -297,10 +302,9 @@ fn words(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, text: &str, (si
     rect
 }
 
-/// Work offline or sign in, as two buttons of one size: neither is the lesser way. What an
-/// account is for, and that agents and sounds are not part of it (`connections`: there is a guide
-/// to those). Its bottom edge, and what was chosen.
-fn welcome(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, connections: bool) -> (f32, Option<StartChoice>) {
+/// The first choice: hear the demo, or start a song. Accounts come later and are never asked for
+/// here. The card's bottom edge, and what was chosen.
+fn welcome(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32) -> (f32, Option<StartChoice>) {
     let inner = width - 2.0 * PAD;
     // The card goes under its words, which say how tall it is.
     let (fill, edge) = (painter.add(egui::Shape::Noop), painter.add(egui::Shape::Noop));
@@ -308,16 +312,12 @@ fn welcome(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, connections: 
     let mut say = |text: &str, look: (f32, Color32)| {
         y = words(ui, painter, Pos2::new(at.x + PAD, y), inner, text, look).bottom();
     };
-    say("Start offline, no account needed", (theme::TEXT, name_ink()));
-    let small = (theme::TEXT_SMALL, caption_ink());
-    say("Edit, save and export for free. A Pressure One account is optional and adds cloud projects.", small);
-    if connections {
-        say("AI agents and sound sources are separate. Connect them any time under Agents and services…", small);
-    }
+    say("Hear some music first", (theme::TEXT, name_ink()));
+    say("Six tracks, made on this computer. No account needed.", (theme::TEXT_SMALL, caption_ink()));
     y += PAD;
     let half = (inner - PAD) / 2.0;
     let side_by_side = half >= *WELCOME_BUTTON.start();
-    let size = Vec2::new(if side_by_side { half } else { inner }.min(*WELCOME_BUTTON.end()), ACTION.y);
+    let size = Vec2::new(if side_by_side { half } else { inner }.min(*WELCOME_BUTTON.end()), WELCOME_HEIGHT);
     let first = Rect::from_min_size(Pos2::new(at.x + PAD, y), size);
     let step = if side_by_side { Vec2::new(size.x + PAD, 0.0) } else { Vec2::new(0.0, size.y + PAD) };
     let second = first.translate(step);
@@ -327,11 +327,12 @@ fn welcome(ui: &Ui, painter: &egui::Painter, at: Pos2, width: f32, connections: 
     let line = theme::hairline(row_line());
     painter.set(edge, egui::Shape::rect_stroke(card, 0.0, line, egui::StrokeKind::Inside));
     let mut choice = None;
-    if button(ui, painter, first, "Continue offline", "Continue offline") {
-        choice = Some(StartChoice::WorkOffline);
+    let id = |name: &str| egui::Id::unique(("start-first", name));
+    if widgets::button_with_id(ui, painter, first, id("demo"), HEAR, HEAR, true).clicked() {
+        choice = Some(StartChoice::Demo);
     }
-    if button(ui, painter, second, "Sign in or create account", "Sign in or create account") {
-        choice = Some(StartChoice::SignIn);
+    if widgets::button_with_id(ui, painter, second, id("song"), OWN, OWN, false).clicked() {
+        choice = Some(StartChoice::FirstSong);
     }
     (card.bottom(), choice)
 }

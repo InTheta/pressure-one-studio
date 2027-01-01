@@ -611,7 +611,10 @@ play start marker that click put there, on the grid; Alt: free), playing or stop
 the playhead (#1186); when the clip was picked without a click inside it (by its name bar, a
 rectangle, Ctrl+A), nothing happens and a hint in the status bar asks for one. A clip's right-click
 menu has **Split here**, which cuts where the clip was right-clicked, on the grid clips snap to
-at that zoom (Alt held while right-clicking: exactly there).
+at that zoom (Alt held while right-clicking: exactly there). An audio clip's menu also has **Slice at
+transients** (`clip.splitAtTransients`), and the audio editor's has it as **Slice clip at
+transients**: the clip is cut where each of its sounds starts, in one undo step. The window finds
+the starts in the background, so a long file takes a moment.
 
 ## Consolidating
 

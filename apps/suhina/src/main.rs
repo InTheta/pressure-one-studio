@@ -253,7 +253,7 @@ fn main() -> ExitCode {
         recent,
         #[cfg(target_os = "macos")]
         mac_menu: None,
-        splash: Some(Splash::new(env!("CARGO_PKG_VERSION"))),
+        splash: Some(Splash::new(suhina_ui::app::project_dialog::version())),
         start_up: Some(StartUp {
             source: args.source,
             output_choice: settings.output_choice(),

@@ -7,12 +7,19 @@ use zeroize::Zeroizing;
 
 const ENDPOINT: &str = "https://mobile.pressureone.app/v1/feedback";
 
+fn numbers(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+}
+
 fn allowed(key: &str, value: &V) -> bool {
     let s = value.as_str().unwrap_or_default();
     match key {
-        "version" | "system_version" => {
-            !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+        "version" => {
+            // A release such as 0.1.0 or 0.1.0-beta.5, and nothing else.
+            let (base, beta) = s.split_once("-beta.").unwrap_or((s, "0"));
+            s.len() <= 64 && [base, beta].iter().all(|part| numbers(part))
         }
+        "system_version" => s.len() <= 64 && numbers(s),
         "build" => {
             matches!(s, "debug" | "release")
                 || ((7..=40).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -145,6 +152,15 @@ mod tests {
     fn report() -> V {
         json!({"client_id":Uuid::new_v4().to_string(),"kind":"bug","text":"Demo","include":{"system":"windows","sample_rate":48000}})
     }
+    #[test]
+    fn a_release_version_passes_and_other_text_does_not() {
+        for (version, ok) in
+            [("0.1.0", true), ("0.1.0-beta.5", true), ("0.1.0-rc", false), ("beta.5", false), ("", false)]
+        {
+            assert_eq!(allowed("version", &json!(version)), ok, "{version}");
+        }
+    }
+
     #[test]
     fn diagnostics_are_closed() {
         for planted in ["C:\\Private\\demo.wav", "someone@example.org", "My hidden song", "sk-or-key", "Bearer secret"]
