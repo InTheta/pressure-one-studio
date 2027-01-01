@@ -69,6 +69,14 @@ def answer(**steps):
     return json.dumps({"ok": False, "platform": "test", "schema": 1, "steps": made, "version": "0"}, separators=(",", ":"))
 
 
+SKILL_FILES = ("SKILL.md", "references/troubleshooting.md", "agents/openai.yaml")
+
+
+def digest_of(path):
+    """The SHA-256 of a file as GitHub serves it, whatever line endings the checkout has."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def temporary(test, **options):
     """TemporaryDirectory(ignore_cleanup_errors=True), which Python 3.9 does not have."""
     folder = tempfile.mkdtemp(**options)
@@ -222,6 +230,12 @@ class Install(unittest.TestCase):
                                                              "browser_download_url": base + n} for n in names]})
         (self.feed / "releases.json").write_text(json.dumps(self.releases, indent=2))
         return folder
+
+    def serve_skill(self):
+        for name in SKILL_FILES:
+            path = self.feed / "skill" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((SKILL / name).read_bytes().replace(b"\r\n", b"\n"))
 
     # Running the script
 
@@ -417,6 +431,7 @@ class Install(unittest.TestCase):
                 # What the engine said before: the client is gone and its entries were passed over.
                 ("client is missing", "2", answer(missing="codex.cli", skipped="codex.pressure"), "codex.cli"),
                 ("a state nobody knows", "0", answer(paused="codex.pressure"), "codex.pressure"),
+                ("a state in capitals", "0", answer(Ready="codex.pressure"), "codex.pressure"),
                 ("failed without a name", "1", good, "unknown"),
                 ("something is left but not what", "2", good, "unknown"),
                 ("no answer", "0", "", "Could not tell"),
@@ -425,6 +440,16 @@ class Install(unittest.TestCase):
                 ("another schema", "0", good.replace('"schema":1', '"schema":2'), "Could not tell"),
                 ("no schema", "0", good.replace('"schema":1,', ""), "Could not tell"),
                 ("no steps", "0", '{"ok":true,"schema":1}', "Could not tell"),
+                ("a list cut short", "0", '{"schema":1,"steps":[}', "Could not tell"),
+                ("a comma too many", "0", good.replace("}]", "},]"), "Could not tell"),
+                ("a comment", "0", good.replace('"steps"', '/* x */"steps"'), "Could not tell"),
+                ("single quotes", "0", good.replace('"', "'"), "Could not tell"),
+                ("two answers", "0", good + good, "Could not tell"),
+                ("words around it", "0", "done " + good, "Could not tell"),
+                ("true for a schema", "0", good.replace('"schema":1', '"schema":true'), "Could not tell"),
+                ("text for a schema", "0", good.replace('"schema":1', '"schema":"1"'), "Could not tell"),
+                ("schema only inside a step", "0", good.replace('"schema":1,', "").replace('"action":', '"schema":1,"action":'), "Could not tell"),
+                ("steps that are not a list", "0", '{"schema":1,"steps":{}}', "Could not tell"),
                 ("a step without a state", "0", good.replace('"state":"ready"', '"title":"x"'), "Could not tell"),
                 ("another exit code", "7", good, "Could not tell")):
             with self.subTest(name):
@@ -532,6 +557,237 @@ class Install(unittest.TestCase):
                 self.assertIn("did not install", self.run_script("--dir", one, "--archive", broken / ASSET, code=1))
                 self.assertEqual(before, self.snapshot(one))
 
+    def link(self, place, target):
+        """A link that needs no special rights: a junction on Windows."""
+        if WINDOWS:
+            import _winapi
+            _winapi.CreateJunction(str(target), str(place))
+        else:
+            os.symlink(target, place)
+
+    def unlink(self, place):
+        os.rmdir(place) if WINDOWS else os.unlink(place)
+
+    def test_a_link_in_place_of_an_owned_folder_is_never_followed(self):
+        for version in ("0.1.0-beta.4", "0.1.0-beta.5", "0.1.0-beta.6"):
+            self.publish(version)
+        self.run_script("--version", "0.1.0-beta.4")
+        self.run_script("--version", "0.1.0-beta.5")
+        kept = next(self.place.glob("rollback-studio-*")) if WINDOWS else self.state / "previous"
+        places = {"app": self.app, "inside the app": self.files / "faust", "kept version": kept,
+                  "the folder itself": self.place, "its parent": self.place.parent}
+        if not WINDOWS:
+            places.update({"kept app": kept / "app", "metadata": self.state / "current", "state": self.state})
+        for name, place in places.items():
+            # Someone's own folder that looks just like ours, which is the worst case, and the real one.
+            theirs, real = self.root / ("theirs " + name), self.root / ("real " + name)
+            shutil.copytree(place, theirs)
+            (theirs / "README.md").write_text("mine")
+            (theirs / "song.p1proj").write_text("mine")
+            place.rename(real)
+            self.link(place, theirs)
+            before, before_real = self.snapshot(theirs), self.snapshot(real)
+            for args in (("--uninstall",), ("--uninstall", "--agents", "keep"), ("--rollback",), ("--version", "0.1.0-beta.6"),
+                         ("--uninstall", "--dry-run")):
+                with self.subTest(name, args=args):
+                    output = self.run_script(*args, code=1)
+                    self.assertIn("Found a link", output)
+                    self.assertIn("Nothing was changed", output)
+                    self.assertEqual(before, self.snapshot(theirs))
+                    self.assertEqual(before_real, self.snapshot(real))
+            self.unlink(place)
+            real.rename(place)
+        # A link back to the real folder, moved elsewhere, is refused as well.
+        moved = self.root / "moved"
+        self.place.rename(moved)
+        self.link(self.place, moved)
+        before = self.snapshot(moved)
+        self.assertIn("Found a link", self.run_script("--uninstall", code=1))
+        self.assertEqual(before, self.snapshot(moved))
+        self.unlink(self.place)
+        moved.rename(self.place)
+        self.run_script("--uninstall")
+        self.assertFalse(self.place.exists())
+
+    def test_links_planted_in_working_folders_are_not_followed(self):
+        self.publish("0.1.0-beta.4")
+        self.publish("0.1.0-beta.5")
+        self.run_script("--version", "0.1.0-beta.4")
+        theirs = self.root / "theirs"
+        for name in ("app", "files"):
+            (theirs / name).mkdir(parents=True)
+            (theirs / name / "song.p1proj").write_text("mine")
+        for name in ("version", "sha256", "files.txt", "programs", "pid", "README.md"):
+            (theirs / name).write_text("mine")
+        before = self.snapshot(theirs)
+        for name in ("lock", "aside", "next", "try-" + "0" * 32, "staging", "kept-1"):
+            self.link(self.state / name, theirs)
+            for args in ((), ("--uninstall",)):
+                with self.subTest(name, args=args):
+                    self.assertIn("Found a link", self.run_script(*args, code=1))
+                    self.assertEqual(before, self.snapshot(theirs))
+            self.unlink(self.state / name)
+        self.run_script()
+        self.assertEqual(self.installed(), "0.1.0-beta.5")
+
+    @unittest.skipIf(WINDOWS, "file links need special rights on Windows")
+    def test_linked_records_are_not_followed(self):
+        self.publish("0.1.0-beta.4")
+        self.publish("0.1.0-beta.5")
+        self.run_script("--version", "0.1.0-beta.4")
+        self.run_script()
+        for path in (self.state / "owner", self.state / "current/files", self.state / "previous/programs", self.bin / PROGRAMS[1]):
+            real = self.root / "real file"
+            path.rename(real)
+            os.symlink(real, path)
+            before = self.snapshot()
+            for args in (("--uninstall",), ("--rollback",)):
+                with self.subTest(path.name, args=args):
+                    self.assertIn("Found a link", self.run_script(*args, code=1))
+                    self.assertEqual(before, self.snapshot())
+            path.unlink()
+            real.rename(path)
+        if self.entry:
+            # The menu entry is a link into someone's own settings.
+            mine = self.root / "mine.desktop"
+            self.entry.rename(mine)
+            os.symlink(mine, self.entry)
+            text = mine.read_text()
+            self.run_script("--uninstall")
+            self.assertEqual(mine.read_text(), text)
+            self.assertTrue(self.entry.is_symlink())
+
+    def test_a_new_install_does_not_go_through_a_link(self):
+        self.publish("0.1.0-beta.4")
+        theirs = self.root / "theirs"
+        theirs.mkdir()
+        self.link(self.root / "chosen", theirs)
+        if MAC:
+            (self.root / "folder").mkdir()
+            self.link(self.root / "folder" / TOP, theirs)
+        self.assertIn("Found a link", self.run_script("--dir", self.root / ("folder" if MAC else "chosen"), code=1))
+        self.assertEqual(list(theirs.iterdir()), [])
+        # A parent that was a link all along is someone's own layout and keeps working.
+        deep = self.root / "chosen/Pressure One here"
+        self.run_script("--dir", deep)
+        self.assertTrue((theirs / "Pressure One here").is_dir())
+        self.run_script("--dir", deep, "--uninstall")
+        self.assertFalse((theirs / "Pressure One here" / ("Pressure One.app" if MAC else "app")).exists())
+
+    def test_an_edited_skill_with_links_is_left_alone(self):
+        self.serve_skill()
+        self.run_script("--skill", "claude")
+        skill = self.home / ".claude/skills/pressure-one-setup"
+        theirs = self.root / "theirs"
+        (skill / "references").rename(theirs)
+        self.link(skill / "references", theirs)
+        before = self.snapshot(theirs)
+        self.assertIn("was changed", self.run_script("--skill", "claude", code=2))
+        self.assertEqual(before, self.snapshot(theirs))
+
+    def marker(self, folder, *lines):
+        """Write the installer's mark the way a person or another program might."""
+        state = folder if WINDOWS or MAC else folder / ".pressure-one-installer"
+        state.mkdir(parents=True, exist_ok=True)
+        (folder / ".pressure-one-installer" if WINDOWS else state / "owner").write_text("\n".join(lines) + "\n")
+        return state
+
+    def test_a_mark_alone_proves_nothing(self):
+        folder = self.publish("0.1.0-beta.4")
+        broken = self.root / "broken"
+        shutil.copytree(folder, broken)
+        (broken / "SHA256SUMS").write_text(f"{'0' * 64}  {ASSET}\n")
+        whole = ["Pressure One installer 2", "id " + "a" * 32]
+        for name, lines in {"old": ["Pressure One installer 1"], "line": whole[:1], "whole": whole}.items():
+            for extra in ("install.lock", "lock", "lock-1", "current", "next", "aside", "previous", "staging", "current.json"):
+                theirs = self.root / f"{name} {extra}"
+                # On a Mac the installer's own folder lies inside the chosen one.
+                place = theirs / ".pressure-one-installer" if MAC else theirs
+                state = self.marker(place, *lines, f"path {place if WINDOWS or MAC else place / '.pressure-one-installer'}",
+                                    f"app {theirs / TOP if MAC else theirs / 'app'}")
+                if "." in extra:
+                    (state / extra).write_text("mine")
+                else:
+                    (state / extra).mkdir()
+                    (state / extra / "song.p1proj").write_text("mine")
+                before = self.snapshot(theirs)
+                for args in (("--archive", broken / ASSET), ("--rollback",), ("--uninstall",)):
+                    with self.subTest(name, extra=extra, args=args[0]):
+                        code = 0 if args == ("--uninstall",) and name == "old" else 1
+                        self.run_script("--dir", theirs, *args, code=code)
+                        self.assertEqual(before, self.snapshot(theirs))
+
+    def test_someone_elses_lock_is_left_alone(self):
+        self.publish("0.1.0-beta.4")
+        self.publish("0.1.0-beta.5")
+        self.run_script("--version", "0.1.0-beta.4")
+        if WINDOWS:
+            (self.place / "install.lock").write_text("mine")
+            self.failing("there is a file of that name already", code=2)
+            self.assertEqual((self.place / "install.lock").read_text(), "mine")
+            return
+        for name in ("lock", "lock-1"):
+            (self.state / name).mkdir()
+            (self.state / name / "pid").write_text("mine")
+        self.run_script()
+        for name in ("lock", "lock-1"):
+            self.assertEqual((self.state / name / "pid").read_text(), "mine")
+
+    def test_records_cannot_reach_outside_the_app(self):
+        self.publish("0.1.0-beta.4")
+        self.publish("0.1.0-beta.5")
+        self.run_script("--version", "0.1.0-beta.4")
+        self.run_script()
+        victim = self.root / "victim.txt"
+        victim.write_text("mine")
+        up = os.path.relpath(victim, self.app).replace(os.sep, "/")
+        for which in ("current", "previous"):
+            record = self.place / f"{which}.json" if WINDOWS else self.state / which / "files"
+            good = record.read_bytes()
+            for name in (up, "faust/../" + up, str(victim).replace(os.sep, "/"), "..", ""):
+                if WINDOWS:
+                    data = json.loads(good)
+                    data["files"].append(name)
+                    record.write_text(json.dumps(data))
+                else:
+                    record.write_bytes(good + name.encode() + b"\n")
+                for args in (("--uninstall",), ("--rollback",), ()):
+                    with self.subTest(which, name=name, args=args):
+                        before = self.snapshot()
+                        self.assertIn("do not fit together", self.run_script(*args, code=1))
+                        self.assertEqual(before, self.snapshot())
+                        self.assertEqual(victim.read_text(), "mine")
+            record.write_bytes(good)
+        self.assertIn("beta.4 is back", self.run_script("--rollback"))
+
+    @unittest.skipUnless(WINDOWS, "install.sh keeps no journal")
+    def test_a_journal_cannot_reach_outside_the_folder(self):
+        self.publish("0.1.0-beta.4")
+        self.run_script()
+        theirs = self.root / "theirs"
+        theirs.mkdir()
+        (theirs / "song.p1proj").write_text("mine")
+        current = json.loads((self.place / "current.json").read_text(encoding="utf8"))
+        good = {"backup": "rollback-studio-" + "b" * 32, "from": str(self.place / ("rollback-studio-" + "c" * 32)), "old": [], "new": [],
+                "receipt": ".clients-" + "b" * 32, "current": current, "previous": None}
+        for change in ({"from": str(theirs)}, {"new": ["../../../song.p1proj"]}, {"old": ["..\\x"]}, {"backup": "..\\theirs"},
+                       {"receipt": "..\\song.p1proj"}, {"current": {"version": "x"}}):
+            with self.subTest(change):
+                (self.place / "swap.json").write_text(json.dumps(good | change))
+                before = self.snapshot()
+                self.assertIn("do not fit together", self.run_script(code=1))
+                self.assertEqual(before, self.snapshot())
+                self.assertEqual((theirs / "song.p1proj").read_text(), "mine")
+
+    def test_a_first_install_that_was_cut_off_can_be_repeated(self):
+        self.publish("0.1.0-beta.4")
+        stop = "        Assert-Place\n        Invoke-Swap $unpacked" if WINDOWS else '    mkdir -p "$(dirname "$app")" && swap "$staged"'
+        kill = "[Diagnostics.Process]::GetCurrentProcess().Kill(); " if WINDOWS else "kill -9 $$; "
+        self.run_script(patch=[(stop, kill + stop)], code=4294967295 if WINDOWS else -9)
+        self.assertFalse(self.app.exists())
+        self.assertIn("You can delete it", self.run_script())
+        self.assertEqual(self.installed(), "0.1.0-beta.4")
+
     def test_files_put_beside_an_install_survive(self):
         self.publish("0.1.0-beta.4")
         self.run_script()
@@ -571,7 +827,7 @@ class Install(unittest.TestCase):
 
         def refused():
             before = self.snapshot()
-            self.assertIn("damaged or incomplete", self.run_script("--rollback", code=1))
+            self.assertRegex(self.run_script("--rollback", code=1), "damaged or incomplete|do not fit together")
             self.assertEqual(before, self.snapshot())
             self.assertEqual(self.installed(), "0.1.0-beta.5")
         for name in PROGRAMS:
@@ -735,24 +991,49 @@ class Install(unittest.TestCase):
         subprocess.run(["codesign", "--verify", "--deep", "--strict", self.app], check=True)
 
     def test_skill_installs_for_both_agents(self):
-        shutil.copytree(SKILL, self.feed / "skill")
+        self.serve_skill()
         self.run_script("--skill", "all")
         for base in (".claude", ".agents"):
             for source in SKILL.rglob("*"):
                 if source.is_file():
                     copy = self.home / base / "skills/pressure-one-setup" / source.relative_to(SKILL)
-                    self.assertEqual(copy.read_bytes(), source.read_bytes())
+                    self.assertEqual(digest_of(copy), digest_of(source))
         self.assertFalse(self.place.exists())
         self.assertEqual([p.name for p in (self.home / ".claude/skills").iterdir()], ["pressure-one-setup"])
-        # Again, and then a newer one.
+        # Again, and then a newer one with the script that belongs to it.
         self.run_script("--skill", "all")
         newer = self.feed / "skill/SKILL.md"
         newer.write_bytes(newer.read_bytes() + b"\nnewer\n")
-        self.run_script("--skill", "all")
+        self.run_script("--skill", "all", patch=self.pins())
         self.assertEqual((self.home / ".claude/skills/pressure-one-setup/SKILL.md").read_bytes(), newer.read_bytes())
 
+    def pins(self):
+        """The change that makes the script belong to the skill in the feed."""
+        return [(digest_of(SKILL / name), digest_of(self.feed / "skill" / name)) for name in SKILL_FILES
+                if digest_of(SKILL / name) != digest_of(self.feed / "skill" / name)]
+
+    def test_skill_files_must_belong_together(self):
+        self.serve_skill()
+        self.run_script("--skill", "claude")
+        before = self.snapshot()
+        for name in SKILL_FILES:
+            path = self.feed / "skill" / name
+            good = path.read_bytes()
+            path.write_bytes(good + b"\n")
+            with self.subTest(name):
+                self.assertIn("do not belong to this version", self.run_script("--skill", "all", code=1))
+                self.assertEqual(before, self.snapshot())
+            path.write_bytes(good)
+
+    def test_an_identical_copy_from_elsewhere_is_not_taken_over(self):
+        self.serve_skill()
+        shutil.copytree(SKILL, self.home / ".claude/skills/pressure-one-setup")
+        before = self.snapshot()
+        self.assertIn("this script did not install it", self.run_script("--skill", "all", code=2))
+        self.assertEqual(before, self.snapshot())
+
     def test_skill_goes_to_the_profile_in_use(self):
-        shutil.copytree(SKILL, self.feed / "skill")
+        self.serve_skill()
         claude, codex = self.root / "my claude", self.root / "my codex"
         self.run_script("--skill", "all", CLAUDE_CONFIG_DIR=str(claude), CODEX_HOME=str(codex))
         for folder in (claude, codex):
@@ -761,16 +1042,14 @@ class Install(unittest.TestCase):
         self.assertIn("full path", self.run_script("--skill", "all", code=1, CLAUDE_CONFIG_DIR="somewhere"))
 
     def test_an_edited_skill_is_never_overwritten(self):
-        shutil.copytree(SKILL, self.feed / "skill")
+        self.serve_skill()
         self.run_script("--skill", "codex")
         skill = self.home / ".agents/skills/pressure-one-setup"
-        newer = self.feed / "skill/SKILL.md"
-        newer.write_bytes(newer.read_bytes() + b"\nnewer\n")
         text = (skill / "SKILL.md").read_bytes()
 
         def refused():
             before = self.snapshot()
-            self.assertIn("changed or added", self.run_script("--skill", "all", code=2))
+            self.assertIn("was changed", self.run_script("--skill", "all", code=2))
             self.assertEqual(before, self.snapshot())
         (skill / "SKILL.md").write_bytes(text + b"my own rule\n")
         refused()
@@ -782,11 +1061,9 @@ class Install(unittest.TestCase):
         refused()
 
     def test_skill_installs_whole_or_not_at_all(self):
-        shutil.copytree(SKILL, self.feed / "skill")
+        self.serve_skill()
         self.run_script("--skill", "claude")
         (self.feed / "skill/agents/openai.yaml").rename(self.root / "aside.yaml")
-        newer = self.feed / "skill/SKILL.md"
-        newer.write_bytes(newer.read_bytes() + b"\nnewer\n")
         before = self.snapshot()
         self.assertIn("Could not download the whole skill", self.run_script("--skill", "all", code=1))
         self.assertEqual(before, self.snapshot())
@@ -800,7 +1077,7 @@ class Install(unittest.TestCase):
 
     @unittest.skipIf(WINDOWS, "sudo")
     def test_sudo_is_refused_before_anything_else(self):
-        shutil.copytree(SKILL, self.feed / "skill")
+        self.serve_skill()
         self.publish("0.1.0-beta.4")
         for args in ((), ("--skill", "all"), ("--uninstall",)):
             self.assertIn("without sudo", self.run_script(*args, code=1, SUDO_USER="someone"))
@@ -837,13 +1114,20 @@ class Scripts(unittest.TestCase):
             self.assertNotRegex(text, r"(?i)ExecutionPolicy|Unblock-File|xattr -(?:r )?-?[cd]\b|spctl|Set-MpPreference|\bsudo -")
         self.assertTrue((SITE / "install.ps1").read_bytes().isascii(), "Windows PowerShell reads it as ANSI")
 
+    def test_scripts_are_pinned_to_this_skill(self):
+        # After a change to the skill, put the new hashes in both scripts.
+        for script in ("install.ps1", "install.sh"):
+            for name in SKILL_FILES:
+                self.assertIn(f"{digest_of(SKILL / name)}  {name}", (SITE / script).read_text(encoding="utf8"))
+
     def test_skill_never_undoes_by_history(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf8")
         # History undo after a pause could take back the person's own edit.
         self.assertNotRegex("".join(p.read_text(encoding="utf8") for p in SKILL.rglob("*.md")), r"`?edit\.undo`? with")
         self.assertIn("Never use `edit.undo`", text)
         step = text[text.index("## 5."):text.index("## 6.")]
-        for rule in ("already at -12", "same track ID", "still -12", "exact earlier level", "Otherwise stop"):
+        for rule in ("already at -12", "same track ID", "still -12", "exact earlier level", "Otherwise stop",
+                     "they may have moved Hats meanwhile"):
             self.assertIn(rule, step)
         self.assertIn("Programs are in:", text)
         self.assertNotIn("~/.local/share/pressure-one/app", text)
