@@ -205,7 +205,8 @@ pub fn begin(ctx: &Context, start: bool, guide: bool, free: bool) {
         state.enter = false;
     }
     for level in levels.iter().skip(same) {
-        let before = state.last;
+        // A dialog opened from a menu goes back to where the menu was opened.
+        let before = back.or(state.last);
         state.enter |= before.is_some();
         state.levels.push((*level, before));
     }
