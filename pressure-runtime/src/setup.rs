@@ -174,7 +174,7 @@ impl Records {
     }
 }
 
-fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path, id: &str) -> R<V> {
+fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option<&Path>, id: &str) -> R<V> {
     let path = config::path(server.client)?;
     let profile = digest(path.to_str().ok_or("profile")?);
     let key = format!("{profile}.{id}");
@@ -193,7 +193,7 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
         }
         let command = format!("{} mcp login {}", server.client, server.name);
         if o.verb == "check" {
-            let result = cli::auth(server, exe);
+            let result = exe.ok_or_else(|| "missing client".into()).and_then(|path| cli::auth(server, path));
             match result {
                 Ok(Some(true)) => {
                     return step(
@@ -240,7 +240,12 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
             if !owned {
                 return Ok(step(id, "changed", "Entry edited since setup. Left unchanged."));
             }
-            server.stage(exe, Some(p.raw()?))?;
+            // The CLI normally verifies removal on an isolated copy. If it has
+            // been uninstalled, the same strict parser, recorded hash, verified
+            // post-image and compare-before-write guards still apply.
+            if let Some(path) = exe {
+                server.stage(path, Some(p.raw()?))?;
+            }
             if config::path(server.client)? != path {
                 return Err("changed".into());
             }
@@ -297,7 +302,7 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: &Path,
     if !o.write() {
         return Ok(step(id, "missing", "Setup can add this user registration."));
     }
-    let raw = server.stage(exe, None)?;
+    let raw = server.stage(exe.ok_or("missing client")?, None)?;
     if config::path(server.client)? != path {
         return Err("changed".into());
     }
@@ -422,6 +427,7 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
     if none {
         steps.push(step("clients.cli","missing","Install Claude Code from https://code.claude.com/docs/en/setup or Codex from https://developers.openai.com/codex/cli/ to use agents."));
     }
+    let mut visited = std::collections::HashSet::new();
     for client in ["claude", "codex"] {
         if none || !o.clients.contains(&client) {
             continue;
@@ -445,35 +451,39 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
         if o.undo() && !records.data.as_object().unwrap().keys().any(|k| k.starts_with(&prefix)) {
             continue;
         }
-        let valid = config::read(&profile).and_then(|s| {
-            Profile::parse(client, s.as_deref().unwrap_or(if client == "claude" { "{}" } else { "" }), "pressure")
-                .map(|_| ())
-                .map_err(|_| "malformed".into())
-        });
-        if let Err(e) = valid {
-            steps.push(failed(&id, e));
-            continue;
-        }
-        let login = match &exe {
-            Err(_) => step(&id, "missing", "Install this client to register servers."),
-            Ok(_) if o.undo() => step(&id, "ready", "Client found."),
-            Ok(_) if client == "claude" && !profile.exists() => action(
-                step(&id, "needs_person", "Open Claude Code and sign in first."),
-                "command",
-                "claude auth login --claudeai",
-            ),
-            Ok(path) => match cli::login(client, path) {
-                Ok(true) => step(&id, "ready", "Subscription sign-in found."),
-                Ok(false) => action(
-                    step(&id, "needs_person", "Sign in with your subscription."),
+        let mut blocked = false;
+        // Undo checks each recorded server separately, including when the
+        // client has been removed. No login is needed to verify saved bytes.
+        if !o.undo() {
+            let valid = config::read(&profile).and_then(|s| {
+                Profile::parse(client, s.as_deref().unwrap_or(if client == "claude" { "{}" } else { "" }), "pressure")
+                    .map(|_| ())
+                    .map_err(|_| "malformed".into())
+            });
+            if let Err(e) = valid {
+                steps.push(failed(&id, e));
+                continue;
+            }
+            let login = match &exe {
+                Err(_) => step(&id, "missing", "Install this client to register servers."),
+                Ok(_) if client == "claude" && !profile.exists() => action(
+                    step(&id, "needs_person", "Open Claude Code and sign in first."),
                     "command",
-                    if client == "claude" { "claude auth login --claudeai" } else { "codex login" },
+                    "claude auth login --claudeai",
                 ),
-                Err(e) => failed(&id, e),
-            },
-        };
-        let blocked = login["state"] == "failed";
-        steps.push(login);
+                Ok(path) => match cli::login(client, path) {
+                    Ok(true) => step(&id, "ready", "Subscription sign-in found."),
+                    Ok(false) => action(
+                        step(&id, "needs_person", "Sign in with your subscription."),
+                        "command",
+                        if client == "claude" { "claude auth login --claudeai" } else { "codex login" },
+                    ),
+                    Err(e) => failed(&id, e),
+                },
+            };
+            blocked = login["state"] == "failed";
+            steps.push(login);
+        }
         let mut servers = [
             ("pressure_live", cli.to_str().ok_or("path")?, &["mcp", "--attach"][..], ""),
             ("pressure", worker.to_str().ok_or("path")?, &["sources"][..], ""),
@@ -489,12 +499,49 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
             }
             let id = format!("{client}.{}", if name == "openrouter" { "openrouter_mcp" } else { name });
             let server = Server { client, name, target, args };
-            steps.push(match &exe {
-                Ok(path) if !blocked => {
-                    registration(o, &mut records, &server, path, &id).unwrap_or_else(|e| failed(&id, e))
+            if o.undo() {
+                let key = format!("{prefix}{id}");
+                if records.data[&key].is_null() {
+                    steps.push(step(&id, "skipped", "No setup record."));
+                    continue;
                 }
-                _ => step(&id, "skipped", "Check this client first."),
-            });
+                visited.insert(key);
+            } else if blocked || exe.is_err() {
+                steps.push(step(&id, "skipped", "Check this client first."));
+                continue;
+            }
+            let result = registration(o, &mut records, &server, exe.as_deref().ok(), &id);
+            steps.push(result.unwrap_or_else(|e| {
+                let mut problem = failed(&id, e);
+                if o.undo() {
+                    problem["state"] = json!("failed");
+                    problem["reason"] = json!(if exe.is_err() { "client_missing" } else { "owned_skipped" });
+                }
+                problem
+            }));
+        }
+    }
+    if o.undo() {
+        // The ledger can also cover a different CODEX_HOME / CLAUDE_CONFIG_DIR.
+        // Never guess its path or expose it, and never claim it was cleaned.
+        if records
+            .data
+            .as_object()
+            .is_some_and(|entries| entries.keys().any(|key| key.contains('.') && !visited.contains(key)))
+        {
+            let mut problem = step(
+                "app.profiles",
+                "failed",
+                "Setup entries remain in another or unavailable profile. Retry with the original client profile.",
+            );
+            problem["reason"] = json!("owned_skipped");
+            steps.push(problem);
+        }
+        for s in &mut steps {
+            if s["state"] == "needs_person" {
+                s["state"] = json!("failed");
+                s["reason"] = json!("owned_skipped");
+            }
         }
     }
     if o.verb == "check" {
