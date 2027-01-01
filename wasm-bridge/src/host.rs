@@ -73,6 +73,11 @@ impl Session {
 }
 pub(crate) mod files {
     use super::*;
+    // The moveMany allowlist excludes toNewTrack until the shared track
+    // creation command can run without the native host.
+    pub fn add_track(_: &mut Session, _: &Value) -> Result<Value, CommandError> {
+        Err("native-required".into())
+    }
     pub const MAX_TRACKS: usize = 1024;
     pub struct Tempo {
         pub bpm: f64,

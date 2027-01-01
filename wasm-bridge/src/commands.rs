@@ -16,6 +16,7 @@ use suhina_engine::{MAX_START_BEAT, Quantization};
 include!("../../crates/session/src/shared_commands.rs");
 include!("../../crates/session/src/commands/shared_track.rs");
 include!("../../crates/session/src/commands/shared_clip.rs");
+include!("../../crates/session/src/shared_move.rs");
 include!("../../crates/session/src/commands/shared_marker.rs");
 use serde_json::{Value, json};
 use suhina_engine::model::*;
@@ -78,6 +79,7 @@ fn edit(ctx: &mut Session, id: &str, p: &Value) -> ResultValue {
             type Handler = fn(&mut Session, &Value) -> Result<Value, CommandError>;
             let (run, allowed): (Handler, &[&str]) = match op {
                 "clip.select" => (select_clip, &["track", "clip", "index", "scene", "off"]),
+                "clip.moveMany" => (move_clips, &["clips", "beats", "toTrack", "tracksBy", "stack", "color"]),
                 "clip.move" => (move_clip, &["track", "clip", "index", "start", "toTrack", "stack", "color"]),
                 "clip.rename" => (rename_clip, &["track", "clip", "index", "scene", "name"]),
                 "clip.delete" => (delete_clips, &["clip", "clips", "track", "index", "scene"]),
