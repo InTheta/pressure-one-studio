@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use rpc::Peer;
-fn app(exe: &Path, folder: &Path) -> R<Peer> {
+pub(crate) fn app(exe: &Path, folder: &Path) -> R<Peer> {
     let mut c = command(exe);
     c.args(["mcp", "--read-root"])
         .arg(folder)
@@ -21,7 +21,7 @@ fn app(exe: &Path, folder: &Path) -> R<Peer> {
 fn invoke(peer: &mut Peer, project: &V, id: &str, p: V) -> R<V> {
     peer.call("command_run", json!({"project":project,"id":id,"params":p}))
 }
-fn launch(peer: &mut Peer, path: &str) -> R<V> {
+pub(crate) fn launch(peer: &mut Peer, path: &str) -> R<V> {
     let result = peer.call("project_open", json!({"path":path}))?;
     assert!(result["warnings"].as_array().is_none_or(Vec::is_empty), "warnings {:?}", result["warnings"]);
     Ok(result["project"].clone())

@@ -408,6 +408,7 @@ fn search_finds_built_in_devices_by_category() {
             "Sampler",
             "Drum Kit",
             "FM Synth",
+            "Drum Synth",
             "Subtractive",
             "Cello (experimental)",
             "Viola (experimental)",
@@ -416,9 +417,10 @@ fn search_finds_built_in_devices_by_category() {
             "Double Bass (experimental)"
         ]
     );
-    assert_eq!(instruments["items"][4]["item"], "device:cello");
-    assert_eq!(instruments["items"][5]["item"], "device:viola");
-    assert_eq!(instruments["items"][6]["item"], "device:violin");
+    assert_eq!(instruments["items"][3]["item"], "device:drum-synth");
+    assert_eq!(instruments["items"][5]["item"], "device:cello");
+    assert_eq!(instruments["items"][6]["item"], "device:viola");
+    assert_eq!(instruments["items"][7]["item"], "device:violin");
     assert!(
         run(&mut p, "library.search", json!({ "text": "breaklab" })).unwrap()["items"].as_array().unwrap().is_empty(),
         "BreakLab is hidden from release discovery"
