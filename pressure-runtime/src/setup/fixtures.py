@@ -19,6 +19,9 @@ def fake():
     assert not any("sk-or-" in a for a in args)
     print("sk-or-" + "synthetic-private-output", file=sys.stderr)
     claude = client == "claude"
+    if args == ["--version"]:
+        print(client, "1.0.0")
+        return
     if args == ["auth", "status", "--json"]:
         config = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
         if not config.exists():
@@ -198,10 +201,16 @@ def test(root):
                                        env=dict(env, PATH=str(app)), timeout=30, check=True, capture_output=True)
                 return json.loads(reply.stdout)
             assert not install_probe()["ok"]
-            alias = links / (name + ".exe")
-            alias.touch()
-            assert install_probe()["ok"]
-            alias.unlink()
+            package = "OpenAI.Codex" if name == "codex" else "Anthropic.ClaudeCode"
+            portable = links.parent / "Packages" / (package + "_Microsoft.Winget.Source_8wekyb3d8bbwe")
+            portable.mkdir(parents=True)
+            for directory in (links, portable):
+                alias = directory / (name + ".exe")
+                alias.touch()
+                failed = install_probe()
+                assert not failed["ok"] and "version check" in failed["message"]
+                alias.unlink()
+            assert skill(dict(action="install", client=name, confirmed=True))["ok"]
         assert not skill(dict(action="install", client="t3", confirmed=True))["ok"]
     result = subprocess.run([worker, "setup-install", "unknown"], env=env, cwd=root,
                             capture_output=True, timeout=90, check=True)

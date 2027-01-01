@@ -84,13 +84,19 @@ pub(crate) fn install(client: &str) -> V {
 
 #[cfg(windows)]
 fn install_windows(client: &str) -> V {
-    let package = match client {
-        "codex" => "OpenAI.Codex",
-        "claude" => "Anthropic.ClaudeCode",
-        _ => return json!({"ok":false,"message":"Choose Codex or Claude Code."}),
+    let Some(package) = platform::winget_package(client) else {
+        return json!({"ok":false,"message":"Choose Codex or Claude Code."});
     };
-    if cli::find(client).is_ok() {
-        return json!({"ok":true,"message":"Already installed. Check the connection."});
+    let verify = |path: &Path| match cli::invoke(path, &["--version"], None, 8) {
+        Ok((true, out, _)) if !out.trim().is_empty() => {
+            json!({"ok":true,"message":"Client available. Check the connection."})
+        }
+        _ => {
+            json!({"ok":false,"message":"The client did not pass its version check. Use Get it to repair the installation."})
+        }
+    };
+    if let Ok(path) = cli::find(client) {
+        return verify(&path);
     }
     let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) else {
         return json!({"ok":false,"message":"WinGet is unavailable. Choose Get it to download the app."});
@@ -112,10 +118,10 @@ fn install_windows(client: &str) -> V {
         "--silent",
     ];
     match cli::invoke(&winget, &args, None, 300) {
-        Ok((true, _, _)) if cli::find(client).is_ok() => {
-            json!({"ok":true,"message":"Installed. Sign in to finish connecting."})
-        }
-        Ok((true, _, _)) => json!({"ok":false,"message":"WinGet finished. Reopen Pressure One to find the new app."}),
+        Ok((true, _, _)) => match cli::find(client) {
+            Ok(path) => verify(&path),
+            Err(_) => json!({"ok":false,"message":"WinGet finished. Reopen Pressure One to find the new app."}),
+        },
         _ => {
             json!({"ok":false,"message":"WinGet could not finish. Choose Get it to download the app, then check connections again."})
         }

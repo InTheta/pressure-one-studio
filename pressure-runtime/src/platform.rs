@@ -62,6 +62,14 @@ pub(super) fn no_codex(error: &str) -> bool {
     error == missing("codex")
 }
 
+pub(super) fn winget_package(stem: &str) -> Option<&'static str> {
+    match stem {
+        "codex" => Some("OpenAI.Codex"),
+        "claude" => Some("Anthropic.ClaudeCode"),
+        _ => None,
+    }
+}
+
 pub(super) fn binary(name: &str) -> R<PathBuf> {
     #[cfg(windows)]
     if name == "Codex"
@@ -111,11 +119,18 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
             if !cfg!(windows) {
                 return None;
             }
-            env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join("Microsoft/WinGet/Links").join(format!("{stem}.exe")))
-                .filter(|p| executable(p))
+            let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
+            if !local.is_absolute() {
+                return None;
+            }
+            // Without symlink privileges WinGet adds the portable package directory
+            // itself to PATH. Only consider the exact default source and package.
+            let root = local.join("Microsoft/WinGet");
+            let package = winget_package(stem)?;
+            [root.join("Links"), root.join(format!("Packages/{package}_Microsoft.Winget.Source_8wekyb3d8bbwe"))]
+                .into_iter()
+                .map(|dir| dir.join(format!("{stem}.exe")))
+                .find(|path| executable(path))
         })
         .ok_or_else(|| missing(stem).into())
 }
