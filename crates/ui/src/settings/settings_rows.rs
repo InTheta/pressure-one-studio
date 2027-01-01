@@ -104,7 +104,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Projects",
         "Settings folder",
-        "The folder Pressure One keeps its settings, keys, recent projects and themes in, used from the next start",
+        "The folder Pressure One keeps its settings, keys, themes, browser library and backups in",
         &[],
         |cx, r| {
             let (default, value) = (cx.about.data_default.clone(), cx.settings.data_folder.clone());

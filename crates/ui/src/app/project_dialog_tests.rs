@@ -294,7 +294,7 @@ fn the_offer_of_a_backup_opens_shows_or_ignores_it() {
 }
 
 #[test]
-fn beta5_save_preview_keeps_the_destination_and_name() {
+fn save_preview_keeps_the_destination_and_name() {
     let folder = format!("{}Destination", "a very long folder/".repeat(12));
     let prompt = SavePrompt {
         template: false,
@@ -313,5 +313,5 @@ fn beta5_save_preview_keeps_the_destination_and_name() {
     );
     h.run_steps(5);
     assert_eq!(h.state().folder, folder);
-    assert!(h.output().shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("Destination") && t.galley.text().contains("Track") && t.galley.text().contains('\u{2026}') && t.galley.size().x <= SAVE_WIDTH)));
+    assert!(h.output().shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if !t.galley.elided && t.galley.text().contains("Destination") && t.galley.text().contains("Track") && t.galley.text().contains('\u{2026}') && t.galley.size().x <= SAVE_WIDTH)));
 }
