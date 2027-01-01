@@ -262,6 +262,11 @@ impl Services {
                 _ => "openrouter.key",
             };
             let step = Self::step(checked, id);
+            // The engine answered, so a row it left out is not a fault: with no writer installed it
+            // names them together as `clients.cli`, and it lists Suno only beside Codex.
+            if step.is_none() {
+                return if name == "Codex" || name == "Claude Code" { State::Missing } else { State::Unchecked };
+            }
             // What is optional is an extra: never shown as something wrong.
             let optional = step.is_some_and(|s| s["optional"] == true);
             return match step.and_then(|s| s["state"].as_str()) {
@@ -482,5 +487,33 @@ impl Services {
         for (tried, writer) in self.tried.iter_mut().zip(WRITERS) {
             *tried &= writer.0 != name;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine's own reply on a computer with neither Codex nor Claude Code.
+    #[test]
+    fn a_computer_without_writers_is_not_told_to_reinstall() {
+        let mut services = Services::default();
+        let steps = json!([
+            {"id": "app.files", "state": "ready"},
+            {"id": "clients.cli", "state": "missing", "detail": "Install Claude Code or Codex to use agents."},
+            {"id": "openrouter.key", "state": "missing", "optional": true},
+        ]);
+        services.receive(&Ask::Check, json!({"engine": true, "steps": steps}));
+        for name in ["Codex", "Claude Code", "OpenRouter"] {
+            assert_eq!(services.state(name), State::Missing, "{name}");
+        }
+        assert_eq!(services.state("Suno"), State::Unchecked);
+        for name in ["Codex", "Claude Code", "Suno", "OpenRouter"] {
+            assert_eq!(services.detail(name), "", "{name}");
+        }
+        // No answer at all is still a fault, and says so.
+        services.receive(&Ask::Check, json!({"engine": false, "status": {}}));
+        assert_eq!(services.state("Codex"), State::Failed);
+        assert!(services.detail("Codex").contains("did not answer"));
     }
 }
