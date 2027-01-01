@@ -6,35 +6,43 @@ pub(super) fn claude_subscription(v: &V) -> bool {
     v["loggedIn"] == true && v["authMethod"] == "claude.ai"
 }
 
-fn chatgpt_subscription(output: &[u8]) -> bool {
-    String::from_utf8_lossy(output).lines().any(|s| s.trim().eq_ignore_ascii_case("Logged in using ChatGPT"))
+pub(crate) fn chatgpt_subscription(probe: R<(bool, String, String)>) -> R<bool> {
+    let (ok, out, err) = probe?;
+    Ok(ok && out.lines().chain(err.lines()).any(|line| line.trim().eq_ignore_ascii_case("Logged in using ChatGPT")))
 }
 
 #[test]
-fn api_credentials_do_not_qualify_as_subscription_sign_ins() {
-    assert!(chatgpt_subscription(b"Logged in using ChatGPT\r\n"));
-    assert!(!chatgpt_subscription(b"Logged in using an API key"));
-    assert!(!chatgpt_subscription(b"Not logged in using ChatGPT"));
+fn codex_status_requires_success_and_preserves_probe_failures() -> R<()> {
+    let signed_in = "Logged in using ChatGPT\r\n";
+    assert!(chatgpt_subscription(Ok((true, signed_in.into(), String::new())))?);
+    assert!(chatgpt_subscription(Ok((true, String::new(), signed_in.into())))?);
+    assert!(!chatgpt_subscription(Ok((false, signed_in.into(), String::new())))?);
+    assert_eq!(chatgpt_subscription(Err("timeout".into())).unwrap_err().to_string(), "timeout");
+    Ok(())
+}
+
+#[test]
+fn api_credentials_do_not_qualify_as_subscription_sign_ins() -> R<()> {
+    for text in ["Logged in using an API key", "Not logged in using ChatGPT"] {
+        assert!(!chatgpt_subscription(Ok((true, text.into(), String::new())))?);
+    }
     assert!(claude_subscription(&json!({"loggedIn":true,"authMethod":"claude.ai"})));
     assert!(!claude_subscription(&json!({"loggedIn":true,"authMethod":"api_key"})));
     assert!(!claude_subscription(&json!({"loggedIn":false,"authMethod":"claude.ai"})));
+    Ok(())
+}
+
+/// A timed-out probe gives no reason to start another browser sign-in.
+pub(super) fn check_sign_in(name: &str) -> R<bool> {
+    match name {
+        "Claude Code" => Ok(status(name).is_ok()),
+        "Codex" => chatgpt_subscription(setup::cli::invoke(&binary(name)?, &["login", "status"], None, 15)),
+        _ => Ok(false),
+    }
 }
 
 pub(super) fn signed_in(name: &str) -> bool {
-    if name == "Claude Code" {
-        return status(name).is_ok();
-    }
-    if name != "Codex" {
-        return false;
-    }
-    let Ok(path) = binary(name) else { return false };
-    let Ok(dir) = tempfile::tempdir() else { return false };
-    subscription_command(&path)
-        .current_dir(dir.path())
-        .args(["login", "status"])
-        .stderr(Stdio::piped())
-        .output()
-        .is_ok_and(|out| out.status.success() && [&out.stdout, &out.stderr].iter().any(|s| chatgpt_subscription(s)))
+    check_sign_in(name).unwrap_or(false)
 }
 
 fn post(body: V) -> R<V> {

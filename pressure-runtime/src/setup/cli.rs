@@ -17,7 +17,7 @@ pub(super) fn find(client: &str) -> R<PathBuf> {
     result
 }
 
-pub(super) fn invoke(exe: &Path, args: &[&str], stage: Option<&Path>, secs: u64) -> R<(bool, String, String)> {
+pub(crate) fn invoke(exe: &Path, args: &[&str], stage: Option<&Path>, secs: u64) -> R<(bool, String, String)> {
     let tmp = tempfile::tempdir()?;
     #[cfg(windows)]
     let mut cmd = if exe.extension().is_some_and(|s| s.eq_ignore_ascii_case("ps1")) {
@@ -97,8 +97,7 @@ pub(super) fn login(client: &str, exe: &Path) -> R<bool> {
         let (ok, out, _) = invoke(exe, &["auth", "status", "--json"], None, 15)?;
         Ok(ok && paired::claude_subscription(&serde_json::from_str(&out)?))
     } else {
-        let (ok, out, err) = invoke(exe, &["login", "status"], None, 15)?;
-        Ok(ok && out.lines().chain(err.lines()).any(|line| line.trim().eq_ignore_ascii_case("Logged in using ChatGPT")))
+        paired::chatgpt_subscription(invoke(exe, &["login", "status"], None, 15))
     }
 }
 

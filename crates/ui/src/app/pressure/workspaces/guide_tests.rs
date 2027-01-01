@@ -647,6 +647,24 @@ fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs()
     assert_eq!((h.state().engineer.provider, w.goal.as_str()), (1, EDIT), "loaded for review, not sent");
 }
 
+#[test]
+fn an_inconclusive_suno_check_retries_without_starting_login() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["indeterminate"] = json!(true);
+    reply["steps"][1]["detail"] = json!("Check your connection and try again.");
+    is_ask(&answer(&mut h, reply), &Ask::Check);
+    h.get_by_label("Check your connection and try again.");
+    assert!(
+        h.get_by_label("Check connections again").rect().top() < h.get_by_label("Optional connections").rect().top()
+    );
+    assert!(h.query_by_label("Sign in to Suno").is_none());
+    press(&mut h, "Check Suno");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_status"));
+    h.get_by_label("Browse Suno songs");
+}
+
 /// A worker from before the setup engine: what it cannot tell apart is said so.
 #[test]
 fn an_older_worker_still_shows_every_service() {

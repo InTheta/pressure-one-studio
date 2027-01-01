@@ -77,6 +77,12 @@ pub(crate) fn call(name: &str, a: &V) -> R<V> {
 }
 
 pub(crate) fn install(client: &str) -> V {
+    let mut reply = install_client(client);
+    reply["schema"] = json!(1);
+    reply
+}
+
+fn install_client(client: &str) -> V {
     let package = match client {
         "codex" => "codex",
         "claude" => "claude-code",

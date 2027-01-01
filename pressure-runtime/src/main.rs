@@ -128,12 +128,14 @@ fn status(name: &str) -> R<&'static str> {
         key()?;
         return Ok("Connected · OpenRouter");
     }
+    if name == "Codex" {
+        return paired::check_sign_in(name)?
+            .then_some("Connected · Codex")
+            .ok_or_else(|| "Sign in with ChatGPT".into());
+    }
     let dir = tempfile::tempdir()?;
     let mut c = subscription_command(&binary(name)?);
     c.current_dir(dir.path());
-    if name == "Codex" {
-        return paired::signed_in(name).then_some("Connected · Codex").ok_or_else(|| "Sign in with ChatGPT".into());
-    }
     c.args(["auth", "status", "--json"]);
     let v: V = serde_json::from_str(&run(c, "", 15)?)?;
     if paired::claude_subscription(&v) {
@@ -172,7 +174,7 @@ fn dispatch(v: &V) -> R<V> {
         "feedback" => Ok(feedback::submit(v)),
         "codex_login" | "claude_login" => {
             let name = if v["op"] == "codex_login" { "Codex" } else { "Claude Code" };
-            if !paired::signed_in(name) {
+            if !paired::check_sign_in(name)? {
                 let dir = tempfile::tempdir()?;
                 let mut c = command(&binary(name)?);
                 c.current_dir(dir.path());

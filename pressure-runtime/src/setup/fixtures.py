@@ -34,6 +34,8 @@ def fake():
             raise SystemExit(1)
         return
     if args == ["app-server"]:
+        if auth == "unknown":
+            raise SystemExit(1)
         for line in sys.stdin:
             req = json.loads(line)
             if "id" not in req:
@@ -91,6 +93,21 @@ def fake():
     file.write_bytes(body.encode())
 
 
+def windows_owned_target(target, env):
+    # Elevated runners may give new files to Administrators. Establish the
+    # expected outcome from the file itself before asking setup to touch it.
+    shell = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = ("$ErrorActionPreference='Stop'; "
+              "$acl = Get-Acl -LiteralPath $env:FIXTURE_TARGET; "
+              "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; "
+              "$user.Equals($acl.GetOwner($user.GetType())) -and !$acl.AreAccessRulesProtected")
+    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                            env=dict(env, FIXTURE_TARGET=str(target)), cwd=target.parent,
+                            capture_output=True, timeout=90, check=True)
+    assert result.stdout.strip() in (b"True", b"False")
+    return result.stdout.strip() == b"True"
+
+
 def test(root):
     windows = os.name == "nt"
     suffix = ".exe" if windows else ""
@@ -144,25 +161,40 @@ def test(root):
         return [None if row.get("isError") else json.loads(row["content"][0]["text"]) for row in results[2:]]
 
     helper = Path(__file__).resolve().parents[3] / "skills/pressure-one-setup/scripts/setup_mcp.py"
-    result = subprocess.run([sys.executable, helper, worker], env=env, cwd=root, input=b'{"action":"plan","client":"claude"}',
+
+    def skill(action, declined=False):
+        result = subprocess.run([sys.executable, helper, worker], env=env, cwd=root,
+                                input=json.dumps(action).encode(), capture_output=True, timeout=90)
+        assert planted.encode() not in result.stdout + result.stderr
+        assert b"synthetic-private-output" not in result.stdout + result.stderr
+        if declined:
+            assert result.returncode == 1 and not result.stdout
+            assert b"Check the current state" in result.stderr and b"Traceback" not in result.stderr
+            return
+        result.check_returncode()
+        return json.loads(result.stdout)
+
+    result = subprocess.run([worker, "setup-install", "unknown"], env=env, cwd=root,
                             capture_output=True, timeout=90, check=True)
-    assert planted.encode() not in result.stdout + result.stderr
-    ids = {step["id"] for step in json.loads(result.stdout)["steps"]}
+    install = json.loads(result.stdout)
+    assert install["schema"] == 1 and install["ok"] is False and install["message"] == "Unknown app."
+    ids = {step["id"] for step in skill(dict(action="plan", client="claude"))["steps"]}
     assert "claude.pressure" in ids and not ids.intersection({"claude.openrouter_mcp", "codex.suno", "codex.pressure"})
     connect = dict(action="connect_suno",confirmed=True)
+    skill(dict(action="connect_suno"), declined=True)
     assert mcp(connect, server="sources") == [None]
     assert mcp(dict(action="apply"),dict(action="undo"),dict(action="connect_suno"),
                dict(action="install",client="codex"),dict(action="install",client="other",confirmed=True),
                dict(action="check",secret="no")) == [None]*6
     assert all(p.read_bytes()==b for p,b in originals.items())
     env["FIXTURE_AUTH"]="denied"
-    assert mcp(connect)[0]["code"] == "sign_in_required"
+    assert skill(connect)["code"] == "sign_in_required"
     assert b"mcp_servers.suno" in codex.read_bytes() and b"pressure_live" not in codex.read_bytes()
     del env["FIXTURE_AUTH"]
     saved_config = codex.read_bytes()
-    assert mcp(connect)[0]["ok"] and codex.read_bytes()==saved_config
+    assert skill(connect)["ok"] and codex.read_bytes()==saved_config
     undo = dict(action="undo",confirmed=True)
-    assert mcp(undo)[0]["ok"]
+    assert skill(undo)["ok"]
     assert codex.read_bytes()==originals[codex]
     codex.write_bytes(b"[mcp_servers.suno]\nurl='https://example.invalid/'\n")
     assert mcp(connect)[0]["code"]=="connection_changed"
@@ -199,10 +231,15 @@ def test(root):
     env["FIXTURE_AUTH"] = "not_logged_in"
     checked = run("check")
     assert all(checked[k] == "needs_person" for k in remotes), checked
+    assert "indeterminate" not in run.steps["codex.suno"]
     env["FIXTURE_AUTH"] = "unknown"
-    run("check", code=0)
-    assert all(run.steps[k]["optional"] for k in remotes[1:])
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    assert all(run.steps[k]["optional"] is True for k in remotes)
+    assert run.steps["codex.suno"]["indeterminate"] is True
     assert "claude.cli" not in run("check","--clients","codex",code=0)
+    del env["FIXTURE_AUTH"]
+    assert run("check", code=0)["codex.suno"] == "ready"
+    assert "indeterminate" not in run.steps["codex.suno"]
     if windows:
         (tools/"claude.cmd").rename(tools/"hidden")
         assert run("check",code=0)["claude.cli"]=="missing"
@@ -292,10 +329,16 @@ def test(root):
             raise
         print("Windows link creation unavailable")
     else:
+        owned = not windows or windows_owned_target(target, env)
         result = run("apply", "--yes", "--clients", "codex")
-        assert result["codex.pressure"] == "ready", result
-        assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
-        run("undo", code=0)
+        if owned:
+            assert result.get("codex.pressure") == "ready", result
+            assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
+            run("undo", code=0)
+        else:
+            assert result["codex.cli"] == "needs_person", result
+            assert "user-owned" in run.steps["codex.cli"]["detail"]
+            assert "codex.pressure" not in result and "codex.pressure_live" not in result
         assert codex.is_symlink() and target.read_bytes() == b"# read only"
         target.unlink()
         assert run("plan","--clients","codex")["codex.cli"] == "needs_person"

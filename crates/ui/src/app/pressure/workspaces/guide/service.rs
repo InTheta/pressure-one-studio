@@ -296,6 +296,9 @@ impl Services {
             let optional = step.is_some_and(|s| s["optional"] == true);
             return match step.and_then(|s| s["state"].as_str()) {
                 Some("ready") => State::Ready,
+                Some("needs_person") if name == "Suno" && step.is_some_and(|s| s["indeterminate"] == true) => {
+                    State::Failed
+                }
                 Some("needs_person") => State::SignIn,
                 Some("missing" | "skipped") => State::Missing,
                 Some("changed") => State::Changed,
@@ -499,6 +502,9 @@ impl Guide {
                 "Connect adds Suno to Codex and opens your browser. No credits used."
             });
         }
+        if click(ui, "Check connections again", free) {
+            self.ask(Ask::Check, &ctx);
+        }
         ui.separator();
         ui.label("Optional connections");
         let state = self.services.state("OpenRouter");
@@ -515,9 +521,6 @@ impl Guide {
             self.ask(Ask::Install("t3"), &ctx);
         }
         link(ui, "Download T3 Code", T3);
-        if click(ui, "Check connections again", free) {
-            self.ask(Ask::Check, &ctx);
-        }
         ui.separator();
         let words = if splice { "Ready" } else { "Not set up" };
         if row(ui, "Splice", words, splice, ("Open", "Open Splice samples"), true) {

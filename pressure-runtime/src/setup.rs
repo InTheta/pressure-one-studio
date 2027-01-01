@@ -5,7 +5,7 @@ use super::*;
 use cli::Server;
 use config::Profile;
 use sha2::{Digest, Sha256};
-mod cli;
+pub(crate) mod cli;
 mod config;
 pub(crate) mod keys;
 pub(super) mod mcp;
@@ -234,6 +234,20 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option
                 _ => {
                     let timed =
                         result.err().is_some_and(|e| matches!(e.to_string().as_str(), "timeout" | "Provider timeout"));
+                    if id == "codex.suno" {
+                        let mut v = step(
+                            id,
+                            "needs_person",
+                            if timed {
+                                "Suno took too long to reply. Check your connection and try again."
+                            } else {
+                                "Could not reach Suno. Check your connection and try again."
+                            },
+                        );
+                        v["optional"] = json!(true);
+                        v["indeterminate"] = json!(true);
+                        return v;
+                    }
                     let mut v = action(
                         step(
                             id,
