@@ -1,3 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! Keep only the first terminal backend error per stream. No formatting, locks or logging on
 //! the callback. Never put a driver's arbitrary text (including possible paths) in the trace.
 use super::*;

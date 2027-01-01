@@ -1,3 +1,6 @@
+// Copyright (C) 2026 The Suhina contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //! A list entry is not a working output. Check the exact endpoint and try opening it on a
 //! worker, while the current stream still owns its driver. Never offer a fallback as a recovery.
 use super::*;
