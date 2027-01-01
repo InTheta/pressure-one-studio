@@ -13,6 +13,9 @@ mod tour;
 
 pub(super) const EDIT: &str = "Lower the bass track by 2 dB. Leave the other tracks unchanged.";
 
+#[cfg(target_os = "macos")]
+const CODEX: &str = "https://openai.com/codex/";
+#[cfg(not(target_os = "macos"))]
 const CODEX: &str = "https://developers.openai.com/codex/cli";
 const CLAUDE: &str = "https://code.claude.com/docs/en/setup";
 const OPENROUTER: &str = "https://openrouter.ai/settings/keys";
@@ -308,7 +311,9 @@ impl Guide {
         let changed = self.router.receive(&ask, value.clone());
         self.services.receive(&ask, value);
         // What a sign-in or a key changed is read again from its source.
-        let again = changed || (matches!(ask, service::Ask::SignIn(_)) && self.services.engine());
+        let again = changed
+            || (matches!(ask, service::Ask::SignIn(_) | service::Ask::Install(_) | service::Ask::Register(_))
+                && self.services.engine());
         if again {
             self.line.send(service::Ask::Check, self.services.engine(), ctx);
         }

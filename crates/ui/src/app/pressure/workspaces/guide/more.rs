@@ -40,16 +40,16 @@ impl Guide {
             ui.label("Suno signs in through the Codex app, with your own Suno account.");
             ui.label("1. Install Codex and sign in to it.");
             link(ui, "Get Codex", CODEX);
-            ui.label("2. Run this once in a terminal.");
-            self.command(ui, "Copy Suno command", SUNO_ADD);
-            ui.label("3. Come back and sign in to Suno.");
-            if click(ui, "Sign in to Suno", !self.line.busy()) {
+            ui.label("2. Connect adds Suno to Codex if needed. Finish signing in in your browser.");
+            if click(ui, "Connect Suno", !self.line.busy()) {
                 let ctx = ui.ctx().clone();
                 self.line.send(service::Ask::Suno("suno_login"), self.services.engine(), &ctx);
             }
             if let Some(message) = self.services.suno.as_ref().and_then(|v| v["message"].as_str()) {
                 ui.label(message);
             }
+            ui.small("Optional manual setup for older versions of Codex");
+            self.command(ui, "Copy Suno command", SUNO_ADD);
             if accounts {
                 ui.small("Without a terminal: Cloud Studio connects Suno in the browser. It keeps its own connection.");
                 link(ui, "Open Cloud Studio", CLOUD_STUDIO);

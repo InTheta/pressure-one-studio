@@ -361,9 +361,32 @@ pub fn dispatch(v: &V) -> R<V> {
                     Ok(path) => path,
                     Err(e) => return Ok(account_refused(&e.to_string())),
                 };
-                let mut c = command(&codex);
-                c.args(["mcp", "login", "suno"]);
-                run(c, "", 150)?;
+                if let Err(reason) = setup::connect_suno(&codex) {
+                    let message = match reason {
+                        "changed" => {
+                            "A different or disabled Suno connection already exists in Codex. Review it in Codex settings. Nothing was replaced."
+                        }
+                        "timeout" => {
+                            "Sign-in timed out. Check your Suno plan first. If still disconnected, choose Connect again and finish in your browser."
+                        }
+                        "login" => {
+                            "Codex could not complete Suno sign-in. Open Codex, check your sign-in and allow the browser to open, then try again."
+                        }
+                        _ => {
+                            "Could not add Suno. Check that Codex is up to date and its settings are writable, then try Connect again."
+                        }
+                    };
+                    let code = if reason == "changed" {
+                        "connection_changed"
+                    } else if reason == "setup" {
+                        "provider_missing"
+                    } else {
+                        "sign_in_required"
+                    };
+                    return Ok(
+                        json!({"ok":false,"code":code,"message":message,"needs_login":code=="sign_in_required"}),
+                    );
+                }
             }
             let data = match fetch("account-usage", json!({})) {
                 Ok(data) if data["suno_account"].is_object() => data,

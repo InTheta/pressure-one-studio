@@ -59,12 +59,25 @@ A version and `exit 0` mean you can go on. Anything else means macOS still block
 
 ## 3. Connect
 
+Offer Codex (GPT), Claude Code and Suno first. Suno needs Codex even when Claude writes the lyrics. Keep T3 Code and OpenRouter off unless requested. Do the work for the person. Never ask them to type setup commands.
+
+### Setup over MCP
+
+Launch the verified sibling `pressure-runtime` with argument `setup-mcp` as a temporary stdio MCP server for this setup only. Use `pressure_setup` from its tool list. Keep it separate from the project session and close it when finished. If your host cannot attach a temporary server, run the bundled [setup client](scripts/setup_mcp.py) yourself with Python, the absolute runtime path and one JSON request on stdin.
+
+1. Call `{"action":"check"}`. On macOS with Homebrew, install an agreed missing client with `{"action":"install","client":"codex","confirmed":true}`. The other client names are `claude` and, only on request, `t3`. Recheck after installation. If Homebrew is unavailable, use the app's download link.
+2. Use `sign_in` with the chosen client and `confirmed:true` for Codex or Claude. The person completes browser consent. Check the result before proceeding.
+3. Use `{"action":"plan","client":"codex","suno":true}` for an agreed Codex and Suno setup. Omit Suno for Claude. Use `openrouter:true` only for an explicitly requested OpenRouter MCP registration. Show the changes, then send the same options with `action:"apply"` and `confirmed:true` after approval. Use `{"action":"connect_suno","confirmed":true}` to register just Suno and launch sign-in. Check again after consent.
+4. Never send an API key to the tool. OpenRouter keys go into the app. Use `{"action":"undo","confirmed":true}` only to remove all setup-owned registrations at the person's request. Do not repeat a write after an uncertain reply. Check first.
+
+### CLI fallback for the agent
+
 If the program has no `setup` command, it is Beta 4 or older. Then use [Connect without the setup engine](references/troubleshooting.md).
 
 ```text
 pressure-runtime setup check --clients claude,codex --json
-pressure-runtime setup plan  --clients claude,codex --with suno,openrouter-mcp,stems --json
-pressure-runtime setup apply --clients claude,codex --with suno,openrouter-mcp,stems --yes --json
+pressure-runtime setup plan  --clients claude,codex --with suno --json
+pressure-runtime setup apply --clients claude,codex --with suno --yes --json
 ```
 
 Pass only the clients and extras they agreed to. Leave out `--with` if there are none. Before `apply`, compare the plan with what they agreed. Ask again only if it differs, such as a new size, new terms or a `changed` step.

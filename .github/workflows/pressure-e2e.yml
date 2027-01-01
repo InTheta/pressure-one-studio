@@ -79,6 +79,11 @@ jobs:
           cp LICENSE NOTICE "$res/"
           cp ATTRIBUTION.md "$res/notices/"
           cp -R third_party/faust-libraries "$res/faust"
+      - name: Exercise setup over MCP and the CLI with disposable profiles
+        run: |
+          ext=""
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          python pressure-runtime/src/setup/fixtures.py "pressure-runtime/target/debug/pressure-runtime$ext"
       - name: Preserve Linux executable permissions
         if: runner.os == 'Linux'
         run: tar -czf pressure-linux.tar.gz package

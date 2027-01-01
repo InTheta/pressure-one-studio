@@ -85,6 +85,20 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
         "Claude Code" => "claude",
         _ => return Err("Unknown provider".into()),
     };
+    #[cfg(target_os = "macos")]
+    if name == "Codex" {
+        // Finder does not inherit shell startup files. The desktop app ships a native CLI.
+        let resource = "Codex.app/Contents/Resources/codex";
+        let bundled = [PathBuf::from("/Applications").join(resource)]
+            .into_iter()
+            .chain(user_home().map(|p| p.join("Applications").join(resource)));
+        if let Some(path) = bundled.filter(|p| executable(p)).find(|_| {
+            !env::split_paths(&env::var_os("PATH").unwrap_or_default())
+                .any(|p| p.is_absolute() && executable(&p.join("codex")))
+        }) {
+            return Ok(path);
+        }
+    }
     let dirs = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
     #[cfg(windows)]
     let appdata = env::var_os("APPDATA").map(PathBuf::from);

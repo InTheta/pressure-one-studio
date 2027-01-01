@@ -577,6 +577,25 @@ fn the_real_model_splits_the_demo_into_four_stems() {
 }
 
 #[test]
+fn one_click_connects_only_the_selected_writer_and_rechecks() {
+    for (client, label) in
+        [("codex", "Connect Codex to Pressure One"), ("claude", "Connect Claude Code to Pressure One")]
+    {
+        let mut h = on(Page::Connections, (740., 700.));
+        let status = format!("{client}.cli");
+        let source = format!("{client}.pressure");
+        let live = format!("{client}.pressure_live");
+        let values = |state| steps(&[(&status, "ready"), (&source, state), (&live, state)]);
+        is_ask(&answer(&mut h, values("missing")), &Ask::Check);
+        press(&mut h, label);
+        is_ask(&answer(&mut h, values("ready")), &Ask::Register(client));
+        is_ask(&answer(&mut h, values("ready")), &Ask::Check);
+        assert!(!says(&h, label));
+        assert!(!guide(&mut h).line.busy());
+    }
+}
+
+#[test]
 fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs() {
     let mut h = on(Page::Connections, (740., 700.));
     let states = [
@@ -591,12 +610,13 @@ fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs()
     for label in ["Codex: Ready", "Claude Code: Needs sign-in", "Suno: Not set up", "OpenRouter: Not set up"] {
         h.get_by_label(label);
     }
-    for label in
-        ["Use Codex", "Sign in to Claude Code", "Show Suno steps", "Add an OpenRouter key", "Open Splice samples"]
+    for label in ["Use Codex", "Sign in to Claude Code", "Connect Suno", "Add an OpenRouter key", "Open Splice samples"]
     {
         h.get_by_label(label);
     }
     assert!(!says(&h, "codex mcp add"), "no command unless it is asked for");
+    press(&mut h, "Connect Suno");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_login"));
     press(&mut h, "Sign in to Claude Code");
     h.get_by_label("Finish signing in on the page that opened in your browser.");
     is_ask(&answer(&mut h, json!({})), &Ask::SignIn("claude_login"));

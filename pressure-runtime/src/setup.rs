@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 mod cli;
 mod config;
 pub(crate) mod keys;
+pub(super) mod mcp;
 #[cfg(test)]
 mod tests;
 
@@ -171,6 +172,27 @@ impl Records {
             self.original = Some(new)
         }
         Ok(())
+    }
+}
+
+/// The Connect button is consent for the Suno entry only, never the editor or other providers.
+pub(super) fn connect_suno(exe: &Path) -> Result<(), &'static str> {
+    let server = Server { client: "codex", name: "suno", target: "https://api.suno.com/mcp", args: &[] };
+    let options = Options { verb: "apply", explicit: true, clients: vec!["codex"], extras: vec!["suno"], yes: true };
+    let entry = {
+        let mut records = Records::open(true).map_err(|_| "setup")?;
+        registration(&options, &mut records, &server, Some(exe), "codex.suno").map_err(|_| "setup")?
+    };
+    match entry["state"].as_str() {
+        Some("changed") => return Err("changed"),
+        Some("needs_person" | "ready") => (),
+        _ => return Err("setup"),
+    }
+    // Do not hold the setup lock during interactive OAuth or forward CLI output.
+    match cli::invoke(exe, &["mcp", "login", "suno"], None, 150) {
+        Ok((true, _, _)) => Ok(()),
+        Err(e) if e.to_string() == "timeout" => Err("timeout"),
+        _ => Err("login"),
     }
 }
 
@@ -602,7 +624,7 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
     Ok(steps)
 }
 
-pub(super) fn run(args: &[String]) -> i32 {
+fn report(args: &[String]) -> (i32, V) {
     let options = Options::parse(args);
     let steps = match &options {
         Some(o) => env::current_exe()
@@ -624,13 +646,19 @@ pub(super) fn run(args: &[String]) -> i32 {
     } else {
         0
     };
+    (
+        code,
+        json!({"schema":1,"ok":code==0,"version":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,"steps":steps}),
+    )
+}
+
+pub(super) fn run(args: &[String]) -> i32 {
+    let (code, result) = report(args);
     if args.iter().any(|s| s == "--json") {
-        println!(
-            "{}",
-            json!({"schema":1,"ok":code==0,"version":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,"steps":steps})
-        );
+        println!("{result}");
     } else {
-        for s in steps {
+        let options = Options::parse(args);
+        for s in result["steps"].as_array().into_iter().flatten() {
             println!(
                 "{} [{}{}] {} {}",
                 s["title"].as_str().unwrap_or_default(),

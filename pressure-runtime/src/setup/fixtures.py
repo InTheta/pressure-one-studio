@@ -28,6 +28,11 @@ def fake():
         print("Logged in using ChatGPT", file=sys.stderr)
         return
     auth = os.environ.get("FIXTURE_AUTH", "oauth")
+    if args == ["mcp", "login", "suno"]:
+        assert not claude
+        if auth == "denied":
+            raise SystemExit(1)
+        return
     if args == ["app-server"]:
         for line in sys.stdin:
             req = json.loads(line)
@@ -128,6 +133,51 @@ def test(root):
     def snapshot():
         return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
 
+    def mcp(*actions, server="setup-mcp"):
+        requests = [dict(method="initialize"), dict(method="tools/list")]
+        requests.extend(dict(method="tools/call",params=dict(name="pressure_setup",arguments=a)) for a in actions)
+        data = "".join(json.dumps(dict(q, id=i, jsonrpc="2.0")) + "\n" for i,q in enumerate(requests))
+        r = subprocess.run([worker,server], env=env,cwd=root,input=data.encode(),capture_output=True,timeout=90,check=True)
+        assert planted.encode() not in r.stdout+r.stderr and b"synthetic-private-output" not in r.stdout+r.stderr
+        results = [json.loads(row)["result"] for row in r.stdout.splitlines()]
+        assert ("pressure_setup" in {t["name"] for t in results[1]["tools"]}) == (server=="setup-mcp")
+        return [None if row.get("isError") else json.loads(row["content"][0]["text"]) for row in results[2:]]
+
+    helper = Path(__file__).resolve().parents[3] / "skills/pressure-one-setup/scripts/setup_mcp.py"
+    result = subprocess.run([sys.executable, helper, worker], env=env, cwd=root, input=b'{"action":"plan","client":"claude"}',
+                            capture_output=True, timeout=90, check=True)
+    assert planted.encode() not in result.stdout + result.stderr
+    ids = {step["id"] for step in json.loads(result.stdout)["steps"]}
+    assert "claude.pressure" in ids and not ids.intersection({"claude.openrouter_mcp", "codex.suno", "codex.pressure"})
+    connect = dict(action="connect_suno",confirmed=True)
+    assert mcp(connect, server="sources") == [None]
+    assert mcp(dict(action="apply"),dict(action="undo"),dict(action="connect_suno"),
+               dict(action="install",client="codex"),dict(action="install",client="other",confirmed=True),
+               dict(action="check",secret="no")) == [None]*6
+    assert all(p.read_bytes()==b for p,b in originals.items())
+    env["FIXTURE_AUTH"]="denied"
+    assert mcp(connect)[0]["code"] == "sign_in_required"
+    assert b"mcp_servers.suno" in codex.read_bytes() and b"pressure_live" not in codex.read_bytes()
+    del env["FIXTURE_AUTH"]
+    saved_config = codex.read_bytes()
+    assert mcp(connect)[0]["ok"] and codex.read_bytes()==saved_config
+    undo = dict(action="undo",confirmed=True)
+    assert mcp(undo)[0]["ok"]
+    assert codex.read_bytes()==originals[codex]
+    codex.write_bytes(b"[mcp_servers.suno]\nurl='https://example.invalid/'\n")
+    assert mcp(connect)[0]["code"]=="connection_changed"
+    assert b"example.invalid" in codex.read_bytes()
+    codex.write_bytes(originals[codex])
+    plan = dict(action="plan",client="codex",suno=True)
+    apply = dict(plan,action="apply",confirmed=True)
+    reports = mcp(plan,apply,apply,dict(action="check",client="codex"),undo)
+    assert [next(s["state"] for s in r["steps"] if s["id"]=="codex.suno") for r in reports[:4]] == ["missing","needs_person","needs_person","ready"]
+    assert all(p.read_bytes()==b for p,b in originals.items())
+    claude_apply = dict(action="apply",client="claude",confirmed=True)
+    added = mcp(claude_apply)[0]
+    assert next(s["state"] for s in added["steps"] if s["id"]=="claude.pressure")=="ready"
+    assert b"openrouter" not in claude.read_bytes() and codex.read_bytes()==originals[codex]
+    assert mcp(undo)[0]["ok"] and claude.read_bytes()==originals[claude]
     before = snapshot()
     assert run("plan", "--with", "stems")["stems.model"] == "missing"
     run("apply")
