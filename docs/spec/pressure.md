@@ -441,7 +441,8 @@ form under the timeline. Over MCP the view keeps its name `generation`.
 The provider, the plan as Suno last reported it, the cost as far as it is known and the button
 that leads to the review (**Create song**, **Review upload** and so on) stay in view while the
 form scrolls. That button sends nothing. Save draft keeps local inputs and Save preset stores
-reusable settings.
+reusable settings. In the single-column layout, **Cancel job** stays above the scrolling review
+until submission. Cancelling there returns to the top of the form.
 
 | Room for the view | Layout |
 | --- | --- |

@@ -178,11 +178,22 @@ impl Studio {
             && matches!(state, Some("draft" | "confirmed" | "running"));
         let columns = page_columns(ui.available_width());
         if columns == 1 {
+            let pinned_cancel = matches!(state, Some("draft" | "confirmed"));
             self.page_header(ui, preparing, locked);
-            egui::ScrollArea::vertical().id_salt("generation-jobs").auto_shrink([false, true]).show(ui, |ui| {
+            if pinned_cancel
+                && action(ui, "Cancel job", busy.then_some("A request is in progress"))
+                && let Some(id) = self.jobs.current.as_ref().map(|job| job["id"].clone())
+            {
+                self.job_action(ui, "studio.generationCancel", json!({"id":id}));
+            }
+            let mut scroll = egui::ScrollArea::vertical().id_salt("generation-jobs").auto_shrink([false, true]);
+            if std::mem::take(&mut self.jobs.reset_form_scroll) {
+                scroll = scroll.vertical_scroll_offset(0.);
+            }
+            scroll.show(ui, |ui| {
                 page_keys(ui);
                 // What waits for a decision comes before the form it was made from.
-                self.review_card(ui);
+                self.review_card(ui, pinned_cancel);
                 if !preparing {
                     self.request_form(ui, locked);
                     ui.add_enabled_ui(!locked, |ui| self.helpers(ui, false));
@@ -192,6 +203,7 @@ impl Studio {
             });
             return;
         }
+        self.jobs.reset_form_scroll = false;
         let area = ui.available_rect_before_wrap();
         let side = (area.width() * 0.2).clamp(SIDE, 360.);
         let form = area.width() - (columns - 1) as f32 * (side + GAP);
@@ -228,7 +240,7 @@ impl Studio {
                     ui.add_enabled_ui(!locked, |ui| self.helpers(ui, true));
                 }
                 if index + 1 == columns {
-                    self.review_card(ui);
+                    self.review_card(ui, false);
                     if columns == 2 && !preparing {
                         ui.add_enabled_ui(!locked, |ui| self.helpers(ui, false));
                         ui.separator();
@@ -265,7 +277,7 @@ impl Studio {
         self.attach_notice(ui);
     }
 
-    fn review_card(&mut self, ui: &mut Ui) {
+    fn review_card(&mut self, ui: &mut Ui, pinned_cancel: bool) {
         let Some(job) = self.jobs.current.as_ref() else { return };
         // Older receipts only identify an early cancellation by its fixed worker message.
         if job["state"] == "cancelled"
@@ -276,7 +288,7 @@ impl Studio {
             return;
         }
         let job = job.clone();
-        cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
+        cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job, pinned_cancel));
     }
 
     /// Ways to a draft that are not the form itself.
@@ -389,7 +401,7 @@ impl Studio {
         self.connection_summary(ui);
     }
 
-    fn job_details(&mut self, ui: &mut Ui, job: &Value) {
+    fn job_details(&mut self, ui: &mut Ui, job: &Value, pinned_cancel: bool) {
         let state = job["state"].as_str().unwrap_or_default();
         let color = match state {
             "failed" => error_ink(),
@@ -649,7 +661,8 @@ impl Studio {
         }
         ui.horizontal_wrapped(|ui| {
             let submitting = self.jobs.request.as_ref().is_some_and(|(op, _)| op == "generation_submit");
-            if matches!(state, "draft" | "confirmed" | "running" | "unknown")
+            if !pinned_cancel
+                && matches!(state, "draft" | "confirmed" | "running" | "unknown")
                 && action(ui, "Cancel job", if state == "running" && submitting { None } else { wait })
             {
                 self.confirmed = false;
