@@ -292,13 +292,17 @@ impl Stems {
     }
 
     /// The guide's second step. What was asked: go on, split the demo, or the models' own window.
-    pub(super) fn page(&mut self, ui: &mut Ui) -> Option<Next> {
+    pub(super) fn page(&mut self, ui: &mut Ui, main: &mut Main) -> Option<Next> {
         let mut next = None;
-        ui.label("Split a finished song into drums, bass, vocals and other sounds, on this computer.");
+        const WHAT: &str = "Split a finished song into drums, bass, vocals and other sounds, on this computer.";
+        // Before the choice is made, the choice and its terms come first, in sight in any window.
+        if self.load.is_some() || self.ready() {
+            ui.label(WHAT);
+        }
         if self.load.is_some() {
             self.transfer(ui);
             ui.small("Keep making music. The download goes on when this window is closed.");
-            if primary(ui, "Continue") {
+            if main.ask("Continue") {
                 next = Some(Next::Connections);
             }
             return next;
@@ -313,7 +317,7 @@ impl Stems {
                     ui.label(warning.as_str());
                 }
             }
-            if !self.splitting() && primary(ui, "Split the demo") {
+            if !self.splitting() && main.ask("Split the demo") {
                 next = Some(Next::Split);
             }
             return next;
@@ -327,18 +331,19 @@ impl Stems {
             self.skip = !self.skip;
         }
         // Beside the choice whether it is on or off, so taking it back shows what it means again.
-        ui.small("HTDemucs 4, downloaded once from Hugging Face. Your audio never leaves this computer.");
         ui.label(TERMS_TEXT);
+        ui.label(WHAT);
+        ui.small("HTDemucs 4, downloaded once from Hugging Face. Your audio never leaves this computer.");
         link(ui, "Read the author's terms ↗", TERMS);
         if let Some(error) = &self.error {
             ui.separator();
             ui.label(error);
         }
         if self.skip {
-            if primary(ui, "Continue without it") {
+            if main.ask("Continue without it") {
                 next = Some(Next::Connections);
             }
-        } else if primary(ui, if self.error.is_some() { "Accept terms and try again" } else { DOWNLOAD }) {
+        } else if main.ask(if self.error.is_some() { "Accept terms and try again" } else { DOWNLOAD }) {
             self.download(ui.ctx());
         }
         if click(ui, "Use a model file…", true) {

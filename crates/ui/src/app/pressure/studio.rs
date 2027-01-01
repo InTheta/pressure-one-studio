@@ -241,12 +241,13 @@ pub(super) fn page_icon(ui: &mut Ui, name: &str, on: bool) -> egui::Response {
         painter.rect_filled(egui::Rect::from_min_size(point(x, y), egui::vec2(w, 3.)), 1., ink);
     };
     match name {
-        // Clips on their tracks.
-        "Arrangement" => {
-            bar(-8., -6., 8.);
-            bar(-3., -1.5, 11.);
-            bar(-8., 3., 6.);
-            bar(1., 3., 5.);
+        // The window with its side panel: the editor, whichever of its views shows.
+        "Editor" => {
+            let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16., 13.));
+            painter.rect_stroke(frame, 2., stroke, egui::StrokeKind::Middle);
+            painter.line_segment([point(-3., -6.5), point(-3., 6.5)], stroke);
+            bar(0., -3., 5.);
+            bar(0., 1., 3.);
         }
         // A spark.
         "Generation" => {

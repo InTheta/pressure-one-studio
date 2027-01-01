@@ -46,6 +46,7 @@ struct TaskOptions {
     effort: usize,
 }
 
+const ALLOW: &str = "Allow agents to edit projects";
 const ROUTER_DEFAULT: &str = "qwen/qwen3.7-flash";
 
 fn presets<'a>(provider: &str, status: Option<&'a Value>) -> Vec<&'a str> {
@@ -142,6 +143,8 @@ pub(in crate::app) struct Workspace {
     cli_options: Option<TaskOptions>,
     level_draft: Option<(u32, String, f64)>,
     access: bool,
+    /// The button that lets agents edit was pressed.
+    allow: bool,
     pending_connections: usize,
     clients: usize,
     probe: Option<Receiver<Result<Value, String>>>,
@@ -189,7 +192,7 @@ impl Workspace {
         let (ready, state) = if self.preview_peak.is_some() {
             (true, "Demo session · No live agent access".to_owned())
         } else if !self.access {
-            (false, "Editor access off · Enable AI agents in Settings".to_owned())
+            (false, "Agents cannot edit projects yet".to_owned())
         } else if self.pending_connections > 0 {
             (false, "Waiting for connection approval in the editor".to_owned())
         } else {
@@ -204,7 +207,7 @@ impl Workspace {
                 let width = ui.available_width() - 2. * (Action::WIDTH + 4.);
                 composer::cut_line(ui, &format!("Tab {} · {title}", id.unwrap_or_default()), width);
                 let probe = Action::CheckMcp.draw(ui, can_check).on_disabled_hover_text(if !self.access {
-                    "Enable AI agents in Settings to check this project"
+                    "Allow agents to edit projects first"
                 } else {
                     "Wait for the current check or task to finish"
                 });
@@ -217,6 +220,13 @@ impl Workspace {
         // Anything that needs the user is spelled out. A working connection stays behind the button.
         if self.details || !ready || self.external {
             ui.small(&state);
+        }
+        if !self.access && self.preview_peak.is_none() {
+            let allow =
+                button(ui, ALLOW).on_hover_text("The same as Settings › Agents and updates › AI agents edit projects");
+            show_focus(ui, &allow);
+            self.allow |= allow.clicked();
+            ui.small("Each task still asks first. Undo works. You can turn this off in Settings.");
         }
         if self.external {
             if self.t3_mode {
@@ -408,7 +418,8 @@ fn workspace_sections(ui: &mut Ui, view: View, mut draw: impl FnMut(&mut Ui, usi
 }
 
 const TABS: [(View, &str); 4] = [
-    (View::Arrangement, "Arrangement"),
+    // The editor with both its views. The switch at its right end says which one shows.
+    (View::Arrangement, "Editor"),
     (View::Generation, "Generation"),
     (View::Agents, "Agents"),
     (View::Mastering, "Mastering"),
@@ -439,6 +450,10 @@ impl crate::app::App {
         self.show_beat_grid(ui);
         if self.engineer.workspace.take_float_click() {
             self.toggle_float_prompt(ui.ctx());
+        }
+        if std::mem::take(&mut self.engineer.workspace.allow) && !self.settings.agents {
+            self.settings.agents = true;
+            self.settings_changed = true;
         }
         if std::mem::take(&mut self.engineer.workspace.save_cloud) {
             self.save_to_cloud();

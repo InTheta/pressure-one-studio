@@ -60,7 +60,7 @@ fn the_title_actions_draw_a_cog_and_a_centered_key() {
         _ => None,
     });
     let key = shapes.iter().find_map(|shape| match &shape.shape {
-        egui::Shape::Text(text) if text.galley.text() == "F10" => Some(text.galley.rect.translate(text.pos.to_vec2())),
+        egui::Shape::Text(text) if text.galley.text() == ASK => Some(text.galley.rect.translate(text.pos.to_vec2())),
         _ => None,
     });
     let both = spark.expect("the spark").union(key.expect("the key"));

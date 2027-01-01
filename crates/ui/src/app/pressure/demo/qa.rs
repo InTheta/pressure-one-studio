@@ -75,6 +75,8 @@ fn check_stems(session: &Session) {
     for lane in lanes {
         assert_eq!(lane.clips.len(), 1);
         let clip = &lane.clips[0];
+        let track = project.tracks.iter().find(|t| Some(t.id) == lane.track).unwrap();
+        assert!(clip.color.is_none() || clip.color == track.color, "{} in its track's color", track.name);
         assert!(clip.start == 0. && !clip.audio.warped && (clip.length - 64.).abs() < 0.0001);
     }
     assert_eq!(session.audio().files.len(), 6);

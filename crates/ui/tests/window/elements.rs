@@ -1117,6 +1117,8 @@ fn the_questions_a_dialog_asks_take_their_own_words() {
 #[test]
 fn the_start_page_s_tabs_take_their_own_rules() {
     let mut app = App::new();
+    // The Templates tab is there once there is a template.
+    app.set_project_lists(Vec::new(), vec!["Beat.suhina".into()]);
     app.set_browser_open(false);
     let mut h = window(app);
     let rules = [
@@ -1317,6 +1319,7 @@ fn a_rule_for_every_list_row_needs_a_selected_rule_to_keep_the_picked_row_lit() 
 #[test]
 fn a_rule_for_every_tab_needs_a_checked_rule_to_keep_the_shown_start_tab_apart() {
     let mut app = App::new();
+    app.set_project_lists(Vec::new(), vec!["Beat.suhina".into()]);
     app.set_browser_open(false);
     let mut h = window(app);
     let general = format!("editor-tab {{ color: {}; }}", hex(odd(151)));

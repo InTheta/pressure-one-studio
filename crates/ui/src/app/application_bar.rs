@@ -22,6 +22,9 @@ pub(super) struct Clicked {
     pub feedback: bool,
 }
 
+/// What the button that opens the assistant says.
+const ASK: &str = "Ask AI";
+
 /// Below this width the account button is its icon alone.
 const PILL_WORDS: f32 = 760.0;
 
@@ -46,7 +49,7 @@ pub(super) fn show(
     let controls =
         Rect::from_min_max(egui::pos2((whole.right() - controls_width).max(whole.left()), whole.top()), whole.max);
     // Give the project group room for its configured gaps on compact displays.
-    let desk_width = if whole.width() < PILL_WORDS { 96. } else { 112. };
+    let desk_width = if whole.width() < PILL_WORDS { 104. } else { 124. };
     let desk = Rect::from_min_max(
         egui::pos2((controls.left() - desk_width).max(whole.left()), whole.top()),
         egui::pos2(controls.left(), whole.bottom()),
@@ -147,7 +150,7 @@ pub(super) fn show(
     if button.is_positive() {
         let painter = ui.painter_at(button);
         let response = widgets::button_area(ui, button, ui.scope_id().with("pressure-desk"), "Toggle Pressure AI")
-            .on_hover_text("Show or hide the mix engineer (F10)");
+            .on_hover_text("Ask AI about the mix, or to edit it (F10)");
         let on = super::pressure::visible(ui.ctx());
         response
             .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, "Toggle Pressure AI"));
@@ -158,10 +161,10 @@ pub(super) fn show(
             .enter();
         let ink = widgets::hover_face(ui, &painter, button, &face, &response, on, 8.0);
         drop(face);
-        // The spark and its key, centered together in the button.
-        let font = theme::mono_font(theme::TEXT);
+        // The spark and its words, centered together in the button.
+        let font = theme::ui_font(theme::TEXT);
         let (spark_width, gap) = (14., 6.);
-        let width = spark_width + gap + widgets::text_width(ui, "F10", font.clone());
+        let width = spark_width + gap + widgets::text_width(ui, ASK, font.clone());
         let left = button.center().x - width / 2.;
         let at = egui::pos2(left + spark_width / 2., button.center().y);
         let spark = [(0., -7.), (2., -2.), (7., 0.), (2., 2.), (0., 7.), (-2., 2.), (-7., 0.), (-2., -2.)];
@@ -169,8 +172,8 @@ pub(super) fn show(
             spark.map(|(x, y)| at + egui::vec2(x, y)).to_vec(),
             egui::Stroke::new(1.3, ink),
         ));
-        let shortcut = Rect::from_min_max(egui::pos2(left + spark_width + gap, button.top()), button.max);
-        widgets::text_in(&painter, shortcut, Align2::LEFT_CENTER, "F10", font, ink);
+        let words = Rect::from_min_max(egui::pos2(left + spark_width + gap, button.top()), button.max);
+        widgets::text_in(&painter, words, Align2::LEFT_CENTER, ASK, font, ink);
         if response.clicked() {
             super::pressure::toggle(ui.ctx());
         }

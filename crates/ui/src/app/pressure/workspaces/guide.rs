@@ -56,6 +56,7 @@ pub(super) struct Guide {
     pairing: pairing::Pairing,
     splice: super::super::studio::Checklist,
     stems: stems::Stems,
+    main: Main,
     tour: tour::Tour,
     section: Option<&'static str>,
     /// What was copied last.
@@ -78,6 +79,30 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
     let response = crate::kit::widgets::button_with_id(ui, ui.painter(), rect, id, label, label, true);
     show_focus(ui, &response);
     response.clicked()
+}
+
+/// A page's one main action, drawn under what scrolls so that it is in sight in the smallest window.
+/// The page names it as it is drawn and hears of a press in the next frame.
+#[derive(Default)]
+struct Main {
+    label: Option<&'static str>,
+    pressed: Option<&'static str>,
+}
+
+impl Main {
+    fn ask(&mut self, label: &'static str) -> bool {
+        self.label = Some(label);
+        self.pressed.take_if(|pressed| *pressed == label).is_some()
+    }
+
+    fn draw(&mut self, ui: &mut Ui) {
+        if let Some(label) = self.label
+            && primary(ui, label)
+        {
+            self.pressed = Some(label);
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// The main action among others in a row, as wide as its words.
@@ -147,7 +172,7 @@ impl Guide {
         if let Some(error) = error {
             ui.label(error);
         }
-        if primary(ui, "Play the demo song") {
+        if self.main.ask("Play the demo song") {
             go = Some(Go::Demo);
         }
         ui.small("Six tracks, made on this computer. Then change it in one press.");
@@ -162,7 +187,7 @@ impl Guide {
     fn body(&mut self, ui: &mut Ui, facts: &Facts) -> Option<Go> {
         match self.page {
             Page::Music => self.music(ui, facts.loading, facts.error.as_deref()),
-            Page::Stems => match self.stems.page(ui)? {
+            Page::Stems => match self.stems.page(ui, &mut self.main)? {
                 stems::Next::Connections => {
                     self.page = Page::Connections;
                     None
@@ -291,6 +316,7 @@ impl Guide {
         self.open = false;
         self.drawn = None;
         self.page = Page::Music;
+        self.main = Main::default();
         self.section = None;
         self.copied = None;
         self.router.clear(ctx);
@@ -450,24 +476,31 @@ impl App {
         }
         let room = ctx.content_rect();
         let width = (room.width() - 48.).clamp(150., 440.);
+        // At the right, under the bars: the menus and the track names stay in sight.
+        let tall = (room.height() - 222.).clamp(52., 340.) + 222.;
+        let top = (room.height() - tall).clamp(0., 96.);
+        let corner = egui::pos2((room.right() - width - 32.).max(room.left()), room.top() + top);
         let (mut open, mut go) = (true, None);
         egui::Window::new("Pressure One setup")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .default_pos(corner)
             .default_width(width)
             .show(ctx, |ui| {
                 ui.set_width(width);
                 guide.steps(ui);
+                let had_main = guide.main.label.take().is_some();
                 egui::ScrollArea::vertical()
                     .id_salt(("setup-page", guide.page))
                     // The buttons below stay where they are while a check fills in.
                     .auto_shrink([false, false])
-                    .max_height((room.height() - 185.).clamp(52., 340.))
+                    .max_height((room.height() - if had_main { 222. } else { 185. }).clamp(52., 340.))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 7.;
                         go = guide.body(ui, &facts);
                     });
+                guide.main.draw(ui);
                 ui.separator();
                 if guide.footer(ui) {
                     go = Some(Go::Leave);

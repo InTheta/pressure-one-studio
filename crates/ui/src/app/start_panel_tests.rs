@@ -296,7 +296,6 @@ fn a_first_start_fits_every_width_and_scale() {
                 "Six tracks, made on this computer. No account needed.",
                 HEAR,
                 OWN,
-                "New project",
                 "Open a project",
                 "Open the setup guide",
                 "Set up stem splitting",
@@ -317,7 +316,8 @@ fn a_first_start_fits_every_width_and_scale() {
             let (demo, song) = (h.get_by_label(HEAR).rect(), h.get_by_label(OWN).rect());
             assert_eq!(demo.size(), song.size(), "{at}");
             assert!(demo.left() < song.left() || demo.top() < song.top(), "{at}");
-            assert!(demo.bottom() <= h.get_by_label("New project").rect().top(), "{at}");
+            assert!(demo.bottom() <= h.get_by_label("Open a project").rect().top(), "{at}");
+            assert!(h.query_by_label("New project").is_none(), "one way to start a song, not two");
             h.get_by_label("Open Night drive");
             for (label, choice) in [(HEAR, StartChoice::Demo), (OWN, StartChoice::FirstSong)] {
                 h.get_by_label(label).click();
@@ -338,4 +338,20 @@ fn the_first_start_buttons_words_are_not_cut() {
         }
     });
     h.run();
+}
+
+/// Templates are offered once there is one, and the two ways to begin never stand beside a third.
+#[test]
+fn templates_are_offered_only_when_there_are_some() {
+    for (have, size) in [(false, 420.0), (true, 900.0)] {
+        let mut mine = lists();
+        if !have {
+            mine.templates.clear();
+        }
+        let mut h = panel(mine, Vec2::new(size, 600.0));
+        h.run();
+        assert_eq!(h.query_by_label("From a template").is_some(), have);
+        assert_eq!(h.query_by_label("Templates projects").is_some(), have);
+        h.get_by_label("New project");
+    }
 }

@@ -422,7 +422,7 @@ impl Workspace {
         } else if self.task.is_some() || self.probe.is_some() {
             Some("Wait for the current check or task to finish")
         } else if !self.access {
-            Some("Enable AI agents in Settings")
+            Some("Allow agents to edit projects first")
         } else if !agent.ready() {
             Some("Connect the selected provider first")
         } else if id.is_none() || s.comparing_mix() {

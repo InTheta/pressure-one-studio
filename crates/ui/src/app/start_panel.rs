@@ -232,7 +232,14 @@ pub fn show(
         ("Setup guide…", "Open the setup guide", Some(StartChoice::Connections)),
         ("Stem splitting…", "Set up stem splitting", Some(StartChoice::StemModels)),
     ] {
-        if chosen == Some(StartChoice::Connections) && !extras.connections {
+        // The card above already starts a song, and a list with nothing in it leads nowhere.
+        let absent = match &chosen {
+            Some(StartChoice::Connections) => !extras.connections,
+            Some(StartChoice::NewBlank) => extras.first_run,
+            None => lists.templates.is_empty(),
+            _ => false,
+        };
+        if absent {
             continue;
         }
         // Keep the project list reachable even in a short window. Short labels like Open
@@ -399,7 +406,9 @@ fn projects(
     // Tabs on the left, the search field on the right.
     let mut x = inner.left();
     for (text, tab) in [("Recent", Tab::Recent), ("Templates", Tab::Templates), ("Cloud", Tab::Cloud)] {
-        if tab == Tab::Cloud && cloud.is_none() {
+        if (tab == Tab::Cloud && cloud.is_none())
+            || (tab == Tab::Templates && lists.templates.is_empty() && state.tab != tab)
+        {
             continue;
         }
         let font = theme::ui_font(theme::TEXT);

@@ -494,21 +494,46 @@ fn closing_the_split_demo_stops_the_work_and_switching_tabs_does_not() {
 #[ignore = "needs the HTDemucs model in the settings folder and takes minutes"]
 fn the_real_model_splits_the_demo_into_four_stems() {
     let profile = Profile::new();
-    let mut h = saved(&profile, (900., 600.));
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    app.set_file_library(suhina_library::Library::new(Some(profile.0.clone())));
+    app.settings.theme = "pressure-night".into();
+    let mut h = Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1280., 800.))
+        .with_pixels_per_point(1.25)
+        .wgpu()
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    crate::kit::theme::install(&h.ctx);
     let ctx = h.ctx.clone();
     h.state_mut().split_demo(&ctx);
     finish_split(&mut h);
+    let started = std::time::Instant::now();
     finish_split(&mut h);
-    h.run_steps(3);
+    println!("split took {:.1} s in this build", started.elapsed().as_secs_f32());
     let session = h.state().session().unwrap();
     let names: Vec<_> = session.project().tracks.iter().map(|t| t.name.clone()).collect();
     println!("{names:?}");
     assert_eq!(names.len(), 5);
+    let voice = crate::app::pressure::demo::sung_line();
     for (key, audio) in &session.audio().files {
-        let power = audio.samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / audio.samples.len() as f64;
-        let name = std::path::Path::new(key).file_name().unwrap().to_string_lossy();
-        println!("{name}: {:.1} dBFS RMS, {} frames", 10. * power.log10(), audio.frames());
-        assert_eq!(audio.frames(), 1_396_364);
+        let name = std::path::Path::new(key).file_name().unwrap().to_string_lossy().to_string();
+        let sum = |f: &dyn Fn(f64, f64) -> f64| {
+            audio.samples.iter().zip(voice.as_flattened()).map(|(a, b)| f(f64::from(*a), f64::from(*b))).sum::<f64>()
+        };
+        let (power, dot, line) = (sum(&|a, _| a * a), sum(&|a, b| a * b), sum(&|_, b| b * b));
+        let level = 10. * (power / audio.samples.len() as f64).log10();
+        let match_ = dot / (power * line).sqrt();
+        println!("{name}: {level:.1} dBFS RMS, correlation with the sung line {match_:.3}");
+        assert_eq!(audio.frames(), voice.len(), "aligned");
+        assert!(level > -45., "{name} can be heard");
+        if name.contains("Vocals") {
+            assert!(match_ > 0.5, "the voice is in the vocals");
+        }
+    }
+    if let Some(out) = std::env::var_os("FIRST_RUN_SHOTS").map(PathBuf::from) {
+        h.run_steps(8);
+        h.render().unwrap().save(out.join("after-12-real-stems-1280-dark.png")).unwrap();
     }
     press(&mut h, "Undo split");
     assert_eq!(h.state().session().unwrap().project().tracks.len(), 1);
@@ -990,4 +1015,89 @@ fn stems_and_the_starter_beat_are_drawn_without_another_edit() {
     h.state_mut().wait_beat();
     h.run_steps(3);
     assert!(says(&h, "Clip Starter beat on"));
+}
+
+/// Saved and opened again, a song made on the timeline shows its timeline, not an empty launcher.
+#[test]
+fn a_song_on_the_timeline_reopens_there() {
+    let profile = Profile::new();
+    let mut h = saved(&profile, (900., 600.));
+    h.state_mut().first_choice(true);
+    h.run_steps(2);
+    h.state_mut().wait_demo();
+    let mine = profile.0.join("Mine.p1proj");
+    h.state_mut().projects.execute("project.save", &json!({"path": mine})).unwrap();
+    let app = h.state_mut();
+    app.shown = crate::app::View::Session;
+    let (session, _) = Session::open(&mine).unwrap();
+    app.open_project(session, &[], crate::app::OpenAs::NewTab).unwrap();
+    assert!(app.shown == crate::app::View::Arrangement);
+    // One with launcher clips keeps the view that was open.
+    app.shown = crate::app::View::Session;
+    app.open_project(Session::new(crate::demo::demo_project()), &[], crate::app::OpenAs::NewTab).unwrap();
+    assert!(app.shown == crate::app::View::Session);
+}
+
+/// In the smallest window the main action and the terms over it are in sight without scrolling.
+#[test]
+fn the_main_action_is_in_sight_in_the_smallest_window() {
+    for (page, main) in [(Page::Music, "Play the demo song"), (Page::Stems, crate::app::separation::DOWNLOAD)] {
+        let h = on(page, (640., 330.));
+        let rect = h.get_by_label(main).rect();
+        assert!(rect.top() > 0. && rect.bottom() <= 330., "{main}: {rect:?}");
+    }
+    let h = on(Page::Stems, (640., 330.));
+    let terms = h.get_by_label(crate::app::separation::TERMS_TEXT).rect();
+    let tick = h.get_by_label("Stem splitting · 166 MB").rect();
+    let button = h.get_by_label(crate::app::separation::DOWNLOAD).rect();
+    assert!(tick.bottom() <= terms.top() && terms.bottom() <= button.top(), "{tick:?} {terms:?} {button:?}");
+}
+
+/// The guide leaves the menus and the track names in sight.
+#[test]
+fn the_guide_opens_clear_of_the_menus_and_the_track_names() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    app.set_session(Session::new(crate::demo::demo_project()), &[]);
+    app.shown = crate::app::View::Arrangement;
+    let mut h = whole(app, (1280., 800.));
+    press(&mut h, "Setup guide");
+    let left = h.get_by_label("Step 1 of 3: Music").rect();
+    assert!(left.left() > h.get_by_label("Help").rect().right() && left.top() > h.get_by_label("Help").rect().bottom());
+    assert!(left.left() > 700., "{left:?}");
+    assert!(h.get_by_label("Close guide").rect().right() <= 1280.);
+}
+
+/// The switch for agents is where it is missed, and turns on the same setting.
+#[test]
+fn agents_are_allowed_from_their_own_page() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    app.set_session(Session::new(crate::demo::demo_project()), &[]);
+    app.engineer.workspace.view = View::Agents;
+    let mut h = whole(app, (1280., 800.));
+    assert!(!h.state().settings.agents);
+    press(&mut h, ALLOW);
+    assert!(h.state().settings.agents && h.state().settings_changed);
+    assert!(!shown(&h, ALLOW) && !h.state().engineer.workspace.consent, "each task still asks");
+}
+
+/// A second project opens with its track headers, and the rest of the window's own choices, as the
+/// first one had them, and no setting changes by itself.
+#[test]
+fn a_new_tab_keeps_the_side_and_width_of_the_track_headers() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    app.set_session(Session::new(crate::demo::demo_project()), &[]);
+    app.shown = crate::app::View::Arrangement;
+    let mut h = whole(app, (1280., 800.));
+    h.state_mut().arrangement.header_width = 300.;
+    h.run_steps(2);
+    let before = (h.state().arrangement.headers_left, h.state().settings.track_headers);
+    // Opened in the middle of a frame, as the demos are.
+    h.state_mut().open_project(Session::new(crate::demo::demo_project()), &[], crate::app::OpenAs::NewTab).unwrap();
+    assert_eq!(h.state().arrangement.headers_left, before.0);
+    assert_eq!(h.state().arrangement.header_width, 300.);
+    h.run_steps(3);
+    assert_eq!((h.state().arrangement.headers_left, h.state().settings.track_headers), before);
 }

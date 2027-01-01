@@ -5239,7 +5239,7 @@ fn studio_workspaces_navigate_and_change_main() {
     h.get_by_label("On").click();
     h.run();
     assert!(!h.state().session().unwrap().project().main_channel().unwrap().devices[0].enabled);
-    h.get_by_label("Arrangement").click();
+    h.get_by_label("Editor").click();
     h.run();
     assert!(!h.state().engineer.full());
 }

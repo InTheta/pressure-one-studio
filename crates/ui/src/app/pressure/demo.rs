@@ -126,6 +126,8 @@ fn build(dir: &Path) -> Built {
     for ((name, _), [r, g, b]) in peaks.iter().zip(COLORS) {
         let color = format!("#{r:02x}{g:02x}{b:02x}");
         s.execute("track.setColor", &json!({"track":name,"color":color})).map_err(|e| e.to_string())?;
+        // Its clip shows the track's color.
+        s.execute("clip.setColor", &json!({"track":name,"color":"none"})).map_err(|e| e.to_string())?;
     }
     // Ordinary saves keep absolute fallback paths for relinking. A shareable
     // example only needs the six neighboring WAVs, never a local account name.
@@ -200,6 +202,12 @@ pub(super) fn prepare_mix(root: &Path) -> Result<(Session, Staging), String> {
         return Err(format!("Could not reopen the demo mix. {}", warnings.join(" ")));
     }
     Ok((session, staging))
+}
+
+/// The sung line of the mix on its own, to compare a split with.
+#[cfg(test)]
+pub(super) fn sung_line() -> Vec<[f32; 2]> {
+    music::voice(4)
 }
 
 /// Eight bars of the demo's drums in a file of their own: something to start a song from.
