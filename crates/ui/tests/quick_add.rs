@@ -557,6 +557,9 @@ fn pressure_studio_switches_sources_and_inserts_on_main() {
     assert!(h.query_by_label("Recent songs").is_some());
     h.get_by_label("Create").click();
     h.run();
+    assert!(h.query_by_label("Upload audio…").is_some());
+    h.get_by_label("Provider: Lyria 4").click();
+    h.run();
     assert!(h.query_by_label("Load latest MCP draft").is_some());
     h.get_by_label("Master").click();
     h.run();
