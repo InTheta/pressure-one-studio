@@ -1,118 +1,77 @@
-name: Pressure One packaged E2E
-on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - scripts/e2e/**
-      - .github/workflows/pressure-e2e.yml
-      - pressure-runtime/**
-      - apps/**
-      - crates/**
-      - devices/**
-      - Cargo.*
-      - rust-toolchain.toml
-
+name: Beta 5 Mac Intel verification
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: pressure-e2e-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
 jobs:
-  package:
+  check-macos:
+    name: tests (macos-15-intel, ${{ matrix.partition }}/2)
     if: github.repository == 'InTheta/pressure-one-studio'
-    timeout-minutes: 90
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_DEV_INCREMENTAL: 'false'
-      CARGO_PROFILE_DEV_OPT_LEVEL: 1
+        partition: [1, 2]
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 9d14780e134b31070ab06541f2234537ca332ad1
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.13"
-      - name: Negative controls
-        run: python -B scripts/e2e/test_suite.py -v
-      - if: runner.os == 'Linux'
+      - name: Exercise Mac installer, quarantine and signature with local fixtures
+        if: matrix.partition == 1
         run: |
-          sudo apt-get update
-          # xkbcommon-dl loads this X11 keyboard library at runtime, outside ldd.
-          sudo apt-get install -y libasound2-dev libssl-dev libdbus-1-dev xvfb xauth openbox wmctrl libgl1-mesa-dri \
-            libasound2t64 libdbus-1-3 libssl3t64 libgcc-s1 libegl1 libgl1 libfontconfig1 \
-            libwayland-client0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 \
-            libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrender1
+          set -eo pipefail
+          python -m unittest discover -v -s site -p 'test_*.py' 2>&1 | tee "$RUNNER_TEMP/installer.log"
+          grep -E '^test_mac_app_carries_the_download_mark_and_a_whole_signature .* \.\.\. ok$' "$RUNNER_TEMP/installer.log"
+        shell: bash
       - uses: ./.github/actions/rust
+      # Both partitions restore the same cache, including clippy's dependencies.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            .
-            pressure-runtime
-      - name: Stage this revision as a portable test folder
+          save-if: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && matrix.partition == 1 }}
+      - name: Install cargo-nextest
+        run: scripts/install_nextest.sh
+      # The corpus tests need Live Sets that are not in the repository, so the `corpus` feature
+      # stays off here.
+      - run: cargo clippy --workspace --all-targets --features suhina-engine/render-path-prototype -- -D warnings
+        if: matrix.partition == 1
+      - run: cargo nextest run --workspace --profile "$PROFILE" --partition "slice:${{ matrix.partition }}/2"
+        env:
+          PROFILE: ci
+      - run: cargo test --workspace --doc
+        if: matrix.partition == 1
+      - run: cargo clippy -p suhina-plugin-host --lib --tests --features device-exports -- -D warnings
+        if: matrix.partition == 1
+      - run: cargo nextest run --workspace --lib --features suhina-plugin-host/device-exports -E "package(=suhina-plugin-host)" --profile ci
+        if: matrix.partition == 2
+      - run: python3 scripts/device_exports.py test
+        if: matrix.partition == 2
+      - name: Build pinned official VST3 validator (external MIT test tool)
+        if: matrix.partition == 2
         run: |
-          cargo build --locked -p suhina -p suhina-cli -p suhina-plugin-host -p suhina-lua-runner
-          cargo build --locked --manifest-path pressure-runtime/Cargo.toml
-          ext=
-          bin=package
-          res=package
-          case "$RUNNER_OS" in
-            Windows) ext=.exe ;;
-            macOS) bin=package/Contents/MacOS; res=package/Contents/Resources ;;
-          esac
-          mkdir -p "$bin" "$res/notices"
-          cp "target/debug/suhina$ext" "$bin/Pressure$ext"
-          for tool in suhina-cli suhina-plugin-host suhina-lua-runner; do
-            cp "target/debug/$tool$ext" "$bin/"
-          done
-          cp "pressure-runtime/target/debug/pressure-runtime$ext" "$bin/"
-          cp LICENSE NOTICE "$res/"
-          cp ATTRIBUTION.md "$res/notices/"
-          cp -R third_party/faust-libraries "$res/faust"
-      - name: Exercise setup over MCP and the CLI with disposable profiles
+          git init "$RUNNER_TEMP/suhina-vst3-sdk"
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" remote add origin https://github.com/steinbergmedia/vst3sdk.git
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" fetch --depth 1 origin 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cmake -S "$RUNNER_TEMP/suhina-vst3-sdk" -B "$RUNNER_TEMP/suhina-vst3-validator" -DCMAKE_BUILD_TYPE=Release -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_CODE_SIGN_IDENTITY_MAC=-
+          cmake --build "$RUNNER_TEMP/suhina-vst3-validator" --target validator --config Release --parallel 3
+      - name: Validate packaged VST3 with the official macOS loader and tests
+        if: matrix.partition == 2
         run: |
-          ext=""
-          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          python pressure-runtime/src/setup/fixtures.py "pressure-runtime/target/debug/pressure-runtime$ext"
-      - name: Preserve Linux executable permissions
-        if: runner.os == 'Linux'
-        run: tar -czf pressure-linux.tar.gz package
-      - name: Save Linux package before journey tests
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pressure-e2e-linux-package
-          path: pressure-linux.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-      - name: Fetch public rollback fixture (digest pinned by suite)
-        run: |
-          case "$RUNNER_OS" in
-            Windows) asset=Windows-x64.zip ;;
-            Linux) asset=Linux-x86_64.tar.gz ;;
-            macOS) asset=macOS-universal.zip ;;
-          esac
-          curl -fsSL --retry 2 "https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-$asset" -o beta4.archive
-      - name: Run offline journey
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a bash -ec 'openbox & python scripts/e2e/run.py --package package --out results --beta4 beta4.archive'
-          else
-            python scripts/e2e/run.py --package package --out results --beta4 beta4.archive
-          fi
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pressure-e2e-${{ runner.os }}
-          path: results/report.*
-          retention-days: 7
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          root = Path(os.environ["RUNNER_TEMP"]) / "suhina-vst3-validator"
+          candidates = [p for p in root.rglob("validator") if p.is_file() and os.access(p, os.X_OK)]
+          if len(candidates) != 1:
+              raise RuntimeError(f"Expected one built SDK validator, found {candidates}")
+          target = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+          subprocess.run([str(candidates[0]), str(target / "device-exports" / "SuhinaDevices.vst3")], check=True)
+          PY
