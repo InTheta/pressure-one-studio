@@ -77,6 +77,7 @@ mod macros;
 mod main_waveform;
 mod mapping;
 mod master;
+mod portable;
 pub use master::{MasterPlan, MasterReview};
 mod meters;
 mod metronome_sounds;

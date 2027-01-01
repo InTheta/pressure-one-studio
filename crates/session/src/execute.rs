@@ -181,7 +181,7 @@ impl Session {
         let spec = commands().iter().find(|c| c.id == id).ok_or_else(|| unknown_command(id))?;
         // A command that takes `gesture` makes one undo step of a drag's calls (#1146).
         let gesture = match spec.params.iter().any(|p| p.name == "gesture") {
-            true => gesture_of(params)?,
+            true => crate::portable::gesture_of(params)?,
             false => None,
         };
         commands::check_params(id, spec.params, params)?;
@@ -394,13 +394,4 @@ fn replace_target(spec: &CommandSpec, params: &Value) -> Option<Value> {
         target.remove(*name);
     }
     Some(Value::Object(target))
-}
-
-/// The `gesture` of a call: 1 to 128 bytes of text, or none.
-fn gesture_of(params: &Value) -> Result<Option<&str>, CommandError> {
-    match Args::new(params).value("gesture") {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => Ok(Some(s.as_str())),
-        Some(_) => Err("gesture must be 1 to 128 bytes of text".into()),
-    }
 }

@@ -284,6 +284,7 @@ pub(crate) fn pad_send_of_param(param: usize) -> Option<(usize, usize, usize)> {
 /// The parameter of a [`MIXER_NESTED`] message: parameter `param` of the device at index `device`
 /// in branch `branch` of the group numbered `group` ([`group_number`]). Each part is held to its
 /// field (20 bits for the group, 12 for the branch and the device, 16 for the parameter).
+#[cfg(target_pointer_width = "64")]
 pub fn nested_param(group: usize, branch: usize, device: usize, param: usize) -> usize {
     (group.min(NESTED_GROUPS - 1) << 40)
         | (branch.min(NESTED_ITEMS - 1) << 28)
@@ -291,18 +292,63 @@ pub fn nested_param(group: usize, branch: usize, device: usize, param: usize) ->
         | param.min(NESTED_PARAMS - 1)
 }
 
+#[cfg(target_pointer_width = "64")]
 const NESTED_GROUPS: usize = 1 << 20;
+#[cfg(target_pointer_width = "64")]
 const NESTED_ITEMS: usize = 1 << 12;
+#[cfg(target_pointer_width = "64")]
 const NESTED_PARAMS: usize = 1 << 16;
 
 /// The group, branch, device and parameter a [`MIXER_NESTED`] parameter names.
-pub(crate) fn nested_of_param(param: usize) -> (usize, usize, usize, usize) {
-    (
+#[cfg(target_pointer_width = "64")]
+pub(crate) fn nested_of_param(param: usize) -> Option<(usize, usize, usize, usize)> {
+    Some((
         (param >> 40) & (NESTED_GROUPS - 1),
         (param >> 28) & (NESTED_ITEMS - 1),
         (param >> 16) & (NESTED_ITEMS - 1),
         param & (NESTED_PARAMS - 1),
-    )
+    ))
+}
+
+// Nested messages are in-memory only. On 32-bit targets use the project's actual bounds
+// for group, branch (including returns) and device, leaving 124 parameter indices. No
+// clamping: an unrepresentable edit asks for a new graph rather than moving a neighbour.
+#[cfg(any(target_pointer_width = "32", test))]
+mod compact_nested {
+    use suhina_model::{MAX_DEVICES, MAX_DRUM_PADS, MAX_RETURNS};
+
+    const BRANCHES: usize = MAX_DRUM_PADS + MAX_RETURNS;
+    pub(super) const PARAMS: usize = u32::MAX as usize / MAX_DEVICES / BRANCHES / MAX_DEVICES;
+    const CAPACITY: usize = MAX_DEVICES * BRANCHES * MAX_DEVICES * PARAMS;
+    const _: () = assert!(PARAMS > 0);
+
+    pub(super) fn encode(group: usize, branch: usize, device: usize, param: usize) -> usize {
+        if group >= MAX_DEVICES || branch >= BRANCHES || device >= MAX_DEVICES || param >= PARAMS {
+            return usize::MAX;
+        }
+        ((group * BRANCHES + branch) * MAX_DEVICES + device) * PARAMS + param
+    }
+
+    pub(super) fn decode(value: usize) -> Option<(usize, usize, usize, usize)> {
+        if value >= CAPACITY {
+            return None;
+        }
+        let path = value / PARAMS;
+        let parent = path / MAX_DEVICES;
+        Some((parent / BRANCHES, parent % BRANCHES, path % MAX_DEVICES, value % PARAMS))
+    }
+}
+
+/// The parameter of a [`MIXER_NESTED`] message. An out-of-range address returns
+/// `usize::MAX`, which the controller rejects with [`ControlError::NeedsGraph`].
+#[cfg(target_pointer_width = "32")]
+pub fn nested_param(group: usize, branch: usize, device: usize, param: usize) -> usize {
+    compact_nested::encode(group, branch, device, param)
+}
+
+#[cfg(target_pointer_width = "32")]
+pub(crate) fn nested_of_param(param: usize) -> Option<(usize, usize, usize, usize)> {
+    compact_nested::decode(param)
 }
 
 /// The group, branch and value a [`MIXER_BRANCH`] parameter names; `None` for one no

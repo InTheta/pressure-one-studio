@@ -62,10 +62,87 @@ impl AudioData {
 pub struct AudioPool {
     /// Decoded files, keyed by the `file` string of the project's audio regions.
     pub files: HashMap<String, Arc<AudioData>>,
+    #[cfg(target_arch = "wasm32")]
+    pub ranges: HashMap<String, Arc<FrameCache>>,
 }
 
 impl AudioPool {
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+// Three independently decoded pages per file. The host supplies them between blocks.
+// Only the direct arrangement reader uses this cache. Stretch and sampler sources
+// still require a resident sample.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+pub struct FrameCache {
+    frames: usize,
+    page: usize,
+    pages: std::sync::Mutex<[Option<(usize, AudioData)>; 3]>,
+    misses: std::sync::atomic::AtomicUsize,
+    missing: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl FrameCache {
+    pub fn new(frames: usize, page: std::num::NonZeroUsize) -> Self {
+        Self {
+            frames,
+            page: page.get(),
+            pages: Default::default(),
+            misses: Default::default(),
+            missing: Default::default(),
+        }
+    }
+
+    pub fn supply(&self, first: usize, audio: AudioData) -> bool {
+        if audio.channels != 2
+            || audio.sample_rate != 48000
+            || first >= self.frames
+            || !first.is_multiple_of(self.page)
+            || audio.frames() != self.page.min(self.frames - first)
+        {
+            return false;
+        }
+        let Ok(mut pages) = self.pages.try_lock() else { return false };
+        pages[(first / self.page) % 3] = Some((first, audio));
+        true
+    }
+
+    pub fn misses(&self) -> (usize, usize) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.misses.load(Relaxed), self.missing.load(Relaxed))
+    }
+
+    pub fn stereo_at(&self, seconds: f64) -> (f32, f32) {
+        let position = seconds * 48000.0;
+        if !(0.0..self.frames as f64).contains(&position) {
+            return (0., 0.);
+        }
+        let index = position.floor() as usize;
+        let fraction = (position - position.floor()) as f32;
+        let silence = |frame: usize| {
+            use std::sync::atomic::Ordering::Relaxed;
+            self.missing.store(frame / self.page * self.page, Relaxed);
+            self.misses.fetch_add(1, Relaxed);
+            (0., 0.)
+        };
+        let Ok(pages) = self.pages.try_lock() else { return silence(index) };
+        let read = |i: usize| {
+            if i >= self.frames {
+                return Some((0., 0.));
+            }
+            let (first, data) = pages[(i / self.page) % 3].as_ref()?;
+            let base = i.checked_sub(*first)?.checked_mul(2)?;
+            Some((*data.samples.get(base)?, *data.samples.get(base + 1)?))
+        };
+        let Some((l, r)) = read(index) else { return silence(index) };
+        if fraction == 0.0 {
+            return (l, r);
+        }
+        let Some((x, y)) = read(index + 1) else { return silence(index + 1) };
+        (l + (x - l) * fraction, r + (y - r) * fraction)
     }
 }
