@@ -187,6 +187,22 @@ def test(root):
         result.check_returncode()
         return json.loads(result.stdout)
 
+    if windows:
+        # No real package manager or agent is available in this profile. A WinGet
+        # alias should be found even before the editor inherits the updated PATH.
+        links = root / "Microsoft/WinGet/Links"
+        links.mkdir(parents=True)
+        for name in ("codex", "claude"):
+            def install_probe():
+                reply = subprocess.run([worker, "setup-install", name], cwd=root,
+                                       env=dict(env, PATH=str(app)), timeout=30, check=True, capture_output=True)
+                return json.loads(reply.stdout)
+            assert not install_probe()["ok"]
+            alias = links / (name + ".exe")
+            alias.touch()
+            assert install_probe()["ok"]
+            alias.unlink()
+        assert not skill(dict(action="install", client="t3", confirmed=True))["ok"]
     result = subprocess.run([worker, "setup-install", "unknown"], env=env, cwd=root,
                             capture_output=True, timeout=90, check=True)
     install = json.loads(result.stdout)

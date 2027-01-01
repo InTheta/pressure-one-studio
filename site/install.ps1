@@ -605,7 +605,7 @@ $outcome = & {
         if ($Skill) {
             $set = 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml', 'scripts/setup_mcp.py'
             # The skill this script belongs to. test_install.py checks that these match the files in the repository.
-            $pins = '30d0d8c3a70830b6135c26747103f297feecb2bdfe6358bd3ac0033b86353372  SKILL.md',
+            $pins = '22757f23ba3daffc0a3457ead552faaf903754f8160b8a86d6a3ca73c63bd76f  SKILL.md',
             'd774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md',
             '2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml',
             '51a2116d7b1914badfa53ae15b002e111ebac2199653788a11ddbacc424b3ce8  scripts/setup_mcp.py'

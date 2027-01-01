@@ -106,6 +106,17 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
     let appdata = None;
     candidates(stem, cfg!(windows), dirs, user_home(), appdata)
         .find(|p| executable(p))
+        // The running editor predates the PATH update made by WinGet.
+        .or_else(|| {
+            if !cfg!(windows) {
+                return None;
+            }
+            env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join("Microsoft/WinGet/Links").join(format!("{stem}.exe")))
+                .filter(|p| executable(p))
+        })
         .ok_or_else(|| missing(stem).into())
 }
 

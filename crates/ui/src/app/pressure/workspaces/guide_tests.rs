@@ -1244,3 +1244,24 @@ fn beta5_demo_card_stays_until_a_recent_song_exists() {
     app.project_lists.recent.push("Song.p1proj".into());
     assert!(!app.start_extras().first_run);
 }
+
+#[cfg(windows)]
+#[test]
+fn missing_windows_clients_offer_only_the_selected_install_then_recheck() {
+    for (label, client) in [
+        ("Install Codex with WinGet", "codex"),
+        ("Install Claude Code with WinGet", "claude"),
+        ("Install Codex for Suno with WinGet", "codex"),
+    ] {
+        let mut h = on(Page::Connections, (740., 700.));
+        let missing = steps(&[("codex.cli", "missing"), ("claude.cli", "missing")]);
+        is_ask(&answer(&mut h, missing), &Ask::Check);
+        assert!(!guide(&mut h).line.busy());
+        press(&mut h, label);
+        is_ask(&answer(&mut h, json!({"ok":true})), &Ask::Install(client));
+        let status = format!("{client}.cli");
+        is_ask(&answer(&mut h, steps(&[(&status, "ready")])), &Ask::Check);
+        assert!(!says(&h, label));
+        assert!(!guide(&mut h).line.busy());
+    }
+}

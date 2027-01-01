@@ -457,6 +457,13 @@ impl Guide {
             }
             self.words(ui, name, state, plan);
             let client = if name == "Codex" { "codex" } else { "claude" };
+            if cfg!(windows)
+                && state == State::Missing
+                && self.services.engine()
+                && click(ui, &format!("Install {name} with WinGet"), free)
+            {
+                self.ask(Ask::Install(client), &ctx);
+            }
             if cfg!(target_os = "macos") && get_it && self.services.engine() {
                 let install =
                     if client == "codex" { "Install Codex with Homebrew" } else { "Install Claude Code with Homebrew" };
@@ -490,6 +497,9 @@ impl Guide {
         let label = match state {
             State::Ready => ("Browse songs", "Browse Suno songs"),
             State::SignIn => ("Sign in", "Sign in to Suno"),
+            State::Missing if cfg!(windows) && self.services.state("Codex") == State::Missing => {
+                ("Install Codex", "Install Codex for Suno with WinGet")
+            }
             State::Missing if self.services.state("Codex") == State::Missing => ("Get Codex", "Get Codex for Suno"),
             State::Missing => ("Connect", "Connect Suno"),
             State::Changed => ("Show steps", "Show Suno steps"),
@@ -500,7 +510,11 @@ impl Guide {
                 State::Ready => want = Some(Want::SunoSongs),
                 State::SignIn => self.ask(Ask::Suno("suno_login"), &ctx),
                 State::Missing if self.services.state("Codex") == State::Missing => {
-                    ctx.open_url(egui::OpenUrl::new_tab(CODEX));
+                    if cfg!(windows) {
+                        self.ask(Ask::Install("codex"), &ctx);
+                    } else {
+                        ctx.open_url(egui::OpenUrl::new_tab(CODEX));
+                    }
                 }
                 State::Missing => self.ask(Ask::Suno("suno_login"), &ctx),
                 State::Changed => want = Some(Want::SunoSteps),
@@ -559,6 +573,7 @@ impl Guide {
     /// What is under way, and the way out of a sign-in that never came back.
     pub(super) fn waiting(&mut self, ui: &mut Ui) {
         let text = match self.line.asked() {
+            Some(Ask::Install(_)) if cfg!(windows) => "Installing with WinGet. This can take a few minutes.",
             Some(Ask::Install(_)) => "Installing with Homebrew. This can take a few minutes.",
             Some(Ask::Register(_)) => "Connecting Pressure One to your agent…",
             Some(Ask::SignIn(_)) => "Finish signing in on the page that opened in your browser.",

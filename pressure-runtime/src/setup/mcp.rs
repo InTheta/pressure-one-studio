@@ -82,6 +82,46 @@ pub(crate) fn install(client: &str) -> V {
     reply
 }
 
+#[cfg(windows)]
+fn install_windows(client: &str) -> V {
+    let package = match client {
+        "codex" => "OpenAI.Codex",
+        "claude" => "Anthropic.ClaudeCode",
+        _ => return json!({"ok":false,"message":"Choose Codex or Claude Code."}),
+    };
+    if cli::find(client).is_ok() {
+        return json!({"ok":true,"message":"Already installed. Check the connection."});
+    }
+    let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) else {
+        return json!({"ok":false,"message":"WinGet is unavailable. Choose Get it to download the app."});
+    };
+    // Resolve the App Installer alias directly. Never search the project or PATH.
+    // Do not accept agreements, upgrade an existing install or request machine scope.
+    let winget = local.join("Microsoft/WindowsApps/winget.exe");
+    let args = [
+        "install",
+        "--id",
+        package,
+        "--exact",
+        "--source",
+        "winget",
+        "--scope",
+        "user",
+        "--no-upgrade",
+        "--disable-interactivity",
+        "--silent",
+    ];
+    match cli::invoke(&winget, &args, None, 300) {
+        Ok((true, _, _)) if cli::find(client).is_ok() => {
+            json!({"ok":true,"message":"Installed. Sign in to finish connecting."})
+        }
+        Ok((true, _, _)) => json!({"ok":false,"message":"WinGet finished. Reopen Pressure One to find the new app."}),
+        _ => {
+            json!({"ok":false,"message":"WinGet could not finish. Choose Get it to download the app, then check connections again."})
+        }
+    }
+}
+
 fn install_client(client: &str) -> V {
     let package = match client {
         "codex" => "codex",
@@ -89,6 +129,10 @@ fn install_client(client: &str) -> V {
         "t3" => "t3-code",
         _ => return json!({"ok":false,"message":"Unknown app."}),
     };
+    #[cfg(windows)]
+    if client != "t3" {
+        return install_windows(client);
+    }
     if !cfg!(target_os = "macos") {
         return json!({"ok":false,"message":"Use the download link for this system."});
     }

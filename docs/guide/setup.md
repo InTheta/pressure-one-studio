@@ -106,7 +106,7 @@ Exports go to **Pressure One** in your Music folder, and the app shows **Play** 
 
 ## Add the extras you want
 
-**Setup guide** in the app has three steps: music, stem splitting and connections. Skip any of them, and open it again whenever you like. Start with Codex (GPT), Claude Code or Suno. On a Mac with Homebrew, choose **Install Codex with Homebrew** or **Install Claude Code with Homebrew**. Finish sign-in in the browser. Choose **Connect Codex to Pressure One** or **Connect Claude Code to Pressure One** to add the editor and source tools. Choose **Check connections again** after installing outside the app. T3 Code and OpenRouter are optional. Neither installs by default.
+**Setup guide** in the app has three steps: music, stem splitting and connections. Skip any of them, and open it again whenever you like. Start with Codex (GPT), Claude Code or Suno. On Windows, choose **Install Codex with WinGet** or **Install Claude Code with WinGet**. For Suno, choose **Install Codex**, then **Connect** in the Suno row. If WinGet is unavailable, use **Get it** in the writer’s row. On a Mac with Homebrew, choose **Install Codex with Homebrew** or **Install Claude Code with Homebrew**. Finish sign-in in the browser. Choose **Connect Codex to Pressure One** or **Connect Claude Code to Pressure One** to add the editor and source tools. Choose **Check connections again** after installing outside the app. T3 Code and OpenRouter are optional. Neither installs by default.
 
 ### Stem splitting
 
