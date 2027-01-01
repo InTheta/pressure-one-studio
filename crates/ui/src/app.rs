@@ -5259,6 +5259,9 @@ impl App {
                                     // Stacked clips keep the sub-rows the last build gave them.
                                     let rows = before.map(|(_, _, t)| t.stack_rows).unwrap_or_default();
                                     let mut timeline = Timeline::build_after(session.project(), monitor, &rows);
+                                    if self.engineer.studio_enabled {
+                                        self.arrangement.fold_first_pass(&timeline);
+                                    }
                                     for lane in &mut timeline.lanes {
                                         lane.armed = session.is_armed(lane.track);
                                     }

@@ -360,3 +360,31 @@ fn offline_demo_local_entry_works_without_agent_access() {
     assert!(!app.settings.agents);
     check_stems(app.session().unwrap());
 }
+
+#[test]
+fn beta5_first_pass_stays_folded_until_a_second_pass() {
+    let profile = Profile::new();
+    let mut app = editor(&profile.0);
+    let mut p = crate::demo::demo_project();
+    let lane = p.arrangement.lanes.iter().find(|l| l.track.is_some() && !l.clips.is_empty()).unwrap();
+    let track = lane.track.unwrap();
+    let mut clip = lane.clips[0].clone();
+    clip.id = Default::default();
+    let take = suhina_engine::model::TakeLane { track, name: "Take 1".into(), clips: vec![clip], color: None };
+    p.arrangement.takes.push(take);
+    p.assign_ids().unwrap();
+    app.set_session(Session::new(p), &[]);
+    app.shown = crate::app::View::Arrangement;
+    app.engineer.show_arrangement();
+    let mut h = egui_kittest::Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1280., 720.))
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    crate::kit::theme::install(&h.ctx);
+    h.run_steps(5);
+    assert!(h.state().arrangement.takes_hidden.contains(&track));
+    h.state_mut().run(&crate::kit::widgets::Action::new("take.add", serde_json::json!({"track":track.0})));
+    h.run_steps(5);
+    assert_eq!(h.state().session().unwrap().project().arrangement.takes.len(), 2);
+    assert!(!h.state().arrangement.takes_hidden.contains(&track));
+}
