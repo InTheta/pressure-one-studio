@@ -187,53 +187,69 @@ const OH: Vowel = [490.0, 910.0, 2500.0];
 const EE: Vowel = [320.0, 2150.0, 2900.0];
 const OO: Vowel = [350.0, 780.0, 2350.0];
 
-/// One sung note: a glottal pulse with breath and vibrato through moving formants, after a short
-/// consonant of noise. Synthesized from nothing, as the rest of the demo.
+/// One sung note: a glottal pulse with breath, vibrato and the small unsteadiness of a person,
+/// through moving formants, after a short consonant of noise. Synthesized from nothing, as the rest
+/// of the demo. HTDemucs 4 puts a line of these into its vocals (`the_real_model_splits_the_demo`):
+/// a steadier, quieter one went with the chords.
 fn sing(track: &mut [Frame], start: usize, seconds: f32, note: i32, (from, to): (Vowel, Vowel), seed: &mut u32) {
-    const WIDTHS: [f32; 4] = [85.0, 110.0, 150.0, 220.0];
-    const LEVELS: [f32; 4] = [1.0, 0.62, 0.36, 0.2];
+    const WIDTHS: [f32; 5] = [80.0, 100.0, 140.0, 200.0, 260.0];
+    const LEVELS: [f32; 5] = [1.0, 0.62, 0.36, 0.25, 0.15];
+    const ABOVE: [f32; 2] = [3500.0, 4500.0];
+    const PEAK: f32 = 0.42;
+    const CLOSED: f32 = 0.6;
     let Some(tail) = track.get_mut(start..) else { return };
+    let count = (seconds * RATE) as usize;
     let mut noise = || {
         *seed ^= *seed << 13;
         *seed ^= *seed >> 17;
         *seed ^= *seed << 5;
         *seed as i32 as f32 / 2_147_483_648.0
     };
-    let (mut phase, mut last_flow, mut drift, mut last_noise) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-    let mut state = [[0.0_f32; 2]; 4];
-    let count = (seconds * RATE) as usize;
+    // How far the pitch wanders, in semitones, and the loudness, each between random points.
+    let points = |every: usize, size: f32, noise: &mut dyn FnMut() -> f32| -> Vec<f32> {
+        (0..count / every + 2).map(|_| size * noise()).collect()
+    };
+    let wander = points(2400, 0.1, &mut noise);
+    let shimmer = points(240, 0.085, &mut noise);
+    let between = |points: &[f32], every: usize, i: usize| {
+        let (at, part) = (i / every, (i % every) as f32 / every as f32);
+        let point = |k: usize| points.get(k).copied().unwrap_or_default();
+        point(at) + (point(at + 1) - point(at)) * part
+    };
+    let (mut phase, mut last_flow, mut last_noise) = (0.0_f32, 0.0_f32, 0.0_f32);
+    let mut state = [[0.0_f32; 2]; 5];
     for (i, sample) in tail.iter_mut().take(count).enumerate() {
         let t = i as f32 / RATE;
         let n = noise();
-        drift += 0.0004 * (n - drift * 0.4);
         // A scoop up to the note, then vibrato as it is held.
-        let bend = -0.7 * (-t * 26.0).exp() + 0.28 * (TAU * 5.4 * t).sin() * ((t - 0.18) * 4.0).clamp(0.0, 1.0);
-        phase = (phase + hz(note) * 2.0_f32.powf((bend + drift) / 12.0) / RATE).fract();
-        let flow = if phase < 0.42 {
-            0.5 - 0.5 * (TAU * 0.5 * phase / 0.42).cos()
-        } else if phase < 0.6 {
-            (TAU * 0.25 * (phase - 0.42) / 0.18).cos()
+        let bend = -0.8 * (-20.0 * t).exp() + 0.3 * (TAU * 5.4 * t).sin() * ((t - 0.18) * 4.0).clamp(0.0, 1.0);
+        phase = (phase + hz(note) * 2.0_f32.powf((bend + between(&wander, 2400, i)) / 12.0) / RATE).fract();
+        let flow = if phase < PEAK {
+            0.5 - 0.5 * (TAU * 0.5 * phase / PEAK).cos()
+        } else if phase < CLOSED {
+            (TAU * 0.25 * (phase - PEAK) / (CLOSED - PEAK)).cos()
         } else {
             0.0
         };
-        let voiced = ((t - 0.045) * 22.0).clamp(0.0, 1.0) * ((seconds - t) * 11.0).min(1.0);
-        let source = ((flow - last_flow) * 9.0 + n * 0.035 * flow) * voiced;
-        last_flow = flow;
-        let glide = (t / (seconds * 0.7)).min(1.0);
+        let strong = flow * (1.0 + between(&shimmer, 240, i));
+        let voiced = ((t - 0.045) * 18.0).clamp(0.0, 1.0) * ((seconds - t) * 10.0).clamp(0.0, 1.0);
+        let source = ((strong - last_flow) * 9.0 + n * 0.035 * (0.3 + flow)) * voiced;
+        last_flow = strong;
+        let glide = ((t / seconds - 0.25) / 0.45).clamp(0.0, 1.0);
         let mut out = 0.0;
         for (k, [y1, y2]) in state.iter_mut().enumerate() {
             let f = match (from.get(k), to.get(k)) {
                 (Some(a), Some(b)) => a + (b - a) * glide,
-                _ => 3600.0,
+                _ => ABOVE[k - from.len()],
             };
             let r = (-0.5 * TAU * WIDTHS[k] / RATE).exp();
             let y = (1.0 - r) * 7.0 * source + 2.0 * r * (TAU * f / RATE).cos() * *y1 - r * r * *y2;
             (*y2, *y1) = (*y1, y);
             out += y * LEVELS[k];
         }
-        let consonant = (n - last_noise) * 0.028 * (t * 160.0).min(1.0) * (1.0 - t / 0.07).max(0.0);
+        let consonant = (n - last_noise) * 0.04 * (t * 160.0).min(1.0) * (1.0 - t / 0.07).max(0.0);
         last_noise = n;
-        let x = out * 0.018 + consonant;
+        let x = out * 0.034 + consonant;
         sample[0] += x;
         sample[1] += x;
     }
@@ -288,13 +304,6 @@ pub(super) fn voice(bars: usize) -> Vec<Frame> {
             let seconds = (STEP * f64::from(length) / 48_000.0) as f32;
             sing(&mut voice, frame(bar * 16 + step), seconds, note, vowels, &mut seed);
         }
-    }
-    // A quiet echo on the dotted eighth.
-    let delay = (STEP * 3.0).round() as usize;
-    for i in delay..voice.len() {
-        let [l, r] = voice[i - delay];
-        voice[i][0] += r * 0.12;
-        voice[i][1] += l * 0.16;
     }
     voice
 }
