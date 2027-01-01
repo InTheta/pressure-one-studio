@@ -1138,3 +1138,12 @@ fn a_new_tab_keeps_the_side_and_width_of_the_track_headers() {
     h.run_steps(3);
     assert_eq!((h.state().arrangement.headers_left, h.state().settings.track_headers), before);
 }
+
+#[test]
+fn beta5_demo_card_stays_until_a_recent_song_exists() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    assert!(app.start_extras().first_run);
+    app.project_lists.recent.push("Song.p1proj".into());
+    assert!(!app.start_extras().first_run);
+}
