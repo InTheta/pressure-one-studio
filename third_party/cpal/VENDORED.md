@@ -57,3 +57,9 @@ A paused stream or capture timeout never synthesizes a ready event. The worker
 records timeout states and writable periods in a bitset for control-thread
 tracing. Preserve this patch when updating CPAL until upstream handles lost
 POLLOUT after recovery. No change to PulseAudio or other hosts.
+PipeWire's ALSA plugin can also stop waking poll() for good after an underrun it
+did not report (seen with 1.0.5: state Running, avail EPIPE, then only timeouts).
+After a missed wake-up the worker therefore feeds playback on its own short clock
+(OwnClock), a quarter of a period, until 50 real wake-ups in a row. Eight
+underruns without 500 good periods between them are reported as a backend error,
+so that the application opens the output again.

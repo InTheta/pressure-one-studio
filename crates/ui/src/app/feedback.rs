@@ -262,7 +262,9 @@ impl Dialog {
                 self.receipt = Some(format!("Report received · {id}.{note}"));
             } else {
                 self.failure = Some(match reply["error"].as_str() {
-                    Some("missing") => "Not sent. This server does not support reports yet.",
+                    Some("missing") => {
+                        "Not sent. Reports from the app are not switched on yet. Copy your report or post it on GitHub."
+                    }
                     Some("limited") => "Not sent. Too many reports. Try again later.",
                     Some("timeout") => "Delivery unconfirmed. The request timed out. You can retry safely.",
                     Some("account") => "Not sent. Sign in again or untick Include my account.",
@@ -385,7 +387,7 @@ impl Dialog {
         field(ui, "Reply email (optional)", &mut self.email, 1);
         ui.add_space(6.);
         ui.strong("What we include");
-        ui.weak("Private report · kept for 180 days. No audio or project files.");
+        ui.weak("Sent privately and kept for 180 days. No audio or project files.");
         ui.horizontal_wrapped(|ui| {
             for (key, value, on) in &mut self.fields {
                 let display = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());

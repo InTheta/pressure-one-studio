@@ -104,6 +104,19 @@ fn compose(ui: &mut Ui, w: &mut Workspace, s: &mut Session, provider: &mut usize
     w.control(ui, s, Some(1), &mut composer::Agent { provider, locked: false, status: Some(&status), compact: false });
 }
 
+/// The example in the empty request names a track that is there.
+#[test]
+fn the_example_request_uses_the_open_songs_own_track() {
+    use composer::example;
+    let mut demo = Session::new(crate::demo::demo_project());
+    let name = demo.project().tracks[0].name.clone();
+    demo.execute("track.rename", &json!({"track":name,"name":"Sub bass"})).unwrap();
+    assert_eq!(example(&demo), "Lower Sub bass by 1 dB and leave other tracks unchanged");
+    let starter = crate::app::App::starter_session(false).unwrap();
+    assert_eq!(example(&starter), "Lower Keys by 1 dB and leave other tracks unchanged");
+    assert_eq!(example(&Session::new(suhina_engine::model::Project::default())), "Describe one change to this song");
+}
+
 #[test]
 fn router_presets_custom_ids_and_legacy_worker() {
     let mut h = Harness::builder().allow_missing_glyphs().with_size(egui::vec2(360., 350.)).build_ui_state(

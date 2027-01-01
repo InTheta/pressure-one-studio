@@ -854,6 +854,8 @@ struct StreamWorkerContext {
     descriptors: Box<[libc::pollfd]>,
     transfer_buffer: Box<[u8]>,
     poll_timeout: i32,
+    #[cfg(target_os = "linux")]
+    clock: OwnClock,
 }
 
 impl StreamWorkerContext {
@@ -905,6 +907,8 @@ impl StreamWorkerContext {
             descriptors,
             transfer_buffer,
             poll_timeout,
+            #[cfg(target_os = "linux")]
+            clock: OwnClock::new(stream.period_size, stream.sample_rate),
         }
     }
 }
@@ -1004,12 +1008,24 @@ fn output_stream_worker(
             ),
             Err(err) => Err(err),
         };
+        #[cfg(target_os = "linux")]
+        if matches!(result, Ok(true)) {
+            ctxt.clock.fed();
+        }
         if let Err(err) = result {
             match err.kind() {
                 ErrorKind::Xrun => {
                     error_callback(err);
                     if let Err(err) = stream.handle.prepare() {
                         error_callback(err.into());
+                    }
+                    #[cfg(target_os = "linux")]
+                    if ctxt.clock.underran() {
+                        observe(RESTART);
+                        error_callback(Error::with_message(
+                            ErrorKind::BackendError,
+                            "The sound server stopped taking audio",
+                        ));
                     }
                     // No need to call start() for output streams after prepare();
                     // ALSA automatically restarts them when the buffer is refilled
@@ -1072,6 +1088,128 @@ fn period_timeout(ms: i32, frames: usize, rate: u32) -> i32 {
     ms.max(two_periods.min(i32::MAX as u128) as i32)
 }
 
+/// How many periods in a row the server has to ask for before it is trusted again.
+#[cfg(target_os = "linux")]
+const TRUSTED_WAKES: u32 = 50;
+/// How many periods in a row have to play for earlier underruns to be forgotten.
+#[cfg(target_os = "linux")]
+const STEADY_PERIODS: u32 = 500;
+/// How many periods may go in without a wait between them, to fill an empty buffer.
+#[cfg(target_os = "linux")]
+const MAX_AT_ONCE: u32 = 4;
+/// How many underruns without a steady stretch between them end the stream.
+#[cfg(target_os = "linux")]
+const MAX_UNDERRUNS: u32 = 8;
+
+/// Feeds playback without the server's wake-ups. PipeWire's ALSA plugin can stop waking poll()
+/// for good after an underrun it never reported, while it still plays what is written. One
+/// period per missed wake-up would only stutter, so from then on the worker looks for room
+/// several times a period, until the server's own wake-ups are back.
+#[cfg(target_os = "linux")]
+struct OwnClock {
+    /// The short wait, a quarter of a period.
+    wait: i32,
+    on: bool,
+    /// Look for more room at once: a period went in, or the stream was just prepared.
+    again: bool,
+    at_once: u32,
+    woken: u32,
+    steady: u32,
+    underruns: u32,
+}
+
+#[cfg(target_os = "linux")]
+impl OwnClock {
+    fn new(frames: usize, rate: u32) -> Self {
+        let quarter = frames as u128 * 250 / rate.max(1) as u128;
+        Self {
+            wait: quarter.clamp(1, 10) as i32,
+            on: false,
+            again: false,
+            at_once: 0,
+            woken: 0,
+            steady: 0,
+            underruns: 0,
+        }
+    }
+
+    fn timeout(&mut self, long: i32) -> i32 {
+        let again = std::mem::take(&mut self.again);
+        if !self.on {
+            return long;
+        }
+        // A device that always shows room must not turn this into a busy loop.
+        if again && self.at_once < MAX_AT_ONCE {
+            self.at_once += 1;
+            return 0;
+        }
+        self.at_once = 0;
+        self.wait
+    }
+
+    /// There was room, or an underrun, that the server did not wake poll() for.
+    fn missed(&mut self) {
+        if !self.on {
+            observe(OWN_CLOCK);
+        }
+        self.on = true;
+        self.woken = 0;
+    }
+
+    /// The server asked for a period itself.
+    fn woke(&mut self) {
+        if self.on {
+            self.woken += 1;
+            if self.woken >= TRUSTED_WAKES {
+                observe(SERVER_CLOCK);
+                self.stop();
+            }
+        }
+    }
+
+    fn fed(&mut self) {
+        if self.on {
+            self.again = true;
+            self.steady += 1;
+            if self.steady >= STEADY_PERIODS {
+                (self.steady, self.underruns) = (0, 0);
+            }
+        }
+    }
+
+    /// Whether the stream cannot be kept going and has to be opened again.
+    fn underran(&mut self) -> bool {
+        if !self.on {
+            return false;
+        }
+        self.again = true;
+        self.steady = 0;
+        self.underruns += 1;
+        let over = self.underruns >= MAX_UNDERRUNS;
+        if over {
+            self.stop();
+        }
+        over
+    }
+
+    fn stop(&mut self) {
+        (self.on, self.again) = (false, false);
+        (self.at_once, self.woken, self.steady, self.underruns) = (0, 0, 0, 0);
+    }
+}
+
+#[cfg(target_os = "linux")]
+const OWN_CLOCK: u32 = 8;
+#[cfg(target_os = "linux")]
+const SERVER_CLOCK: u32 = 9;
+#[cfg(target_os = "linux")]
+const RESTART: u32 = 10;
+
+#[cfg(target_os = "linux")]
+fn observe(bit: u32) {
+    TIMEOUTS.fetch_or(1 << bit, Ordering::Relaxed);
+}
+
 // Coalesce timeout diagnostics across playback streams until the control
 // thread reads them. No formatting, logging or allocation on the ALSA worker.
 #[cfg(target_os = "linux")]
@@ -1090,6 +1228,9 @@ pub fn take_alsa_output_timeouts() -> impl Iterator<Item = &'static str> {
         "Paused",
         "Other",
         "writable period",
+        "own clock started",
+        "server wake-ups returned",
+        "restart requested",
     ]
     .into_iter()
     .enumerate()
@@ -1127,17 +1268,23 @@ fn poll_for_period(
     let StreamWorkerContext {
         ref mut descriptors,
         ref poll_timeout,
+        #[cfg(target_os = "linux")]
+        ref mut clock,
         ..
     } = *ctxt;
 
-    let res = alsa::poll::poll(descriptors, *poll_timeout)?;
+    #[cfg(target_os = "linux")]
+    let timeout = clock.timeout(*poll_timeout);
+    #[cfg(not(target_os = "linux"))]
+    let timeout = *poll_timeout;
+    let res = alsa::poll::poll(descriptors, timeout)?;
     if res == 0 {
         // Timeout expired with no events. Query PCM state to handle cases where
         // POLLERR/POLLHUP was not delivered before the timeout fired (e.g. some
         // power-management suspend paths or VM/container ALSA shims).
         let state = stream.handle.state();
         #[cfg(target_os = "linux")]
-        if stream.direction == DeviceDirection::Output {
+        if stream.direction == DeviceDirection::Output && !clock.on {
             use alsa::pcm::State;
             let bit = match state {
                 State::Prepared => 0,
@@ -1148,7 +1295,7 @@ fn poll_for_period(
                 State::Paused => 5,
                 _ => 6,
             };
-            TIMEOUTS.fetch_or(1 << bit, Ordering::Relaxed);
+            observe(bit);
         }
         match state {
             alsa::pcm::State::Disconnected => {
@@ -1170,7 +1317,18 @@ fn poll_for_period(
                 && !stream.dropping.load(Ordering::Acquire)
                 && check_writable(stream.direction, state) =>
             {
-                return available_period(stream, true);
+                let found = available_period(stream);
+                match &found {
+                    Ok(Poll::Ready { .. }) => {
+                        if !clock.on {
+                            observe(7);
+                        }
+                        clock.missed();
+                    }
+                    Err(err) if err.kind() == ErrorKind::Xrun => clock.missed(),
+                    _ => {}
+                }
+                return found;
             }
             _ => return Ok(Poll::Pending),
         }
@@ -1195,10 +1353,15 @@ fn poll_for_period(
             "Device disconnected",
         ));
     }
-    available_period(stream, false)
+    let found = available_period(stream);
+    #[cfg(target_os = "linux")]
+    if matches!(found, Ok(Poll::Ready { .. })) {
+        clock.woke();
+    }
+    found
 }
 
-fn available_period(stream: &StreamInner, _timed_out: bool) -> Result<Poll, Error> {
+fn available_period(stream: &StreamInner) -> Result<Poll, Error> {
     // POLLERR signals an xrun or suspend; avail_delay() below returns an error accordingly.
     // POLLIN/POLLOUT: data is ready, fall through to process it.
     let (avail_frames, delay_frames) = match stream.handle.avail_delay() {
@@ -1220,10 +1383,6 @@ fn available_period(stream: &StreamInner, _timed_out: bool) -> Result<Poll, Erro
     // naturally fails the guard rather than wrapping to a huge usize that passes it.
     if !has_period(avail_frames, stream.period_size) {
         return Ok(Poll::Pending);
-    }
-    #[cfg(target_os = "linux")]
-    if _timed_out {
-        TIMEOUTS.fetch_or(1 << 7, Ordering::Relaxed);
     }
 
     let audio_ts_type = match stream.timestamp_mode {
@@ -1297,14 +1456,14 @@ fn process_input(
     Ok(())
 }
 
-// Request data from the user's function and write it via ALSA.
+// Request data from the user's function and write it via ALSA. Whether the device took it.
 fn process_output(
     stream: &StreamInner,
     buffer: &mut [u8],
     status: alsa::pcm::Status,
     delay_frames: usize,
     data_callback: &mut (dyn FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static),
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
     stream.equilibrium.fill(buffer);
 
@@ -1333,7 +1492,7 @@ fn process_output(
             // completed safely).
             Err(err) if err.errno() == libc::EAGAIN => {
                 if frames_written == 0 {
-                    return Ok(());
+                    return Ok(false);
                 } else {
                     return Err(ErrorKind::Xrun.into());
                 }
@@ -1344,12 +1503,12 @@ fn process_output(
             // hardware doesn't support it. BSD compat: check via PCM state rather than the
             // Linux-specific ESTRPIPE errno.
             Err(_) if matches!(stream.handle.state(), alsa::pcm::State::Suspended) => {
-                return try_resume(&stream.handle).map(|_| ());
+                return try_resume(&stream.handle).map(|_| false);
             }
             Err(err) => return Err(err.into()),
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 // Adapted from `timestamp2ns` here:
