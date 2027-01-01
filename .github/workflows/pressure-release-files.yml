@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PRESSURE_ONE_VERSION: 0.1.0-beta.5
-  SOURCE: aa833755212b55c026e72e499c375ffaa0ce1662
+  SOURCE: 88d06840abe7f3999083273591bd6104f17c53cb
 jobs:
   package:
     if: github.repository == 'InTheta/pressure-one-studio'

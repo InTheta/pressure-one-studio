@@ -1009,7 +1009,7 @@ fn output_stream_worker(
             Err(err) => Err(err),
         };
         #[cfg(target_os = "linux")]
-        if result.is_ok() {
+        if matches!(result, Ok(true)) {
             ctxt.clock.fed();
         }
         if let Err(err) = result {
@@ -1094,6 +1094,9 @@ const TRUSTED_WAKES: u32 = 50;
 /// How many periods in a row have to play for earlier underruns to be forgotten.
 #[cfg(target_os = "linux")]
 const STEADY_PERIODS: u32 = 500;
+/// How many periods may go in without a wait between them, to fill an empty buffer.
+#[cfg(target_os = "linux")]
+const MAX_AT_ONCE: u32 = 4;
 /// How many underruns without a steady stretch between them end the stream.
 #[cfg(target_os = "linux")]
 const MAX_UNDERRUNS: u32 = 8;
@@ -1109,6 +1112,7 @@ struct OwnClock {
     on: bool,
     /// Look for more room at once: a period went in, or the stream was just prepared.
     again: bool,
+    at_once: u32,
     woken: u32,
     steady: u32,
     underruns: u32,
@@ -1122,6 +1126,7 @@ impl OwnClock {
             wait: quarter.clamp(1, 10) as i32,
             on: false,
             again: false,
+            at_once: 0,
             woken: 0,
             steady: 0,
             underruns: 0,
@@ -1129,11 +1134,17 @@ impl OwnClock {
     }
 
     fn timeout(&mut self, long: i32) -> i32 {
-        match (self.on, std::mem::take(&mut self.again)) {
-            (false, _) => long,
-            (true, true) => 0,
-            (true, false) => self.wait,
+        let again = std::mem::take(&mut self.again);
+        if !self.on {
+            return long;
         }
+        // A device that always shows room must not turn this into a busy loop.
+        if again && self.at_once < MAX_AT_ONCE {
+            self.at_once += 1;
+            return 0;
+        }
+        self.at_once = 0;
+        self.wait
     }
 
     /// There was room, or an underrun, that the server did not wake poll() for.
@@ -1183,7 +1194,7 @@ impl OwnClock {
 
     fn stop(&mut self) {
         (self.on, self.again) = (false, false);
-        (self.woken, self.steady, self.underruns) = (0, 0, 0);
+        (self.at_once, self.woken, self.steady, self.underruns) = (0, 0, 0, 0);
     }
 }
 
@@ -1440,14 +1451,14 @@ fn process_input(
     Ok(())
 }
 
-// Request data from the user's function and write it via ALSA.
+// Request data from the user's function and write it via ALSA. Whether the device took it.
 fn process_output(
     stream: &StreamInner,
     buffer: &mut [u8],
     status: alsa::pcm::Status,
     delay_frames: usize,
     data_callback: &mut (dyn FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static),
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
     stream.equilibrium.fill(buffer);
 
@@ -1476,7 +1487,7 @@ fn process_output(
             // completed safely).
             Err(err) if err.errno() == libc::EAGAIN => {
                 if frames_written == 0 {
-                    return Ok(());
+                    return Ok(false);
                 } else {
                     return Err(ErrorKind::Xrun.into());
                 }
@@ -1487,12 +1498,12 @@ fn process_output(
             // hardware doesn't support it. BSD compat: check via PCM state rather than the
             // Linux-specific ESTRPIPE errno.
             Err(_) if matches!(stream.handle.state(), alsa::pcm::State::Suspended) => {
-                return try_resume(&stream.handle).map(|_| ());
+                return try_resume(&stream.handle).map(|_| false);
             }
             Err(err) => return Err(err.into()),
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 // Adapted from `timestamp2ns` here:
