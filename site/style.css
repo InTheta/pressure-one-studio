@@ -241,6 +241,8 @@ h3{font-size:clamp(26px,2.4vw,38px);margin:0 0 10px;letter-spacing:-.05em}
 
 /* Static production guides */
 #guides,.guide aside{padding:clamp(40px,6vw,84px) 0;border-block:1px solid var(--line)}
+#guides h3{margin:32px 0 0;font-size:clamp(20px,2.2vw,30px);letter-spacing:-.04em}
+#guides .guide-links{margin-top:10px}
 .guide-links{margin-top:36px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 5%}
 .guide-links a{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 2px;border-top:1px solid var(--line);font-weight:750;letter-spacing:-.03em;text-decoration:none}
 .guide-links a:hover{text-decoration:underline}

@@ -37,7 +37,12 @@ fn snapshot(v: &V, overview: Option<&mut Vec<f32>>) -> R<(Vec<u8>, String, f64)>
     let hash = format!("{:x}", Sha256::digest(&bytes));
     let mut tmp = tempfile::NamedTempFile::new()?;
     tmp.write_all(&bytes)?;
-    let seconds = validation::decode(tmp.path(), &ext, overview)?;
+    let seconds = validation::decode(tmp.path(), &ext, overview).map_err(|error| match error.to_string().as_str() {
+        "Invalid sample rate" => "Invalid sample rate",
+        "Invalid channel count" => "Invalid channel count",
+        "No usable audio" => "No usable audio",
+        _ => "Unreadable audio",
+    })?;
     Ok((bytes, hash, seconds))
 }
 
@@ -46,7 +51,20 @@ pub(in crate::library) fn review_upload(v: &V) -> V {
     match snapshot(v, Some(&mut peaks)) {
         Ok((bytes, hash, seconds)) => json!({"ok":true,"upload_sha256":hash,"upload_bytes":bytes.len(),
             "waveform":peaks,"duration_seconds":seconds,"message":"Audio verified locally. Review before uploading."}),
-        Err(_) => json!({"ok":false,"message":"Select a readable local WAV or MP3 up to 400 MB."}),
+        Err(error) => {
+            // Only show fixed messages. OS and decoder errors can contain private paths.
+            let reason = match error.to_string().as_str() {
+                "Unsupported format" => "Choose a WAV or MP3 file.",
+                "Invalid file size" => "Choose a non-empty audio file up to 400 MB.",
+                "Invalid sample rate" => "Use a sample rate between 8 and 192 kHz.",
+                "Invalid channel count" => "Export a mono or stereo copy.",
+                "No usable audio" => "Choose at least 50 ms of audio.",
+                "Unreadable audio" => "Audio could not be decoded. Export a fresh PCM WAV and try again.",
+                "Audio changed" => "The file changed. Finish saving and select it again.",
+                _ => "Could not read the file. Choose a local WAV or MP3 you can open.",
+            };
+            json!({"ok":false,"message":format!("Nothing uploaded. {reason}")})
+        }
     }
 }
 

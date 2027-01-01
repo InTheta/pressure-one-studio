@@ -458,8 +458,9 @@ async fn connect_desktop(key: &str, wait: Duration) -> io::Result<Box<dyn Stream
 /// attached tool surface locally, without constructing a standalone project.
 pub async fn attach_stdio(folder: &std::path::Path) -> Result<(), String> {
     let key = endpoint::build_key(folder);
-    let stream = endpoint::connect(&key, Endpoint::Mcp).await.ok();
-    run_bridge(&key, stream, tokio::io::stdin(), tokio::io::stdout()).await
+    // Hosts often start one proxy per workspace just to enumerate tools. Discovery
+    // and pings need no project access, approval prompt or desktop connection.
+    run_bridge(&key, None, tokio::io::stdin(), tokio::io::stdout()).await
 }
 
 fn offline_inventory() -> Box<dyn Stream> {
@@ -491,6 +492,7 @@ async fn run_bridge(
     let mut init = None;
     let mut pending: Vec<Value> = Vec::new();
     let mut inventory = stream.is_none();
+    let mut needs_list = false;
     let mut pipe = Some(BufReader::new(stream.unwrap_or_else(offline_inventory)));
     let mut answer = Vec::new();
     let mut listing: Option<Value> = None;
@@ -547,20 +549,38 @@ async fn run_bridge(
                     continue;
                 }
                 if inventory && v["method"] == "tools/call" {
-                    if !fresh_list(&v) || !pending.is_empty() || id.is_none() {
+                    if !pending.is_empty() || id.is_none() || init.is_none() || (needs_list && !fresh_list(&v)) {
                         if let Some(id) = id {
                             offline(&mut output, id).await?;
                         }
                         continue;
                     }
+                    // Preserve first-call compatibility with clients that start with
+                    // another tool. Only project.list may wait for an absent editor.
+                    // After a failure require a fresh list, even if another editor
+                    // opens before the next tool call arrives.
+                    if !fresh_list(&v) {
+                        let greeting = init.as_deref().unwrap_or_default();
+                        let Ok(Ok(reader)) = tokio::time::timeout(
+                            Duration::from_secs(5), reconnect(key, greeting, Duration::ZERO)
+                        ).await else {
+                            needs_list = true;
+                            if let Some(id) = id {
+                                offline(&mut output, id).await?;
+                            }
+                            continue;
+                        };
+                        pipe = Some(reader);
+                    } else {
+                        pipe = None;
+                    }
                     inventory = false;
-                    pipe = None;
                     answer.clear();
                 }
                 if pipe.is_none() || listing.is_some() {
                     let Some(id) = id else { continue };
                     if pipe.is_none() && fresh_list(&v) && let Some(greeting) = &init
-                        && let Ok(Ok(reader)) = tokio::time::timeout(Duration::from_secs(35), reconnect(key, greeting)).await
+                        && let Ok(Ok(reader)) = tokio::time::timeout(Duration::from_secs(35), reconnect(key, greeting, Duration::from_secs(30))).await
                     {
                         pipe = Some(reader);
                         listing = Some(id.clone());
@@ -600,8 +620,8 @@ async fn offline(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) 
     output.flush().await.map_err(|e| e.to_string())
 }
 
-async fn reconnect(key: &str, init: &str) -> io::Result<BufReader<Box<dyn Stream>>> {
-    let mut reader = BufReader::new(connect_desktop(key, Duration::from_secs(30)).await?);
+async fn reconnect(key: &str, init: &str, wait: Duration) -> io::Result<BufReader<Box<dyn Stream>>> {
+    let mut reader = BufReader::new(connect_desktop(key, wait).await?);
     reader.get_mut().write_all(init.as_bytes()).await?;
     let mut line = String::new();
     reader.read_line(&mut line).await?;
@@ -630,6 +650,47 @@ async fn reconnect(key: &str, init: &str) -> io::Result<BufReader<Box<dyn Stream
 }
 
 #[test]
+fn discovery_only_clients_leave_a_running_desktop_alone() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let key = format!("inventory-{}", std::process::id());
+        let mut listener = Listener::bind(&key, Endpoint::Mcp).unwrap();
+        let (client, bridge) = tokio::io::duplex(65536);
+        let (read, write) = tokio::io::split(bridge);
+        let scenario = async {
+            let (read, mut send) = tokio::io::split(client);
+            let mut replies = BufReader::new(read).lines();
+            let hello = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test","version":"1"},"capabilities":{}}});
+            send.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+            assert!(replies.next_line().await.unwrap().unwrap().contains("serverInfo"));
+            for v in [
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+                json!({"jsonrpc":"2.0","method":"tools/list","id":2}),
+                json!({"jsonrpc":"2.0","method":"ping","id":3}),
+            ] {
+                send.write_all(format!("{v}\n").as_bytes()).await.unwrap();
+            }
+            for _ in 0..2 {
+                assert!(replies.next_line().await.unwrap().is_some());
+            }
+            assert!(tokio::time::timeout(Duration::from_millis(80), listener.accept()).await.is_err());
+            let call = json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.info"}}});
+            send.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+            let (read, mut write) = tokio::io::split(listener.accept().await.unwrap());
+            let mut incoming = BufReader::new(read).lines();
+            assert_eq!(incoming.next_line().await.unwrap().unwrap(), hello.to_string());
+            write.write_all(format!("{}\n",json!({"id":1,"result":{}})).as_bytes()).await.unwrap();
+            assert!(incoming.next_line().await.unwrap().unwrap().contains("notifications/initialized"));
+            assert_eq!(incoming.next_line().await.unwrap().unwrap(), call.to_string());
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let (result, ()) = tokio::join!(run_bridge(&key, None, read, write), scenario);
+            result.unwrap();
+        }).await.unwrap();
+    });
+}
+
+#[test]
 fn offline_start_lists_attached_tools_then_connects_to_the_first_editor() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
@@ -651,11 +712,13 @@ fn offline_start_lists_attached_tools_then_connects_to_the_first_editor() {
             let inventory: Value = serde_json::from_str(&replies.next_line().await.unwrap().unwrap()).unwrap();
             assert!(inventory["result"]["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "command_run"));
             let call = |id, cmd| json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":"command_run","arguments":{"id":cmd,"params":{}}}});
-            for (id, cmd) in [(3, "project.save"), (4, "project.list")] {
-                send.write_all(format!("{}\n",call(id,cmd)).as_bytes()).await.unwrap();
-            }
+            send.write_all(format!("{}\n", call(3,"project.save")).as_bytes()).await.unwrap();
             assert!(replies.next_line().await.unwrap().unwrap().contains("-32001"));
             let mut listener = Listener::bind(&key, Endpoint::Mcp).unwrap();
+            // A newly opened editor must not receive edits meant for the missing one.
+            send.write_all(format!("{}\n", call(5,"project.save")).as_bytes()).await.unwrap();
+            assert!(replies.next_line().await.unwrap().unwrap().contains("-32001"));
+            send.write_all(format!("{}\n", call(4,"project.list")).as_bytes()).await.unwrap();
             let (read, mut write) = tokio::io::split(listener.accept().await.unwrap());
             let mut incoming = BufReader::new(read).lines();
             assert_eq!(incoming.next_line().await.unwrap().unwrap(),hello.to_string());

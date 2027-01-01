@@ -72,7 +72,7 @@ fn an_agent_let_in_shows_in_the_control_bar_and_a_click_disconnects_it() {
     let mut app = demo_app();
     app.set_agents(vec![(5, "Claude Code".into())]);
     let mut harness = window(app);
-    harness.get_by_label("MCP 1").click();
+    harness.get_by_label("MCP").click();
     harness.run();
     harness.get_by_label("Disconnect #5 · Claude Code").click();
     harness.run();
@@ -153,7 +153,7 @@ fn remembering_allow_answers_later_agents_until_a_disconnect_or_the_last_project
     // Disconnecting forgets the remembered answer.
     harness.state_mut().set_agents(vec![(8, "Other agent".into())]);
     harness.run();
-    harness.get_by_label("MCP 1").click();
+    harness.get_by_label("MCP").click();
     harness.run();
     harness.get_by_label("Disconnect #8 · Other agent").click();
     harness.run();
@@ -309,12 +309,38 @@ fn namesakes_share_a_compact_button_and_disconnect_by_id() {
     app.set_agents((1..=12).map(|id| (id, "Local MCP via codex.exe".to_owned())).collect());
     let mut harness = window(app);
     assert!(harness.query_by_label("Disconnect #2 · Local MCP via codex.exe").is_none());
-    harness.get_by_label("MCP 12").click();
+    harness.get_by_label("MCP").click();
+    harness.run();
+    assert!(harness.query_by_label("Disconnect #2 · Local MCP via codex.exe").is_none());
+    harness.get_by_label("Local MCP via codex.exe · 12 connections").click();
     harness.run();
     let _ = harness.get_by_label("Disconnect #1 · Local MCP via codex.exe");
     harness.get_by_label("Disconnect #2 · Local MCP via codex.exe").click();
     harness.run();
     assert_eq!(harness.state_mut().take_agent_disconnects(), vec![2]);
+}
+
+#[test]
+fn mcp_groups_repeated_labels_without_merging_permissions() {
+    let mut app = demo_app();
+    let local = "Local MCP via codex.exe";
+    app.set_agents(vec![
+        (99, "Codex".into()),
+        (120, local.into()),
+        (146, "Codex".into()),
+        (152, "Codex".into()),
+        (163, local.into()),
+    ]);
+    let mut harness = window(app);
+    harness.get_by_label("MCP").click();
+    harness.run();
+    harness.get_by_label("Local MCP via codex.exe · 2 connections");
+    harness.get_by_label("Codex · 3 connections").click();
+    harness.run();
+    assert!(harness.query_by_label("Disconnect #120 · Local MCP via codex.exe").is_none());
+    harness.get_by_label("Disconnect #146 · Codex").click();
+    harness.run();
+    assert_eq!(harness.state_mut().take_agent_disconnects(), vec![146]);
 }
 
 #[test]
