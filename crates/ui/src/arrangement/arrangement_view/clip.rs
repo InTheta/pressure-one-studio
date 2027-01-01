@@ -2333,7 +2333,20 @@ pub(super) struct NameBarLook {
 /// it gives the name no color of its own.
 pub(super) fn name_bar_look(name: &crate::kit::element::Look, bar_fill: Color32) -> NameBarLook {
     let fill = name.background_or(bar_fill);
-    NameBarLook { fill, ink: name.color_or(ink_on(fill)), font_size: name.font_size_or(theme::TEXT) }
+    NameBarLook { fill, ink: name.color_or(name_ink(fill)), font_size: name.font_size_or(theme::TEXT) }
+}
+
+/// The ink a clip's name takes on `fill`: [`ink_on`]'s, or the other one where that is too faint and
+/// the other reads better, as white on orange is.
+fn name_ink(fill: Color32) -> Color32 {
+    let usual = ink_on(fill);
+    let inks = [usual, Color32::from_black_alpha(200), Color32::from_white_alpha(225)];
+    if theme::text_contrast(usual, fill) >= 4.5 {
+        return usual;
+    }
+    inks.into_iter()
+        .max_by(|a, b| theme::text_contrast(*a, fill).total_cmp(&theme::text_contrast(*b, fill)))
+        .unwrap_or(usual)
 }
 
 /// The size of the mute mark, in points.

@@ -1060,7 +1060,7 @@ impl App {
             view: SessionViewState::default(),
             meters_moved_at: 0.0,
             arrangement: ArrangementViewState::default(),
-            status: Status::Hint(start_panel::DROP_HINT.into()),
+            status: Status::Hint(String::new()),
             tempo_drag: None,
             tempo_sent: None,
             tempo_grab: None,
@@ -1466,6 +1466,10 @@ impl App {
         }
         self.restore(id, Stash::default());
         self.plugin_dialog_hidden = false;
+        // A song with everything on the timeline opens there, not on an empty launcher.
+        if self.engineer.studio_enabled && self.projects.get(id).is_some_and(|s| only_arranged(s.project())) {
+            self.shown = View::Arrangement;
+        }
         Some(id)
     }
 
@@ -6139,6 +6143,12 @@ fn bar_height(ui: &Ui, bar: &crate::kit::element::Entered, height: f32) -> f32 {
     let [top, _, bottom, _] =
         if bar.style().is_some() { bar.insets_in(width) } else { [line_top, 0.0, line_bottom, 0.0] };
     height - line_top - line_bottom + top + bottom
+}
+
+/// Whether the project has clips on its timeline and none in the launcher.
+fn only_arranged(project: &suhina_engine::model::Project) -> bool {
+    project.arrangement.lanes.iter().any(|l| !l.clips.is_empty())
+        && project.launcher.columns.iter().flat_map(|c| &c.slots).all(|s| s.clip.is_none())
 }
 
 /// The line a bar has without a sheet, as the user-agent sheet gives it: under a bar over the

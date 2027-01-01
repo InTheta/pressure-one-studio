@@ -23,7 +23,9 @@ const CLOUD: &str = "cloud";
 impl Guide {
     /// A command to paste into a terminal, with its Copy button.
     fn command(&mut self, ui: &mut Ui, label: &'static str, text: &str) {
-        ui.add(egui::Label::new(egui::RichText::new(text).monospace().small()).wrap());
+        // A real monospace font: in the other one two hyphens join into a dash.
+        let font = crate::kit::theme::mono_font(crate::kit::theme::TEXT);
+        ui.add(egui::Label::new(egui::RichText::new(text).font(font)).wrap());
         if click(ui, label, true) {
             ui.ctx().copy_text(text.to_owned());
             self.copied = Some(label);
