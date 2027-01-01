@@ -72,6 +72,11 @@ impl App {
         if !self.account.open {
             return;
         }
+        if let Some((id, _)) = source
+            && let Some(session) = self.projects.get(id)
+        {
+            self.account.cloud.estimate_save(id, session);
+        }
         self.account.cloud.local_plugins =
             source.and_then(|(id, _)| self.projects.get(id)).map(preview::plugin_list).unwrap_or_default();
         self.account.project_open = active.is_some();
@@ -288,7 +293,11 @@ impl Account {
         if let Some(stage) = reply["previewStage"].as_str() {
             self.cloud.encoding = (stage == "encode").then(|| reply["fraction"].as_f64().unwrap_or(0.) as f32);
             self.cloud.rendering = stage == "render";
-            self.message = if self.cloud.encoding.is_some() {
+            self.message = if stage == "placements" {
+                "Cloud copy saved. Preparing stretched clips..."
+            } else if stage == "pages" {
+                "Cloud copy saved. Uploading stretched clips..."
+            } else if self.cloud.encoding.is_some() {
                 "Cloud copy saved. Encoding MP3..."
             } else if self.cloud.rendering {
                 "Cloud copy saved. Rendering MP3…"

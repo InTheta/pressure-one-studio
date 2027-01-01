@@ -93,17 +93,25 @@ fn missing(path: &Path) -> String {
 mod bitrate;
 mod transfer;
 
-fn render(path: &Path, output: &Path, progress: &ExportProgress, tx: &Sender<Value>) -> Result<(), &'static str> {
+fn render(
+    path: &Path,
+    output: &Path,
+    progress: &ExportProgress,
+    tx: &Sender<Value>,
+    record: impl FnOnce(&Session),
+) -> Result<(), &'static str> {
     if progress.cancelled() {
         return Err("cancelled");
     }
-    if !missing(path).is_empty() {
-        return Err("plugin");
-    }
+    let missing_plugins = !missing(path).is_empty();
     let (mut session, warnings) = Session::open(path).map_err(|_| "render")?;
     let mut projects = Projects::with_library(library());
     if !warnings.is_empty() || !projects.load_audio(&mut session).is_empty() {
         return Err("audio");
+    }
+    record(&session);
+    if missing_plugins {
+        return Err("plugin");
     }
     let mut data = session.export_data();
     data.plugins = Some(projects.plugin_env());
@@ -150,6 +158,7 @@ pub(super) fn process(
     if let Some(dir) = &scratch {
         request["previewRoot"] = json!(dir.0);
     }
+    let playable = request["playableV1"] == true;
     let email = request["email"].clone();
     let mut reply = review(request).unwrap_or_default();
     if reply["state"] == "copy_imported"
@@ -165,7 +174,22 @@ pub(super) fn process(
         if !path.starts_with(&dir.0) || tx.send(json!({"previewStage":"render"})).is_err() {
             return reply;
         }
-        if let Err(reason) = render(path, &out, &progress, tx) {
+        let mut recorded = Ok(false);
+        let result = render(path, &out, &progress, tx, |session| {
+            if playable && suhina_session::playable::estimate(session.project()) != 0 {
+                let _ = tx.send(json!({"previewStage":"placements"}));
+                recorded = suhina_session::playable::write(
+                    session.project(),
+                    session.audio(),
+                    reply["sha256"].as_str().unwrap_or_default(),
+                    &dir.0,
+                    || progress.cancelled(),
+                )
+                .map(|v| v.is_some());
+                let _ = tx.send(json!({"previewStage":"render"}));
+            }
+        });
+        if let Err(reason) = result {
             reply["previewError"] = json!(reason);
         } else if progress.cancelled() || tx.send(json!({"previewStage":"upload"})).is_err() {
             reply["previewError"] = json!("cancelled");
@@ -178,6 +202,22 @@ pub(super) fn process(
             }
             reply["ownerChanged"] = json!(matches!(receipt["error"].as_str(), Some("expired" | "changed_account")));
         }
+        if recorded != Ok(false) {
+            let mut ok = false;
+            if recorded == Ok(true) && reply["ownerChanged"] != true && !progress.cancelled() {
+                let _ = tx.send(json!({"previewStage":"pages"}));
+                let upload = json!({"op":"account","action":"cloud_playable","email":email,"id":reply["id"],"sha256":reply["sha256"],"directory":dir.0});
+                let receipt = transfer::download(upload, Some(progress.clone()), tx, review);
+                ok = receipt["state"] == "playable_saved";
+                if !ok {
+                    reply["playableError"] = receipt["error"].clone();
+                }
+                if matches!(receipt["error"].as_str(), Some("expired" | "changed_account")) {
+                    reply["ownerChanged"] = json!(true);
+                }
+            }
+            reply["playable"] = json!(ok);
+        }
     }
     reply
 }
@@ -189,7 +229,7 @@ fn cancelled_preview_never_exports() {
     let out = dir.0.join("preview.mp3");
     let progress = ExportProgress::default();
     progress.cancel();
-    assert_eq!(render(&dir.0.join("absent.p1proj"), &out, &progress, &channel().0), Err("cancelled"));
+    assert_eq!(render(&dir.0.join("absent.p1proj"), &out, &progress, &channel().0, |_| {}), Err("cancelled"));
     assert!(!out.exists());
 }
 

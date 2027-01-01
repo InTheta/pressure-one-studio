@@ -25,6 +25,7 @@ pub(super) struct Cloud {
     quota: Value,
     deleting: Option<String>,
     review: Option<(ProjectId, PathBuf)>,
+    estimate: Option<Estimate>,
     downloaded: Option<PathBuf>,
     /// The last upload was refused for audio outside the project's folder.
     collect: bool,
@@ -59,7 +60,38 @@ pub(super) fn saved_project(id: ProjectId, session: &Session) -> Option<(Project
     (native(path) && !session.has_unsaved_changes()).then_some((id, path))
 }
 
+struct Estimate {
+    project: ProjectId,
+    revision: u64,
+    waiting: Receiver<Option<u64>>,
+    total: Option<u64>,
+}
+
 impl Cloud {
+    pub(super) fn estimate_save(&mut self, id: ProjectId, session: &Session) {
+        if self.review.is_none() {
+            self.estimate = None;
+            return;
+        }
+        if self.estimate.as_ref().is_some_and(|e| e.project == id && e.revision == session.change_count()) {
+            return;
+        }
+        let mut paths = session.loaded_audio_paths();
+        if let Some(path) = session.source() {
+            paths.push(path.to_owned())
+        }
+        let printed =
+            if self.quota["playableV1"] == true { suhina_session::playable::estimate(session.project()) } else { 0 };
+        let (tx, waiting) = channel();
+        self.estimate = Some(Estimate { project: id, revision: session.change_count(), waiting, total: None });
+        let _ = std::thread::Builder::new().name("cloud-size".into()).spawn(move || {
+            let bytes = paths
+                .into_iter()
+                .try_fold(printed.saturating_add(32 * 1024 * 1024), |sum, p| sum.checked_add(p.metadata().ok()?.len()));
+            let _ = tx.send(bytes);
+        });
+    }
+
     /// The copies and the web mixes for the start panel; none before a list was read.
     pub(super) fn rows(&self) -> Option<Vec<CloudRow>> {
         let mixes = self.mixes.rows();
@@ -147,7 +179,17 @@ impl Cloud {
             }
             Some("cloud_saved") => {
                 self.projects = None;
-                if reply["preview"] == true {
+                if reply["playableError"] == "quota" {
+                    "Cloud copy saved. There is no room for the stretched clips."
+                } else if reply["playableError"] == "conflict" {
+                    "Cloud copy saved. Another recording already exists for this version."
+                } else if reply["playableError"] == "limit" {
+                    "Cloud copy saved. The service was too busy to save stretched clips."
+                } else if reply["preview"] == true && reply["playable"] == false {
+                    "Cloud copy and MP3 saved. Stretched clips need an update on your desktop."
+                } else if reply["preview"] == true && reply["playable"] == true {
+                    "Cloud copy, MP3 and stretched clips saved."
+                } else if reply["preview"] == true {
                     "Cloud copy and MP3 preview saved."
                 } else {
                     match reply["previewError"].as_str() {
@@ -330,12 +372,38 @@ impl Account {
                     None => ui.label("Size and storage limits apply."),
                 };
                 ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy.");
-                ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
+                let mut ready = false;
+                if let Some(e) = self.cloud.estimate.as_mut().filter(|e| e.project == id) {
+                    if e.total.is_none() {
+                        match e.waiting.try_recv() {
+                            Ok(Some(bytes)) => e.total = Some(bytes),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                            _ => {
+                                ui.label("Could not estimate file sizes.");
+                                ready = true;
+                            }
+                        }
+                    }
+                    if let Some(bytes) = e.total {
+                        ready = true;
+                        ui.label(format!("Estimated total {} including up to 32 MiB for the MP3.", size(bytes)));
+                    }
+                }
+                if self.cloud.quota["playableV1"] == true {
+                    ui.label(
+                        "Includes stretched audio for Smooth and High Quality clips. Compression may reduce the total.",
+                    );
+                }
+                if !ready {
+                    ui.label("Checking file sizes...");
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                }
                 ui.horizontal_wrapped(|ui| {
-                    if button(ui, "Save to Cloud").clicked() {
+                    if ready && button(ui, "Save to Cloud").clicked() {
                         self.cloud.review = None;
                         let mut request = self.cloud_request("cloud_save");
                         request["path"] = json!(path);
+                        request["playableV1"] = json!(self.cloud.quota["playableV1"] == true);
                         request["maxProjectBytes"] = self.cloud.quota["maxProjectBytes"].clone();
                         self.send(request, "Uploading a new copy…");
                     } else if button(ui, "Cancel").clicked() {

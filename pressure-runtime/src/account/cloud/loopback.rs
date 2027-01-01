@@ -355,3 +355,84 @@ fn slow_stalled_download() {
 fn slow_download() {
     download_case(false, false, true);
 }
+
+#[test]
+fn playable_pages_are_resumable_and_do_not_commit_a_mismatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = b"fLaCfixture";
+    let sha = digest(page);
+    let archive = digest(b"copy");
+    let manifest=json!({"version":1,"rate":48000,"archiveSha256":archive,"placements":[{"pages":[{"sha256":sha,"bytes":page.len()}]}]}).to_string();
+    fs::write(dir.path().join("playable.v1.json"), &manifest).unwrap();
+    fs::write(dir.path().join("active"), []).unwrap();
+    let v =
+        json!({"action":"cloud_playable","id":ID,"sha256":archive,"directory":dir.path(),"transferRoot":dir.path()});
+    for case in ["old", "bad", "send", "reuse", "conflict", "quota", "retry"] {
+        fs::write(dir.path().join("0.flac"), if case == "bad" { b"fLaCinvalid".as_slice() } else { page.as_slice() })
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let result = std::thread::scope(|scope| {
+            let fake = scope.spawn(|| {
+                let (mut input, h, n) = request(&listener);
+                assert!(h.starts_with(&format!("post /projects/{ID}/playable/v1/prepare ")));
+                assert!(h.contains(&format!("x-project-sha256: {archive}")));
+                assert!(h.contains(&format!("x-playable-sha256: {}", digest(manifest.as_bytes()))));
+                let mut bytes = vec![0; n as usize];
+                input.read_exact(&mut bytes).unwrap();
+                assert_eq!(bytes, manifest.as_bytes());
+                if matches!(case, "conflict" | "quota") {
+                    reply(input.into_inner(), 409, json!({"error":case}));
+                    return;
+                }
+                if case == "retry" {
+                    write!(
+                        input.into_inner(),
+                        "HTTP/1.1 429 Busy\r\nRetry-After: 0\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                    )
+                    .unwrap();
+                    let (mut retried, head, len) = request(&listener);
+                    assert_eq!(head, h);
+                    assert_eq!(n, len);
+                    retried.read_exact(&mut bytes).unwrap();
+                    assert_eq!(bytes, manifest.as_bytes());
+                    input = retried;
+                }
+                if case == "old" {
+                    reply(input.into_inner(), 404, json!({}));
+                    return;
+                }
+                reply(
+                    input.into_inner(),
+                    200,
+                    if case == "reuse" { json!({"missing":[]}) } else { json!({"missing":[sha]}) },
+                );
+                if case == "bad" {
+                    return;
+                }
+                if matches!(case, "send" | "retry") {
+                    let (mut input, h, n) = request(&listener);
+                    assert!(h.starts_with(&format!("put /projects/{ID}/playable/v1/pages/{sha} ")));
+                    let mut data = vec![0; n as usize];
+                    input.read_exact(&mut data).unwrap();
+                    assert_eq!(data, page);
+                    write!(input.into_inner(), "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+                }
+                let (input, h, _) = request(&listener);
+                assert!(h.starts_with(&format!("post /projects/{ID}/playable/v1/commit ")));
+                write!(input.into_inner(), "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+            });
+            let result = run_at(&v, "fixture", &base, dir.path());
+            fake.join().unwrap();
+            result
+        });
+        match case {
+            "conflict" | "quota" => assert_eq!(result.unwrap_err(), case),
+            "old" => assert_eq!(result.unwrap_err(), "missing"),
+            "bad" => assert_eq!(result.unwrap_err(), "digest"),
+            _ => assert_eq!(result.unwrap()["state"], "playable_saved"),
+        }
+    }
+    fs::remove_file(dir.path().join("active")).unwrap();
+    assert_eq!(run_at(&v, "fixture", "http://127.0.0.1:0", dir.path()).unwrap_err(), "cancelled");
+}

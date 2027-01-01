@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::io::{Seek, Write};
 mod archive;
 mod download;
+mod playable;
 mod preview;
 use archive::*;
 const BASE: &str = "https://mobile.pressureone.app/v1/desktop";
@@ -271,6 +272,7 @@ fn run_at(v: &V, token: &str, base: &str, root: &Path) -> ResultOf<V> {
         }
     };
     match v["action"].as_str() {
+        Some("cloud_playable") => playable::upload(v, &auth, base),
         Some("cloud_preview" | "cloud_listen") => preview::run(v, &auth, base, root),
         Some("mix_list" | "mix_save" | "mix_download") => mixes::run(v, token, base, &root.join("Cloud mixes")),
         Some("cloud_list") => {
