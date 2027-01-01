@@ -78,8 +78,10 @@ fn destination(last: Option<&Path>, music: impl FnOnce() -> Option<PathBuf>) -> 
         return (last.is_absolute() && writable(last).is_ok()).then(|| last.to_owned());
     }
     let music = music()?;
+    // A small Linux install has no Music folder yet. Its parent must exist: a relocated folder on a
+    // drive that is not connected stays a question for the person.
     if !music.is_dir() {
-        return None;
+        fs::create_dir(&music).ok()?;
     }
     let folder = music.join("Pressure One");
     if !folder.exists() {
@@ -130,8 +132,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("pressure-音楽-{}", std::process::id()));
         assert_eq!(xdg_music(&root, r#"XDG_MUSIC_DIR="$HOME/Musique""#), Some(root.join("Musique")));
         assert_eq!(xdg_music(&root, r#"XDG_MUSIC_DIR="$HOME/""#), None);
-        assert!(destination(None, || Some(root.clone())).is_none());
-        fs::create_dir(&root).unwrap();
+        assert!(destination(None, || Some(root.join("missing drive/Music"))).is_none());
+        assert!(!root.exists());
         let folder = destination(None, || Some(root.clone())).unwrap();
         assert_eq!(folder, root.join("Pressure One"));
         assert_eq!(destination(Some(&folder), || None), Some(folder.clone()));
