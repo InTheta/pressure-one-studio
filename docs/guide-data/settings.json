@@ -3188,6 +3188,35 @@
       "workInProgress": false
     },
     {
+      "id": "Appearance/Window/follow_system_theme",
+      "page": "Appearance",
+      "section": "Window",
+      "name": "Color mode",
+      "note": "Choose how Pressure One switches between light and dark.",
+      "keys": [
+        "follow_system_theme"
+      ],
+      "sourceFingerprint": "fb9f78f0882cec3d6cdda754003b4f83e723faba658fe69f8a944b34437bc253",
+      "helpStatus": "reviewed",
+      "description": "Open Settings and choose Appearance, then Color mode. New profiles follow the computer. Upgrading keeps your saved appearance until you choose a mode.",
+      "options": [
+        {
+          "name": "Follow system",
+          "description": "Switch when your computer changes between light and dark."
+        },
+        {
+          "name": "Light",
+          "description": "Keep a light background even when the computer switches to dark."
+        },
+        {
+          "name": "Dark",
+          "description": "Keep a dark background even when the computer switches to light."
+        }
+      ],
+      "whenToChange": "Choose Light or Dark to keep the same contrast throughout a session.",
+      "workInProgress": false
+    },
+    {
       "id": "Appearance/Window/zoom",
       "page": "Appearance",
       "section": "Window",

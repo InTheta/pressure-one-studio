@@ -2576,6 +2576,32 @@
       "docs/shortcuts.md"
     ]
   },
+  "Appearance/Window/follow_system_theme": {
+    "sourceFingerprint": "fb9f78f0882cec3d6cdda754003b4f83e723faba658fe69f8a944b34437bc253",
+    "summary": "Choose how Pressure One switches between light and dark.",
+    "description": "Open Settings and choose Appearance, then Color mode. New profiles follow the computer. Upgrading keeps your saved appearance until you choose a mode.",
+    "options": [
+      {
+        "name": "Follow system",
+        "description": "Switch when your computer changes between light and dark."
+      },
+      {
+        "name": "Light",
+        "description": "Keep a light background even when the computer switches to dark."
+      },
+      {
+        "name": "Dark",
+        "description": "Keep a dark background even when the computer switches to light."
+      }
+    ],
+    "whenToChange": "Choose Light or Dark to keep the same contrast throughout a session.",
+    "references": [
+      "crates/ui/src/settings/settings_rows.rs",
+      "crates/ui/src/settings/settings_view.rs",
+      "crates/ui/src/settings.rs",
+      "apps/suhina/src/main.rs"
+    ]
+  },
   "Appearance/Window/zoom": {
     "sourceFingerprint": "246fd1b59140c0413ae702ff9f3818887340ebfa9a8bb9f8c1bd9f663f3d5d30",
     "summary": "Scale all interface text, panels and controls together.",
