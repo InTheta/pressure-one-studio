@@ -261,6 +261,15 @@ impl App {
         self.engineer.studio.can_move_drafts() && self.engineer.studio.flush_drafts()
     }
 
+    /// Run the settings move while other editors' draft saves are excluded.
+    pub fn move_suno_drafts<T>(
+        &mut self,
+        to: &std::path::Path,
+        moving: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.engineer.studio.move_drafts(to, moving)
+    }
+
     /// Fallback for shutdown paths that bypass the normal quit dialog.
     pub fn flush_suno_drafts(&mut self) {
         if self.quitting.is_none() {

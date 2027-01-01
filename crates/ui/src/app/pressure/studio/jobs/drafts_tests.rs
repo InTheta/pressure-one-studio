@@ -13,6 +13,166 @@ fn song(text: &str) -> Value {
     json!({"provider":"suno","mode":"custom","suno":{"lyrics":text,"controls":{"weirdness":0.2}}})
 }
 
+fn open_draft(folder: &Path, name: &str) -> Studio {
+    let mut studio = Studio::default();
+    studio.keep_drafts_in(folder.join("drafts.json"));
+    studio.set_destination(Some((1, 1)), name);
+    studio.follow_draft(Some(&folder.join(name)), &egui::Context::default());
+    studio
+}
+
+#[test]
+fn two_windows_keep_edits_to_different_projects_and_protect_conflicting_words() {
+    let dir = folder();
+    let mut first = open_draft(&dir, "A");
+    let mut second = open_draft(&dir, "B");
+    let mut same = open_draft(&dir, "A");
+    first.edit_draft(&song("first"), false).unwrap();
+    assert!(first.flush_drafts());
+    second.edit_draft(&song("second"), false).unwrap();
+    assert!(second.flush_drafts());
+    assert_eq!(open_draft(&dir, "A").editor_request(), song("first"));
+    assert_eq!(open_draft(&dir, "B").editor_request(), song("second"));
+    assert!(same.flush_drafts(), "a stale, unedited tab leaves another window's save alone");
+    same.edit_draft(&song("conflicting words"), false).unwrap();
+    assert!(!same.flush_drafts());
+    assert_eq!(same.editor_request(), song("conflicting words"));
+    assert_eq!(open_draft(&dir, "A").editor_request(), song("first"));
+    same.set_destination(Some((3, 3)), "C");
+    same.follow_draft(Some(&dir.join("C")), &egui::Context::default());
+    same.edit_draft(&song("independent"), false).unwrap();
+    assert!(!same.flush_drafts(), "the conflict still needs a decision");
+    assert_eq!(open_draft(&dir, "C").editor_request(), song("independent"));
+    same.set_destination(Some((1, 1)), "A");
+    assert_eq!(same.editor_request(), song("conflicting words"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_busy_lock_leaves_the_file_and_the_pending_edit_intact_for_retry() {
+    const CHILD: &str = "SUHINA_TEST_LOCKED_DRAFT";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let file = File::options().read(true).write(true).open(path).unwrap();
+        assert!(matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        return;
+    }
+    let dir = folder();
+    let mut studio = open_draft(&dir, "A");
+    studio.edit_draft(&song("before"), false).unwrap();
+    assert!(studio.flush_drafts());
+    let lock = std::fs::File::options().read(true).write(true).open(dir.join("drafts.json.lock")).unwrap();
+    lock.try_lock().unwrap();
+    let child = suhina_child::command(std::env::current_exe().unwrap())
+        .arg("a_busy_lock_leaves_the_file_and_the_pending_edit_intact_for_retry")
+        .env(CHILD, dir.join("drafts.json.lock"))
+        .output()
+        .unwrap();
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
+    assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+    studio.edit_draft(&song("after"), false).unwrap();
+    assert!(!studio.flush_drafts());
+    assert_eq!(open_draft(&dir, "A").editor_request(), song("before"));
+    drop(lock);
+    assert!(studio.flush_drafts());
+    assert_eq!(open_draft(&dir, "A").editor_request(), song("after"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn moving_excludes_both_stores_and_invalidates_stale_editors_even_after_moving_back() {
+    let old = folder();
+    let new = folder();
+    let mut owner = open_draft(&old, "A");
+    owner.edit_draft(&song("recorded"), false).unwrap();
+    assert!(owner.flush_drafts());
+    let mut stale = open_draft(&old, "B");
+    let mut destination = open_draft(&new, "C");
+    stale.edit_draft(&song("from B"), false).unwrap();
+    destination.edit_draft(&song("from C"), false).unwrap();
+    let move_file = |from: &Path, to: &Path| {
+        std::fs::rename(from.join("drafts.json"), to.join("drafts.json")).map_err(|e| e.to_string())
+    };
+    owner
+        .move_drafts(&new, || {
+            assert!(!stale.flush_drafts());
+            assert!(!destination.flush_drafts());
+            move_file(&old, &new)
+        })
+        .unwrap();
+    assert!(!stale.flush_drafts());
+    assert!(!old.join("drafts.json").exists());
+    assert!(!destination.flush_drafts());
+    owner.edit_draft(&song("in new"), false).unwrap();
+    assert!(owner.flush_drafts());
+    let projects = read(&new.join("drafts.json")).unwrap();
+    assert_eq!(projects[old.join("A").to_str().unwrap()]["form"]["settings"]["lyrics"], "in new");
+    owner.move_drafts(&old, || move_file(&new, &old)).unwrap();
+    assert!(!stale.flush_drafts());
+    assert_eq!(open_draft(&old, "A").editor_request(), song("in new"));
+    std::fs::remove_dir_all(old).unwrap();
+    std::fs::remove_dir_all(new).unwrap();
+}
+
+#[test]
+fn a_failed_move_restores_both_generations_for_existing_editors() {
+    let old = folder();
+    let new = folder();
+    let mut owner = open_draft(&old, "A");
+    let mut source = open_draft(&old, "B");
+    let mut destination = open_draft(&new, "C");
+    assert!(owner.move_drafts(&new, || Err::<(), _>("Could not switch folders".into())).is_err());
+    source.edit_draft(&song("from B"), false).unwrap();
+    destination.edit_draft(&song("from C"), false).unwrap();
+    assert!(source.flush_drafts() && destination.flush_drafts());
+    assert_eq!(open_draft(&old, "B").editor_request(), song("from B"));
+    assert_eq!(open_draft(&new, "C").editor_request(), song("from C"));
+    std::fs::remove_dir_all(old).unwrap();
+    std::fs::remove_dir_all(new).unwrap();
+}
+
+#[test]
+fn a_full_store_keeps_each_existing_project() {
+    let dir = folder();
+    let file = dir.join("drafts.json");
+    let projects: serde_json::Map<_, _> = (0..MOST).map(|i| (format!("Song {i}"), json!({"prompt":"kept"}))).collect();
+    let before = json!({"version":1,"projects":projects}).to_string();
+    std::fs::write(&file, &before).unwrap();
+    let mut studio = open_draft(&dir, "New");
+    studio.edit_draft(&song("more"), false).unwrap();
+    assert!(!studio.flush_drafts());
+    assert_eq!(std::fs::read_to_string(file).unwrap(), before);
+    assert_eq!(studio.editor_request(), song("more"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn provider_and_mode_alone_survive_a_tab_change_and_restart() {
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
+    let dir = folder();
+    for (name, label, choice) in [
+        ("First", "Provider: Lyria 4", json!({"provider":"lyria","prompt":""})),
+        ("Second", "Mode: Advanced", json!({"provider":"suno","mode":"custom","suno":{}})),
+    ] {
+        let mut h = Harness::builder()
+            .allow_missing_glyphs()
+            .with_size(egui::vec2(900., 1600.))
+            .build_ui_state(|ui, studio: &mut Studio| studio.job_panel(ui), open_draft(&dir, name));
+        h.run();
+        h.get_by_label(label).click();
+        h.run();
+        let studio = h.state_mut();
+        assert_eq!(studio.editor_request(), choice);
+        studio.set_destination(Some((2, 2)), "Other");
+        studio.set_destination(Some((1, 1)), name);
+        assert_eq!(studio.editor_request(), choice);
+        assert_eq!(open_draft(&dir, name).editor_request(), choice);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn each_tab_keeps_its_own_form_and_no_approval() {
     let mut s = Studio::default();
@@ -146,6 +306,22 @@ fn an_unreadable_store_is_never_replaced_by_an_empty_one() {
         assert!(!s.flush_drafts());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn repairing_an_unreadable_store_allows_a_retry_without_restarting() {
+    let dir = folder();
+    let file = dir.join("drafts.json");
+    std::fs::write(&file, "{").unwrap();
+    let mut studio = open_draft(&dir, "A");
+    studio.edit_draft(&song("kept"), false).unwrap();
+    assert!(!studio.flush_drafts());
+    assert!(!studio.can_move_drafts());
+    std::fs::write(&file, r#"{"version":1,"projects":{}}"#).unwrap();
+    assert!(studio.can_move_drafts());
+    assert!(studio.flush_drafts());
+    assert_eq!(open_draft(&dir, "A").editor_request(), song("kept"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
