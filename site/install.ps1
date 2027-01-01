@@ -23,7 +23,7 @@ irm https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/
 param(
     # A version such as 0.1.0-beta.4. The default is the newest release.
     [string]$Version = '',
-    # Install in this folder instead of the usual one.
+    # Install in this new or empty folder instead of the usual one.
     [string]$InstallDir = '',
     # A release archive you already have, and its SHA256SUMS (default: the one beside it).
     [string]$Archive = '',
@@ -140,36 +140,6 @@ $outcome = & {
         $found
     }
 
-    if ($Skill) {
-        $bases = @()
-        if ($Skill -ne 'codex') { $bases += Join-Path $env:USERPROFILE '.claude\skills' }
-        if ($Skill -ne 'claude') { $bases += Join-Path $env:USERPROFILE '.agents\skills' }
-        if ($DryRun) {
-            foreach ($base in $bases) { Result "Would write the pressure-one-setup skill to $base" }
-            return 0
-        }
-        $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
-        try {
-            foreach ($file in 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml') {
-                $target = Join-Path $temp $file
-                $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)
-                try { Get-Web "$raw/$file" $target } catch { Stop-Install 'Could not download the skill. Nothing was changed.' }
-            }
-            if ([IO.File]::ReadAllText((Join-Path $temp 'SKILL.md')) -notmatch '(?m)^name: pressure-one-setup\r?$') {
-                Stop-Install 'The skill download is not what was expected. Nothing was changed.'
-            }
-            foreach ($base in $bases) {
-                $target = Join-Path $base 'pressure-one-setup'
-                $null = New-Item -ItemType Directory -Force -Path $target
-                Copy-Item -Path (Join-Path $temp '*') -Destination $target -Recurse -Force
-                Result "Installed the pressure-one-setup skill in $base. Start a new session to use it."
-            }
-        } finally {
-            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
-        }
-        return 0
-    }
-
     if (![Environment]::Is64BitOperatingSystem) { Stop-Install 'Pressure One for Windows needs 64-bit Windows.' }
     if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
         Say 'This computer has an Arm processor. The build is for x64 and has not been tested here.'
@@ -181,7 +151,6 @@ $outcome = & {
     $root = if ($InstallDir) { $InstallDir } else { Join-Path $env:LOCALAPPDATA 'Programs\Pressure One' }
     $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($root).TrimEnd('\')
     $app = Join-Path $root 'app'
-    $staging = Join-Path $root 'staging'
     $currentFile = Join-Path $root 'current.json'
     $previousFile = Join-Path $root 'previous.json'
     $journalFile = Join-Path $root 'swap.json'
@@ -204,10 +173,12 @@ $outcome = & {
         if (Test-Editor) { Stop-Install 'Pressure One is open. Save your work, close it and run this again. Nothing was changed.' 2 }
     }
     # Whether the five programs are the ones this script installed. The app's own updater changes them.
-    function Test-Intact($Record) {
+    function Test-Intact($Record, [string]$Folder = $app) {
+        $names = @($Record.programs.PSObject.Properties.Name)
+        if ($names.Count -ne $programs.Count) { return $false }
         foreach ($name in $programs) {
-            $path = Join-Path $app $name
-            if (!(Test-Path -LiteralPath $path) -or (Get-Sha $path) -ne $Record.programs.$name) { return $false }
+            $path = Join-Path $Folder $name
+            if ($names -notcontains $name -or !(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Sha $path) -ne $Record.programs.$name) { return $false }
         }
         $true
     }
@@ -234,6 +205,9 @@ $outcome = & {
 
     # Put back what a stopped or failed swap moved. Safe to run twice.
     function Undo-Swap($Journal) {
+        if ($Journal.backup -notmatch '^rollback-studio-[0-9a-f]{32}$' -or !$Journal.from.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) {
+            Stop-Install "The record of an interrupted install is damaged: $journalFile. Nothing was changed."
+        }
         $backup = Join-Path $root $Journal.backup
         foreach ($name in $Journal.new) {
             $there = Join-Path $app $name
@@ -366,6 +340,18 @@ $outcome = & {
         if ($answer.Text) { Say $answer.Text } else { Say 'The setup check did not finish.' }
     }
 
+    # The steps of a complete schema 1 answer, or nothing. ready: removed or already gone. skipped: setup
+    # never added it. changed: the person edited it, so it stays. Anything else is still there.
+    function Read-Undo([string]$Text) {
+        try {
+            $answer = $Text | ConvertFrom-Json
+            if ($answer.schema -isnot [ValueType] -or $answer.schema -ne 1) { return $null }
+            $steps = @($answer.steps)
+            foreach ($step in $steps) { if (!($step.id -is [string] -and $step.id) -or !($step.state -is [string] -and $step.state)) { return $null } }
+            return , $steps
+        } catch { return $null }
+    }
+
     # Another copy in the usual place, or the one the Start menu opens, or one that is running.
     function Find-OtherCopy {
         $paths = @(Join-Path $env:LOCALAPPDATA 'Programs\Pressure One\app\Pressure.exe')
@@ -410,10 +396,27 @@ $outcome = & {
     }
 
     $lock = $null
+    $scratch = $null
+    $owner = Join-Path $root '.pressure-one-installer'
+    $ownerLine = 'Pressure One installer 1'
+    # Whether this script made the folder. Nothing is locked, recovered or removed before this is sure.
+    function Test-Owned { (Test-Path -LiteralPath $owner -PathType Leaf) -and @([IO.File]::ReadAllLines($owner)) -contains $ownerLine }
+    # A folder that is not ours yet must be new or empty, so no file of the person's can be in the way.
+    function Assert-Folder {
+        if (Test-Owned) { return }
+        if ((Test-Path -LiteralPath $root -PathType Leaf) -or
+            ((Test-Path -LiteralPath $root) -and @(Get-ChildItem -LiteralPath $root -Force).Count)) {
+            Stop-Install ("There is already something this script did not install in $root. Nothing was changed.`n" +
+                'Choose a new or empty folder with -InstallDir, or move what is there away.')
+        }
+    }
     # Only runs that change something get here.
     function Open-Root {
+        Assert-Folder
         try {
+            $made = !(Test-Path -LiteralPath $root)
             $null = New-Item -ItemType Directory -Force -Path $root
+            if (!(Test-Owned)) { [IO.File]::WriteAllLines($owner, [string[]]@($ownerLine, $(if ($made) { 'made the folder' } else { '' }))) }
             $script:handle = [IO.File]::Open((Join-Path $root 'install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
         } catch [IO.IOException] {
             Stop-Install "Cannot use $root. Another install may be running." 2
@@ -426,16 +429,118 @@ $outcome = & {
             Undo-Swap $journal
             Say 'Undid an install that was interrupted earlier.'
         }
-        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+        Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object { $_.Name -match '^try-[0-9a-f]{32}$' } | ForEach-Object {
+            Say "An earlier run was cut off and left this folder. You can delete it: $($_.FullName)"
+        }
+    }
+    # A new folder for this run alone.
+    function New-Scratch {
+        $path = Join-Path $root ('try-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $path
+        $path
     }
 
     try {
-        if (!$DryRun -and (Test-Path -LiteralPath $journalFile)) {
+        if ($Skill) {
+            $set = 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml'
+            # The same profiles that Claude Code and Codex use.
+            foreach ($name in 'CLAUDE_CONFIG_DIR', 'CODEX_HOME') {
+                $value = [Environment]::GetEnvironmentVariable($name)
+                if ($value -and $value -notmatch '^([A-Za-z]:[\\/]|\\\\)') { Stop-Install "$name must be a full path. Nothing was changed." }
+            }
+            $claude = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
+            $codex = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.agents' }
+            $bases = @()
+            if ($Skill -ne 'codex') { $bases += Join-Path $claude 'skills' }
+            if ($Skill -ne 'claude') { $bases += Join-Path $codex 'skills' }
+            if ($DryRun) {
+                foreach ($base in $bases) { Result "Would write the pressure-one-setup skill to $base" }
+                return 0
+            }
+            $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+            $work = @()
+            try {
+                foreach ($file in $set) {
+                    $target = Join-Path $temp $file
+                    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)
+                    try { Get-Web "$raw/$file" $target } catch { Stop-Install 'Could not download the whole skill. Nothing was changed.' }
+                    if (!(Get-Item -LiteralPath $target).Length) { Stop-Install 'Could not download the whole skill. Nothing was changed.' }
+                }
+                if ([IO.File]::ReadAllText((Join-Path $temp 'SKILL.md')) -notmatch '(?m)^name: pressure-one-setup\r?$') {
+                    Stop-Install 'The skill download is not what was expected. Nothing was changed.'
+                }
+                # Check every folder before touching any. The record names each file with its SHA-256.
+                foreach ($base in $bases) {
+                    $place = Join-Path $base 'pressure-one-setup'
+                    if (!(Test-Path -LiteralPath $place)) { continue }
+                    $item = Get-Item -LiteralPath $place -Force
+                    $ours = $item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                    if ($ours) {
+                        $recordFile = Join-Path $place '.installed'
+                        $lines = if (Test-Path -LiteralPath $recordFile) { [IO.File]::ReadAllLines($recordFile) } else { $null }
+                        foreach ($found in @(Get-ChildItem -LiteralPath $place -Recurse -File -Force)) {
+                            $name = $found.FullName.Substring($place.Length + 1).Replace('\', '/')
+                            if ($name -eq '.installed') { continue }
+                            if ($set -notcontains $name) { $ours = $false; break }
+                            $sha = Get-Sha $found.FullName
+                            # An identical copy made another way counts as ours too.
+                            if ($null -ne $lines) { if ($lines -notcontains "$sha  $name") { $ours = $false; break } }
+                            elseif ($sha -ne (Get-Sha (Join-Path $temp $name))) { $ours = $false; break }
+                        }
+                    }
+                    if (!$ours) {
+                        Stop-Install ("The skill in $place has files that were changed or added after it was installed. Nothing was changed.`n" +
+                            'Move that folder somewhere else to keep your changes, then run this again.') 2
+                    }
+                }
+                [IO.File]::WriteAllLines((Join-Path $temp '.installed'), [string[]]@($set | ForEach-Object { "$(Get-Sha (Join-Path $temp $_))  $_" }))
+                # Prepare complete copies beside their places, then swap them in by renaming.
+                try {
+                    foreach ($base in $bases) {
+                        $null = New-Item -ItemType Directory -Force -Path $base
+                        $one = [pscustomobject]@{
+                            Base = $base; Place = Join-Path $base 'pressure-one-setup'; Swapped = $false; Kept = $false
+                            Folder = Join-Path $base ('.pressure-one-setup-' + [guid]::NewGuid().ToString('N'))
+                        }
+                        $null = New-Item -ItemType Directory -Path $one.Folder
+                        $work += $one
+                        Copy-Item -LiteralPath $temp -Destination (Join-Path $one.Folder 'new') -Recurse
+                    }
+                    foreach ($one in $work) {
+                        if (Test-Path -LiteralPath $one.Place) {
+                            [IO.Directory]::Move($one.Place, (Join-Path $one.Folder 'old'))
+                            $one.Kept = $true
+                        }
+                        [IO.Directory]::Move((Join-Path $one.Folder 'new'), $one.Place)
+                        $one.Swapped = $true
+                    }
+                } catch {
+                    $reason = $_.Exception.Message
+                    foreach ($one in $work) {
+                        if ($one.Swapped) { [IO.Directory]::Move($one.Place, (Join-Path $one.Folder 'new')) }
+                        if ($one.Kept) { [IO.Directory]::Move((Join-Path $one.Folder 'old'), $one.Place); $one.Kept = $false }
+                    }
+                    Stop-Install "Could not put the skill in place. The copies you had are back. $reason"
+                }
+                foreach ($one in $work) { $one.Kept = $false }
+                foreach ($base in $bases) { Result "Installed the pressure-one-setup skill in $base. Start a new session to use it." }
+            } finally {
+                foreach ($one in $work) {
+                    # A copy that could not be put back is never deleted.
+                    if ($one.Kept) { Result "Your earlier copy of the skill is in $($one.Folder)" } else { Remove-Item -LiteralPath $one.Folder -Recurse -Force }
+                }
+                if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+            }
+            return 0
+        }
+
+        $owned = Test-Owned
+        if (!$DryRun -and $owned -and (Test-Path -LiteralPath $journalFile)) {
             Assert-Closed
             $lock = Open-Root
         }
-        $current = Read-Json $currentFile
-        $previous = Read-Json $previousFile
+        $current = if ($owned) { Read-Json $currentFile }
+        $previous = if ($owned) { Read-Json $previousFile }
 
         if ($Uninstall) {
             if (!$current) { Result 'Pressure One was not installed by this script here. Nothing to remove.'; return 0 }
@@ -462,11 +567,18 @@ $outcome = & {
             $left = @()
             if ($undo) {
                 $answer = Invoke-Setup 'setup undo --json'
-                if ($answer.Code -ne 0 -and $answer.Code -ne 2) {
-                    Stop-Install ("Could not remove the agent connections that setup added. Nothing was removed.`n" +
-                        'Close Claude Code and Codex and try again, or leave the connections alone with -Uninstall -Agents keep')
+                $again = "Close Claude Code and Codex and run this again. To remove Pressure One anyway and leave those`n" +
+                    'connections in place, use -Uninstall -Agents keep'
+                $steps = Read-Undo $answer.Text
+                if ($null -eq $steps -or 0, 1, 2 -notcontains $answer.Code) {
+                    Stop-Install "Could not tell whether the agent connections were removed. Pressure One is still installed.`n$again"
                 }
-                $left = @(($answer.Text | ConvertFrom-Json).steps | Where-Object { $_.state -eq 'changed' } | ForEach-Object { $_.id })
+                $left = @($steps | Where-Object { $_.state -eq 'changed' } | ForEach-Object { $_.id })
+                $open = @($steps | Where-Object { 'ready', 'skipped', 'changed' -notcontains $_.state } | ForEach-Object { $_.id })
+                if ($open.Count -or $answer.Code -eq 1 -or ($answer.Code -eq 2 -and !$left.Count)) {
+                    $names = if ($open.Count) { $open -join ' ' } else { 'unknown' }
+                    Stop-Install "These agent connections could not be removed: $names`nPressure One is still installed.`n$again"
+                }
             }
             Remove-Shortcut
             if (Test-Path -LiteralPath $app) {
@@ -496,14 +608,20 @@ $outcome = & {
         if ($Rollback) {
             if (!$previous) { Stop-Install 'There is no earlier version to go back to.' }
             Assert-Closed
+            if ($previous.folder -notmatch '^rollback-studio-[0-9a-f]{32}$' -or !(Test-Intact $previous (Join-Path $root $previous.folder))) {
+                Stop-Install ("The earlier version is damaged or incomplete, so it was not put back. The installed version is unchanged.`n" +
+                    'Install the version you want with -Version instead.')
+            }
             if ($DryRun) { Result "Would go back from $($current.version) to $($previous.version)."; return 0 }
             if (!$lock) { $lock = Open-Root }
             $from = Join-Path $root $previous.folder
             Invoke-Swap $from $previous
             Result "Pressure One $($previous.version) is back. Projects saved by the newer version may not open in it."
+            Say "Programs are in: $app"
             return 0
         }
 
+        Assert-Folder
         $pinned = [bool]$Version
         $Version = $Version -replace '^pressure-one-v', ''
         if ($Version -match '[^0-9A-Za-z.-]') { Stop-Install "That is not a version: $Version" }
@@ -535,12 +653,9 @@ $outcome = & {
             }
             if ($current.version -eq $Version -and (Test-Intact $current)) {
                 Result "Pressure One $Version is already installed in $app. Nothing changed."
+                Say "Programs are in: $app"
                 return 0
             }
-        }
-        if (!$current -and !(Test-Path -LiteralPath $journalFile) -and (Test-Path -LiteralPath $app) -and
-            @(Get-ChildItem -LiteralPath $app -Force).Count) {
-            Stop-Install "There is already something this script did not install in $app. Move it away, or choose another folder with -InstallDir."
         }
         Assert-Closed
 
@@ -564,10 +679,10 @@ $outcome = & {
 
         if (!$lock) { $lock = Open-Root }
         $current = Read-Json $currentFile
-        $null = New-Item -ItemType Directory -Path $staging
+        $scratch = New-Scratch
         if (!$Archive) {
-            $Archive = Join-Path $staging $asset
-            $Checksums = Join-Path $staging 'SHA256SUMS'
+            $Archive = Join-Path $scratch $asset
+            $Checksums = Join-Path $scratch 'SHA256SUMS'
             Say ('Downloading Pressure One {0}, {1:n0} MB...' -f $Version, ($size / 1e6))
             try {
                 Get-Web "$files/pressure-one-v$Version/SHA256SUMS" $Checksums
@@ -585,10 +700,11 @@ $outcome = & {
         Say 'The SHA-256 matches the one published with the release.'
         if ($current -and $current.version -eq $Version -and $current.sha256 -eq $got -and (Test-Intact $current)) {
             Result "Pressure One $Version is already installed in $app. Nothing changed."
+            Say "Programs are in: $app"
             return 0
         }
 
-        $unpacked = Join-Path $staging 'files'
+        $unpacked = Join-Path $scratch 'files'
         try { $record = Expand-Release $Archive $unpacked $Version $got } catch {
             Stop-Install "Could not unpack the release. Nothing was changed. $($_.Exception.Message)"
         }
@@ -596,6 +712,8 @@ $outcome = & {
         Invoke-Swap $unpacked $record
         Set-Shortcut
         Result "Installed Pressure One $Version in $app"
+        # The setup skill reads this line.
+        Say "Programs are in: $app"
         if ($current) { Say "Kept $($current.version). Go back to it with -Rollback." }
         Invoke-SetupCheck
         Say @'
@@ -618,12 +736,17 @@ The first time you open it
     } finally {
         if ($lock) {
             $lock.Dispose()
-            # A journal still here means the staged files are needed to undo the swap next time.
-            if (!(Test-Path -LiteralPath $journalFile) -and (Test-Path -LiteralPath $staging)) {
-                Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+            # Only what this run made. A journal still here means the files are needed to undo the swap next time.
+            if ($scratch -and !(Test-Path -LiteralPath $journalFile) -and (Test-Path -LiteralPath $scratch)) {
+                Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
             }
             Remove-Item -LiteralPath (Join-Path $root 'install.lock') -Force -ErrorAction SilentlyContinue
-            if (!@(Get-ChildItem -LiteralPath $root -Force).Count) { [IO.Directory]::Delete($root) }
+            # Nothing installed and nothing else left: take the empty folder away too, if this script made it.
+            if (@(Get-ChildItem -LiteralPath $root -Force).Count -eq 1 -and (Test-Owned)) {
+                $made = @([IO.File]::ReadAllLines($owner)) -contains 'made the folder'
+                [IO.File]::Delete($owner)
+                if ($made) { [IO.Directory]::Delete($root) }
+            }
         }
     }
 } $Version $InstallDir $Archive $Checksums $Launch $DryRun $Quiet $Rollback $Uninstall $Agents $Skill

@@ -55,15 +55,18 @@ impl<T: Send + 'static> Work<T> {
     }
 }
 
+/// The demo's tab and its project's identity: a tab id alone could hold another project later.
+type Tab = (ProjectId, u64);
+
 #[derive(Default)]
 enum Split {
     #[default]
     Idle,
     /// Making the stereo mix to split.
     Mixing(Work<Result<(Session, demo::Staging), String>>),
-    Running(ProjectId, Work<Result<SeparationResult, String>>),
+    Running(Tab, Work<Result<SeparationResult, String>>),
     /// The stems are there, and the project plays: they go in once it stops.
-    Waiting(ProjectId, Box<SeparationResult>),
+    Waiting(Tab, Box<SeparationResult>),
     Failed(String),
 }
 
@@ -72,6 +75,8 @@ pub(super) struct Stems {
     /// The choice is on until it is taken off.
     skip: bool,
     installed: Option<bool>,
+    /// The models are to be read again.
+    stale: bool,
     looking: Option<Receiver<bool>>,
     load: Option<Work<Result<(), String>>>,
     error: Option<String>,
@@ -80,6 +85,9 @@ pub(super) struct Stems {
     split: Split,
     /// What to say about the memory free when the page was opened.
     memory: Option<Option<String>>,
+    /// What this computer's model folder holds, for a test.
+    #[cfg(test)]
+    pub(super) disk: bool,
     /// The model a split uses. Tests take the built-in one, which needs no download.
     #[cfg(test)]
     pub(super) model: Option<&'static str>,
@@ -124,6 +132,7 @@ impl Stems {
     #[cfg(test)]
     pub(super) fn assume(&mut self, installed: bool) {
         self.installed = Some(installed);
+        self.disk = installed;
     }
 
     #[cfg(test)]
@@ -133,6 +142,20 @@ impl Stems {
         let parts = (tx, work.cancel.clone(), work.progress.clone());
         self.load = Some(work);
         parts
+    }
+
+    /// A split of `id` whose worker answers when the test says.
+    #[cfg(test)]
+    pub(super) fn feed_split(
+        &mut self,
+        id: ProjectId,
+        identity: u64,
+    ) -> (std::sync::mpsc::Sender<Result<SeparationResult, String>>, Arc<AtomicBool>) {
+        let (tx, rx) = channel();
+        let work = Work { rx, cancel: Arc::default(), progress: Arc::default(), since: Instant::now() };
+        let cancel = work.cancel.clone();
+        self.split = Split::Running((id, identity), work);
+        (tx, cancel)
     }
 
     #[cfg(test)]
@@ -161,18 +184,29 @@ impl Stems {
         HTDEMUCS
     }
 
-    /// Reads which models are on this computer, once, off the window's thread.
+    /// The models may have changed outside the guide: read them again, and keep the last answer
+    /// until then. A download under way says itself how it ended.
+    pub(super) fn recheck(&mut self) {
+        self.stale = true;
+        self.looking = None;
+    }
+
+    /// Reads which models are on this computer, off the window's thread.
     fn look(&mut self, ctx: &Context) {
-        if self.installed.is_some() || self.looking.is_some() {
+        if !self.stale || self.looking.is_some() || self.load.is_some() {
             return;
         }
-        if cfg!(test) {
-            // Never the tester's own models.
-            self.installed = Some(false);
-            return;
-        }
+        self.stale = false;
         let (tx, rx) = channel();
+        // Never the tester's own models.
+        #[cfg(test)]
+        {
+            let _ = ctx;
+            let _ = tx.send(self.disk);
+        }
+        #[cfg(not(test))]
         let ctx = ctx.clone();
+        #[cfg(not(test))]
         let _ = std::thread::Builder::new().name("guide-models".into()).spawn(move || {
             let list = Session::new(Default::default()).execute("separation.models", &json!({}));
             let there = list.is_ok_and(|v| {
@@ -190,6 +224,8 @@ impl Stems {
             return;
         }
         self.error = None;
+        // An answer from before the download says nothing about what it brings.
+        (self.looking, self.stale) = (None, false);
         // No test reaches the network: a transfer that has not answered yet stands in.
         #[cfg(test)]
         {
@@ -207,12 +243,15 @@ impl Stems {
     }
 
     fn poll(&mut self, ctx: &Context) {
+        self.look(ctx);
         if let Some(rx) = &self.looking {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(200)),
                 result => {
-                    self.installed = Some(result.unwrap_or(false));
+                    let there = result.unwrap_or(false);
+                    self.installed = Some(there);
                     self.looking = None;
+                    self.fresh &= there;
                 }
             }
         }
@@ -254,7 +293,6 @@ impl Stems {
 
     /// The guide's second step. What was asked: go on, split the demo, or the models' own window.
     pub(super) fn page(&mut self, ui: &mut Ui) -> Option<Next> {
-        self.look(ui.ctx());
         let mut next = None;
         ui.label("Split a finished song into drums, bass, vocals and other sounds, on this computer.");
         if self.load.is_some() {
@@ -317,18 +355,22 @@ impl Stems {
                 ui.label("Preparing the demo mix…");
             }
             Split::Running(_, work) => {
+                // First in a row, and after a bar of its own on the page: it never moves as the words do.
+                let row = ui.layout().is_horizontal();
+                cancel |= row && click(ui, "Cancel split", true);
                 // The model works in long pieces, so the time says more than the percentage.
                 let seconds = work.since.elapsed().as_secs();
                 match work.at() {
                     LOADING => {
                         ui.label(format!("Loading the stem model · {seconds} s"));
+                        percent_bar(ui, 0);
                     }
                     percent => {
                         ui.label(format!("Splitting the demo · {}% · {seconds} s", percent.min(100)));
                         percent_bar(ui, percent);
                     }
                 }
-                cancel = click(ui, "Cancel split", true);
+                cancel |= !row && click(ui, "Cancel split", true);
             }
             Split::Waiting(..) => {
                 ui.label("The stems are ready. Stop playback to put them on the timeline.");
@@ -349,6 +391,13 @@ impl Stems {
     /// Whether the strip has something to say while the guide is closed.
     fn speaks(&self) -> bool {
         self.load.is_some() || self.error.is_some() || self.fresh || !matches!(self.split, Split::Idle)
+    }
+}
+
+impl Engineer {
+    /// The models' own window changed or read them.
+    pub(in crate::app) fn stem_models_changed(&mut self) {
+        self.workspace.guide.stems.recheck();
     }
 }
 
@@ -434,6 +483,7 @@ impl App {
 
     fn advance_split(&mut self, split: Split, ctx: &Context) -> Result<Split, String> {
         const STOPPED: &str = "The split stopped. Try again.";
+        const CLOSED: &str = "The demo's tab was closed. Nothing was added.";
         match split {
             Split::Mixing(work) => {
                 let (session, mut staging) = match work.rx.try_recv() {
@@ -446,17 +496,24 @@ impl App {
                 let params = json!({"clip":clip,"model":model,"muteSource":true});
                 // Before the tab opens, so a refusal leaves nothing behind.
                 let job = session.prepare_separation(&params).map_err(|e| e.to_string())?;
+                let identity = session.studio_identity();
                 let id = self.open_demo_tab(session)?;
                 staging.keep();
-                self.engineer.show_arrangement();
+                self.show_only_the_tracks();
                 let work = Work::start(ctx, LOADING, move |cancel, progress| {
                     job.render(cancel, &mut |done, total| {
                         progress.store(done.saturating_mul(100) / total.max(1), Ordering::Relaxed);
                     })
                     .map_err(String::from)
                 });
-                Ok(Split::Running(id, work))
+                Ok(Split::Running((id, identity), work))
             }
+            // Its tab was closed: nobody waits for the stems, so the model stops working on them.
+            Split::Running(tab, work) if !self.tab_open(tab) => {
+                work.stop();
+                Err(CLOSED.into())
+            }
+            Split::Waiting(tab, _) if !self.tab_open(tab) => Err(CLOSED.into()),
             Split::Running(id, work) => match work.rx.try_recv() {
                 Err(TryRecvError::Empty) => Ok(Split::Running(id, work)),
                 Ok(Ok(result)) => self.place_stems(id, Box::new(result)),
@@ -468,15 +525,21 @@ impl App {
         }
     }
 
+    fn tab_open(&self, (id, identity): Tab) -> bool {
+        self.projects.get(id).is_some_and(|s| s.studio_identity() == identity)
+    }
+
     /// Puts the stems on the timeline as one edit, once its project is stopped.
-    fn place_stems(&mut self, id: ProjectId, result: Box<SeparationResult>) -> Result<Split, String> {
-        let session =
-            self.projects.session_mut(Some(id)).map_err(|_| "The demo's tab was closed. Nothing was added.")?;
+    fn place_stems(&mut self, tab: Tab, result: Box<SeparationResult>) -> Result<Split, String> {
+        let (id, identity) = tab;
+        let session = self.projects.session_mut(Some(id)).map_err(|e| e.to_string())?;
         if session.separation_waits() {
-            return Ok(Split::Waiting(id, result));
+            return Ok(Split::Waiting(tab, result));
         }
         session.finish_separation(*result).map_err(|e| e.to_string())?;
-        let target = (id.0, session.studio_identity());
+        let target = (id.0, identity);
+        // Not run as an action, so the views are told that the project changed.
+        self.revision += 1;
         self.engineer.workspace.guide.tour.after_split(target);
         self.status = Status::Done("Split the demo into stems".into());
         Ok(Split::Idle)

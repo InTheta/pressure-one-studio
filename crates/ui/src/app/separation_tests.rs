@@ -294,6 +294,7 @@ fn separation_dialog_runs_a_split_to_its_end_and_adds_it() {
     use egui_kittest::kittest::Queryable;
     let (mut h, folder) = ready_to_split();
     h.step();
+    let before = h.state().revision;
     h.get_by_label("Split frequency bands").click();
     // The dialog asks for a frame while the worker runs; draw them as the window does.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -304,6 +305,7 @@ fn separation_dialog_runs_a_split_to_its_end_and_adds_it() {
     }
     assert_eq!(h.state().separation.progress.load(Ordering::Relaxed), 100);
     assert_eq!(tracks(h.state()), 4);
+    assert_ne!(h.state().revision, before, "the timeline draws the new tracks");
     assert!(matches!(&h.state().status, Status::Done(done) if done == "Separated stems"));
     std::fs::remove_dir_all(folder).unwrap();
 }

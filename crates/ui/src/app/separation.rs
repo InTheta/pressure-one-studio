@@ -530,6 +530,8 @@ impl App {
                 state.worker = None;
                 state.cancel = None;
                 state.downloading = false;
+                // The guide shows what is installed too, and this may have changed it, even closed.
+                self.engineer.stem_models_changed();
                 if !state.open {
                     return;
                 }
@@ -552,6 +554,8 @@ impl App {
                         match self.projects.session_mut(None).and_then(|s| s.finish_separation(*result)) {
                             Ok(_) => {
                                 state.open = false;
+                                // Not run as an action, so the views are told of the new tracks.
+                                self.revision += 1;
                                 self.status = Status::Done("Separated stems".into());
                             }
                             Err(e) => state.message = e.to_string(),

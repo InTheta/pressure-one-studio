@@ -48,6 +48,8 @@ impl Page {
 pub(super) struct Guide {
     open: bool,
     page: Page,
+    /// The page drawn last: one that is entered again reads what it shows again.
+    drawn: Option<Page>,
     line: service::Line,
     services: service::Services,
     router: router::Router,
@@ -287,6 +289,7 @@ impl Guide {
     /// Closed: the next opening starts afresh. A download, a split and the steps go on.
     fn reset(&mut self, ctx: &Context) {
         self.open = false;
+        self.drawn = None;
         self.page = Page::Music;
         self.section = None;
         self.copied = None;
@@ -442,6 +445,9 @@ impl App {
             plugins: if page == Page::Splice { self.splice_plugins() } else { Vec::new() },
         };
         let guide = &mut self.engineer.workspace.guide;
+        if guide.drawn.replace(page) != Some(page) && page == Page::Stems {
+            guide.stems.recheck();
+        }
         let room = ctx.content_rect();
         let width = (room.width() - 48.).clamp(150., 440.);
         let (mut open, mut go) = (true, None);
