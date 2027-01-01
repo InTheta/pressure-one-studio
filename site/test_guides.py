@@ -26,8 +26,8 @@ class PublicGuides(unittest.TestCase):
                 home = fill((SOURCE / "index.html").read_text(encoding="utf8"),
                             read_release() | {"installer": setup})
                 pages = {"/": home}
-                for path in out.glob("*/index.html"):
-                    pages[f"/{path.parent.name}/"] = path.read_text(encoding="utf8")
+                for path in out.glob("**/index.html"):
+                    pages[f"/{path.parent.relative_to(out).as_posix()}/"] = path.read_text(encoding="utf8")
                 routes = [node.text for node in ElementTree.parse(out / "sitemap.xml").findall(".//{*}loc")]
                 self.assertCountEqual(routes, [urljoin(base, route) for route in pages])
                 titles, descriptions = set(), set()
@@ -42,7 +42,7 @@ class PublicGuides(unittest.TestCase):
                     data = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
                     self.assertEqual(data["url"], url)
                     image = re.search(r'property="og:image" content="([^"]+)"', html)[1]
-                    self.assertEqual(data.get("image", data.get("screenshot")), image)
+                    self.assertEqual(data.get("image", data.get("screenshot", data.get("thumbnailUrl"))), image)
                     self.assertTrue((SOURCE.parent / "assets/pressure-one" / urlsplit(image).path[1:]).is_file())
                     for link in re.findall(r'<a\b[^>]*?href="([^"]+)"', html):
                         target = urlsplit(urljoin(url, link))
@@ -53,6 +53,24 @@ class PublicGuides(unittest.TestCase):
                             self.assertIn(f'id="{target.fragment}"', pages[target.path], (route, link))
                 self.assertEqual(len(titles), len(pages))
                 self.assertEqual(len(descriptions), len(pages))
+
+    def test_watch_page_matches_the_video_sitemap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            build_guides(out)
+            html = (out / "watch/sunshine-motel/index.html").read_text(encoding="utf8")
+            data = json.loads(re.search(r'application/ld[+]json">(.*?)</script>', html, re.S)[1])
+            self.assertEqual(data["@type"], "VideoObject")
+            self.assertEqual(data["duration"], "PT1M34S")
+            self.assertIn('src="/demo.vtt"', html)
+            self.assertIn(f'poster="{urlsplit(data["thumbnailUrl"]).path}"', html)
+            self.assertIn(f'src="{urlsplit(data["contentUrl"]).path}"', html)
+            root = ElementTree.parse(out / "sitemap.xml")
+            self.assertEqual(len(root.findall(".//{*}video")), 1)
+            node = next(n for n in root.findall("{*}url") if n.findtext("{*}loc") == data["url"])
+            for field, key in (("thumbnail_loc", "thumbnailUrl"), ("content_loc", "contentUrl"),
+                               ("title", "name"), ("description", "description"), ("publication_date", "uploadDate")):
+                self.assertEqual(node.findtext("{*}video/{*}" + field), data[key])
 
     def test_public_routes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +92,7 @@ class PublicGuides(unittest.TestCase):
                 self.assertTrue((SOURCE.parent / "assets/pressure-one" / (item["image"] + ".png")).is_file())
             if installer_is_public():
                 routes.append(base + "setup/")
+            routes.append(base + "watch/sunshine-motel/")
             tree = ElementTree.parse(out / "sitemap.xml")
             self.assertEqual(routes, [node.text for node in tree.findall(".//{*}loc")])
             self.assertIn(base + "sitemap.xml", (out / "robots.txt").read_text())

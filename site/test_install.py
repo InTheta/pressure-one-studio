@@ -154,11 +154,17 @@ class Install(unittest.TestCase):
             self.stubs[mark] = target
         return self.stubs[mark]
 
-    def mac_archive(self, version, extra, skip):
+    def mac_archive(self, version, extra, skip, resource_count):
         folder = temporary(self) / TOP
         programs, resources = folder / "Contents/MacOS", folder / "Contents/Resources"
         programs.mkdir(parents=True)
         (resources / "faust").mkdir(parents=True)
+        # Valid uninstall fixtures must be part of the signed bundle. Keep malformed
+        # ZIP entries separate so they never become filesystem paths while packing.
+        for n in range(resource_count):
+            subfolder = resources / f"p{n:03}"
+            subfolder.mkdir()
+            (subfolder / "keep.txt").write_bytes(b"ours")
         (resources / "README.md").write_text(version)
         (resources / "faust/all lib.txt").write_text("lib")
         (folder / "Contents/Info.plist").write_bytes(plistlib.dumps({
@@ -192,12 +198,13 @@ class Install(unittest.TestCase):
                 'if [ "$1" = setup ]; then echo "fake setup check"; exit 2; fi')
         return f"#!/bin/sh\n# {name} {mark}\n{text}\n".encode()
 
-    def archive(self, version, extra=(), skip=()):
+    def archive(self, version, extra=(), skip=(), resource_count=0):
         if MAC:
-            return self.mac_archive(version, extra, skip)
+            return self.mac_archive(version, extra, skip, resource_count)
         members = {f"{TOP}/{n}": self.program(n, version) for n in PROGRAMS if n not in skip}
         members |= {f"{TOP}/README.md": version.encode(), f"{TOP}/faust/all lib.txt": b"lib",
                     f"{TOP}/pressure-one.png": b"png"} | dict(extra)
+        members.update({f"{TOP}/p{n:03}/keep.txt": b"ours" for n in range(resource_count)})
         out = io.BytesIO()
         if WINDOWS:
             with ZipFile(out, "w") as pack:
@@ -624,8 +631,7 @@ class Install(unittest.TestCase):
     def test_a_folder_swapped_for_a_link_during_uninstall_is_not_followed(self):
         # Another program swaps a folder as soon as the first file is gone. Whoever wins, the file
         # behind the link must survive, so the result does not depend on who is faster.
-        extra = {f"{TOP}/{'Contents/Resources/' if MAC else ''}p{n:03}/keep.txt": b"ours" for n in range(120)}
-        self.publish("0.1.0-beta.4", extra=extra)
+        self.publish("0.1.0-beta.4", resource_count=120)
         self.run_script()
         theirs = self.root / "theirs"
         theirs.mkdir()
