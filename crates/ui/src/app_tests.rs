@@ -2459,10 +2459,11 @@ fn wide_green_rects(css: &str) -> Vec<Rect> {
     found
 }
 
-/// How far down the window's own bars start: where Suhina draws its title bar (Windows), the
-/// application bar's 28 points, its line included, are above the menu bar.
+/// How far down the window's own bars start: where Suhina draws its title bar (Windows), or where
+/// the account and report buttons need a place of their own, the application bar's 28 points, its
+/// line included, are above the menu bar.
 fn application_bar() -> f32 {
-    if crate::kit::platform::current().draws_own_title_bar() { 28.0 } else { 0.0 }
+    if crate::kit::platform::current().draws_own_title_bar() || account::enabled() { 28.0 } else { 0.0 }
 }
 
 #[test]

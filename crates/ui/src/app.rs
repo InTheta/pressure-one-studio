@@ -611,6 +611,8 @@ pub struct App {
     /// the tempo it started from, kept until release (#829).
     tempo_grab: Option<(f64, f64)>,
     starter_hints: Vec<ProjectId>,
+    /// First saves and exports start in the Music folder ([`App::use_music_folder`]).
+    music_folder: bool,
     /// Notes from the computer keyboard (#944).
     typing: typing_keys::TypingKeys,
     open_request: Option<(PathBuf, OpenAs)>,
@@ -1063,6 +1065,7 @@ impl App {
             tempo_sent: None,
             tempo_grab: None,
             starter_hints: Vec::new(),
+            music_folder: false,
             typing: typing_keys::TypingKeys::default(),
             open_request: None,
             account: account::Account::default(),

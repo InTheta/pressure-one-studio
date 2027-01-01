@@ -281,6 +281,7 @@ fn main() -> ExitCode {
     }
     let (projects, templates) = default_folders();
     window.app.set_default_folders(projects, templates);
+    window.app.use_music_folder();
     window.app.set_default_themes_folder(themes_env().or(default_themes).unwrap_or_default());
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is

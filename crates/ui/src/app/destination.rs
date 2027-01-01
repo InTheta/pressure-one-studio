@@ -92,17 +92,33 @@ fn destination(last: Option<&Path>, music: impl FnOnce() -> Option<PathBuf>) -> 
 }
 
 impl App {
+    /// First saves and exports go to the person's Music folder. Only the desktop asks for it: an
+    /// embedded or tested window keeps the folders it was given and never writes to Music.
+    pub fn use_music_folder(&mut self) {
+        self.music_folder = true;
+    }
+
+    /// Where the first save of a project starts: the folder set in Settings, which a save creates
+    /// when it is not there yet, or else Music, or else the default projects folder.
     pub(super) fn first_save_destination(&self) -> PathBuf {
-        let custom = self.settings.projects_folder.trim();
-        if !custom.is_empty() {
-            return destination(Some(Path::new(custom)), || None).unwrap_or_default();
+        let custom = Path::new(self.settings.projects_folder.trim());
+        if !custom.as_os_str().is_empty() {
+            return if custom.exists() {
+                destination(Some(custom), || None).unwrap_or_default()
+            } else {
+                custom.to_owned()
+            };
+        }
+        let last = self.settings.export_destination.as_ref().map(|(dir, _)| Path::new(dir));
+        if last.is_none() && !self.music_folder {
+            return self.projects_folder();
         }
         self.music_destination()
     }
 
     pub(super) fn music_destination(&self) -> PathBuf {
         let last = self.settings.export_destination.as_ref().map(|(dir, _)| Path::new(dir));
-        destination(last, music).unwrap_or_default()
+        destination(last, || self.music_folder.then(music).flatten()).unwrap_or_default()
     }
 }
 
