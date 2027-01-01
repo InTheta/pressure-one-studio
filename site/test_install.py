@@ -69,7 +69,7 @@ def answer(**steps):
     return json.dumps({"ok": False, "platform": "test", "schema": 1, "steps": made, "version": "0"}, separators=(",", ":"))
 
 
-SKILL_FILES = ("SKILL.md", "references/troubleshooting.md", "agents/openai.yaml")
+SKILL_FILES = ("SKILL.md", "references/troubleshooting.md", "agents/openai.yaml", "scripts/setup_mcp.py")
 
 
 def digest_of(path):
@@ -1078,6 +1078,8 @@ class Install(unittest.TestCase):
         self.run_script("--skill", "all", CLAUDE_CONFIG_DIR=str(claude), CODEX_HOME=str(codex))
         for folder in (claude, codex):
             self.assertTrue((folder / "skills/pressure-one-setup/SKILL.md").is_file())
+            self.assertEqual(digest_of(folder / "skills/pressure-one-setup/scripts/setup_mcp.py"),
+                             digest_of(SKILL / "scripts/setup_mcp.py"))
         self.assertFalse((self.home / ".claude").exists() or (self.home / ".agents").exists())
         self.assertIn("full path", self.run_script("--skill", "all", code=1, CLAUDE_CONFIG_DIR="somewhere"))
 

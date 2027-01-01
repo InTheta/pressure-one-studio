@@ -546,11 +546,12 @@ open_app() {
     fi
 }
 
-SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml"
+SKILL_FILES="SKILL.md references/troubleshooting.md agents/openai.yaml scripts/setup_mcp.py"
 # The skill this script belongs to. test_install.py checks that these match the files in the repository.
-SKILL_SUMS="19abeccbe8c04246b1515723c4e47269ce98e14a3352a85b8217b72401cfa66b  SKILL.md
+SKILL_SUMS="30d0d8c3a70830b6135c26747103f297feecb2bdfe6358bd3ac0033b86353372  SKILL.md
 d774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md
-2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml"
+2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml
+51a2116d7b1914badfa53ae15b002e111ebac2199653788a11ddbacc424b3ce8  scripts/setup_mcp.py"
 
 # Whether folder $1 holds only skill files this script wrote and nobody has changed. The record
 # names each file with its SHA-256. Without a record it is someone else's copy, even an identical one.
@@ -608,7 +609,7 @@ install_skill() {
     fi
     temp=$(mktemp -d) || die "Cannot make a temporary folder."
     : >"$temp/work"
-    mkdir -p "$temp/set/references" "$temp/set/agents"
+    mkdir -p "$temp/set/references" "$temp/set/agents" "$temp/set/scripts"
     for file in $SKILL_FILES; do
         fetch "$RAW/$file" "$temp/set/$file" && [ -s "$temp/set/$file" ] || {
             rm -rf "$temp"

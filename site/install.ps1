@@ -603,11 +603,12 @@ $outcome = & {
 
     try {
         if ($Skill) {
-            $set = 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml'
+            $set = 'SKILL.md', 'references/troubleshooting.md', 'agents/openai.yaml', 'scripts/setup_mcp.py'
             # The skill this script belongs to. test_install.py checks that these match the files in the repository.
-            $pins = '19abeccbe8c04246b1515723c4e47269ce98e14a3352a85b8217b72401cfa66b  SKILL.md',
+            $pins = '30d0d8c3a70830b6135c26747103f297feecb2bdfe6358bd3ac0033b86353372  SKILL.md',
             'd774a804273f4e466dc18884d32c23e8c4ae54b61b23d86e98cd0fa185ccd511  references/troubleshooting.md',
-            '2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml'
+            '2271227736110fca1edafa516ecd5ea60c45fc52aa8f5eca0bf7e694601b513c  agents/openai.yaml',
+            '51a2116d7b1914badfa53ae15b002e111ebac2199653788a11ddbacc424b3ce8  scripts/setup_mcp.py'
             # The same profiles that Claude Code and Codex use.
             foreach ($name in 'CLAUDE_CONFIG_DIR', 'CODEX_HOME') {
                 $value = [Environment]::GetEnvironmentVariable($name)
