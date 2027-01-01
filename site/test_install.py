@@ -279,7 +279,7 @@ class Install(unittest.TestCase):
                               encoding="utf8", errors="replace", timeout=180)
         output = done.stdout + done.stderr
         # A missing audio library on the test computer is the script's business, not the test's.
-        expected = (0, 2) if code == 0 and "sudo apt install" in output else (code,)
+        expected = (0, 2) if code == 0 and "sudo apt install" in output else (code,) if code is not None else (0, 1)
         self.assertIn(done.returncode, expected, output)
         return output
 
@@ -608,6 +608,34 @@ class Install(unittest.TestCase):
         moved.rename(self.place)
         self.run_script("--uninstall")
         self.assertFalse(self.place.exists())
+
+    def test_a_folder_swapped_for_a_link_during_uninstall_is_not_followed(self):
+        # Another program swaps a folder as soon as the first file is gone. Whoever wins, the file
+        # behind the link must survive, so the result does not depend on who is faster.
+        extra = {f"{TOP}/{'Contents/Resources/' if MAC else ''}p{n:03}/keep.txt": b"ours" for n in range(120)}
+        self.publish("0.1.0-beta.4", extra=extra)
+        self.run_script()
+        theirs = self.root / "theirs"
+        theirs.mkdir()
+        (theirs / "keep.txt").write_text("mine")
+        ready = self.root / "ready link"
+        self.link(ready, theirs)
+        done = threading.Event()
+
+        def swap():
+            while (self.files / "p000/keep.txt").exists() and not done.is_set():
+                pass
+            try:
+                (self.files / "p119").rename(self.root / "moved")
+                ready.rename(self.files / "p119")
+            except OSError:
+                pass  # It came too late, or Windows held the folder.
+        other = threading.Thread(target=swap)
+        other.start()
+        self.run_script("--uninstall", "--agents", "keep", code=None)
+        done.set()
+        other.join()
+        self.assertEqual((theirs / "keep.txt").read_text(), "mine")
 
     def test_links_planted_in_working_folders_are_not_followed(self):
         self.publish("0.1.0-beta.4")

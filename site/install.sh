@@ -167,10 +167,25 @@ stop_if_running() {
 remove_listed() {
     [ -d "$1" ] || return 0
     if [ -f "$2" ]; then
-        while IFS= read -r name; do
-            case "/$name/" in */../*) continue ;; esac
-            rm -f "$1/$name"
-        done <"$2"
+        # Step into each folder, make sure it is the one meant, and delete from inside it. A folder that
+        # is swapped for a link afterwards is not followed, because this stays in the one it entered.
+        (
+            base=$(cd "$1" && pwd -P) && cd "$base" || exit 1
+            last='' there=1
+            while IFS= read -r name; do
+                case "/$name/" in */../*) continue ;; esac
+                folder=''
+                case "$name" in */*) folder="/${name%/*}" ;; esac
+                if [ "$folder" != "$last" ]; then
+                    last=$folder there=0
+                    [ -d "$base$folder" ] || continue
+                    cd "$base$folder" 2>/dev/null && [ "$(pwd -P)" = "$base$folder" ] || exit 1
+                    there=1
+                fi
+                [ "$there" = 0 ] || rm -f "./${name##*/}"
+            done <"$2"
+        ) || die "Stopped: a folder in $1 was replaced by a link or became unreadable while its files were being removed.
+Nothing outside Pressure One was touched. Put the folder back and run this again."
     fi
     find "$1" -depth -type d -empty -delete 2>/dev/null
     [ ! -d "$1" ] || problem "Left files that are not part of Pressure One in: $1"

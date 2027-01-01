@@ -259,17 +259,35 @@ $outcome = & {
         if (!(Test-Path -LiteralPath $Folder)) { return $true }
         $link = Find-Link $Folder
         if ($link) { Stop-AtLink $link }
-        foreach ($name in $Record.files) {
-            if (!(Test-SafeName $name)) { continue }
-            $path = Join-Path $Folder $name
-            if (Test-Path -LiteralPath $path -PathType Leaf) {
-                try { [IO.File]::Delete($path) } catch { Write-Verbose "In use: $path" }
+        $groups = @($Record.files | Where-Object { Test-SafeName $_ } | Group-Object { $at = $_.LastIndexOf('/'); if ($at -lt 0) { '' } else { $_.Substring(0, $at) } })
+        $before = [IO.Directory]::GetCurrentDirectory()
+        try {
+            foreach ($group in $groups) {
+                $place = if ($group.Name) { Join-Path $Folder $group.Name.Replace('/', '\') } else { $Folder }
+                if (![IO.Directory]::Exists($place)) { continue }
+                # Windows does not let anyone rename a folder that a program is in, or one above it. So stay
+                # in it, then check that no folder on the way is a link, then delete.
+                [IO.Directory]::SetCurrentDirectory($place)
+                $step = $place
+                while ($step.Length -ge $Folder.Length) {
+                    if (Test-Link $step) {
+                        Stop-Install ("Stopped: $step was replaced by a link while files were being removed.`n" +
+                            'Nothing outside Pressure One was touched. Put the folder back and run this again.')
+                    }
+                    $step = Split-Path -Parent $step
+                }
+                foreach ($name in $group.Group) {
+                    $path = Join-Path $place $name.Substring($name.LastIndexOf('/') + 1)
+                    if (![IO.File]::Exists($path)) { continue }
+                    try { [IO.File]::Delete($path) } catch { Write-Verbose "In use: $path" }
+                }
             }
-        }
-        $folders = @(Get-ChildItem -LiteralPath $Folder -Recurse -Directory -Force | Sort-Object { $_.FullName.Length } -Descending |
-                ForEach-Object { $_.FullName }) + $Folder
+        } finally { [IO.Directory]::SetCurrentDirectory($before) }
+        # Empty folders of the release, the deepest first. Never into a link.
+        $folders = @($groups | ForEach-Object { $one = $_.Name; while ($one) { $one; $at = $one.LastIndexOf('/'); $one = if ($at -lt 0) { '' } else { $one.Substring(0, $at) } } } |
+                Sort-Object -Unique | Sort-Object Length -Descending | ForEach-Object { Join-Path $Folder $_.Replace('/', '\') }) + $Folder
         foreach ($path in $folders) {
-            if (!@(Get-ChildItem -LiteralPath $path -Force).Count) { [IO.Directory]::Delete($path) }
+            if ([IO.Directory]::Exists($path) -and !(Test-Link $path) -and ![IO.Directory]::GetFileSystemEntries($path).Count) { [IO.Directory]::Delete($path) }
         }
         !(Test-Path -LiteralPath $Folder)
     }
