@@ -389,12 +389,24 @@ class Install(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux needs system libraries")
     def test_missing_libraries_are_the_last_thing_said(self):
+        folder = self.publish("0.1.0-beta.4")
         self.publish("0.1.0-beta.5")
         patch = [("known=$(PATH=\"$PATH:/sbin:/usr/sbin\" ldconfig -p 2>/dev/null)", "known=none")]
-        for args in ((), ("--quiet",)):
+        archive = ("--archive", folder / ASSET, "--version", "0.1.0-beta.4")
+        # Also when the same version is there already, a newer one is, or the earlier one comes back.
+        for args in (archive, archive, (*archive, "--quiet"), (), (), ("--quiet",), ("--version", "0.1.0-beta.5"), ("--rollback",)):
             lines = self.run_script(*args, patch=patch, code=2).rstrip().splitlines()
             self.assertRegex(lines[-1], r"^  sudo apt install libasound2t64 .*libxkbcommon-x11-0 \S.*\S$")
             self.assertIn("ONE MORE STEP", "\n".join(lines[-6:]))
+        self.run_script("--version", "0.1.0-beta.5", patch=patch, code=2)
+        self.releases = [r for r in self.releases if r["tag_name"].endswith("beta.4")]
+        (self.feed / "releases.json").write_text(json.dumps(self.releases))
+        output = self.run_script(patch=patch, code=2)
+        self.assertIn("newer than 0.1.0-beta.4", output)
+        self.assertIn("sudo apt install", output)
+        # With nothing missing, the same runs end well. This computer may lack some itself.
+        everything = [("known=$(PATH=\"$PATH:/sbin:/usr/sbin\" ldconfig -p 2>/dev/null)", "known=''")]
+        self.assertNotIn("ONE MORE STEP", self.run_script(*archive[:2], "--version", "0.1.0-beta.5", patch=everything))
 
     # Removing agent connections
 
