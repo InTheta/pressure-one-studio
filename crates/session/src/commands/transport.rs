@@ -207,19 +207,6 @@ pub(super) fn correct_beat_grid(session: &mut Session, params: &Value) -> Result
     set_tempo(session, params)
 }
 
-fn set_tempo(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
-    let bpm = Args::new(params).f64("bpm")?;
-    if !(20.0..=999.0).contains(&bpm) {
-        return Err(format!("bpm must be between 20 and 999, got {bpm}").into());
-    }
-    // Unwarped audio plays at its file's speed: its clips keep their seconds, so they span
-    // more or fewer beats at the new tempo (#830).
-    let before = crate::audio_timing::mappings(&session.project);
-    session.project.transport.tempo_bpm = bpm;
-    crate::audio_timing::follow_all(&mut session.project, &before);
-    Ok(json!({ "tempo_bpm": bpm }))
-}
-
 fn set_loop_enabled(session: &mut Session, params: &Value) -> Result<Value, CommandError> {
     let transport = &mut session.project.transport;
     let enabled = optional_enabled(params)?.unwrap_or(!transport.loop_enabled);
@@ -365,3 +352,5 @@ fn follow_tempo_map(session: &mut Session, _: &Value) -> Result<Value, CommandEr
     send(session, LaunchCommand::FollowTempoMap)?;
     Ok(json!({ "follows_tempo_map": true }))
 }
+
+include!("shared_transport.rs");
