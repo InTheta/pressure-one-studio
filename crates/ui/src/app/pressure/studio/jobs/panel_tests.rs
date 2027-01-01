@@ -394,6 +394,19 @@ fn accepting_cost_unlocks_only_confirmation() {
 }
 
 #[test]
+fn cancelled_jobs_keep_status_for_sent_or_unclassified_receipts() {
+    for (message, status) in [
+        ("Cancelled before submission.", false),
+        ("Local publication cancelled. Provider charges may still apply.", true),
+        ("Cancelled", true),
+    ] {
+        let mut h = panel(json!({"id":"job","state":"cancelled","provider":"suno","message":message}));
+        h.run();
+        assert_eq!(h.query_by_label("Check status").is_some(), status, "{message}");
+    }
+}
+
+#[test]
 fn uncertain_requests_never_offer_resubmission() {
     let mut h = panel(json!({"id":"test","state":"unknown","provider":"suno","paid":true}));
     h.run();

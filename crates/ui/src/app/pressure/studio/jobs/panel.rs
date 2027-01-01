@@ -266,9 +266,17 @@ impl Studio {
     }
 
     fn review_card(&mut self, ui: &mut Ui) {
-        if let Some(job) = self.jobs.current.clone() {
-            cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
+        let Some(job) = self.jobs.current.as_ref() else { return };
+        // Older receipts only identify an early cancellation by its fixed worker message.
+        if job["state"] == "cancelled"
+            && (job["code"] == "cancelled_before_submission"
+                || (job["code"].is_null() && job["message"] == "Cancelled before submission."))
+        {
+            ui.small("Cancelled before submission.");
+            return;
         }
+        let job = job.clone();
+        cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
     }
 
     /// Ways to a draft that are not the form itself.

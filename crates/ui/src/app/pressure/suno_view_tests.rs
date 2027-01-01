@@ -141,6 +141,39 @@ fn first_open_shows_suno_without_a_draft_or_account() {
     idle(&h);
 }
 
+#[test]
+fn cancelled_upload_returns_to_song_controls_at_1024_by_768() {
+    let files = Files::new();
+    let mut first = app(false);
+    first.settings.browser_open = true;
+    let mut h = window(first, (1024., 768.));
+    open(&mut h);
+    let at = h.get_by_label("Audio").rect().center();
+    drop_files(&mut h, at, &[files.add("Source.wav")]);
+    assert_eq!(request(&h)["operation"], "upload");
+    // Stand in for the local audio validation reply. No worker opens the file or sends it.
+    h.state_mut().engineer.studio.assume_review();
+    h.run_steps(5);
+    h.get_by_label("Cancel job").scroll_to_me();
+    h.run_steps(5);
+    h.get_by_label("Cancel job").click();
+    h.run_steps(5);
+    let current = h.state().engineer.studio.generation_snapshot()["job"].clone();
+    assert_eq!(current["code"], "cancelled_before_submission");
+    assert!(h.query_by_label("Check status").is_none());
+    h.get_by_label("New song").scroll_to_me();
+    h.run_steps(5);
+    h.get_by_label("New song").click();
+    h.run_steps(5);
+    assert!(request(&h)["operation"].is_null());
+    assert!(h.query_by_label("Check status").is_none());
+    for label in ["Mode: Simple", "Upload audio…", "Audio", "Voice", "Inspo"] {
+        let rect = h.get_by_label(label).rect();
+        assert!(rect.top() >= 0. && rect.bottom() <= 768. && rect.right() <= 1024., "{label}: {rect:?}");
+    }
+    assert_eq!(WORKERS.with(std::cell::Cell::get), 0);
+}
+
 fn open(h: &mut Harness<'static, App>) {
     h.get_by_label("Suno view").click();
     h.run_steps(6);

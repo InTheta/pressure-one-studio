@@ -242,6 +242,7 @@ impl Studio {
             match state {
                 "draft" | "confirmed" => {
                     j["state"] = json!("cancelled");
+                    j["code"] = json!("cancelled_before_submission");
                     j["message"] = json!("Cancelled before submission.");
                 }
                 "running" | "unknown" => {

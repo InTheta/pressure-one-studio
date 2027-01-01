@@ -196,6 +196,7 @@ impl Journal {
                 receipt["code"] = json!("receipt_missing");
                 set(&mut receipt, "unknown", "Previous claim has no receipt. Check provider history.");
             } else {
+                receipt["code"] = json!("cancelled_before_submission");
                 set(&mut receipt, "cancelled", "Cancelled before submission.");
             }
             self.store(&receipt)?;

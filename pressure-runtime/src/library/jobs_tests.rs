@@ -149,6 +149,7 @@ fn early_cancel_blocks_a_late_submit_and_is_listed() {
     let id = Uuid::new_v4().to_string();
     let receipt = dispatch(root.path(), &json!({"op":"generation_cancel","id":id})).unwrap();
     assert_eq!(receipt["state"], "cancelled");
+    assert_eq!(receipt["code"], "cancelled_before_submission");
     let j = Journal { dir: root.path().join("GenerationJobs"), id };
     assert_eq!(j.submit(&paid(), || panic!("submitted despite early cancellation")).unwrap(), receipt);
     assert_eq!(dispatch(root.path(), &json!({"op":"generation_list"})).unwrap()["jobs"][0], receipt);
