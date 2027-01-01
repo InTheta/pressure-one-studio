@@ -311,7 +311,7 @@ impl Stems {
             ui.label("Stem splitting is ready. Right-click any audio clip and choose Separate stems…");
             self.split_state(ui);
             if !self.splitting() {
-                ui.small("Try it on seven seconds of music with a sung line. It takes about half a minute.");
+                ui.small("Try it on seven seconds of music with a sung line. This can take a couple of minutes.");
                 ui.small(MEMORY);
                 if let Some(warning) = self.memory.get_or_insert_with(low_memory) {
                     ui.label(warning.as_str());

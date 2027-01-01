@@ -454,6 +454,7 @@ impl Workspace {
         // Taken before the text area draws, so the shortcut never types a line break.
         let submit = focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut run = false;
+        let example = if self.goal.is_empty() { example(s) } else { String::new() };
         card(ui, request_id, focused, |ui| {
             // How to narrow a task is said while the request is empty. A draft keeps the scope alone.
             if self.focus.is_none() && !self.goal.trim().is_empty() {
@@ -471,7 +472,7 @@ impl Workspace {
                     .desired_width(ui.available_width())
                     .desired_rows(rows)
                     .char_limit(REQUEST_LIMIT)
-                    .hint_text("Lower Bass by 1 dB and leave other tracks unchanged"),
+                    .hint_text(example),
             );
             request.widget_info(|| WidgetInfo::labeled(Role::TextInput, ui.is_enabled(), "Live edit request"));
             if std::mem::take(&mut self.grab_keys) {
@@ -608,3 +609,12 @@ fn task_scope(name: &str) -> String {
 #[cfg(test)]
 #[path = "composer_tests.rs"]
 mod tests;
+
+/// What a request can look like, with a track of the open song: its bass, or else its first one.
+pub(super) fn example(s: &Session) -> String {
+    let names: Vec<_> = live_rows::tracks(s.project()).map(|t| t.name).filter(|n| n.chars().count() <= 24).collect();
+    match names.iter().find(|n| n.to_lowercase().contains("bass")).or(names.first()) {
+        Some(name) => format!("Lower {name} by 1 dB and leave other tracks unchanged"),
+        None => "Describe one change to this song".into(),
+    }
+}

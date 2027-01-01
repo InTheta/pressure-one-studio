@@ -14,8 +14,7 @@ drivers; the later index-only duplicate guard reintroduced this incompatibility.
 Silent hardware probe with the installed driver: one callback in three seconds
 before the fix, 63 after it. See docs/spec/asio-host.md in the parent repository.
 
-No driver-name checks or changes to the buffer addresses. Other backends are unchanged, but for
-the WASAPI description below.
+No driver-name checks or changes to the buffer addresses. See also the WASAPI and Linux ALSA changes below.
 
 The WASAPI device's `description()` returns an error when the endpoint's property store cannot be
 opened, as when a Bluetooth device goes away between listing and reading its name, instead of
@@ -49,3 +48,18 @@ or establish a fix for audible crackling or Windows endpoint failures.
 On a future CPAL update, compare these clock tests and the existing local patches
 with upstream before removing them. The upstream PR remains under review; this
 is a locally maintained workaround, not an upstream-approved release change.
+
+Linux ALSA playback and capture use a finite poll in the application. Keep the
+deadline at least two negotiated periods for positive timeouts. Leave zero and
+infinite waits alone. After a missed playback wakeup in Prepared or Running,
+check avail_delay and use the usual full-period, error and timestamp checks.
+A paused stream or capture timeout never synthesizes a ready event. The worker
+records timeout states and writable periods in a bitset for control-thread
+tracing. Preserve this patch when updating CPAL until upstream handles lost
+POLLOUT after recovery. No change to PulseAudio or other hosts.
+PipeWire's ALSA plugin can also stop waking poll() for good after an underrun it
+did not report (seen with 1.0.5: state Running, avail EPIPE, then only timeouts).
+After a missed wake-up the worker therefore feeds playback on its own short clock
+(OwnClock), a quarter of a period, until 50 real wake-ups in a row. Eight
+underruns without 500 good periods between them are reported as a backend error,
+so that the application opens the output again.
