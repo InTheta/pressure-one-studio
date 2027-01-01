@@ -58,6 +58,7 @@ mod follow;
 #[cfg(test)]
 mod follow_tests;
 mod graph;
+pub mod playable;
 pub(crate) use graph::Graph;
 mod freeze;
 mod frozen;

@@ -320,7 +320,7 @@ pub(crate) struct AudioEvent {
     /// Clip beats advanced per project beat (transpose on unwarped clips).
     rate: f64,
     map: TimeMap,
-    data: Arc<AudioData>,
+    data: Playback,
     gain_left: f32,
     gain_right: f32,
     fades: Fades,
@@ -334,7 +334,44 @@ pub(crate) struct AudioEvent {
     beats: Option<(Arc<TempoMap>, f64)>,
 }
 
+#[derive(Debug, Clone)]
+enum Playback {
+    File(Arc<AudioData>),
+    Recorded(suhina_model::Recording),
+}
+
 impl AudioEvent {
+    pub(crate) fn recorded(clip: &Clip, source: suhina_model::Recording, timing: Timing, gains: (f32, f32)) -> Self {
+        let clock = &timing.clock;
+        let gain = if clip.audio.gain.is_finite() { clip.audio.gain.max(0.) as f32 } else { 0. };
+        Self {
+            start: clock.frame_of(clip.start),
+            end: clock.frame_of(clip.start + clip.length),
+            frames_per_beat: clock.per_beat(),
+            offset: 0.,
+            loop_range: None,
+            rate: 1.,
+            map: TimeMap::Linear { seconds_per_beat: crate::tempo::seconds_per_beat(clock.bpm()) },
+            data: Playback::Recorded(source),
+            gain_left: gains.0 * gain,
+            gain_right: gains.1 * gain,
+            fades: Fades::on(clip, clock, timing.sample_rate),
+            warped: true,
+            shift: 0.,
+            beats: None,
+        }
+    }
+
+    pub(crate) fn raw(&self, position: u64) -> (f32, f32) {
+        match &self.data {
+            Playback::File(data) => data.stereo_at(self.file_seconds(position)),
+            Playback::Recorded(_) if position.saturating_add(1) >= self.end => (0., 0.),
+            Playback::Recorded(print) => {
+                print.source.frame(print.first.saturating_add(position.saturating_sub(self.start)))
+            }
+        }
+    }
+
     pub(crate) fn new(clip: &Clip, data: Arc<AudioData>, timing: Timing, gains: (f32, f32)) -> Option<Self> {
         let Timing { clock, sample_rate } = timing;
         let (frames_per_beat, tempo_bpm) = (clock.per_beat(), clock.bpm());
@@ -374,7 +411,7 @@ impl AudioEvent {
             loop_range,
             rate,
             map,
-            data,
+            data: Playback::File(data),
             gain_left: gains.0 * gain,
             gain_right: gains.1 * gain,
             fades,
@@ -447,8 +484,7 @@ impl AudioEvent {
             _ => 0.0,
         };
         let fade = self.fades.gain_at(since_start, until_end, extra);
-        let seconds = self.map.seconds(self.clip_beat(self.elapsed(position))) + self.shift;
-        let (left, right) = self.data.stereo_at(seconds);
+        let (left, right) = self.raw(position);
         (left * self.gain_left * fade, right * self.gain_right * fade)
     }
 
@@ -462,7 +498,8 @@ impl AudioEvent {
         }
         let fade = self.fades.gain(elapsed_frames, until_end);
         let seconds = self.map.seconds(self.clip_beat(elapsed_frames / self.frames_per_beat));
-        let (left, right) = self.data.stereo_at(seconds);
+        let Playback::File(data) = &self.data else { return (0., 0.) };
+        let (left, right) = data.stereo_at(seconds);
         (left * self.gain_left * fade, right * self.gain_right * fade)
     }
 }

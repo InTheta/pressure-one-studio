@@ -62,10 +62,31 @@ impl AudioData {
 pub struct AudioPool {
     /// Decoded files, keyed by the `file` string of the project's audio regions.
     pub files: HashMap<String, Arc<AudioData>>,
+    /// Playback-only source overrides keyed by placement and content lane.
+    pub recordings: HashMap<(crate::ClipId, usize), Recording>,
 }
 
 impl AudioPool {
     pub fn new() -> Self {
         Self::default()
     }
+}
+
+/// Direct stereo source for a rendered placement. Implementations must never
+/// allocate, block, decode or perform I/O on the render thread.
+pub trait FrameSource: std::fmt::Debug + Send + Sync {
+    fn frame(&self, index: u64) -> (f32, f32);
+}
+
+impl FrameSource for AudioData {
+    fn frame(&self, index: u64) -> (f32, f32) {
+        self.frame_at(index as f64)
+    }
+}
+
+/// The source interval used by one placement in the current playback view.
+#[derive(Clone, Debug)]
+pub struct Recording {
+    pub source: Arc<dyn FrameSource>,
+    pub first: u64,
 }

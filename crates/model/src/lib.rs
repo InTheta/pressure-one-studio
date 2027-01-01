@@ -31,7 +31,7 @@ pub use tempo::{
     Meter, TempoMap, TempoPoint, TimeSignatureChange, valid_bpm,
 };
 
-pub use audio_data::{AudioData, AudioPool};
+pub use audio_data::{AudioData, AudioPool, FrameSource, Recording};
 pub use clip_audio::{
     AraStage, CLIP_GAIN_MAX_DB, CLIP_TEMPO_RANGE, ClipAudio, ENVELOPE_RANGE, FORMANTS_RANGE, GAIN_POINT_RANGE,
     GRAIN_RANGE, GainPoint, MAX_GAIN_POINTS, SCATTER_RANGE, SliceAt, SliceTail, TRANSPOSE_RANGE, TempoSource,

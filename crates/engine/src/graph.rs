@@ -205,7 +205,6 @@ impl Graph {
                             }
                         }
                         LaneData::Audio(region) => {
-                            let Some(data) = audio.files.get(region.pool_key().as_ref()) else { continue };
                             if frozen.contains_key(&track) {
                                 frozen_end = frozen_end.max(tempo::frame_of(&tempo, clip.start + clip.length));
                                 continue;
@@ -218,6 +217,21 @@ impl Graph {
                             let chain =
                                 usize::try_from(bus).ok().and_then(|b| b.checked_sub(1)).and_then(|i| chains.get(i));
                             let has_host = chain.is_some_and(|c| c.ara.is_some());
+                            if sample_rate == crate::playable::RATE
+                                && let Some(source) = audio.recordings.get(&(clip.id, content_index))
+                            {
+                                let timing = audio::Timing { clock: clock.clone(), sample_rate };
+                                audio_events.push(ArrangedAudio {
+                                    event: AudioEvent::recorded(clip, source.clone(), timing, gains),
+                                    column,
+                                    bus,
+                                    meter,
+                                    key: (lane_index, clip_index, content_index),
+                                    past_host: has_host,
+                                });
+                                continue;
+                            }
+                            let Some(data) = audio.files.get(region.pool_key().as_ref()) else { continue };
                             let host = chain
                                 .and_then(|c| project.clip_host_of(track, clip).and_then(|device| c.host_slot(device)));
                             if let Some(host) = host {
