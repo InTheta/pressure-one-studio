@@ -1,0 +1,29 @@
+# Copyright (C) 2026 The Suhina contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Pressure One installer check
+on:
+  push:
+    branches: [build/beta5-installer-check]
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.repository == 'InTheta/pressure-one-studio'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 429708de3239a3bde2fb68de5cbd277a800fc27d
+          persist-credentials: false
+      - name: Installer tests on a real Mac
+        run: |
+          sw_vers
+          python3 -B site/test_install.py -v
+      - name: Install, go back and remove the published versions
+        run: |
+          set -eu
+          for v in 0.1.0-beta.3 0.1.0-beta.4 0.1.0-beta.4; do sh site/install.sh --version "$v"; done
+          sh site/install.sh --rollback || echo "rollback exit $?"
+          sh site/install.sh --uninstall --agents keep || echo "uninstall exit $?"
+          ls -la "$HOME/Applications" /Applications | grep -i pressure || echo "nothing left"
