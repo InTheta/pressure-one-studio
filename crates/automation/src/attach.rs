@@ -682,6 +682,11 @@ fn discovery_only_clients_leave_a_running_desktop_alone() {
             write.write_all(format!("{}\n",json!({"id":1,"result":{}})).as_bytes()).await.unwrap();
             assert!(incoming.next_line().await.unwrap().unwrap().contains("notifications/initialized"));
             assert_eq!(incoming.next_line().await.unwrap().unwrap(), call.to_string());
+            // Keep the client alive until the editor has answered. Dropping both ends
+            // with a pending request races the bridge's disconnect reply against EOF.
+            let reply = json!({"jsonrpc":"2.0","id":4,"result":{"content":[]}}).to_string();
+            write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            assert_eq!(replies.next_line().await.unwrap().unwrap(), reply);
         };
         tokio::time::timeout(Duration::from_secs(10), async {
             let (result, ()) = tokio::join!(run_bridge(&key, None, read, write), scenario);
