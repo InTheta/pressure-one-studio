@@ -303,7 +303,7 @@ fn link_folder(target: &Path, link: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
     {
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output();
+        let made = suhina_child::command("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output();
         assert!(made.unwrap().status.success());
     }
 }
