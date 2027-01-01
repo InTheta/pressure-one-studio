@@ -49,6 +49,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn clip_map(&self) -> Value {
+        self.history.clip_map(&self.project)
+    }
+
     pub(crate) fn execute(&mut self, request: &Value) -> Result<Value, &'static str> {
         self.history.execute(&mut self.project, request, &self.pool, |next, edits| {
             if let Some(player) = &mut self.player {

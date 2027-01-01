@@ -20,12 +20,17 @@ include!("../../crates/session/src/commands/shared_marker.rs");
 use serde_json::{Value, json};
 use suhina_engine::model::*;
 
+// Immutable across mixer gestures. Only edits that change clip placement need a fresh map.
+type Origins = std::sync::Arc<std::collections::BTreeMap<ClipId, (ClipId, f64)>>;
+type Snapshot = (Project, Origins);
+
 #[derive(Default)]
 pub(crate) struct History {
     selection: crate::selection::Selection,
     gesture: Option<String>,
-    past: Vec<Project>,
-    future: Vec<Project>,
+    origins: Origins,
+    past: Vec<Snapshot>,
+    future: Vec<Snapshot>,
 }
 
 type ResultValue = Result<Value, &'static str>;
@@ -188,7 +193,91 @@ fn edit(ctx: &mut Session, id: &str, p: &Value) -> ResultValue {
     }
 }
 
+// On the disposable edit clone only, carry the source id through every clone the
+// desktop command makes. This includes the unnamed right half left when another
+// clip lands in the middle. Restore opaque importer data before validation,
+// comparison, graph construction or saving. Equal-looking stacked clips can
+// belong to different recordings, so matching by position or content is unsafe.
+fn mark_sources(project: &mut Project) {
+    for c in project.arrangement.lanes.iter_mut().flat_map(|l| &mut l.clips) {
+        c.extensions.0.push(Extension {
+            format: String::new(),
+            key: String::new(),
+            data: c.id.0.to_le_bytes().to_vec(),
+        });
+    }
+}
+
 impl History {
+    pub(crate) fn clip_map(&self, project: &Project) -> Value {
+        Value::Array(
+            project
+                .arrangement
+                .lanes
+                .iter()
+                .flat_map(|l| &l.clips)
+                .map(|c| {
+                    let (original, cut) = self.origins.get(&c.id).copied().unwrap_or((c.id, 0.));
+                    json!({"clip":c.id.0,"originalClip":original.0,"cutBeats":cut})
+                })
+                .collect(),
+        )
+    }
+
+    fn inherit(
+        &self,
+        old: &Project,
+        new: &mut Project,
+        op: &str,
+        params: &Value,
+        reply: &Value,
+    ) -> Result<Origins, &'static str> {
+        use std::collections::BTreeMap;
+        let before: BTreeMap<_, _> =
+            old.arrangement.lanes.iter().flat_map(|l| &l.clips).map(|c| (c.id, c.start)).collect();
+        let mut placed = BTreeMap::new();
+        match op {
+            "clip.move" => {
+                placed.insert(ClipId(number(&reply["clip"])?), reply["start"].as_f64().ok_or("invalid-placement")?);
+            }
+            "clip.duplicate" => {
+                for entry in reply["clips"].as_array().ok_or("invalid-placement")? {
+                    placed.insert(ClipId(number(&entry["clip"])?), entry["start"].as_f64().ok_or("invalid-placement")?);
+                }
+            }
+            "clip.moveMany" => {
+                let by = params["beats"].as_f64().ok_or("invalid-placement")?;
+                for (track, index) in clip_list(old, params).map_err(|_| "invalid-placement")? {
+                    let c = old
+                        .arrangement
+                        .lanes
+                        .iter()
+                        .find(|l| l.track == Some(track))
+                        .and_then(|l| l.clips.get(index))
+                        .ok_or("invalid-placement")?;
+                    placed.insert(c.id, (c.start + by).max(0.));
+                }
+            }
+            _ => {}
+        }
+        let mut origins = BTreeMap::new();
+        for c in new.arrangement.lanes.iter_mut().flat_map(|l| &mut l.clips) {
+            let marker = c.extensions.0.pop().ok_or("missing-source")?;
+            let source = ClipId(u32::from_le_bytes(marker.data.try_into().map_err(|_| "missing-source")?));
+            let (original, cut) = self.origins.get(&source).copied().unwrap_or((source, 0.));
+            let base = placed
+                .get(&c.id)
+                .or_else(|| placed.get(&source))
+                .or_else(|| before.get(&source))
+                .ok_or("missing-source")?;
+            let cut = cut + (c.start - base);
+            if original != c.id || cut != 0. {
+                origins.insert(c.id, (original, cut));
+            }
+        }
+        Ok(origins.into())
+    }
+
     pub(crate) fn execute(
         &mut self,
         project: &mut Project,
@@ -203,11 +292,11 @@ impl History {
             self.gesture = None;
             let undo = id == "edit.undo";
             let (from, to) = if undo { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
-            apply(from.last().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?, &[])?;
-            let mut restore = from.pop().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?;
+            apply(&from.last().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?.0, &[])?;
+            let (mut restore, origins) = from.pop().ok_or(if undo { "nothing to undo" } else { "nothing to redo" })?;
             // Never reissue a stable id after undo. See Session::undo.
             restore.next_id = restore.next_id.max(project.next_id);
-            to.push(std::mem::replace(project, restore));
+            to.push((std::mem::replace(project, restore), std::mem::replace(&mut self.origins, origins)));
             return Ok(if undo { json!({"undone":true}) } else { json!({"redone":true}) });
         }
         let gesture = gesture_of(params).map_err(|_| "invalid-parameters")?;
@@ -234,6 +323,19 @@ impl History {
             clipboards: Default::default(),
             audio: audio.clone(),
         };
+        let trace = matches!(
+            id,
+            "clip.move"
+                | "clip.moveMany"
+                | "clip.duplicate"
+                | "clip.trim"
+                | "clip.trimMany"
+                | "clip.split"
+                | "clip.delete"
+        );
+        if trace {
+            mark_sources(&mut ctx.project);
+        }
         let mut reply = edit(&mut ctx, id, params)?;
         ctx.project.order_launcher_columns();
         if id.starts_with("device.") {
@@ -244,6 +346,7 @@ impl History {
         }
         let mut next = ctx.project;
         next.assign_ids().map_err(|_| "ids-exhausted")?;
+        let origins = if trace { self.inherit(project, &mut next, id, params, &reply)? } else { self.origins.clone() };
         next.drop_lost_mappings();
         if id == "device.add" {
             let track = track_or_main_id(&next, params).map_err(|_| "unknown-track")?;
@@ -270,7 +373,7 @@ impl History {
                 if self.past.len() >= 256 {
                     self.past.remove(0);
                 }
-                self.past.push(before);
+                self.past.push((before, std::mem::replace(&mut self.origins, origins)));
                 self.gesture = gesture.map(str::to_owned);
             }
             self.future.clear();
@@ -412,7 +515,7 @@ mod tests {
         assert_eq!(history.past.len(), 1);
         assert_eq!(history.future.len(), 2);
         assert_eq!(project.channels[0].volume, 1.);
-        assert_eq!(history.future[1].channels[0].volume, gain_of_db(-9.));
+        assert_eq!(history.future[1].0.channels[0].volume, gain_of_db(-9.));
     }
 
     #[test]

@@ -179,6 +179,14 @@ mod exports {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn clip_map() -> u32 {
+        with(|bridge| {
+            bridge.output = bridge.session.as_ref().map(|s| s.clip_map().to_string().into_bytes()).unwrap_or_default();
+            u32::from(!bridge.output.is_empty())
+        })
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn save_document() -> u32 {
         with(|bridge| {
             bridge.output = bridge.session.as_ref().map(|s| s.document().into_bytes()).unwrap_or_default();
