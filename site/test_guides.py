@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
 if __package__:
@@ -16,6 +17,43 @@ else:
 
 
 class PublicGuides(unittest.TestCase):
+    def test_canonical_pages_and_internal_links_with_and_without_setup(self):
+        base = f"https://{HOST}/"
+        for setup in (False, True):
+            with self.subTest(setup=setup), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                build_guides(out, setup=setup)
+                home = fill((SOURCE / "index.html").read_text(encoding="utf8"),
+                            read_release() | {"installer": setup})
+                pages = {"/": home}
+                for path in out.glob("*/index.html"):
+                    pages[f"/{path.parent.name}/"] = path.read_text(encoding="utf8")
+                routes = [node.text for node in ElementTree.parse(out / "sitemap.xml").findall(".//{*}loc")]
+                self.assertCountEqual(routes, [urljoin(base, route) for route in pages])
+                titles, descriptions = set(), set()
+                for route, html in pages.items():
+                    url = urljoin(base, route)
+                    self.assertEqual(re.findall(r'rel="canonical" href="([^"]+)"', html), [url])
+                    self.assertIn(f'property="og:url" content="{url}"', html)
+                    self.assertNotIn("noindex", html.lower())
+                    self.assertEqual(html.count("<h1>"), 1)
+                    titles.add(re.search(r"<title>([^<]+)</title>", html)[1])
+                    descriptions.add(re.search(r'name="description" content="([^"]+)"', html)[1])
+                    data = json.loads(re.search(r'application/ld\+json">(.*?)</script>', html, re.S)[1])
+                    self.assertEqual(data["url"], url)
+                    image = re.search(r'property="og:image" content="([^"]+)"', html)[1]
+                    self.assertEqual(data.get("image", data.get("screenshot")), image)
+                    self.assertTrue((SOURCE.parent / "assets/pressure-one" / urlsplit(image).path[1:]).is_file())
+                    for link in re.findall(r'<a\b[^>]*?href="([^"]+)"', html):
+                        target = urlsplit(urljoin(url, link))
+                        if target.netloc != HOST or not target.path.endswith("/"):
+                            continue
+                        self.assertIn(target.path, list(pages), (route, link))
+                        if target.fragment:
+                            self.assertIn(f'id="{target.fragment}"', pages[target.path], (route, link))
+                self.assertEqual(len(titles), len(pages))
+                self.assertEqual(len(descriptions), len(pages))
+
     def test_public_routes(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

@@ -65,11 +65,11 @@
   },
   {
     "slug": "agentic-music-production",
-    "title": "Agentic music production with MCP",
+    "title": "Agentic music production in an AI DAW",
     "edition": "Desktop · MCP",
     "image": "night-agents",
     "anchor": "agents",
-    "summary": "Connect an AI assistant such as Codex or Claude to Pressure One. Give it a specific section to edit, then audition and revise the result in the DAW.",
+    "summary": "Try an eight-bar vocal edit in Pressure One with Codex or Claude Code. Set limits, review the plan and audition the transition before keeping it.",
     "sections": [
       [
         "Define what can change",
@@ -111,7 +111,7 @@
       ],
       [
         "Move from a take to an edit",
-        "In the mobile beta, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop or import an authorized MP3 or WAV into the mixer to cut, balance and export."
+        "In the mobile beta, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop or import an authorized WAV or MP3 into the mixer to cut, balance and export."
       ],
       [
         "Use Lyria or make a video",
@@ -185,11 +185,11 @@
     "edition": "Desktop workflow",
     "image": "night-arrangement",
     "anchor": "compare",
-    "summary": "Compare clip launching, arrangement editing, plug-in hosting and stem exchange before moving an Ableton Live project into Pressure One.",
+    "summary": "Open a copy of an Ableton Live Set in Pressure One. Check what transferred and use aligned WAV tracks or MIDI for parts that need rebuilding.",
     "sections": [
       [
         "Decide what needs to stay editable",
-        "Keep the original Live Set. Export MIDI for parts you plan to revoice and render audio for sounds that depend on Live instruments, racks or automation. Include effect tails and give every file a common start."
+        "Keep the original Live Set. Open a copy of your own .als file in Pressure One and check for missing media and devices. For sounds that depend on Live instruments, racks or automation, render separate WAV files in Live with a common start. Export MIDI for parts you want to revoice."
       ],
       [
         "Rebuild the arrangement",
@@ -198,6 +198,10 @@
       [
         "Test plug-ins separately",
         "Pressure One hosts compatible CLAP, VST3 and VST2 plug-ins. Check the actual plug-in version, licence and preset on the destination machine. Print a safety copy of any sound you cannot reproduce."
+      ],
+      [
+        "Can an AI assistant control Ableton Live through Pressure One?",
+        "The Pressure One MCP server controls the project open in Pressure One. To edit inside Live, you need an Ableton MCP connection that works with Live itself. To try AI editing here, open a copy of the set, ask the assistant to list the tracks and check the imported arrangement before making edits."
       ],
       [
         "Is this an open-source edition of Ableton?",
@@ -287,11 +291,11 @@
   },
   {
     "slug": "music-production",
-    "title": "Music production with MIDI, loops and automation",
+    "title": "MIDI and audio editing in the Arrangement",
     "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "engine",
-    "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
+    "summary": "Edit MIDI notes, trim audio clips and automate a transition in Pressure One. Build a groove from a loop and check the chorus against your original.",
     "sections": [
       [
         "Build the groove",
@@ -334,6 +338,66 @@
       [
         "Are Ozone and FabFilter included?",
         "No. Pressure One has its own processors for overlapping tasks such as dynamic EQ, multiband compression and limiting. The comparison table distinguishes the native controls and remaining gaps. Individual third-party plug-ins require separate testing."
+      ]
+    ]
+  },
+  {
+    "slug": "daw-mcp",
+    "title": "Connect Codex or Claude Code to a DAW with MCP",
+    "edition": "Desktop · Agent setup",
+    "image": "night-agents",
+    "anchor": "agents",
+    "summary": "Use the Pressure One MCP server to inspect an open project, confirm which tab is active and try a reversible mixer edit with your assistant.",
+    "sections": [
+      [
+        "Start with a copy",
+        "Open the desktop demo and save a copy. Stop playback. Use the setup guide to connect your chosen client. Codex and Claude Code use separate sign-ins and their own plan limits."
+      ],
+      [
+        "Choose how to connect",
+        "For an external client, the Model Context Protocol (MCP) server runs through the bundled suhina-cli. The setup registers the executable with the arguments mcp and --attach. Review the editor’s connection request. Keep access limited to the task you want to try."
+      ],
+      [
+        "Check the target first",
+        "Ask “List my open projects and identify the active one. Tell me the tempo and the names of the tracks. Make no changes.” Check the answer against the tab in front of you. The client can discover commands with command_list and run project.list and project.info through command_run."
+      ],
+      [
+        "Audition a single change",
+        "Ask “On this copy, lower the kick track by 2 dB. Leave every other track and Main alone.” Review the request, then listen to the same four bars before and after. Undo the edit if the kick loses its place in the mix."
+      ],
+      [
+        "What if I change tabs?",
+        "Ask the client to read the active project again before another edit. If a connection drops, check the project state before repeating any request. A missing reply can mean an edit already happened."
+      ]
+    ]
+  },
+  {
+    "slug": "logic-pro-workflow",
+    "title": "Move a Logic Pro arrangement with WAV and MIDI",
+    "edition": "Desktop · Project exchange",
+    "image": "night-wave",
+    "anchor": "editor",
+    "summary": "Bring a Logic Pro project into Pressure One as aligned audio tracks and editable MIDI. Keep a reference mix and check the timing before making changes.",
+    "sections": [
+      [
+        "Keep a reference in Logic Pro",
+        "Save the original project and bounce a stereo reference. Note the tempo, meter and any tempo changes. Choose an export range that starts before the first note and ends after the last reverb tail."
+      ],
+      [
+        "Export the parts you need",
+        "Use Logic Pro’s track export to make separate WAV files over the same range, including any opening silence. Print sounds that depend on an instrument or effect. For a bass line you want to rewrite, also export its MIDI region as a Standard MIDI File."
+      ],
+      [
+        "Line up the audio",
+        "In a new Pressure One project, match the tempo. Place each WAV on a separate track at the same starting point. Listen to the first kick and a late snare against the reference, keeping the reference muted when you play the full mix."
+      ],
+      [
+        "Change a phrase",
+        "Add the MIDI file as a clip on an instrument track. Line it up with the original bass phrase, choose a sound and move the final note in the piano roll. Mute the rendered bass while auditioning the replacement."
+      ],
+      [
+        "Can Pressure One open a Logic Pro project directly?",
+        "No. Keep the .logicx project in Logic Pro. This workflow exchanges WAV and MIDI files. MIDI carries note events, while the audio preserves the sound of the original instruments and effects."
       ]
     ]
   }

@@ -87,7 +87,25 @@ def link(item):
     return f'<a href="/{item["slug"]}/">{escape(item["title"])} <span aria-hidden="true">↗</span></a>'
 
 
-def render(item, related, base):
+# A next step should follow the task, even if the catalogue is reordered.
+RELATED = {
+    "get-started": ("music-production", "daw-mcp", "open-source-daw"),
+    "open-source-daw": ("get-started", "ableton-alternative", "audio-plugins"),
+    "music-production": ("sample-browser", "audio-plugins", "ai-mastering"),
+    "cloud": ("get-started", "music-production", "create-ai-music"),
+    "daw-mcp": ("get-started", "agentic-music-production", "ai-mastering"),
+    "agentic-music-production": ("daw-mcp", "create-ai-music", "music-production"),
+    "create-ai-music": ("agentic-music-production", "stem-splitter", "sample-browser"),
+    "ableton-alternative": ("logic-pro-workflow", "music-production", "audio-plugins"),
+    "logic-pro-workflow": ("music-production", "ableton-alternative", "ai-mastering"),
+    "sample-browser": ("music-production", "stem-splitter", "create-ai-music"),
+    "audio-plugins": ("open-source-daw", "music-production", "ai-mastering"),
+    "stem-splitter": ("sample-browser", "music-production", "ai-mastering"),
+    "ai-mastering": ("audio-plugins", "agentic-music-production", "cloud"),
+}
+
+
+def render(item, related, base, setup):
     slug = item["slug"]
     title = escape(item["title"])
     desc = escape(item["summary"])
@@ -96,17 +114,28 @@ def render(item, related, base):
     alt = CAPTIONS[image]
     schema = {"@context": "https://schema.org", "@type": "Article", "headline": item["title"],
               "description": item["summary"], "image": base + image + ".png", "url": url,
+              "mainEntityOfPage": url, "inLanguage": "en",
               "author": {"@type": "Organization", "name": "Pressure One", "url": base}}
     sections = "".join(f'<section><h2>{escape(name)}</h2><p>{escape(body)}</p></section>'
                        for name, body in item["sections"])
     action = '<a href="/#get">Get the desktop beta</a>'
     if slug == "cloud":
         action = '<a href="https://mobile.pressureone.app/">Open the cloud editor</a>'
+    elif slug == "daw-mcp":
+        action = '<a href="https://github.com/InTheta/pressure-one-studio/blob/pressure/docs/mcp.md">Read the MCP reference</a>'
+    elif slug == "logic-pro-workflow":
+        action = '<a href="https://support.apple.com/guide/logicpro/lgcpb27f70f9/mac">Track export in Logic Pro</a>'
+    elif slug == "get-started" and setup:
+        action = '<a href="/setup/">Install Pressure One</a>'
     elif slug == "agentic-music-production":
-        action = '<a href="https://github.com/InTheta/pressure-one-studio#connect-an-agent">Connect an agent</a>'
+        action = '<a href="/daw-mcp/">Set up DAW control with MCP</a>'
     elif slug == "stem-splitter":
         action = '<a href="https://github.com/facebookresearch/demucs/issues/327">Demucs maintainer’s statement on weights</a>'
-    preview_label = "Velvet Club excerpt in an isolated workspace" if image.startswith("cloud-") else "Desktop source preview with sample data"
+    if slug == "daw-mcp" and setup:
+        action += '<a href="/setup/#agent">Set up with an agent</a>'
+    if slug == "logic-pro-workflow":
+        action += '<a href="https://support.apple.com/guide/logicpro/lgcpdf6a3851/mac">Standard MIDI files in Logic Pro</a>'
+    preview_label = "Cloud Studio preview" if image.startswith("cloud-") else "Desktop source preview with sample data"
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -116,7 +145,8 @@ def render(item, related, base):
 <meta property="og:type" content="article"><meta property="og:url" content="{url}">
 <meta property="og:title" content="{title} | Pressure One"><meta property="og:description" content="{desc}">
 <meta property="og:image" content="{base}{image}.png"><meta property="og:image:alt" content="{alt}">
-<meta name="twitter:card" content="summary_large_image">
+<meta property="og:site_name" content="Pressure One"><meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="max-image-preview:large">
 <link rel="stylesheet" href="/style.css">
 <script type="application/ld+json">{json.dumps(schema)}</script></head>
 <body class="guide"><header><nav class="wrap" aria-label="Main">
@@ -141,10 +171,12 @@ def build_guides(output, host=HOST, setup=None):
     slugs = [g["slug"] for g in GUIDES]
     if len(set(slugs)) != len(slugs) or any(not re.fullmatch("[a-z0-9-]+", s) for s in slugs):
         raise ValueError("Invalid guide slug")
-    for idx, guide in enumerate(GUIDES):
+    by_slug = dict(zip(slugs, GUIDES))
+    for guide in GUIDES:
         target = output / guide["slug"]
         target.mkdir(exist_ok=True)
-        html = render(guide, (GUIDES + GUIDES)[idx+1:idx+4], base)
+        related = [by_slug[slug] for slug in RELATED[guide["slug"]]]
+        html = render(guide, related, base, setup)
         (target / "index.html").write_text(html, encoding="utf8")
     if setup:
         slugs.append("setup")

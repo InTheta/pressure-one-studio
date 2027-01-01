@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f5ee">
-<title>Pressure One | Free Open-Source DAW for AI Music Production</title>
-<meta name="description" content="Make music with AI agents in a free desktop DAW. Arrange stems, automate effects, compare masters and export offline. Edit cloud mixes on phone or iPad.">
-<meta property="og:title" content="Pressure One | Free Open-Source DAW for AI Music Production">
-<meta property="og:description" content="Make music with AI agents in a free desktop DAW. Arrange stems, automate effects, compare masters and export offline. Edit cloud mixes on phone or iPad.">
+<title>Pressure One | Free AI DAW for MIDI and Audio Editing</title>
+<meta name="description" content="Record and edit audio and MIDI in a free, open-source DAW. Work offline or connect Codex or Claude Code through MCP to help arrange, mix and export.">
+<meta property="og:title" content="Pressure One | Free AI DAW for MIDI and Audio Editing">
+<meta property="og:description" content="Record and edit audio and MIDI in a free, open-source DAW. Work offline or connect Codex or Claude Code through MCP to help arrange, mix and export.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pressure One">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="max-image-preview:large">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Open-source digital audio workstation with local WAV export, native effects and agent control through MCP.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"softwareVersion":"{{version}}","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Record and edit audio and MIDI in a free, open-source DAW. Work offline or connect Codex or Claude Code through MCP to help arrange, mix and export.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"isAccessibleForFree":true,"featureList":["MIDI piano roll","Audio clip editing","Local WAV export","Agent control through MCP"],"softwareVersion":"{{version}}","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
 </script>
 <meta property="og:image" content="https://www.pressureone.app/native-desktop-4k.png">
 <link rel="canonical" href="https://www.pressureone.app/">
@@ -41,7 +41,7 @@
 <div class="lead">
 <div class="status"><i></i>Open source <span>/</span> Desktop {{beta}}</div>
 <h1>Make music<br>with your<br><em>agent.</em></h1>
-<p>Bring stems into a free, open-source DAW. Ask Codex or Claude to cut a vocal, automate a filter or compare a master. Keep editing by hand and export locally without an account.</p>
+<p>Edit MIDI notes, cut audio and mix stems in a free, open-source DAW. Work offline by hand or ask Codex or Claude Code to help arrange a section. Export locally without an account.</p>
 <div id="download">
 <ul class="systems" aria-label="Download Pressure One free">
 <li data-system="windows"><a href="{{windows}}"><svg aria-hidden="true"><use href="#down"/></svg><span><span class="for">Download for </span>Windows <small>{{windows_size}}<span class="for"> · free</span></small></span></a></li>
@@ -85,7 +85,7 @@
 <div class="route-tabs" role="tablist" aria-label="Choose where to continue" hidden>
 <button role="tab" id="route-computer" aria-controls="panel-computer" aria-selected="true">Desktop to desktop<small>Full project</small></button>
 <button role="tab" id="route-browser" aria-controls="panel-browser" aria-selected="false" tabindex="-1">Browser to desktop<small>Web mix</small></button>
-<button role="tab" id="route-stems" aria-controls="panel-stems" aria-selected="false" tabindex="-1">Desktop to browser<small>MP3 stems</small></button>
+<button role="tab" id="route-stems" aria-controls="panel-stems" aria-selected="false" tabindex="-1">Desktop to browser<small>Send stems</small></button>
 </div>
 <div class="route" id="panel-computer">
 <div class="route-main"><div>
@@ -106,7 +106,7 @@
 <div class="route-main"><div>
 <h3>Turn a browser mix into a desktop project</h3>
 <ol>
-<li>In <a href="https://mobile.pressureone.app/">Cloud Studio</a>, add your stems, make your edits and choose <b>Save</b>.</li>
+<li>In <a href="https://mobile.pressureone.app/">Cloud Studio</a>, add WAV, FLAC or MP3 stems, make your edits and choose <b>Save</b>.</li>
 <li>On desktop, sign in to the same account. Open <b>File → Cloud projects…</b>, then <b>Web mixes… → Refresh web mixes</b>.</li>
 <li>Choose <b>Bring mix into Arrange</b>. Read the import notes, then select <b>Open mix in new tab</b>.</li>
 </ol></div>
@@ -121,13 +121,14 @@
 <div class="route-main"><div>
 <h3>Send stems to your phone or tablet</h3>
 <ol>
-<li>Export one MP3 or up to eight MP3 stems with the same start point.</li>
+<li>For lossless audio, open <a href="https://mobile.pressureone.app/">Cloud Studio</a> and add WAV or FLAC files directly. Keep the same start point for each stem.</li>
+<li>For the desktop transfer below, export a compact MP3 mix or up to eight aligned MP3 stems.</li>
 <li>Open <b>File → Cloud projects…</b>, then <b>Web mixes… → Choose MP3 files…</b>. Add a title and select <b>Review MP3…</b>.</li>
 <li>Check the account and files, then choose <b>Upload as new web mix</b>. Open it in <a href="https://mobile.pressureone.app/">Cloud Studio</a>.</li>
 </ol></div>
 <a class="shot-frame tall" href="phone-stems.png" aria-label="Open the phone Stems view"><img src="phone-stems.png" alt="Five Sunshine Motel stems in the Cloud Studio phone layout" width="780" height="1688" loading="lazy" decoding="async"></a></div>
 <div class="travel">
-<div><h4>Comes with you</h4><ul><li>One stereo MP3, or up to eight stems on separate tracks</li></ul></div>
+<div><h4>Comes with you</h4><ul><li>A stereo mix or up to eight stems on separate tracks</li></ul></div>
 <div><h4>Stays behind</h4><ul><li>Desktop instruments, MIDI, automation and plug-ins</li><li>Your desktop project, unchanged</li></ul></div>
 </div>
 <p class="scope">Keep the stems within 10 MiB and six minutes combined. A full desktop copy also appears in Cloud Studio as a read-only arrangement preview. The picture shows the phone layout in a desktop browser.</p>
@@ -495,7 +496,7 @@
 <ul>
 <li><strong>Music first</strong>Press Play the demo song on the first screen. Six tracks are made on your computer and play at once. Mute one, then undo it.</li>
 <li><strong>Start your own song</strong>New projects have keys and a drum kit ready. Play the keys A to K, add a starter beat or drop in an audio file.</li>
-<li><strong>One-line installers</strong>They check the download, keep your previous version and can go back to it. <a href="/setup/">See the setup page</a>.</li>
+<!--installer--><li><strong>One-line installers</strong>They check the download, keep your previous version and can go back to it. <a href="/setup/">See the setup page</a>.</li><!--else--><!--end-->
 <li><strong>A short setup guide</strong>Music, stem splitting and connections, one step each. Skip any of them.</li>
 <li><strong>Stem splitting from the app</strong>Download the model after reading its terms, then split a song into four tracks. <a href="#stems">Check the terms first</a>.</li>
 <li><strong>Exports you can find</strong>Files go to Pressure One in your Music folder, with Play and Show in folder when they’re done.</li>
@@ -518,19 +519,31 @@
 </aside>
 </section>
 <section id="guides" class="wrap">
-<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Each guide shows which steps work in desktop {{beta}} or the <a href="https://mobile.pressureone.app/">cloud editor</a>.</p></div>
+<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Choose a desktop {{beta}} workflow or explore the <a href="/cloud/">cloud editor guide</a>.</p></div>
+<h3>Start a project</h3>
 <div class="guide-links">
 <a href="/get-started/">Get started with Pressure One <span aria-hidden="true">↗</span></a>
 <a href="/open-source-daw/">Free open-source desktop DAW <span aria-hidden="true">↗</span></a>
-<a href="/agentic-music-production/">Agentic music production with MCP <span aria-hidden="true">↗</span></a>
-<a href="/create-ai-music/">Create AI music with Suno and a DAW <span aria-hidden="true">↗</span></a>
-<a href="/ai-mastering/">AI-assisted mastering and loudness checks <span aria-hidden="true">↗</span></a>
-<a href="/stem-splitter/">Local AI stem splitter with HTDemucs <span aria-hidden="true">↗</span></a>
-<a href="/ableton-alternative/">An open-source alternative to Ableton Live <span aria-hidden="true">↗</span></a>
+<a href="/music-production/">MIDI and audio editing in the Arrangement <span aria-hidden="true">↗</span></a>
 <a href="/cloud/">Cloud music editor for phone and iPad <span aria-hidden="true">↗</span></a>
+</div>
+<h3>Work with an agent</h3>
+<div class="guide-links">
+<a href="/daw-mcp/">Connect Codex or Claude Code to a DAW with MCP <span aria-hidden="true">↗</span></a>
+<a href="/agentic-music-production/">Agentic music production in an AI DAW <span aria-hidden="true">↗</span></a>
+<a href="/create-ai-music/">Create AI music with Suno and a DAW <span aria-hidden="true">↗</span></a>
+</div>
+<h3>Bring in tracks and samples</h3>
+<div class="guide-links">
+<a href="/ableton-alternative/">An open-source alternative to Ableton Live <span aria-hidden="true">↗</span></a>
+<a href="/logic-pro-workflow/">Move a Logic Pro arrangement with WAV and MIDI <span aria-hidden="true">↗</span></a>
 <a href="/sample-browser/">Splice samples, drum slicing and breakbeats <span aria-hidden="true">↗</span></a>
-<a href="/music-production/">Music production with MIDI, loops and automation <span aria-hidden="true">↗</span></a>
+</div>
+<h3>Mix and finish</h3>
+<div class="guide-links">
 <a href="/audio-plugins/">Using VST3, CLAP and native audio effects <span aria-hidden="true">↗</span></a>
+<a href="/stem-splitter/">Local AI stem splitter with HTDemucs <span aria-hidden="true">↗</span></a>
+<a href="/ai-mastering/">AI-assisted mastering and loudness checks <span aria-hidden="true">↗</span></a>
 </div></section>
 <section id="get" aria-labelledby="get-title"><div class="wrap">
 <h2 id="get-title">Download Pressure One {{beta}}</h2>
