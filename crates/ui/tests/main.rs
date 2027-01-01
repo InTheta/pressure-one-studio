@@ -18,6 +18,7 @@ mod browser_preview;
 mod browser_views;
 mod detail_devices;
 mod detail_eq_panel;
+mod drum_kit;
 mod follow;
 mod large_project;
 mod launch_keys;
