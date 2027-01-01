@@ -230,10 +230,13 @@ impl App {
         let identity = s.studio_identity();
         let id = self.open_project(s, &[], OpenAs::NewTab).ok_or("Cannot open a new demo tab")?;
         self.engineer.demo.staged.push((id.0, identity));
-        if self.projects.audio_system().is_some()
-            && let Err(e) = self.projects.open_output(Some(id))
-        {
-            self.status = Status::Error(e.to_string());
+        // Opening said there is no audio output, because it comes only now.
+        if self.projects.audio_system().is_some() {
+            self.status = match self.projects.open_output(Some(id)) {
+                Ok(Some(notice)) => Status::Hint(notice),
+                Ok(None) => Status::Done(format!("Opened {}", self.projects.name(id).unwrap_or("the demo"))),
+                Err(e) => Status::Error(e.to_string()),
+            };
         }
         self.shown = crate::app::View::Arrangement;
         Ok(id)

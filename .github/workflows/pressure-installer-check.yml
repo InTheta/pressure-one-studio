@@ -14,13 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0cd7e8ba89aaaf98b64a8b13b79ff1127375ba96
+          ref: 88d06840abe7f3999083273591bd6104f17c53cb
           persist-credentials: false
       - name: Installer tests on a real Mac
         run: |
           sw_vers
           python3 -B site/test_install.py -v
       - name: Install, go back and remove the published versions
+        if: always()
         run: |
           set -eu
           for v in 0.1.0-beta.3 0.1.0-beta.4 0.1.0-beta.4; do sh site/install.sh --version "$v"; done
