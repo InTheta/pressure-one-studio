@@ -90,9 +90,34 @@ impl Account {
     pub(super) fn login_options(&mut self, ui: &mut egui::Ui) {
         let width = ui.available_width();
         let ink = egui::Color32::from_rgb(23, 28, 31);
+        let label = ui.label("Sign in with email");
+        let email = text_input(
+            ui,
+            egui::TextEdit::singleline(&mut self.email)
+                .desired_width(width)
+                .hint_text("you@example.com")
+                .char_limit(254),
+        )
+        .labelled_by(label.id);
+        let valid = self.email.trim().split_once('@').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty());
+        let send = ui
+            .add_enabled_ui(valid, |ui| {
+                ui.add_sized(
+                    [width, 34.],
+                    egui::Button::new(egui::RichText::new("Email me a code").color(ink).strong())
+                        .fill(egui::Color32::from_rgb(80, 221, 170))
+                        .corner_radius(7.),
+                )
+            })
+            .inner;
+        if valid && (send.clicked() || (email.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))) {
+            self.start("request");
+        }
+        ui.small("New here? Verifying your email creates your account.");
+        ui.separator();
         let google = ui.add_sized(
             [width, 36.],
-            egui::Button::new(egui::RichText::new("Continue with Google").color(ink).strong())
+            egui::Button::new(egui::RichText::new("Google (testers only)").color(ink).strong())
                 .fill(egui::Color32::from_rgb(245, 247, 248))
                 .corner_radius(7.),
         );
@@ -127,31 +152,6 @@ impl Account {
         });
         ui.small("These options open Cloud Studio in your browser.");
         ui.add_space(5.);
-        ui.separator();
-        let label = ui.label("Or sign in with email");
-        let email = text_input(
-            ui,
-            egui::TextEdit::singleline(&mut self.email)
-                .desired_width(width)
-                .hint_text("you@example.com")
-                .char_limit(254),
-        )
-        .labelled_by(label.id);
-        let valid = self.email.trim().split_once('@').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty());
-        let send = ui
-            .add_enabled_ui(valid, |ui| {
-                ui.add_sized(
-                    [width, 34.],
-                    egui::Button::new(egui::RichText::new("Email me a code").color(ink).strong())
-                        .fill(egui::Color32::from_rgb(80, 221, 170))
-                        .corner_radius(7.),
-                )
-            })
-            .inner;
-        if valid && (send.clicked() || (email.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))) {
-            self.start("request");
-        }
-        ui.small("New here? Verifying your email creates your account.");
     }
 }
 

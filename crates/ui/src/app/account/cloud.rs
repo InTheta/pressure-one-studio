@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cloud copies are separate from Save. Only the worker handles credentials and files.
+//! Cloud copies are separate from Save. Only the worker handles credentials and network transfers.
 use super::*;
 use crate::app::start_panel::CloudRow;
 mod arrange;
@@ -10,6 +10,16 @@ mod mixes;
 #[derive(Default)]
 pub(super) struct Cloud {
     mixes: mixes::Mixes,
+    pub(super) progress: Option<std::sync::Arc<suhina_session::ExportProgress>>,
+    pub(super) missing: String,
+    pub(super) local_plugins: Vec<String>,
+    pub(super) audio: Option<PathBuf>,
+    pub(super) stop_audio: bool,
+    pub(super) listen: Option<Value>,
+    pub(super) rendering: bool,
+    pub(super) download: Option<(u64, u64)>,
+    pub(super) encoding: Option<f32>,
+    pub(super) playing: Option<String>,
     projects: Option<Vec<Value>>,
     /// The storage limits, when the service gives them.
     quota: Value,
@@ -21,7 +31,7 @@ pub(super) struct Cloud {
 }
 
 /// The most a copy's file format holds, whatever an account allows.
-const COPY_LIMIT: u64 = 256 * 1024 * 1024;
+const COPY_LIMIT: u64 = 512 * 1024 * 1024;
 
 /// A copy as the lists name it: its id, name, date and size.
 fn copy(project: &Value) -> Option<(&str, &str, String, u64)> {
@@ -110,6 +120,7 @@ impl Cloud {
 
     /// Reviews end with the window that showed them.
     pub(super) fn withdraw_approval(&mut self) {
+        self.stop_audio = self.playing.is_some();
         self.review = None;
         self.deleting = None;
         self.collect = false;
@@ -136,9 +147,37 @@ impl Cloud {
             }
             Some("cloud_saved") => {
                 self.projects = None;
-                "Cloud copy saved. Refresh to see it in your list."
+                if reply["preview"] == true {
+                    "Cloud copy and MP3 preview saved."
+                } else {
+                    match reply["previewError"].as_str() {
+                        Some("plugin") => {
+                            "Cloud copy saved. The MP3 needs a missing plug-in or one that could not start."
+                        }
+                        Some("audio") => {
+                            "Cloud copy saved. Audio files were missing or unreadable, so no MP3 was made."
+                        }
+                        Some("cancelled") => "Cloud copy saved. MP3 preview cancelled.",
+                        Some("long") => {
+                            "Cloud copy saved. The song is too long for a 32 MiB MP3 even at 112 kbps. Shorten it to 39 min 56 s or less, including tails."
+                        }
+                        Some("cloud") => {
+                            "Cloud copy saved. The cloud did not accept the MP3 preview. Check your connection and account."
+                        }
+                        _ => "Cloud copy saved. Could not render the MP3 preview on this computer.",
+                    }
+                }
+            }
+            Some("cloud_audio") => {
+                self.audio = reply["path"]
+                    .as_str()
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute() && p.extension().is_some_and(|e| e == "mp3"));
+
+                "Downloaded the verified MP3 preview."
             }
             Some("cloud_restored") => {
+                self.missing = reply["missingPlugins"].as_str().unwrap_or_default().to_owned();
                 self.downloaded = reply["path"].as_str().map(PathBuf::from).filter(|p| native(p));
                 if self.downloaded.is_some() {
                     "Downloaded to a new local folder."
@@ -147,6 +186,10 @@ impl Cloud {
                 }
             }
             _ => match reply["error"].as_str() {
+                Some("stalled") => {
+                    "Download stopped because no data arrived for 60 seconds. Check your connection and try again."
+                }
+                Some("cancelled") => "Download cancelled. No project was opened.",
                 Some("missing") => "Copy unavailable. Refresh your list.",
                 Some("too_large") => "This project exceeds the cloud size limit.",
                 Some("digest") => "The transfer failed its integrity check. Refresh the list before retrying.",
@@ -200,12 +243,18 @@ impl Account {
         request["name"] = project["name"].clone();
         request["sha256"] = project["sha256"].clone();
         request["bytes"] = project["bytes"].clone();
+        self.cloud.stop_audio = self.cloud.playing.is_some();
+        self.cloud.listen = project["mix"]
+            .is_object()
+            .then(|| json!({"op":"account","action":"cloud_listen","email":self.email,"id":id,"mix":project["mix"]}));
+        self.cloud.missing.clear();
         self.cloud.downloaded = None;
+        self.cloud.download = Some((0, project["bytes"].as_u64().unwrap_or(0)));
         self.open_after = open;
         self.send(request, if open { "Downloading and checking…" } else { "Downloading a new local copy…" });
     }
 
-    /// A cloud row of the start panel. A desktop copy opens once it is verified. A web mix is
+    /// A verified copy with a preview or plug-in warning waits for review. A web mix is
     /// rebuilt first, and what that leaves out is shown in this window before it opens.
     pub(super) fn open_cloud(&mut self, key: &CloudKey) {
         match key {
@@ -216,7 +265,7 @@ impl Account {
 
     pub(super) fn cloud_panel(&mut self, ui: &mut egui::Ui, source: Option<(ProjectId, &Path)>) -> Option<PathBuf> {
         ui.separator();
-        ui.strong("Save to Cloud");
+        ui.strong("Desktop copy");
         ui.small("Save writes to this computer only. A cloud copy is a separate snapshot you make by hand. Later edits are not uploaded until you save another.");
         if let Some(id) = self.cloud.deleting.take() {
             let project = self.cloud.projects.iter().flatten().find(|p| p["id"] == id).and_then(copy);
@@ -242,6 +291,13 @@ impl Account {
                 return None;
             }
         }
+        if self.message == "This project exceeds the cloud size limit." {
+            let limit = self.cloud.quota["maxProjectBytes"].as_u64().unwrap_or(COPY_LIMIT).min(COPY_LIMIT);
+            ui.label(format!(
+                "One copy can be up to {}. Remove unused media or shorten the project and save again.",
+                size(limit)
+            ));
+        }
         if let Some(usage) = self.cloud.usage() {
             ui.small(usage);
         }
@@ -256,7 +312,19 @@ impl Account {
             ui.label(path.file_name().unwrap_or_default().to_string_lossy().as_ref())
                 .on_hover_text(path.display().to_string());
             if reviewed {
-                ui.label("Uploads the saved project with its MIDI, device and plug-in settings, and the WAV, MP3 and FLAC audio in its folder.");
+                let count = self.cloud.local_plugins.len();
+                if count > 0 {
+                    ui.strong(if count == 1 {
+                        "1 plug-in stays on this computer".into()
+                    } else {
+                        format!("{count} plug-ins stay on this computer")
+                    });
+                    for plugin in &self.cloud.local_plugins {
+                        ui.label(plugin);
+                    }
+                    ui.label("The browser cannot run these plug-ins. The rendered mix keeps their sound if rendering succeeds. The project keeps their settings for desktop.");
+                }
+                ui.label("Uploads a rendered MP3 preview and the saved project with its MIDI, device and plug-in settings, and the WAV, MP3 and FLAC audio in its folder.");
                 match self.cloud.quota["maxProjectBytes"].as_u64() {
                     Some(max) => ui.label(format!("One project can be up to {}.", size(max.min(COPY_LIMIT)))),
                     None => ui.label("Size and storage limits apply."),
@@ -264,10 +332,11 @@ impl Account {
                 ui.label("Private to your account, without end-to-end encryption. Each upload is a new copy.");
                 ui.label("Opens in full on desktop with the same plug-ins installed. The browser shows it read-only. For browser editing, send up to eight MP3 stems with Web mixes.");
                 ui.horizontal_wrapped(|ui| {
-                    if button(ui, "Upload new copy").clicked() {
+                    if button(ui, "Save to Cloud").clicked() {
                         self.cloud.review = None;
                         let mut request = self.cloud_request("cloud_save");
                         request["path"] = json!(path);
+                        request["maxProjectBytes"] = self.cloud.quota["maxProjectBytes"].clone();
                         self.send(request, "Uploading a new copy…");
                     } else if button(ui, "Cancel").clicked() {
                         self.cloud.review = None;
@@ -292,8 +361,24 @@ impl Account {
         ui.separator();
         if let Some(path) = &self.cloud.downloaded {
             ui.label(path.display().to_string());
+            if !self.cloud.missing.is_empty() {
+                ui.strong(&self.cloud.missing);
+            }
+            if let Some(request) = self.cloud.listen.clone() {
+                if button(ui, "Listen to rendered mix").clicked() {
+                    self.cloud.stop_audio = self.cloud.playing.is_some();
+                    self.send(request, "Checking MP3 preview…");
+                    return None;
+                }
+                if self.cloud.playing.is_some() && button(ui, "Stop preview").clicked() {
+                    self.cloud.stop_audio = true;
+                }
+            } else if !self.cloud.missing.is_empty() {
+                ui.label("No rendered mix is available for this copy.");
+            }
             ui.label("Only open projects you trust. They can load plug-ins.");
             if button(ui, "Open in new tab").clicked() {
+                self.cloud.stop_audio = self.cloud.playing.is_some();
                 return self.cloud.downloaded.take();
             }
             ui.separator();
@@ -307,7 +392,7 @@ impl Account {
                 self.list();
             }
         });
-        ui.small("Archived desktop projects. Open makes a new copy on this computer in a new tab. Only open projects you trust. They can load plug-ins.");
+        ui.small("Archived desktop projects. Open downloads a fresh copy. Review available mixes and missing plug-ins before opening a new tab. Only open projects you trust. They can load plug-ins.");
         let mut selected = None;
         if let Some(projects) = &self.cloud.projects {
             if projects.is_empty() {

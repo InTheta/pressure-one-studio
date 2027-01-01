@@ -8,7 +8,10 @@ const INVALID: &str = "mix_invalid";
 
 // Same MPEG-1 Layer III subset and frame budget as the web studio.
 // Strip ID3 tags (title, artwork, comments) locally, before hashing or transmitting.
-fn frames(mut bytes: &[u8]) -> ResultOf<(&[u8], usize)> {
+fn frames(bytes: &[u8]) -> ResultOf<(&[u8], usize)> {
+    mp3_frames(bytes, 360)
+}
+pub(super) fn mp3_frames(mut bytes: &[u8], max_seconds: usize) -> ResultOf<(&[u8], usize)> {
     if bytes.starts_with(b"ID3") {
         let header = bytes.get(..10).ok_or(INVALID)?;
         let mut size = 0;
@@ -36,7 +39,7 @@ fn frames(mut bytes: &[u8]) -> ResultOf<(&[u8], usize)> {
         }
         rate = hz;
         samples += 1152;
-        if samples > 360 * hz {
+        if samples > max_seconds * hz {
             return Err("mix_limit");
         }
         rest = rest.get(144000 * kbps / hz + usize::from(h[2] >> 1 & 1)..).ok_or(INVALID)?;

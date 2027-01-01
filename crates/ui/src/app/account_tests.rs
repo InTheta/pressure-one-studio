@@ -37,7 +37,7 @@ fn retry_preserves_the_saved_sign_in_and_codes_need_eight_digits() {
     assert!(h.query_by_label("Web mixes…").is_none());
     h.state_mut().apply(&json!({"state":"guest"}));
     h.run();
-    for label in ["Continue with Google", "Create account", "Use password", "Forgot password?", "Continue offline"] {
+    for label in ["Google (testers only)", "Create account", "Use password", "Forgot password?", "Continue offline"] {
         let rect = h.get_by_label(label).rect();
         assert!(rect.left() >= 0. && rect.right() <= 320. && rect.bottom() <= 600., "{label}: {rect:?}");
     }
@@ -229,16 +229,16 @@ fn save_to_cloud_signs_in_saves_here_and_uploads_only_after_review() {
     assert_eq!(answer(&mut h, copies())["action"], "cloud_list");
     h.get_by_label("Free · 2 of 5 copies · 43 MiB of 1 GiB used");
     // Unsaved edits: nothing to upload until this computer has them.
-    assert!(h.query_by_label("Upload new copy").is_none());
+    assert!(h.query_by_label("Save to Cloud").is_none());
     press(&mut h, "Save on this computer…");
     assert!(!h.state().projects.get(h.state().projects.active().unwrap()).unwrap().has_unsaved_changes());
     assert!(h.state().account.wire.is_none(), "saving here uploads nothing");
     h.get_by_label("One project can be up to 100 MiB.");
-    press(&mut h, "Upload new copy");
+    press(&mut h, "Save to Cloud");
     let request = answer(&mut h, json!({"error":"external_media"}));
     assert_eq!((&request["action"], &request["path"]), (&json!("cloud_save"), &json!(file)));
     h.get_by_label("Collect and save…");
-    assert!(h.query_by_label("Upload new copy").is_none(), "an approval is good for one upload");
+    assert!(h.query_by_label("Save to Cloud").is_none(), "an approval is good for one upload");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
