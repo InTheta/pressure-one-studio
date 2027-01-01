@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 88d06840abe7f3999083273591bd6104f17c53cb
+          ref: 3f557e566685caf6a377697ebe0f5e5a299e4aa6
           persist-credentials: false
       - name: Installer tests on a real Mac
         run: |

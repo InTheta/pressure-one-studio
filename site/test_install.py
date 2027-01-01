@@ -164,6 +164,13 @@ class Install(unittest.TestCase):
         (folder / "Contents/Info.plist").write_bytes(plistlib.dumps({
             "CFBundleExecutable": "Pressure", "CFBundleIdentifier": "test.pressure-one.installer",
             "CFBundleName": "Pressure One", "CFBundlePackageType": "APPL"}))
+        # Files inside the app go in before it is signed, as in a real release. Only a name that leads out of
+        # the app has to be forced into the archive afterwards.
+        inside = {name: data for name, data in dict(extra).items() if ".." not in name.split("/")}
+        for name, data in inside.items():
+            path = folder.parent / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
         for name in PROGRAMS:
             if name not in skip:
                 shutil.copy(self.mac_stub(self.mark(version)), programs / name)
@@ -172,9 +179,10 @@ class Install(unittest.TestCase):
         subprocess.run(["codesign", "--force", "--sign", "-", folder], check=True, capture_output=True)
         packed = folder.parent / "app.zip"
         subprocess.run(["ditto", "-c", "-k", "--keepParent", folder, packed], check=True)
-        if extra:
+        outside = {name: data for name, data in dict(extra).items() if name not in inside}
+        if outside:
             with ZipFile(packed, "a") as pack:
-                for name, data in dict(extra).items():
+                for name, data in outside.items():
                     pack.writestr(name, data)
         return packed.read_bytes()
 
