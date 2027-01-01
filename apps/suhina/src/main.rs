@@ -558,10 +558,15 @@ impl eframe::App for Window {
     fn logic(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         // A hidden window can receive logic-only passes. Service the same queue
         // without raising the window or changing the usual authorization path.
-        if ctx.input(|i| i.viewport().visible() == Some(false)) && self.start_up.is_none() && self.app.studio_enabled()
-        {
-            self.serve_agents(ctx);
-            self.answer_agents();
+        if ctx.input(|i| i.viewport().visible() == Some(false)) {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                self.app.defer_hidden_close(ctx);
+                return;
+            }
+            if self.start_up.is_none() && self.app.studio_enabled() {
+                self.serve_agents(ctx);
+                self.answer_agents();
+            }
         }
     }
 
@@ -1162,7 +1167,7 @@ impl Window {
         let old_themes = from.join(THEMES_FOLDER);
         // A link stays where it is, and so does a Themes folder setting that names it.
         let themes_ride = data_folder::is_folder(&old_themes);
-        let moved = if !self.app.flush_suno_drafts() {
+        let moved = if !self.app.prepare_suno_drafts_for_move() {
             Err("The settings folder stayed in place because the Suno draft could not be saved.".into())
         } else if self.app.projects_mut().pause_backups(MOVE_WAIT) {
             if self.themes_folder.as_ref() == Some(&old_themes) {

@@ -90,6 +90,46 @@ fn window(app: App, size: (f32, f32)) -> Harness<'static, App> {
 }
 
 #[test]
+fn a_failed_draft_save_holds_the_project_open_until_quit_is_resolved() {
+    for discard in [false, true] {
+        let files = Files::new();
+        let path = files.0.join("drafts.json");
+        let block = path.with_extension("json.new");
+        std::fs::create_dir(&block).unwrap();
+        let mut h = window(app(false), (1280., 800.));
+        let ctx = h.ctx.clone();
+        let app = h.state_mut();
+        app.keep_suno_drafts_in(path.clone());
+        app.engineer.studio.follow_draft(Some(&files.0.join("project.p1proj")), &ctx);
+        app.defer_hidden_close(&ctx);
+        h.run_steps(5);
+        assert!(!h.state().quitting());
+        h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
+        h.run_steps(3);
+        assert!(h.state().draft_quit_prompt);
+        if discard {
+            h.get_by_label("Cancel").click();
+        } else {
+            h.key_press(egui::Key::Escape);
+        }
+        h.run_steps(4);
+        assert!(h.state().projects.active().is_some());
+        assert!(!h.state().draft_quit_prompt);
+        h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
+        h.run_steps(5);
+        if discard {
+            h.get_by_label("Quit without saving drafts").click();
+        } else {
+            std::fs::remove_dir(block).unwrap();
+            h.get_by_label("Retry save").click();
+        }
+        h.run_steps(3);
+        assert!(h.state().quitting());
+        assert_eq!(path.is_file(), !discard);
+    }
+}
+
+#[test]
 fn first_open_shows_suno_without_a_draft_or_account() {
     let mut app = App::new();
     app.engineer.studio_enabled = true;

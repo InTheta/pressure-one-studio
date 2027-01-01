@@ -579,6 +579,7 @@ pub struct App {
     save_then: Option<Leaving>,
     /// Every project with unsaved changes was answered for: the window may close.
     quit_confirmed: bool,
+    draft_quit_prompt: bool,
     /// Close the window on the next frame.
     quit_now: bool,
     /// Projects whose state checks are still on control workers before the save prompt.
@@ -1046,6 +1047,7 @@ impl App {
             unfreeze_shown: false,
             save_then: None,
             quit_confirmed: false,
+            draft_quit_prompt: false,
             quit_now: false,
             quit_checks: None,
             quit_after_source_editor: false,
@@ -1673,6 +1675,21 @@ impl App {
         self.unsaved_prompt.is_some() || self.save_then.is_some()
     }
 
+    /// A hidden window gets logic-only frames. Carry the request into a drawn frame so
+    /// project and draft checks still run even when the Close event is gone.
+    pub fn defer_hidden_close(&mut self, ctx: &egui::Context) {
+        if self.quitting.is_some() || self.quit_confirmed {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        if !self.draft_quit_prompt && self.quit_checks.is_none() {
+            self.quit_checks = Some(self.projects.ids());
+        }
+        ctx.request_repaint();
+    }
+
     /// Before the window closes: when projects have unsaved changes, keeps it open and asks about
     /// each, then closes it once every one was answered.
     fn guard_quit(&mut self, ctx: &egui::Context) {
@@ -1739,6 +1756,16 @@ impl App {
     /// Every project was answered for: their backups are written, and they are let go of while
     /// the window says so ([`closing_dialog`]); it closes once they are, or after [`QUIT_WAIT`].
     fn start_quitting(&mut self, ctx: &egui::Context) {
+        if !self.engineer.studio.flush_drafts() {
+            self.draft_quit_prompt = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.request_repaint();
+            return;
+        }
+        self.finish_quit_checks(ctx);
+    }
+
+    fn finish_quit_checks(&mut self, ctx: &egui::Context) {
         self.cancel_ara_render();
         // A DAWproject copy already being packaged finishes before the process goes; its
         // temporary file is renamed whole or not at all.
@@ -4379,6 +4406,30 @@ impl App {
         self.frame_trace.start();
         self.frame_trace.causes(ui.ctx());
         crate::kit::widgets::release_value_drag(ui.ctx());
+        if self.draft_quit_prompt {
+            let ctx = ui.ctx();
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            egui::Window::new("Could not save Suno drafts")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Unsaved draft changes will be lost if you quit now.");
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Retry save").clicked() {
+                            self.draft_quit_prompt = false;
+                            self.start_quitting(ctx);
+                        } else if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            self.draft_quit_prompt = false;
+                        } else if ui.button("Quit without saving drafts").clicked() {
+                            self.draft_quit_prompt = false;
+                            self.finish_quit_checks(ctx);
+                        }
+                    });
+                });
+            self.frame_trace.finish();
+            return;
+        }
         // Closing: the dialog alone, so nothing of the window without its projects shows behind.
         if let Some((_, going)) = &self.quitting {
             let waiting: Vec<String> =

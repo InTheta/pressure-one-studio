@@ -256,9 +256,16 @@ impl App {
         self.engineer.studio.keep_drafts_in(file);
     }
 
-    /// Flush before exit or a data-folder move. A failed write must stop the move.
-    pub fn flush_suno_drafts(&mut self) -> bool {
-        self.engineer.studio.flush_drafts()
+    /// Do not carry an unreadable draft store into another folder.
+    pub fn prepare_suno_drafts_for_move(&mut self) -> bool {
+        self.engineer.studio.can_move_drafts() && self.engineer.studio.flush_drafts()
+    }
+
+    /// Fallback for shutdown paths that bypass the normal quit dialog.
+    pub fn flush_suno_drafts(&mut self) {
+        if self.quitting.is_none() {
+            self.engineer.studio.flush_drafts();
+        }
     }
 }
 
