@@ -3,6 +3,155 @@
 
 use super::*;
 
+fn ready_handshake() -> impl Future<Output = io::Result<BufReader<Box<dyn Stream>>>> {
+    let (stream, _) = tokio::io::duplex(64);
+    std::future::ready(Ok(BufReader::new(Box::new(stream) as Box<dyn Stream>)))
+}
+
+#[tokio::test]
+async fn queued_cancellation_and_eof_beat_a_ready_handshake() {
+    let ping = r#"{"jsonrpc":"2.0","method":"ping","id":8}"#;
+    let cancel = r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#;
+    for tail in [Some(cancel), None] {
+        // All stdin bytes and the handshake are ready before the first poll.
+        let bytes = format!("{ping}\n{}", tail.map_or(String::new(), |line| format!("{line}\n")));
+        let mut input = BufReader::new(bytes.as_bytes()).lines();
+        let mut output = Vec::new();
+        let result = await_connection(ready_handshake(), std::future::pending(), &mut input, &mut output, &json!(7))
+            .await
+            .unwrap();
+        assert!(matches!((tail, result), (Some(_), Opening::Cancelled) | (None, Opening::InputClosed)));
+        assert_eq!(serde_json::from_slice::<Value>(&output).unwrap(), json!({"jsonrpc":"2.0","id":8,"result":{}}));
+    }
+}
+
+#[tokio::test]
+async fn an_expired_handshake_deadline_beats_queued_input() {
+    let mut input = BufReader::new(&b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":8}\n"[..]).lines();
+    let mut output = Vec::new();
+    let result =
+        await_connection(ready_handshake(), std::future::ready(()), &mut input, &mut output, &json!(7)).await.unwrap();
+    assert!(matches!(result, Opening::Failed));
+    assert!(output.is_empty());
+}
+
+/// Exercise the complete stdio bridge against a private endpoint and no desktop.
+/// Each scenario has a wall-clock bound well below the 30-second reconnect wait.
+async fn with_bridge<F>(name: &str, scenario: F)
+where
+    F: AsyncFnOnce(&str, &mut BridgeClient),
+{
+    let key = format!("control-{name}-{}", std::process::id());
+    let (client, bridge) = tokio::io::duplex(65536);
+    let (read, write) = tokio::io::split(bridge);
+    let (read_client, write_client) = tokio::io::split(client);
+    let mut client = BridgeClient { read: BufReader::new(read_client).lines(), write: write_client };
+    let run = async {
+        client
+            .send(json!({"id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "clientInfo":{"name":"fixture","version":"1"},"capabilities":{}}}))
+            .await;
+        assert_eq!(client.reply().await["id"], 1);
+        client.send(json!({"method":"notifications/initialized"})).await;
+        scenario(&key, &mut client).await;
+        drop(client);
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (result, ()) = tokio::join!(run_bridge(&key, None, read, write), run);
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+struct BridgeClient {
+    read: tokio::io::Lines<BufReader<tokio::io::ReadHalf<tokio::io::DuplexStream>>>,
+    write: tokio::io::WriteHalf<tokio::io::DuplexStream>,
+}
+
+impl BridgeClient {
+    async fn send(&mut self, mut v: Value) {
+        v["jsonrpc"] = json!("2.0");
+        self.write.write_all(format!("{v}\n").as_bytes()).await.unwrap();
+    }
+
+    async fn reply(&mut self) -> Value {
+        serde_json::from_str(&self.read.next_line().await.unwrap().unwrap()).unwrap()
+    }
+
+    async fn call(&mut self, id: u32, command: &str) {
+        self.send(json!({"id":id,"method":"tools/call","params":{"name":"command_run","arguments":{"id":command}}}))
+            .await;
+    }
+
+    async fn ping(&mut self, id: u32) {
+        self.send(json!({"id":id,"method":"ping"})).await;
+        assert_eq!(self.reply().await, json!({"jsonrpc":"2.0","id":id,"result":{}}));
+    }
+
+    async fn cancel(&mut self, id: u32) {
+        self.send(json!({"method":"notifications/cancelled","params":{"requestId":id}})).await;
+    }
+
+    async fn refused(&mut self, id: u32) {
+        self.call(id, "project.save").await;
+        let reply = self.reply().await;
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["error"]["code"], -32001);
+    }
+}
+
+#[tokio::test]
+async fn heartbeat_and_cancellation_during_reconnect_and_approval() {
+    with_bridge("list", async |key, client| {
+        client.call(2, "project.list").await;
+        client.ping(3).await;
+        client.refused(4).await;
+        client.cancel(2).await;
+        client.ping(5).await;
+
+        let mut listener = Listener::bind(key, Endpoint::Mcp).unwrap();
+        client.refused(6).await;
+        client.call(7, "project.list").await;
+        let mut desktop = BufReader::new(listener.accept().await.unwrap()).lines();
+        assert!(desktop.next_line().await.unwrap().unwrap().contains("initialize"));
+        desktop.get_mut().write_all(b"{\"id\":1,\"result\":{}}\n").await.unwrap();
+        assert!(desktop.next_line().await.unwrap().unwrap().contains("notifications/initialized"));
+        assert!(desktop.next_line().await.unwrap().unwrap().contains("project.list"));
+
+        client.cancel(2).await; // Late cancellation of the earlier request must leave this session alone.
+        client.ping(8).await;
+        client.refused(9).await;
+        let notice =
+            json!({"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"waiting"}});
+        desktop.get_mut().write_all(format!("{notice}\n").as_bytes()).await.unwrap();
+        assert_eq!(client.reply().await, notice);
+        client.cancel(7).await;
+        assert!(desktop.next_line().await.unwrap().is_none());
+        client.refused(10).await;
+        // Leaving stdio while waiting for the next editor must also release the bridge.
+        drop(listener);
+        client.call(11, "project.list").await;
+        client.ping(12).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn cancelling_the_first_tool_during_handshake_never_delivers_it() {
+    with_bridge("first", async |key, client| {
+        let mut listener = Listener::bind(key, Endpoint::Mcp).unwrap();
+        client.call(2, "project.save").await;
+        let mut desktop = BufReader::new(listener.accept().await.unwrap()).lines();
+        assert!(desktop.next_line().await.unwrap().unwrap().contains("initialize"));
+        client.ping(3).await;
+        client.cancel(2).await;
+        assert!(desktop.next_line().await.unwrap().is_none());
+        client.refused(4).await;
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn disabling_access_cancels_an_unfinished_handshake_even_after_reenable() {
     let (events, received) = mpsc::channel();

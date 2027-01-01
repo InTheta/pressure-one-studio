@@ -535,59 +535,64 @@ async fn run_bridge(
                 let Some(mut line) = next.map_err(|e| e.to_string())? else { return Ok(()) };
                 let v = serde_json::from_str::<Value>(&line).unwrap_or_default();
                 line.push('\n');
-                // Modern Codex uses discovery alone. A client falling back to the older
-                // protocol follows discovery with initialize, which takes precedence.
-                if v["method"] == "initialize" || (init.is_none() && v["method"] == "server/discover") {
-                    init = Some(line.clone());
-                }
                 let id = v.get("id").filter(|_| v.get("method").is_some());
                 // MCP heartbeat probes the bridge, including during a desktop restart.
                 if v["method"] == "ping" && let Some(id) = id {
-                    let pong = json!({"jsonrpc":"2.0","id":id,"result":{}});
-                    output.write_all(format!("{pong}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                    output.flush().await.map_err(|e| e.to_string())?;
+                    pong(&mut output, id).await?;
                     continue;
                 }
-                if inventory && v["method"] == "tools/call" {
-                    if !pending.is_empty() || id.is_none() || init.is_none() || (needs_list && !fresh_list(&v)) {
-                        if let Some(id) = id {
-                            offline(&mut output, id).await?;
-                        }
-                        continue;
-                    }
-                    // Preserve first-call compatibility with clients that start with
-                    // another tool. Only project.list may wait for an absent editor.
-                    // After a failure require a fresh list, even if another editor
-                    // opens before the next tool call arrives.
-                    if !fresh_list(&v) {
-                        let greeting = init.as_deref().unwrap_or_default();
-                        let Ok(Ok(reader)) = tokio::time::timeout(
-                            Duration::from_secs(5), reconnect(key, greeting, Duration::ZERO)
-                        ).await else {
-                            needs_list = true;
-                            if let Some(id) = id {
-                                offline(&mut output, id).await?;
-                            }
-                            continue;
-                        };
-                        pipe = Some(reader);
-                    } else {
+                if let Some(list) = listing.as_ref() {
+                    if cancels(&v, list) {
+                        // The fresh listing is the sole request on this desktop session.
+                        // Closing it withdraws its grant and any outstanding approval prompt.
+                        pending.retain(|p| p != list);
                         pipe = None;
+                        answer.clear();
+                        listing = None;
+                    } else if let Some(id) = id {
+                        offline(&mut output, id).await?;
                     }
-                    inventory = false;
-                    answer.clear();
+                    continue;
                 }
-                if pipe.is_none() || listing.is_some() {
+                let first = inventory && v["method"] == "tools/call";
+                if first || pipe.is_none() {
                     let Some(id) = id else { continue };
-                    if pipe.is_none() && fresh_list(&v) && let Some(greeting) = &init
-                        && let Ok(Ok(reader)) = tokio::time::timeout(Duration::from_secs(35), reconnect(key, greeting, Duration::from_secs(30))).await
-                    {
-                        pipe = Some(reader);
-                        listing = Some(id.clone());
-                    } else {
+                    let list = fresh_list(&v);
+                    if !pending.is_empty() || init.is_none() || (!list && (!first || needs_list)) {
                         offline(&mut output, id).await?;
                         continue;
                     }
+                    // Only a fresh list may wait for an absent editor. A failed or
+                    // cancelled first attempt must never send a later edit to a new one.
+                    needs_list = true;
+                    if list {
+                        pipe = None;
+                        inventory = false;
+                        answer.clear();
+                    }
+                    let wait = if list { Duration::from_secs(30) } else { Duration::ZERO };
+                    let greeting = init.as_deref().unwrap_or_default();
+                    let connect = reconnect(key, greeting, wait);
+                    let deadline = tokio::time::sleep(wait + Duration::from_secs(5));
+                    match await_connection(connect, deadline, &mut input, &mut output, id).await? {
+                        Opening::Ready(reader) => pipe = Some(reader),
+                        Opening::Failed => {
+                            offline(&mut output, id).await?;
+                            continue;
+                        }
+                        Opening::Cancelled => continue,
+                        Opening::InputClosed => return Ok(()),
+                    }
+                    inventory = false;
+                    answer.clear();
+                    if list {
+                        listing = Some(id.clone());
+                    }
+                }
+                // Remember only a greeting we actually forward. Modern Codex can use
+                // discovery alone; an older client's initialize takes precedence.
+                if v["method"] == "initialize" || (init.is_none() && v["method"] == "server/discover") {
+                    init = Some(line.clone());
                 }
                 if let Some(id) = id {
                     pending.push(id.clone());
@@ -611,6 +616,61 @@ fn fresh_list(v: &Value) -> bool {
     v["method"] == "tools/call"
         && v["params"]["name"] == "command_run"
         && v["params"]["arguments"]["id"] == "project.list"
+}
+
+fn cancels(v: &Value, id: &Value) -> bool {
+    v.get("id").is_none() && v["method"] == "notifications/cancelled" && v["params"].get("requestId") == Some(id)
+}
+
+async fn pong(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) -> Result<(), String> {
+    let pong = json!({"jsonrpc":"2.0","id":id,"result":{}});
+    output.write_all(format!("{pong}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+    output.flush().await.map_err(|e| e.to_string())
+}
+
+enum Opening {
+    Ready(BufReader<Box<dyn Stream>>),
+    Failed,
+    Cancelled,
+    InputClosed,
+}
+
+/// Service the client while an endpoint starts or a desktop handshake is in flight.
+/// Dropping the future closes a partial connection without delivering the tool call.
+async fn await_connection<R: tokio::io::AsyncBufRead + Unpin>(
+    connect: impl Future<Output = io::Result<BufReader<Box<dyn Stream>>>>,
+    deadline: impl Future<Output = ()>,
+    input: &mut tokio::io::Lines<R>,
+    output: &mut (impl tokio::io::AsyncWrite + Unpin),
+    id: &Value,
+) -> Result<Opening, String> {
+    tokio::pin!(connect, deadline);
+    loop {
+        tokio::select! {
+            // The deadline still expires under continuous traffic. Until then, process
+            // queued cancellation or EOF before handing the original request to the editor.
+            biased;
+            () = &mut deadline => return Ok(Opening::Failed),
+            line = input.next_line() => {
+                let Some(line) = line.map_err(|e| e.to_string())? else { return Ok(Opening::InputClosed) };
+                let v = serde_json::from_str::<Value>(&line).unwrap_or_default();
+                if cancels(&v, id) {
+                    return Ok(Opening::Cancelled);
+                }
+                if let Some(other) = v.get("id").filter(|_| v.get("method").is_some()) {
+                    if v["method"] == "ping" {
+                        pong(output, other).await?;
+                    } else {
+                        offline(output, other).await?;
+                    }
+                }
+            },
+            result = &mut connect => return Ok(match result {
+                Ok(reader) => Opening::Ready(reader),
+                Err(_) => Opening::Failed,
+            }),
+        }
+    }
 }
 
 async fn offline(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) -> Result<(), String> {
