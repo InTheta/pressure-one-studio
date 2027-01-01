@@ -95,3 +95,25 @@ pub(crate) fn preset_device_name(preset: &str, fallback: &str) -> String {
     let preset = preset.trim();
     if preset.is_empty() { fallback.to_owned() } else { preset.chars().take(MAX_DEVICE_NAME).collect() }
 }
+
+/// Why a built-in parameter cannot be automated, if it cannot: passing state, or a parameter
+/// that decides the device's delay when the graph is built. The parameter's
+/// [`suhina_device_api::ParamInfo`] says whether it is automatable; this names the reason for
+/// the ones that are not.
+pub(crate) fn automation_refusal(id: &str, param: &str) -> Option<&'static str> {
+    let info = suhina_device_registry::info(id)?;
+    let parameter = info.params.iter().find(|p| p.id == param)?;
+    if parameter.automatable {
+        return None;
+    }
+    Some(match (id, param) {
+        ("eq", "audition" | "auditionLevel" | "auditionKind") => {
+            "the EQ's audition cannot be automated: device.audition sets it while a band is held"
+        }
+        ("eq", "spectralWay" | "spectralResolution") => {
+            "the EQ's spectral way and resolution set its delay and cannot be automated"
+        }
+        ("bus-compressor", "oversample") => "the Bus Compressor's oversampling sets its delay and cannot be automated",
+        _ => "this parameter cannot be automated",
+    })
+}
