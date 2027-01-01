@@ -9,15 +9,15 @@
     "sections": [
       [
         "Install the desktop app",
-        "Download the build for your computer and compare its hash with SHA256SUMS. Stop if they differ. Extract the whole folder and keep its files together. The Windows app is unsigned and the Mac app is not notarized, so your system may warn you or block it. Leave system protections on."
+        "Use the one-line installer on the setup page, or download the build for your computer and extract the whole folder. The Windows app is unsigned and the Mac app is not notarized, so your system may stop it once. On Windows choose More info, then Run anyway. On a Mac open System Settings → Privacy & Security within about an hour and choose Open, then Open Anyway. Leave system protections on."
       ],
       [
         "Play the demo",
-        "Choose Continue offline, then Help → Open Night Signal demo. The demo opens in Mastering. Select Arrangement to see six tracks: Kick, Snare, Hats, Sub bass, Cloud keys and Signal. Press Space to play. If you hear nothing, check your output under Options → Settings → Audio."
+        "Press Play the demo song. Pressure One makes six tracks on your computer and plays them: Kick, Snare, Hats, Sub bass, Cloud keys and Signal. Follow the row above the song to mute the melody and undo it. Space plays and stops. If you hear nothing, check your output under Options → Settings → Audio. The demo is also under Help → Open Night Signal demo."
       ],
       [
         "Ask an agent for one change",
-        "Turn on AI agents edit projects under Options → Settings → Agents and updates. It is off by default. Open Setup guide → Choose a writer and check your Codex or Claude Code sign-in, or add an OpenRouter key. Choose Agents, then In-app. Type “Lower Hats by 6 dB and leave other tracks unchanged”. Select Allow this task and send it. Play the result."
+        "Turn on AI agents edit projects under Options → Settings → Agents and updates. It is off by default. Open Setup guide → Connections and sign in to Codex or Claude Code, or add an OpenRouter key. Choose Agents, then In-app. Type “Lower Hats by 6 dB and leave other tracks unchanged”. Select Allow this task and send it. Play the result."
       ],
       [
         "Undo it",
@@ -25,15 +25,15 @@
       ],
       [
         "Save and export",
-        "Choose File → Save as… and pick a new folder. Choose File → Collect and save to copy the demo audio into it. Use File → Export… to make a WAV. None of this needs an account."
+        "Choose File → Save as… and pick a name and folder. Use File → Export… to make a WAV. It goes to Pressure One in your Music folder, and you can play it or open its folder from the app. None of this needs an account."
       ],
       [
         "Continue on another computer",
-        "Choose File → Save to Cloud…, sign in and select Upload new copy. On the other computer, install the same version and any plug-ins the project uses. Sign in to the same account, open File → Cloud projects… and select Open. Each upload is a separate copy. Later edits stay on your computer until you upload again."
+        "Choose File → Save to Cloud… and sign in. On the other computer, install the same version and any plug-ins the project uses. Sign in to the same account, open File → Cloud projects… and select Open. {{cloud_limits}} Each upload is a separate copy. Later edits stay on your computer until you upload again."
       ],
       [
         "What will it cost?",
-        "The desktop app is free and open source. Codex and Claude Code use your own plan and its limits. OpenRouter charges for each request. Suno uses your Suno plan and credits. You can edit, save and export without any of them."
+        "The desktop app is free and open source. Codex and Claude Code use your own plan and its limits. OpenRouter charges for each request, so make a separate key with a small spending limit and an expiry. Suno uses your Suno plan and credits. You can edit, save and export without any of them."
       ]
     ]
   },
@@ -47,7 +47,7 @@
     "sections": [
       [
         "Start with a short session",
-        "Follow the download instructions for your platform. Select an audio output and open Help → Open Night Signal demo to check playback offline. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
+        "Follow the download instructions for your platform. Press Play the demo song to check playback offline. Then press Start my own song: a new project has keys and a drum kit ready. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
       ],
       [
         "Record a better take",
@@ -141,7 +141,7 @@
       ],
       [
         "Build a short chain",
-        "Beta 4 has dynamic EQ, three-band dynamics and a sample-peak limiter. It also includes six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
+        "Pressure One has dynamic EQ, three-band dynamics and a sample-peak limiter. It also includes six-band sidechain detection, Match EQ, spectral balancing, excitation, vintage processing and a maximizer. Bypass each stage at matched level. Remove stages that do not help."
       ],
       [
         "How do I check the ceiling?",
@@ -155,19 +155,19 @@
     "edition": "Desktop {{beta}}",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Split a clip into frequency bands offline or import an authorised ONNX model for four-source separation in desktop {{beta}}.",
+    "summary": "Split a song into drums, bass, vocals and other on your own computer, or into Low, Mid and High without a model.",
     "sections": [
       [
         "Choose a splitter",
-        "Load existing stems or split audio into Low, Mid and High bands without a model. These are frequency ranges, so you may hear the same instrument in several bands."
+        "For drums, bass, vocals and other, download HTDemucs 4 from the app. To split audio into Low, Mid and High bands without a model, use the built-in frequency split. Its bands are frequency ranges, so you may hear the same instrument in several. You can also load stems from your own Suno songs or any stems you have."
       ],
       [
         "Check the model terms",
-        "Pressure One does not bundle or fetch weights. The Demucs maintainer limits the original HTDemucs weights to scientific purposes. The converter’s card conflicts with that guidance. Only import a compatible ONNX file under Options → Separation models if you have permission for your intended use. File verification checks compatibility only."
+        "HTDemucs 4 is not part of Pressure One. The app downloads it (166 MB) from Hugging Face when you ask for it and accept its author’s terms. The download {{stems_choice}}. The author provides the weights for scientific purposes only. If you make music to release, check whether you may use them. The app checks that the file is complete, which says nothing about your rights to use it."
       ],
       [
         "Split a short passage",
-        "Stop playback, right-click an arrangement audio clip and choose Separate stems. Select the frequency splitter or your imported model. Listen for leakage where vocals and drums overlap."
+        "Right-click an audio clip on the arrangement and choose Separate stems…. Keep about 2 GB of memory free. The app warns you when less is free. A short clip takes under a minute and a whole song can take several. Listen for leakage where vocals and drums overlap."
       ],
       [
         "Rebalance without doubling",
@@ -175,7 +175,7 @@
       ],
       [
         "Does my audio leave the computer?",
-        "Local separation runs on your computer after model setup. A cloud music provider’s own stem generation is a separate service with separate terms and credit rules."
+        "No. Separation runs on your computer after the model is downloaded. A cloud music provider’s own stem generation is a separate service with separate terms and credit rules."
       ]
     ]
   },
@@ -243,7 +243,7 @@
       ],
       [
         "Continue on desktop",
-        "Save your mix in Cloud Studio. In desktop {{beta}}, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
+        "Save your mix in Cloud Studio. In the desktop app, sign in with the same email and choose Web mixes… → Refresh web mixes. Choose Bring mix into Arrange, review the import notes and select Open mix in new tab. For a pattern, add an instrument to the muted MIDI track, mute the matching audio, then unmute MIDI."
       ],
       [
         "Send a mix back to the browser",
@@ -251,11 +251,11 @@
       ],
       [
         "Keep the desktop session",
-        "In desktop {{beta}}, use File → Collect and save, then File → Save to Cloud… to archive your project and linked audio. Cloud projects shows a read-only arrangement preview in the browser. Download the .p1copy archive or restore it on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
+        "In the desktop app, save your project and choose File → Save to Cloud… to store it with its linked audio. {{cloud_limits}} {{cloud_listen}} Cloud projects shows a read-only arrangement preview. Open the copy on another desktop with the required plug-ins. Web mixes are separate and editable in the browser."
       ],
       [
         "Hear the saved master",
-        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export a processed WAV or FLAC. The cloud chain supports 33 native effects. External plug-ins require the desktop editor."
+        "Browser playback and local WAV export include the shared returns. For Main effects such as AirLift FX, open FX on Main, save the mix and preview the saved master. Eligible accounts can export a processed WAV or FLAC. The cloud chain supports 33 native effects. {{cloud_plugins}}"
       ]
     ]
   },
@@ -269,7 +269,7 @@
     "sections": [
       [
         "Find the right sound",
-        "Add a local folder of licensed sounds to the browser. Use Sample Map to audition similar hits. In desktop {{beta}}, select the synced Splice folder and use Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+        "Open Browser → Splice to find the samples you have already downloaded with the Splice app. Search, preview and drag them in, also offline. Add other folders of licensed sounds to the browser. Use Sample Map to audition similar hits, and Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
       ],
       [
         "Align the first hit",
@@ -281,7 +281,7 @@
       ],
       [
         "Can I browse the entire Splice catalogue?",
-        "The integration uses synced local files. Acquire samples through your own Splice account. Check licensing before sharing a project that includes raw samples."
+        "No. Searching the catalogue, licensing and downloading stay in Splice. Pressure One works with the samples on your computer and needs no Splice key. Check licensing before sharing a project that includes raw samples."
       ]
     ]
   },
@@ -299,7 +299,7 @@
       ],
       [
         "Move into the arrangement",
-        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Beta 4 supports tempo detection and warping. Check the suggested key against the bass line by ear."
+        "Place the loop twice. Mute one element for the first pass and bring it back in the second. Keep a pickup before the first beat. Pressure One supports tempo detection and warping. Check the suggested key against the bass line by ear."
       ],
       [
         "Draw the transition",
@@ -329,7 +329,7 @@
       ],
       [
         "Verify the recall",
-        "Save a copy, reopen it and check the preset, automation and routing. Render a short phrase with the effect bypassed and enabled. If another machine lacks the plug-in, share the processed stem and a dry version."
+        "Save a copy, reopen it and check the preset, automation and routing. Render a short phrase with the effect bypassed and enabled. If another machine lacks the plug-in, share the processed stem and a dry version. {{cloud_plugins}}"
       ],
       [
         "Are Ozone and FabFilter included?",

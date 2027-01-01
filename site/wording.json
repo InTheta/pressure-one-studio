@@ -1,0 +1,22 @@
+{
+  "stems_choice": {
+    "preselected": "is preselected in the setup guide",
+    "optional": "is an optional choice in the setup guide"
+  },
+  "cloud_limits": {
+    "now": "Each copy can be up to 192 MiB, with 8 copies and 1 GiB in total.",
+    "live": "Each copy can be up to 512 MiB, with 8 copies and 4 GiB in total. Saved mixes count towards the total."
+  },
+  "cloud_listen": {
+    "now": "In the browser you get a read-only arrangement preview, without sound.",
+    "live": "Beta 5 also saves a finished MP3 mix beside the copy. In the browser you get a read-only arrangement preview and can play that mix."
+  },
+  "cloud_plugins": {
+    "now": "Third-party plug-ins, such as VST3, do not run in the cloud. To use a track with one in a web mix, bounce it first: solo it in the desktop app, export it as audio and add that file to the web mix.",
+    "live": "Third-party plug-ins, such as VST3, do not run in the cloud. You hear them in the saved mix. To change a track with one in a web mix, bounce it first: solo it in the desktop app, export it as audio and add that file to the web mix."
+  },
+  "cloud_report": {
+    "now": "Reports cannot be sent from the app yet. Write yours and press **Send report**. The app says that it was not sent and offers **Copy report** and **Open on GitHub**. GitHub issues are public, so leave out anything private.",
+    "live": "Check what it includes and choose **Send report**. Reports are private and kept for 180 days. No account is needed. If sending fails, choose **Copy report** or **Open on GitHub**. GitHub issues are public, so leave out anything private."
+  }
+}

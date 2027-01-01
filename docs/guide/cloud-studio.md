@@ -10,7 +10,7 @@ covers:
 
 # Cloud Studio (`mobile.pressureone.app`)
 
-Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets, and wide screens. It is a **live beta**: email-code sign-in, the integrated timeline, **Main** mix waveform, **Pattern** editor, mixer **Returns**, floating **Pressure Agent**, and local 48 kHz WAV export are live. Google sign-in is limited to designated testers, physical phone and tablet checks are pending, and **Cloud Mastering** / **Cloud WAV** native rendering (`PRESSURE_NATIVE_RENDER=1`) are available to eligible accounts.
+Cloud Studio is Pressure One's browser-based audio workspace for phones, tablets, and wide screens. It is a **live beta**: email-code sign-in, the integrated timeline, **Main** mix waveform, **Pattern** editor, mixer **Returns**, floating **Pressure Agent**, and local 48 kHz WAV export are live. Google sign-in is limited to designated testers, physical phone and tablet checks are pending, and **Cloud Mastering** / **Cloud WAV** rendering is available to eligible accounts.
 
 The desktop editor can work offline. Cloud Studio uses the native Rust engine for saved master previews and Cloud WAV exports, including **AirLift FX**. Live browser playback includes returns and skips Main inserts. External VST3, CLAP and VST2 plug-ins run on desktop.
 
@@ -28,26 +28,38 @@ On **Stems**, tap any waveform to move the playhead for all tracks. Use **Mute**
 
 ## Sign in from the desktop
 
-In desktop Beta 4, open **Cloud projects**. Choose **Continue with Google** (test accounts), **Use password**, **Create account** or **Forgot password?** to open Cloud Studio in your default browser. Check the email and compare the eight characters in the browser with the desktop window before approving. Only approve a request you started. Return to the app and your projects load automatically. Start again if five minutes pass.
+In the desktop app, open **Cloud projects**. The quickest way is an email code: enter your address, choose **Email me a code** and type the eight digits from your inbox. Verifying your email creates your account if you are new.
 
-For an email code, enter your address in the desktop app and choose **Email me a code**. Enter the eight digits from your inbox. This also works in Beta 3. Choose **Continue offline** to work locally without an account.
+**Google (testers only)**, **Use password**, **Create account** and **Forgot password?** open Cloud Studio in your browser instead. Check the email and compare the eight characters in the browser with the desktop window before approving. Only approve a request you started. Return to the app and your projects load automatically. Start again if five minutes pass.
+
+You never need an account to work, save or export on your computer.
 
 ## Continue a project on another device
 
-- **Take a mix to desktop.** Save it in Cloud Studio. In desktop beta 4, sign in to the same account and choose **Web mixes → Refresh web mixes → Bring mix into Arrange**. Check the import notes, then choose **Open mix in new tab**. Supported master effects, sends, returns and sidechains follow the tracks.
+- **Take a mix to desktop.** Save it in Cloud Studio. In the desktop app, sign in to the same account and choose **Web mixes → Refresh web mixes → Bring mix into Arrange**. Check the import notes, then choose **Open mix in new tab**. Supported master effects, sends, returns and sidechains follow the tracks.
 - **Edit the notes.** A Cloud pattern opens as its original audio plus a muted MIDI track with matching cuts. Add a desktop instrument, mute the audio and unmute the MIDI. The original patch and slice mapping remain in Cloud Studio.
 - **Send tracks to Cloud Studio.** Export up to eight MP3 stems from the same start point. The files must fit within 10 MiB and six minutes combined. In **Web mixes**, select **Choose MP3 files…** or paste one path per line. Enter a title, choose **Review MP3…**, check the account and files, then choose **Upload as new web mix**. A single MP3 gives you a stereo reference. This creates a separate mix, so your original stays intact.
-- **Preserve the native session.** Use **File → Save to Cloud…** in a compatible desktop build for the saved desktop project, MIDI, device settings and linked WAV, MP3 or FLAC files inside its folder. Standard accounts allow eight copies of up to 192 MiB each, within 1 GiB total. Expanded accounts allow 100 copies of up to 256 MiB each, within 10 GiB total. Uploads in progress count towards the limits. Larger transfers use 16 MiB chunks and the receiving desktop verifies the complete archive against the saved checksum. Restore it on a desktop with the required plug-ins installed. In Cloud Studio, open **Cloud projects → Desktop copies · Read-only preview** and choose **Preview** to check the arrangement and download the original archive. This is a read-only arrangement preview. To edit in the browser, upload a separate web mix. Saving desktop edits locally leaves the archived version unchanged. Native devices, automation and third-party plug-ins play in the desktop editor.
+- **Keep the whole desktop session.** Save your project, then choose **File → Save to Cloud…**. The copy holds your tracks, MIDI, device and plug-in settings, and the WAV, MP3 and FLAC files in the project's folder. Open it on another computer under **File → Cloud projects…**. The app checks the whole copy before it opens. Each upload is a separate copy, and later edits stay on your computer until you save another.
+
+### What the cloud offers today
+
+<!-- wording:cloud_limits -->Each copy can be up to 192 MiB, with 8 copies and 1 GiB in total.<!-- /wording -->
+
+<!-- wording:cloud_listen -->In the browser you get a read-only arrangement preview, without sound.<!-- /wording -->
+
+Copies are private to your account, without end-to-end encryption. The app shows the limits of your account before you upload.
+
+### Without signing in
 
 To transfer without signing the desktop into Cloud Studio, run `pressure-runtime copy-pack "Song.p1proj" "Song.p1copy"` locally. Upload that archive in the browser. Keep the printed SHA-256. On the receiving machine run `pressure-runtime copy-restore "Song.p1copy" SHA256` with that value. This checks the archive and writes a new folder under Music/Pressure/Cloud copies. Only open projects from a trusted source.
 
 ## Third-party plug-ins
 
-Third-party plug-ins, such as VST3, run in the desktop app only. Install and license each one on every computer where you open the project. Pressure One does not copy them for you.
+<!-- wording:cloud_plugins -->Third-party plug-ins, such as VST3, do not run in the cloud. To use a track with one in a web mix, bounce it first: solo it in the desktop app, export it as audio and add that file to the web mix.<!-- /wording -->
 
-- **Built-in effects** travel with the project and need no install.
-- **In the cloud**, you hear third-party plug-ins through the mix saved with your song. **Needs Beta 5.** That mix is finished audio: you can play it, but not change the plug-ins in it.
-- **Planned, not in Beta 5:** bouncing single tracks for the cloud, and editing a desktop session in the browser.
+Install and license each plug-in on every computer where you open the project. Pressure One does not copy them for you. Built-in effects travel with the project.
+
+Planned for later: bouncing single tracks for the cloud automatically, and editing a desktop session in the browser.
 
 ## Integrated timeline and Main waveform
 
@@ -76,11 +88,7 @@ Third-party plug-ins, such as VST3, run in the desktop app only. Install and lic
 
 To check account access, open the mix name → **Connections → Connect Splice**. Select **Continue to Splice** and approve in the new tab within five minutes. Return to the studio and look for the number of verified MCP tools. Reopen **Connections** to refresh the status. This only checks which tools Splice offers for this session. It does not search the catalog, sync files or spend credits. Use **Disconnect Splice** to end the connection.
 
-**Desktop.** Open **Setup guide → Connections**. The Suno row has the one button you need. Checking reads account and credit information without generating music. If already connected, open **Browser → Suno**.
-
-If setup is needed, follow the steps shown. Install the Codex CLI if prompted. Choose **Copy Suno command** and paste it into a terminal once to preserve both hyphens in `--url`. Choose **Sign in to Suno**, finish in the browser and return to **Check Suno plan**. Desktop Suno uses Codex even when another writer drafts the text.
-
-To skip the terminal, use **Connect Suno** in Cloud Studio. That connection works only in the browser. You can still edit, save and export offline on desktop without signing in.
+**Desktop.** Open **Browser → Splice** and choose **Add samples to Browser**. Pressure One finds the samples you have already downloaded with the Splice app, so you can search, preview and drag them in. No Splice key is needed. Searching the catalogue, licensing and downloading stay in Splice. [More about Splice](../../pressure-runtime/splice.md)
 
 **Optional tempo-synced previews.** [Splice Bridge](https://support.splice.com/en/articles/8652855-what-is-splice-bridge) requires Sounds+, Creator or Creator+ and a VST3 or AU host. Use Windows 10+ or macOS 13+ for setup. The Bridge page lists macOS 10.15+, but the [required desktop app](https://support.splice.com/en/articles/8652653-which-operating-systems-are-compatible-with-the-splice-desktop-app) requires macOS 13+ and does not support Linux.
 

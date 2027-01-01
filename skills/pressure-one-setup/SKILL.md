@@ -37,7 +37,7 @@ Then send one message with the whole plan and wait for one yes:
 - which agents to connect: Claude Code, Codex or both
 - **Suno** (optional): browser sign-in. Uses their own plan
 - **OpenRouter tools** (optional): browser sign-in, no key. Model calls are billed by OpenRouter
-- **Stem splitting** (optional): HTDemucs 4, a 166 MB download. Its author allows the model **for scientific purposes only**. Include it only if they accept that
+- **Stem splitting** (optional): HTDemucs 4, a 166 MB download. It is not part of Pressure One and comes from Hugging Face. Its author allows the model **for scientific purposes only**. Say that someone making music to release should check whether they may use it. Include it only if they accept that. Without it they still have the Low, Mid and High split, stems from Suno and their own stems
 - what they will do: clear the first-launch warning, finish sign-ins, turn on agent access
 
 ## 2. Install
@@ -59,7 +59,7 @@ A version and `exit 0` mean you can go on. Anything else means macOS still block
 
 ## 3. Connect
 
-*Needs Beta 5. For Beta 4, use [Connect without the setup engine](references/troubleshooting.md).*
+If the program has no `setup` command, it is Beta 4 or older. Then use [Connect without the setup engine](references/troubleshooting.md).
 
 ```text
 pressure-runtime setup check --clients claude,codex --json
