@@ -477,6 +477,10 @@ impl Suno {
 }
 
 impl Engineer {
+    pub(super) fn demo_tab(&self, target: (u32, u64)) -> bool {
+        self.demo.was_staged(target)
+    }
+
     /// A Save As changes the source even while the demo tab remains open.
     pub(super) fn is_staged_demo(&self, id: u32, session: &Session, path: &std::path::Path) -> bool {
         self.demo.staged(id, session, path)

@@ -223,6 +223,7 @@ type DecodedDrop = (PathBuf, Option<u16>, std::sync::Arc<suhina_engine::AudioDat
 /// A project's view state, kept while another project's tab is showing.
 #[derive(Default)]
 struct Stash {
+    panels: Option<(Option<bool>, bool, bool)>,
     view: SessionViewState,
     arrangement: Option<ArrangementViewState>,
     selected_device: Option<(TrackId, detail_view::DeviceAt)>,
@@ -1469,6 +1470,11 @@ impl App {
         // A song with everything on the timeline opens there, not on an empty launcher.
         if self.engineer.studio_enabled && self.projects.get(id).is_some_and(|s| only_arranged(s.project())) {
             self.shown = View::Arrangement;
+            if self.projects.get(id).is_some_and(|s| s.source().is_some()) {
+                self.detail_open = false;
+                self.editor_closed = false;
+                self.mixer_visible = Some(false);
+            }
         }
         Some(id)
     }
@@ -2765,7 +2771,9 @@ impl App {
     /// Saves the active project: to its own native file, or, the first time and when `ask`,
     /// to a name and folder the user gives.
     fn save_active(&mut self, ask: bool) {
-        self.save_active_collecting(ask, false);
+        // Keep a demo tab portable across Save As and an undo of the previous collection.
+        let demo = self.studio_target().is_some_and(|target| self.engineer.demo_tab(target));
+        self.save_active_collecting(ask, demo);
     }
 
     /// File › Collect and save: the audio the project plays from outside its folder is copied
@@ -5253,6 +5261,9 @@ impl App {
                                     // Stacked clips keep the sub-rows the last build gave them.
                                     let rows = before.map(|(_, _, t)| t.stack_rows).unwrap_or_default();
                                     let mut timeline = Timeline::build_after(session.project(), monitor, &rows);
+                                    if self.engineer.studio_enabled {
+                                        self.arrangement.fold_first_pass(&timeline);
+                                    }
                                     for lane in &mut timeline.lanes {
                                         lane.armed = session.is_armed(lane.track);
                                     }

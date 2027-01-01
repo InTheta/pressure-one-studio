@@ -57,6 +57,10 @@ impl Demo {
         (self.staged.contains(&(id, s.studio_identity())) || self.active(Some(id), s))
             && path.parent().and_then(Path::parent).is_some_and(|p| p.ends_with("Pressure Demos"))
     }
+    pub(super) fn was_staged(&self, target: Target) -> bool {
+        self.staged.contains(&target)
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
     }

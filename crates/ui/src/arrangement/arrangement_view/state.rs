@@ -225,6 +225,8 @@ pub struct ArrangementViewState {
     pub tracks_copied: bool,
     /// Tracks whose take lanes are folded away (Hide take lanes in the lane's menu).
     pub takes_hidden: HashSet<TrackId>,
+    /// Tracks with one recorded pass on the last timeline build.
+    single_pass: HashSet<TrackId>,
     /// The take piece a right-click on a take lane was over (track, take number, piece from 0),
     /// which the lane's Recolor colors (#989).
     pub(super) take_piece: Option<(TrackId, usize, usize)>,
@@ -473,6 +475,7 @@ impl Default for ArrangementViewState {
             returns_hidden: false,
             tracks_copied: false,
             takes_hidden: HashSet::new(),
+            single_pass: HashSet::new(),
             take_piece: None,
             take_heights: HashMap::new(),
             take_area: None,
@@ -1176,6 +1179,26 @@ impl ArrangementViewState {
             }
         }
         shown
+    }
+
+    /// Default to a single row until there is another pass to compare.
+    pub(crate) fn fold_first_pass(&mut self, timeline: &Timeline) {
+        // Numbers can have gaps. Count rows, leaving a manually added empty lane visible.
+        let mut seen = HashSet::new();
+        let mut singles = HashSet::new();
+        for row in &timeline.takes {
+            if seen.insert(row.track) && !row.clips.is_empty() {
+                singles.insert(row.track);
+            } else {
+                singles.remove(&row.track);
+            }
+        }
+        // Only transitions change the fold. Respect a manual Show on subsequent rebuilds.
+        for track in self.single_pass.difference(&singles) {
+            self.takes_hidden.remove(track);
+        }
+        self.takes_hidden.extend(singles.difference(&self.single_pass).copied());
+        self.single_pass = singles;
     }
 
     /// How much taller `track`'s row is for its take lanes, while they show.

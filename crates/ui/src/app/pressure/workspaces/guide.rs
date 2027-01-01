@@ -11,7 +11,7 @@ mod service;
 mod stems;
 mod tour;
 
-pub(super) const EDIT: &str = "Lower the bass track by 2 dB. Leave the other tracks unchanged.";
+pub(super) const EDIT: &str = "List the tracks in this song and suggest one mix change. Do not edit anything.";
 
 #[cfg(target_os = "macos")]
 const CODEX: &str = "https://openai.com/codex/";
@@ -187,7 +187,7 @@ impl Guide {
         if click(ui, "Start my own song", true) {
             go = Some(Go::Song);
         }
-        ui.small("Keys and drums are ready. Add a starter beat or your own audio files.");
+        ui.small("Add a starter beat or your own audio files.");
         go
     }
 

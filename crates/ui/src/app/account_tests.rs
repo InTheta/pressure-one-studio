@@ -139,7 +139,11 @@ fn a_first_start_asks_for_no_account_and_contacts_nothing() {
         assert!(h.query_by_label("Sign in or create account").is_none(), "music first");
         press(&mut h, "Start my own song");
         assert!(h.state_mut().take_new_request().is_some());
+        h.get_by_label("Play the demo song");
+        h.state_mut().project_lists.recent.push("Song.p1proj".into());
+        h.run_steps(4);
         assert!(h.query_by_label("Start my own song").is_none());
+        assert!(h.query_by_label("Play the demo song").is_none());
         assert!(h.state().account.wire.is_none());
         let kept = crate::settings::Settings::from_text(&h.state().settings.to_text()).0;
         assert!(kept.studio_guide_seen && !kept.cloud_signed_in, "it is not asked again");

@@ -202,6 +202,19 @@ fn the_demo_is_heard_edited_and_put_back_in_a_press_each() {
 
 /// The first page says what each way holds, and the demo's words stand right above its button.
 #[test]
+fn beta5_guide_describes_the_actual_song() {
+    let h = on(Page::Music, (900., 600.));
+    assert!(!says(&h, "Keys and drums are ready."));
+    let mut app = studio();
+    app.set_session(App::starter_session(false).unwrap(), &[]);
+    app.typing.on = false;
+    let mut h = bar(app, (900., 600.));
+    press(&mut h, "Start my own song");
+    assert!(says(&h, "Your instruments are ready."));
+    assert!(!EDIT.contains("bass"));
+}
+
+#[test]
 fn the_first_page_says_what_is_ready_beside_each_button() {
     for size in SIZES {
         let h = on(Page::Music, size);
@@ -209,9 +222,9 @@ fn the_first_page_says_what_is_ready_beside_each_button() {
         let button = h.get_by_label("Play the demo song").rect();
         let gap = button.top() - note.bottom();
         assert!((0. ..16.).contains(&gap) && button.bottom() < size.1, "{size:?}: {note:?} {button:?}");
-        assert!(says(&h, "Keys and drums are ready."));
+        assert!(says(&h, "Add a starter beat or your own audio files."));
     }
-    // And they are, in the project that button asks for.
+    // A fresh starter session still supplies both instruments.
     let song = App::starter_session(false).unwrap();
     let names: Vec<_> = song.project().tracks.iter().take(2).map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Keys", "Drums"]);
@@ -1157,4 +1170,13 @@ fn a_new_tab_keeps_the_side_and_width_of_the_track_headers() {
     assert_eq!(h.state().arrangement.header_width, 300.);
     h.run_steps(3);
     assert_eq!((h.state().arrangement.headers_left, h.state().settings.track_headers), before);
+}
+
+#[test]
+fn beta5_demo_card_stays_until_a_recent_song_exists() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    assert!(app.start_extras().first_run);
+    app.project_lists.recent.push("Song.p1proj".into());
+    assert!(!app.start_extras().first_run);
 }

@@ -142,7 +142,7 @@ impl App {
     pub(super) fn start_extras(&self) -> Extras {
         Extras {
             connections: self.studio_enabled(),
-            first_run: self.first_run(),
+            first_run: self.first_run() || (self.studio_enabled() && self.project_lists.recent.is_empty()),
             cloud: enabled().then(|| {
                 let state = self.account_state();
                 CloudView {

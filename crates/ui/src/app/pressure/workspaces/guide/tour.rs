@@ -232,7 +232,8 @@ impl App {
         let (sound, undo, redo) = (session.player().is_some(), session.can_undo(), session.can_redo());
         let nothing = empty(session);
         let muted = melody_muted(session);
-        let ready = self.typing.on && has_instrument(session);
+        let instruments = nothing && has_instrument(session);
+        let ready = self.typing.on && instruments;
         let tour = &mut self.engineer.workspace.guide.tour;
         if tour.target.is_none() || tour.target != target {
             return;
@@ -263,6 +264,9 @@ impl App {
             };
             let text = match step {
                 Step::Fill if ready => "Your song is ready. Play the keys A to K, or add a beat to start from.",
+                Step::Fill if instruments => {
+                    "Your instruments are ready. Add a starter beat or drop in your own audio files."
+                }
                 Step::Fill => "Your song is empty. Add a beat to start from, or drop in your own audio files.",
                 Step::Listen if !sound => {
                     "No sound output is open, so nothing can be heard yet. Choose your speakers or headphones."
@@ -400,7 +404,11 @@ fn melody_muted(session: &Session) -> bool {
 fn has_instrument(session: &Session) -> bool {
     let p = session.project();
     let mut tracks = p.tracks.iter().filter(|t| t.content.notes);
-    tracks.any(|t| t.channel.and_then(|c| p.channel(c)).is_some_and(|c| !c.devices.is_empty()))
+    tracks.any(|t| {
+        t.channel
+            .and_then(|c| p.channel(c))
+            .is_some_and(|c| (0..c.devices.len()).any(|i| session.device_is_instrument(t.id, &[i]) == Some(true)))
+    })
 }
 
 /// Whether nothing is in the song yet, on the timeline or in a slot.
