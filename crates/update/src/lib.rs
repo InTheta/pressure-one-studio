@@ -261,7 +261,7 @@ pub fn relaunch() -> Result<(), String> {
         Some(image) => image,
         None => std::env::current_exe().map_err(|e| format!("could not find the running program: {e}"))?,
     };
-    std::process::Command::new(exe)
+    suhina_child::command(exe)
         .args(std::env::args_os().skip(1))
         .spawn()
         .map(|_| ())

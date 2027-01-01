@@ -896,6 +896,15 @@ pub fn clip_edit_menu(
     }
 }
 
+/// An arrangement audio clip's **Slice at transients**: it is cut where each of its sounds starts,
+/// in one undo step. The window finds the starts in the background (`App::with_transients`).
+pub fn slice_item(ui: &mut Ui, clip: ClipId, actions: &mut Vec<Action>) {
+    if menu::entry(ui, "Slice at transients", None, true).clicked() {
+        actions.push(Action::new("clip.splitAtTransients", json!({"clip": clip.0})));
+        ui.close();
+    }
+}
+
 /// An audio clip's **Reverse audio**: `clips`, the audio clips the menu acts on, play backwards,
 /// or forwards again when they are reversed, in one undo step.
 pub fn reverse_item(ui: &mut Ui, clips: &[ClipId], actions: &mut Vec<Action>) {

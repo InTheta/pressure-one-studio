@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="max-image-preview:large">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Open-source digital audio workstation with local WAV export, native effects and agent control through MCP.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"softwareVersion":"0.1.0-beta.4","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pressure One","url":"https://www.pressureone.app/","description":"Open-source digital audio workstation with local WAV export, native effects and agent control through MCP.","applicationCategory":"MultimediaApplication","operatingSystem":["Windows x64", "macOS · Apple silicon and Intel", "Linux x86_64 · Ubuntu 24.04"],"softwareVersion":"{{version}}","license":"https://www.gnu.org/licenses/gpl-3.0.html","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"screenshot":"https://www.pressureone.app/native-desktop-4k.png"}
 </script>
 <meta property="og:image" content="https://www.pressureone.app/native-desktop-4k.png">
 <link rel="canonical" href="https://www.pressureone.app/">
@@ -39,10 +39,18 @@
 <div class="mast"><canvas id="field" width="1920" height="900" aria-hidden="true"></canvas>
 <section class="wrap hero" aria-label="Introduction">
 <div class="lead">
-<div class="status"><i></i>Open source <span>/</span> Desktop beta 4</div>
+<div class="status"><i></i>Open source <span>/</span> Desktop {{beta}}</div>
 <h1>Make music<br>with your<br><em>agent.</em></h1>
 <p>Bring stems into a free, open-source DAW. Ask Codex or Claude to cut a vocal, automate a filter or compare a master. Keep editing by hand and export locally without an account.</p>
-<div class="actions"><button class="primary" id="watch"><svg aria-hidden="true"><use href="#play"/></svg>Watch the demo <small>1:34</small></button><a href="#get">Download free</a></div>
+<div id="download">
+<ul class="systems" aria-label="Download Pressure One free">
+<li data-system="windows"><a href="{{windows}}"><svg aria-hidden="true"><use href="#down"/></svg><span><span class="for">Download for </span>Windows <small>{{windows_size}}<span class="for"> · free</span></small></span></a></li>
+<li data-system="mac"><a href="{{mac}}"><svg aria-hidden="true"><use href="#down"/></svg><span><span class="for">Download for </span>Mac <small>{{mac_size}}<span class="for"> · free</span></small></span></a></li>
+<li data-system="linux"><a href="{{linux}}"><svg aria-hidden="true"><use href="#down"/></svg><span><span class="for">Download for </span>Linux <small>{{linux_size}}<span class="for"> · free</span></small></span></a></li>
+</ul>
+<p class="on-phone">Pressure One runs on Windows, Mac and Linux. Open this page on your computer to download it. On this device you can use <a href="https://mobile.pressureone.app/">Cloud Studio</a>.</p>
+</div>
+<div class="actions"><a href="#get">First launch and other options</a><button class="primary" id="watch"><svg aria-hidden="true"><use href="#play"/></svg>Watch the demo <small>1:34</small></button></div>
 </div>
 <div id="deck" aria-label="Interactive Sunshine Motel demo">
 <div class="rack"><strong>Sunshine Motel</strong><div class="tabs"><button id="film" aria-pressed="true">Video</button><button id="viz" aria-pressed="false">Spectrum</button></div></div>
@@ -173,7 +181,7 @@
 <p class="scope">We haven’t finished testing paid Suno, Lyria and video requests from the app on live accounts. Start with one short request. If the result is unclear, check the provider’s activity before trying again.</p>
 <div class="where"><h3 class="subhead" id="where-title">What works where</h3>
 <div class="table"><table aria-labelledby="where-title">
-<thead><tr><th scope="col">Job</th><th scope="col">Desktop beta 4</th><th scope="col">Cloud Studio</th><th scope="col">What you need</th></tr></thead>
+<thead><tr><th scope="col">Job</th><th scope="col">Desktop {{beta}}</th><th scope="col">Cloud Studio</th><th scope="col">What you need</th></tr></thead>
 <tbody>
 <tr><th scope="row">Edit, play and export</th><td>The full editor, offline. Export WAV on your computer.</td><td>Up to 8 tracks, online. Export WAV in the browser.</td><td>Nothing on desktop. A Pressure One account for Cloud Studio.</td></tr>
 <tr><th scope="row">Effects and plug-ins</th><td>Built-in devices, plus compatible CLAP, VST3 and VST2 plug-ins.</td><td>Shared Reverb and Delay. Eligible accounts can also render 33 native Main effects. No external plug-ins.</td><td>Your own plug-in licences.</td></tr>
@@ -303,7 +311,7 @@
 </section>
 <section class="wrap" id="engine">
 <div class="sectionhead"><h2>Built for speed,<br>safety &amp; open workflows.</h2>
-<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in. The features below describe desktop beta 4. The Windows benchmarks use beta 2.</p></div>
+<p>Under the studio workspaces sits a native Rust audio engine: deterministic rendering, isolated plug-in processes and open project formats with no cloud lock-in. The features below describe desktop {{beta}}. The Windows benchmarks use beta 2.</p></div>
 <div class="cap-grid">
 <article class="cap">
 <span class="cap-kicker">01 · Engine &amp; Plug-ins</span>
@@ -414,7 +422,7 @@
 <div class="splitter" id="stems">
 <div><h3>Split a clip by frequency or by instrument</h3>
 <p>The built-in frequency splitter makes Low, Mid and High bands without a model. A vocal can span all three. To estimate <b>Drums, Bass, Other</b> and <b>Vocals</b> on aligned tracks, you need a compatible local ONNX model.</p>
-<p class="cap-meta">Desktop beta 4 · Local processing</p></div>
+<p class="cap-meta">Desktop {{beta}} · Local processing</p></div>
 <ol>
 <li><strong>Check permission first</strong>Pressure One does not bundle or fetch weights. The <a href="https://github.com/facebookresearch/demucs/issues/327">Demucs maintainer</a> limits the original HTDemucs weights to scientific purposes, despite conflicting terms on the converter’s card. Import only a file authorised for your use under <b>Options → Separation models…</b></li>
 <li><strong>Split the clip</strong>Stop playback, right-click an arrangement clip and choose <b>Separate stems…</b>. Select the frequency splitter or your imported model.</li>
@@ -469,7 +477,7 @@
 <tr><th scope="row">Split a recording</th><td><a href="#stems">Split by frequency</a> offline or import an authorised model for source separation.</td><td><a href='https://help.ableton.com/hc/en-us/articles/23730994755996-Stem-Separation-in-Ableton-Live-FAQ'>Native separation requires Suite 12.3+</a>. Standard can mix imported stems.</td><td><a href='https://support.splice.com/en/articles/18233829-how-does-create-use-ai'>Stem Separation</a> isolates vocals, drums, bass and melodic parts.</td><td>Split a clip into aligned tracks with Advanced Split or extract an instrument.</td></tr>
 <tr><th scope="row">Use existing plug-ins</th><td>Load compatible CLAP, VST3 and VST2 devices in a separate host process.</td><td>Load <a href='https://www.ableton.com/en/live-manual/12/working-with-instruments-and-effects/'>VST2 and VST3</a> plug-ins, plus Audio Units on Mac.</td><td>Load supported installed plug-ins alongside Create’s instruments and effects.</td><td>Use built-in or chat-designed effects. <a href='https://help.suno.com/en/articles/13670785'>Studio cannot host VST or AU</a> plug-ins.</td></tr>
 <tr><th scope="row">Export a mix</th><td>Render locally for free without an account. Choose the mix, a track or a group.</td><td><a href='https://www.ableton.com/en/live-manual/12/managing-files-and-sets/'>Render the Main output or individual tracks</a> locally under your Live license.</td><td>A <a href='https://support.splice.com/en/articles/17787804-splice-create-faq'>qualifying subscription</a> unlocks WAV mix and stem exports.</td><td>Studio requires Premier or Platinum. Download a WAV mix, a section or individual tracks.</td></tr>
-<tr><th scope="row">Where it runs</th><td><a href="#get">Desktop beta 4 builds</a>. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
+<tr><th scope="row">Where it runs</th><td><a href="#get">Desktop {{beta}} builds</a>. Local editing and export work offline.</td><td>Windows and macOS desktop. Individual add-ons can have narrower support.</td><td>macOS 12+ and Windows 11+ desktop.</td><td>Desktop browser. Suno recommends Chrome.</td></tr>
 </tbody></table></div>
 <div class="caption">Checked December 2026 against the linked documentation and <a href="https://github.com/InTheta/pressure-one-studio/pull/32">Pressure One source</a>. <a href="https://support.splice.com/en/articles/8652855-what-is-splice-bridge">Splice Bridge</a> is a separate plug-in for tempo-synced sample previews. Ableton’s <a href="https://www.ableton.com/en/products/bridge/">The Bridge</a> connects Serato. Neither is the Claude integration.</div>
 <section class="bench" aria-labelledby="benchmarks" id="bench">
@@ -511,7 +519,7 @@
 </aside>
 </section>
 <section id="guides" class="wrap">
-<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Each guide shows which steps work in desktop beta 4 or the <a href="https://mobile.pressureone.app/">cloud editor</a>.</p></div>
+<div class="sectionhead"><h2>Music production<br>guides.</h2><p>Start with a loop, a finished mix or a text idea. Each guide shows which steps work in desktop {{beta}} or the <a href="https://mobile.pressureone.app/">cloud editor</a>.</p></div>
 <div class="guide-links">
 <a href="/get-started/">Get started with Pressure One <span aria-hidden="true">↗</span></a>
 <a href="/open-source-daw/">Free open-source desktop DAW <span aria-hidden="true">↗</span></a>
@@ -526,13 +534,30 @@
 <a href="/audio-plugins/">Using VST3, CLAP and native audio effects <span aria-hidden="true">↗</span></a>
 </div></section>
 <section id="get" aria-labelledby="get-title"><div class="wrap">
-<h2 id="get-title">Download Pressure One beta 4</h2>
-<p>Choose your desktop build. Before opening it, run the command below it in PowerShell or Terminal from your downloads folder. Compare the result with <a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/SHA256SUMS">SHA256SUMS</a>. Stop if the hashes differ. <a href="https://github.com/InTheta/pressure-one-studio/releases/tag/pressure-one-v0.1.0-beta.4">Release notes</a></p>
+<h2 id="get-title">Download Pressure One {{beta}}</h2>
+<p class="on-phone">Pressure One runs on Windows, Mac and Linux. Open this page on your computer to download it.</p>
+<p>Free and open source. Unpack the download, keep its files together and open the app. This beta is unsigned, so Windows or macOS may stop it the first time. <a href="{{notes}}">Release notes</a></p>
 <ul class="builds">
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Windows-x64.zip"><svg aria-hidden="true"><use href="#down"/></svg>Windows x64</a><p>Unsigned portable ZIP. Extract the whole folder and run Pressure.exe with its companion files beside it.</p><code>Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip</code></li>
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-macOS-universal.zip"><svg aria-hidden="true"><use href="#down"/></svg>macOS · Apple silicon and Intel</a><p>Ad hoc signed ZIP for macOS 13 or later, not notarized. Extract it in Finder and open the app. If macOS blocks launch, leave system protections enabled.</p><code>shasum -a 256 Pressure-One-macOS-universal.zip</code></li>
-<li><a href="https://github.com/InTheta/pressure-one-studio/releases/download/pressure-one-v0.1.0-beta.4/Pressure-One-Linux-x86_64.tar.gz"><svg aria-hidden="true"><use href="#down"/></svg>Linux x86_64 · Ubuntu 24.04</a><p>Extract the tar.gz in a new folder. Run <code>./Pressure-One-Linux-x86_64/Pressure</code> and keep its support files together.</p><code>sha256sum Pressure-One-Linux-x86_64.tar.gz</code></li>
+<li data-system="windows"><a href="{{windows}}"><svg aria-hidden="true"><use href="#down"/></svg><span>Windows x64 <small>{{windows_size}}</small></span></a><p>Unsigned portable ZIP. Extract the whole folder and run Pressure.exe. If Windows warns you, choose <b>More info</b>, then <b>Run anyway</b>.</p></li>
+<li data-system="mac"><a href="{{mac}}"><svg aria-hidden="true"><use href="#down"/></svg><span>macOS · Apple silicon and Intel <small>{{mac_size}}</small></span></a><p>For macOS 13 or later, not notarized. If macOS stops the app, go to <b>System Settings → Privacy &amp; Security</b> within an hour. Choose <b>Open</b>, then <b>Open Anyway</b>.</p></li>
+<li data-system="linux"><a href="{{linux}}"><svg aria-hidden="true"><use href="#down"/></svg><span>Linux x86_64 · Ubuntu 24.04 <small>{{linux_size}}</small></span></a><p>Extract the tar.gz in a new folder and run <code>./Pressure-One-Linux-x86_64/Pressure</code>.</p></li>
 </ul>
+<details class="verify"><summary>Verify your download (optional)</summary>
+<p>This shows that the file arrived complete and unchanged. Run the command for your system from your downloads folder and compare the result with <a href="{{sums}}">SHA256SUMS</a>. If they differ, delete the file and download it again.</p>
+<dl>
+<dt>Windows, in PowerShell</dt><dd><code>Get-FileHash -Algorithm SHA256 Pressure-One-Windows-x64.zip</code></dd>
+<dt>Mac, in Terminal</dt><dd><code>shasum -a 256 Pressure-One-macOS-universal.zip</code></dd>
+<dt>Linux, in Terminal</dt><dd><code>sha256sum Pressure-One-Linux-x86_64.tar.gz</code></dd>
+</dl></details>
+<section class="one-line" aria-labelledby="one-line-title">
+<!--installer--><h3 id="one-line-title">Or install with one command</h3>
+<p>It checks the download for you, keeps your previous version and needs no administrator rights. <a href="/setup/">See the setup page</a></p>
+<dl>
+<dt>Windows, in PowerShell</dt><dd><code>irm https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.ps1 | iex</code></dd>
+<dt>Mac and Linux, in Terminal</dt><dd><code>curl -fsSL https://raw.githubusercontent.com/InTheta/pressure-one-studio/pressure/site/install.sh | sh</code></dd>
+</dl><!--else--><h3 id="one-line-title">Or install with one command <small>Available with beta 5</small></h3>
+<p>One line in PowerShell or Terminal will download and check the app, keep your previous version and add it to your menu. It needs no administrator rights.</p><!--end-->
+</section>
 <h3 id="first-title">Your first session</h3>
 <ol class="first" aria-labelledby="first-title">
 <li><strong>Play the demo</strong>On the start screen, choose <b>Continue offline</b>. Then choose <b>Help → Open Night Signal demo</b>. It opens in Mastering. Select <b>Arrangement</b> to see its six tracks and press Space.</li>

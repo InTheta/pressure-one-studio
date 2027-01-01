@@ -38,6 +38,8 @@ pub(in crate::app) struct Explorer {
 
 #[derive(Default)]
 struct Remote {
+    /// The list waits for Suno to be connected.
+    connect: bool,
     location: String,
     folder: String,
     query: String,
@@ -101,6 +103,13 @@ impl Remote {
             self.refused.clear();
         }
         self.failed = reply["ok"] != true;
+        // With nothing to show, every refusal but a spent limit leads to the connection.
+        self.connect = self.failed && self.songs.is_empty() && reply["code"] != "quota_exhausted";
+        if self.connect && matches!(reply["code"].as_str(), Some("provider_missing" | "sign_in_required")) {
+            self.message =
+                "Connect Suno to see your songs here. Songs already on this computer are under Local audio.".into();
+            return;
+        }
         if self.failed {
             self.message = reply["message"]
                 .as_str()
@@ -168,6 +177,7 @@ impl Remote {
     fn render(&self, view: &mut StudioRows) {
         view.location = if self.group.is_empty() { self.location().to_owned() } else { "stems".into() };
         view.more = !self.cursor.is_null();
+        view.connect = self.connect;
         view.read_cover = Some(read_cover);
         view.message = self.message.clone();
         let folder = matches!(self.location(), "workspaces" | "playlists" | "albums");
@@ -343,6 +353,7 @@ impl Explorer {
         view.stems.clear();
         view.more = false;
         view.loading_more = false;
+        view.connect = false;
         self.files.clear();
         if self.shown == Some("suno") {
             self.remote.loading = studio.play_wanted().map(str::to_owned);
@@ -838,6 +849,10 @@ impl App {
                     }
                     None => Err("Suno gave no page for this song".into()),
                 },
+                "connect" => {
+                    self.open_connections();
+                    Ok(())
+                }
                 "refresh" | "next" => self
                     .explorer_command("studio.browser.open", &json!({"source":source,"next":action=="next"}))
                     .map(|_| ()),

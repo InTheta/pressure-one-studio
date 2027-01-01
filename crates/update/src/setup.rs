@@ -131,7 +131,7 @@ fn run(setup: &Path, dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     // A folder name cannot hold a quote on Windows, so the line needs no escaping; `raw_arg`
     // keeps the quotes where Inno Setup reads them.
-    std::process::Command::new(setup)
+    suhina_child::command(setup)
         .raw_arg(arguments(dir))
         .spawn()
         .map(|_| ())

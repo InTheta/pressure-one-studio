@@ -7,7 +7,7 @@ use super::*;
 pub(super) enum Import {
     Review(PathBuf),
     Running(Receiver<Value>),
-    Finished(Result<PathBuf, &'static str>),
+    Finished(Result<(PathBuf, String), &'static str>),
 }
 
 impl Account {
@@ -27,7 +27,7 @@ impl Account {
                 reply => {
                     let reply = reply.unwrap_or_default();
                     let result = match reply["error"].as_str() {
-                        Some("too_large") => Err("This archive exceeds the 256 MiB limit."),
+                        Some("too_large") => Err("This archive exceeds the 512 MiB limit."),
                         Some("invalid_project" | "unsupported_media") => Err("Invalid or unsupported project archive."),
                         _ => reply["path"]
                             .as_str()
@@ -37,6 +37,7 @@ impl Account {
                                     && p.is_absolute()
                                     && suhina_session::is_project_file(p)
                             })
+                            .map(|path| (path, reply["missingPlugins"].as_str().unwrap_or_default().to_owned()))
                             .ok_or("Could not confirm import. Check Music/Pressure/Cloud copies."),
                     };
                     state = Import::Finished(result);
@@ -67,7 +68,10 @@ impl Account {
                 }
                 Import::Finished(result) => {
                     match result {
-                        Ok(path) => {
+                        Ok((path, missing)) => {
+                            if !missing.is_empty() {
+                                ui.strong(missing);
+                            }
                             ui.label("Imported to a new folder. Open only if you trust its plug-ins.");
                             ui.label(path.display().to_string());
                             if button(ui, "Open in new tab").clicked() {

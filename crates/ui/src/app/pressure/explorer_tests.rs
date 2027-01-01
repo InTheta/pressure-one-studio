@@ -238,3 +238,27 @@ fn split_search_finds_the_part_and_never_displays_the_worker_id_as_a_name() {
     assert_eq!(view.entries[2].item.name, "Taken");
     assert!(view.entries.iter().all(|row| !row.opens && row.depth == 0));
 }
+
+/// Without a connection the list says what it is for and where to go, not that a page failed.
+#[test]
+fn an_unconnected_suno_list_leads_to_the_connection() {
+    let request = json!({"source":"songs","query":""});
+    for (code, leads, words) in [
+        ("provider_missing", true, "Connect Suno to see your songs here."),
+        ("sign_in_required", true, "Connect Suno to see your songs here."),
+        ("suno_failed", true, "Could not read"),
+        ("quota_exhausted", false, "Suno limit reached"),
+    ] {
+        let mut remote = Remote::default();
+        let message = if code == "quota_exhausted" {
+            "Suno limit reached. Try again later."
+        } else {
+            "Could not read this Suno page."
+        };
+        remote.receive(&json!({"ok":false,"code":code,"message":message,"request":request}));
+        assert_eq!(remote.connect, leads, "{code}");
+        assert!(remote.message.starts_with(words), "{code}: {}", remote.message);
+        remote.receive(&json!({"ok":true,"songs":[{"id":"a"}],"request":request}));
+        assert!(!remote.connect);
+    }
+}

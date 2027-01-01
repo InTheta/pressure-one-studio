@@ -15,6 +15,7 @@ path = "src/main.rs"
 asio = ["suhina-output/asio"]
 
 [dependencies]
+suhina-child.workspace = true
 suhina-fs.workspace = true
 # The main window's native handle, for plug-in editors to float above it.
 raw-window-handle = "0.6"  # MIT OR Apache-2.0 OR Zlib
@@ -67,8 +68,9 @@ drag = "2.1"  # Apache-2.0 OR MIT
 winresource.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Opening the window as an X11 one when an X server is there (eframe's own winit).
-winit = { version = "0.30", default-features = false, features = ["x11"] }  # Apache-2.0
+# Check Linux desktop libraries before opening a window, using eframe's own winit.
+dlopen2 = { version = "0.9", default-features = false }  # MIT
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }  # Apache-2.0
 
 [lints]
 workspace = true

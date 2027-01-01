@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{ModelRegistry, Session};
@@ -37,13 +37,13 @@ impl Session {
         let registry = self.models_registry().map_err(String::from)?;
         install(&registry, cancel, |file, size| {
             #[cfg(windows)]
-            let mut curl = Command::new(
+            let mut curl = suhina_child::command(
                 PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing Windows system folder")?)
                     .join("System32")
                     .join("curl.exe"),
             );
             #[cfg(not(windows))]
-            let mut curl = Command::new("curl");
+            let mut curl = suhina_child::command("curl");
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
@@ -238,7 +238,7 @@ mod tests {
         }
         let path = std::env::temp_dir().join(format!("suhina-stem-pipe-{}", std::process::id()));
         let file = File::create_new(&path).unwrap();
-        let child = Command::new(std::env::current_exe().unwrap())
+        let child = suhina_child::command(std::env::current_exe().unwrap())
             .arg("separation_download_cancel_interrupts_a_stalled_pipe")
             .env(MARKER, "1")
             .stdout(Stdio::piped())

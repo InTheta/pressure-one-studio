@@ -3108,7 +3108,16 @@ fn output_rows(
     let mut picked: Option<suhina_session::OutputChoice> = None;
     // Host.
     let r = row(y);
-    label(painter, r, "Driver", "WASAPI is Windows' own; ASIO talks to the interface's driver directly");
+    let help = if cfg!(windows) {
+        "WASAPI is Windows' own; ASIO talks to the interface's driver directly"
+    } else if cfg!(target_os = "macos") {
+        "CoreAudio uses the devices in Audio MIDI Setup. Choose a device below."
+    } else if cfg!(target_os = "linux") {
+        "ALSA uses system audio devices. PulseAudio also works with PipeWire's PulseAudio service."
+    } else {
+        "Choose a driver and an output device below."
+    };
+    label(painter, r, "Driver", help);
     let mut options: Vec<(String, Option<String>)> =
         vec![(format!("Default ({})", default_host.map_or("none", |h| h.name.as_str())), None)];
     options.extend(about.audio_hosts.iter().map(|h| (h.name.clone(), Some(h.name.clone()))));

@@ -10,9 +10,9 @@ import subprocess
 
 
 if __package__:
-    from .guides import HOST, build_guides
+    from .guides import HOST, build_guides, fill
 else:
-    from guides import HOST, build_guides
+    from guides import HOST, build_guides, fill
 
 
 def domain_name(value):
@@ -57,6 +57,8 @@ def build(video, output, domain=None, reels=None):
     for name in ("index.html", "style.css", "player.js", "demo.vtt", "mark.svg",
                  "Manrope-LICENSE.txt", "manrope.woff2", "bring-it.jpg", "orbit.jpg", "bring-it.vtt", "orbit.vtt"):
         shutil.copyfile(source / name, output / name)
+    page = output / "index.html"
+    page.write_bytes(fill(page.read_bytes().decode("utf8")).encode("utf8"))
     for asset in ("codex.png", "native-desktop-4k.png", "switch-it-4k.png", "spaceman-4k.png",
                   "legends-of-love-4k.png", "night-arrangement.png", "night-create.png", "night-agents.png",
                   "night-master.png", "night-wave.png", "night-artwork.png",

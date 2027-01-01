@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 [workspace]
 [dependencies]
+suhina-child = { path = "../crates/child" }
 toml_edit = { version = "0.25.22", default-features = false, features = ["parse"] } # MIT OR Apache-2.0
 zeroize = "1.9.2" # MIT OR Apache-2.0
 serde_json = "1"

@@ -66,7 +66,22 @@ pub struct InstalledModel {
 impl InstalledModel {
     /// The backend that runs the model; its files are checked again as it loads.
     pub fn backend(&self) -> Result<Box<dyn Backend>, BackendError> {
+        self.backend_cancellable(&std::sync::atomic::AtomicBool::new(false))
+    }
+
+    /// As [`Self::backend`], checking for cancellation between preparation passes.
+    pub fn backend_cancellable(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Box<dyn Backend>, BackendError> {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(BackendError("separation canceled".into()));
+        }
         let manifest = &self.manifest;
+        #[cfg(feature = "onnx")]
+        if manifest.architecture == Architecture::OnnxTimeDomain {
+            return Ok(Box::new(crate::onnx::OnnxBackend::load_cancellable(manifest, &self.folder, cancel)?));
+        }
         manifest.check(&self.folder).map_err(|e| BackendError(e.to_string()))?;
         match manifest.architecture {
             Architecture::BandSplitter => Ok(Box::new(BandSplitter::new(
@@ -77,10 +92,6 @@ impl InstalledModel {
                 manifest.weighting,
                 &manifest.crossovers,
             )?)),
-            #[cfg(feature = "onnx")]
-            Architecture::OnnxTimeDomain => {
-                Ok(Box::new(crate::onnx::OnnxBackend::load_checked(manifest, &self.folder)?))
-            }
             // `check` has refused these with a better reason.
             _ => Err(BackendError("this version of Suhina cannot run the model".into())),
         }

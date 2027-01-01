@@ -2310,7 +2310,8 @@ fn another_projects_export_during_a_running_export_drops_restoration_but_keeps_t
     app.open_export();
     let reopened = app.export_dialog.as_ref().unwrap();
     assert_eq!(reopened.format, 0, "the first project's dialog starts fresh after finishing");
-    assert!(reopened.path.ends_with(".wav"), "{}", reopened.path);
+    // The last export's folder and file type are offered to every project, its other settings not.
+    assert!(!reopened.path.contains("First"), "{}", reopened.path);
 }
 
 /// A real worker failure after Cancel keeps its error instead of being reported as cancelled.
@@ -2459,10 +2460,11 @@ fn wide_green_rects(css: &str) -> Vec<Rect> {
     found
 }
 
-/// How far down the window's own bars start: where Suhina draws its title bar (Windows), the
-/// application bar's 28 points, its line included, are above the menu bar.
+/// How far down the window's own bars start: where Suhina draws its title bar (Windows), or where
+/// the account and report buttons need a place of their own, the application bar's 28 points, its
+/// line included, are above the menu bar.
 fn application_bar() -> f32 {
-    if crate::kit::platform::current().draws_own_title_bar() { 28.0 } else { 0.0 }
+    if crate::kit::platform::current().draws_own_title_bar() || account::enabled() { 28.0 } else { 0.0 }
 }
 
 #[test]
@@ -5239,7 +5241,7 @@ fn studio_workspaces_navigate_and_change_main() {
     h.get_by_label("On").click();
     h.run();
     assert!(!h.state().session().unwrap().project().main_channel().unwrap().devices[0].enabled);
-    h.get_by_label("Arrangement").click();
+    h.get_by_label("Editor").click();
     h.run();
     assert!(!h.state().engineer.full());
 }

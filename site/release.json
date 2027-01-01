@@ -1,0 +1,9 @@
+{
+  "version": "0.1.0-beta.4",
+  "installer": false,
+  "bytes": {
+    "Pressure-One-Windows-x64.zip": 82770524,
+    "Pressure-One-macOS-universal.zip": 164661933,
+    "Pressure-One-Linux-x86_64.tar.gz": 94644175
+  }
+}

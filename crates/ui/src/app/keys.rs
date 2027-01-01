@@ -122,6 +122,7 @@ impl App {
         self.project_dialog.is_some()
             || self.save_prompt.is_some()
             || self.account.open
+            || self.feedback.open
             || self.account.importing()
             || self.export_dialog.is_some()
             || self.unsaved_prompt.is_some()
@@ -213,6 +214,21 @@ impl App {
             && !widgets::value_active(ui.ctx())
         {
             self.typing_keys(ui);
+        }
+        // On a Studio page a button can hold the focus, which keeps the other keys off. Space plays
+        // and stops all the same, as everywhere: Enter presses the button.
+        if self.engineer.studio_keyboard(ui.ctx())
+            && !ui.ctx().text_edit_focused()
+            && !widgets::value_active(ui.ctx())
+            && !self.settings_open
+            && !self.dialog_holds_actions()
+            && self.plugin_configure.is_none()
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
+            let pressed = ui.input_mut(|i| self.keymap.pressed(i, |id| id == "transport.toggle"));
+            for action in pressed {
+                self.do_action(&action, actions);
+            }
         }
         // A prompt waiting on a stored edit (the ARA one) included: a key that changed the
         // project meanwhile would leave that edit naming what is gone.

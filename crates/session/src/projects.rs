@@ -125,6 +125,7 @@ struct Devices {
     /// When the audio system was last asked whether the chosen device is back, while the
     /// output plays in its place.
     output_watched: Option<std::time::Instant>,
+    output_probe_pending: bool,
     /// How many times an output was opened: each opening asked an ASIO driver for its sizes
     /// anew, so Settings › Audio lists the devices again when this changes.
     outputs_opened: u64,
@@ -177,6 +178,16 @@ struct FreezeCleanup {
 const OUTPUT_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 /// How often an output playing in place of the chosen device looks whether it is back.
 const OUTPUT_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl Devices {
+    fn should_poll_output(&self, running: bool, now: std::time::Instant) -> bool {
+        if running && (self.output_probe_pending || self.output_watched.is_some()) {
+            return false;
+        }
+        self.output_watched.is_none_or(|last| now.saturating_duration_since(last) >= OUTPUT_WATCH)
+    }
+}
+
 const PROJECT: Param = param("project", ParamType::Integer, "project id, from project.list");
 
 static PROJECT_COMMANDS: &[CommandSpec<Projects>] = &[
@@ -615,6 +626,7 @@ impl Projects {
         }
         self.devices.output_choice = choice;
         self.devices.output_watched = None;
+        self.devices.output_probe_pending = false;
         self.share_track_input();
     }
 
@@ -1447,17 +1459,25 @@ impl Projects {
     /// asking at most every [`OUTPUT_WATCH`].
     fn return_to_chosen(&mut self) -> Vec<String> {
         let Some(system) = self.devices.audio.clone() else { return Vec::new() };
-        if self.devices.output_watched.is_some_and(|t| t.elapsed() < OUTPUT_WATCH) {
+        // An explicit selection clears output_watched. Otherwise keep the working output
+        // throughout playback, even if the preferred endpoint has just returned.
+        let running = self.session_mut(None).ok().and_then(|s| s.player()).is_some_and(|p| p.monitor().running());
+        if !self.devices.should_poll_output(running, std::time::Instant::now()) {
             return Vec::new();
         }
-        self.devices.output_watched = Some(std::time::Instant::now());
-        if system.chosen_present(&self.devices.output_choice) != Some(true) {
+        let ready = system.chosen_present(&self.devices.output_choice);
+        // Collect asynchronous results promptly while stopped. The worker throttles discovery.
+        self.devices.output_probe_pending = ready.is_none();
+        if ready.is_some() || running {
+            self.devices.output_watched = Some(std::time::Instant::now());
+        }
+        if ready != Some(true) {
             return Vec::new();
         }
         if let Err(e) = self.reopen_output() {
             return vec![e.message];
         }
-        // Gone again meanwhile: it plays in place of it again, and the next look tries again.
+        // A failed handoff stays on the fallback until the preferred endpoint changes.
         let now = self.session_mut(None).ok().and_then(|s| s.player()).and_then(crate::Player::output_info);
         match now {
             Some(info) if !info.fallback => vec![format!("the audio device {} is back; it plays again", info.device)],
@@ -1892,6 +1912,21 @@ fn same_target(id: &str, a: &Value, b: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_recovery_waits_for_stopped_transport_even_when_a_probe_returns() {
+        let mut devices = Devices::default();
+        let now = std::time::Instant::now();
+        assert!(devices.should_poll_output(true, now), "an explicit choice looks immediately");
+        devices.output_probe_pending = true;
+        assert!(!devices.should_poll_output(true, now));
+        assert!(devices.should_poll_output(false, now));
+        devices.output_probe_pending = false;
+        devices.output_watched = Some(now);
+        assert!(!devices.should_poll_output(false, now));
+        assert!(!devices.should_poll_output(true, now + OUTPUT_WATCH));
+        assert!(devices.should_poll_output(false, now + OUTPUT_WATCH));
+    }
 
     /// Opening a project forgets every subscription's last value, so a reading equal to the
     /// previous project's still reaches the surface programs.

@@ -74,7 +74,7 @@ fn render(args: &[String]) -> Result<(), String> {
         .filter(|path| path.is_file())
         .ok_or_else(|| format!("{name} is not beside suhina-cli; build it with cargo build -p suhina-theme-render"))?;
     let status =
-        std::process::Command::new(&program).args(args).status().map_err(|e| format!("{}: {e}", program.display()))?;
+        suhina_child::command(&program).args(args).status().map_err(|e| format!("{}: {e}", program.display()))?;
     if status.success() {
         return Ok(());
     }

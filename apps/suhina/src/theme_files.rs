@@ -767,7 +767,7 @@ pub fn take_reveal_error() -> Option<String> {
 
 pub fn reveal(path: &Path, select: bool) -> Result<(), String> {
     let mut command = if cfg!(target_os = "windows") {
-        let mut c = std::process::Command::new("explorer");
+        let mut c = suhina_child::command("explorer");
         if select {
             select_in_explorer(&mut c, path);
         } else {
@@ -775,7 +775,7 @@ pub fn reveal(path: &Path, select: bool) -> Result<(), String> {
         }
         c
     } else if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("open");
+        let mut c = suhina_child::command("open");
         if select {
             c.arg("-R");
         }
@@ -793,7 +793,7 @@ pub fn reveal(path: &Path, select: bool) -> Result<(), String> {
                 .spawn(move || {
                     if !show_items(&file) {
                         let folder = file.parent().unwrap_or(&file);
-                        if let Err(e) = std::process::Command::new("xdg-open").arg(folder).spawn() {
+                        if let Err(e) = suhina_child::command("xdg-open").arg(folder).spawn() {
                             report_reveal_error(format!("could not show {}: {e}", folder.display()));
                         }
                     }
@@ -801,7 +801,7 @@ pub fn reveal(path: &Path, select: bool) -> Result<(), String> {
                 .map(|_| ())
                 .map_err(|e| format!("could not show {}: {e}", path.display()));
         }
-        let mut c = std::process::Command::new("xdg-open");
+        let mut c = suhina_child::command("xdg-open");
         c.arg(path);
         c
     };
@@ -815,7 +815,7 @@ pub fn reveal(path: &Path, select: bool) -> Result<(), String> {
 fn show_items(path: &Path) -> bool {
     let Ok(absolute) = std::path::absolute(path) else { return false };
     let uri = file_uri(&absolute);
-    std::process::Command::new("dbus-send")
+    suhina_child::command("dbus-send")
         .args([
             "--session",
             "--print-reply",

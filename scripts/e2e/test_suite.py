@@ -28,9 +28,25 @@ class Controls(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows], ["fail", "skipped", "skipped"])
         self.assertIn(expected, rows[0]["reason"])
 
+    def distribution(self, folder):
+        import shutil
+        base = folder / "Pressure One.app/Contents/MacOS" if run.MAC else folder
+        resources = base.parent / "Resources" if run.MAC else folder
+        base.mkdir(parents=True)
+        resources.mkdir(parents=True, exist_ok=True)
+        for name in ("LICENSE", "NOTICE", "notices/LICENSE", "faust/stdfaust.lib"):
+            path = resources / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"fixture")
+        for name in run.PROGRAMS:
+            path = base / (name + run.EXE)
+            shutil.copyfile(sys.executable, path)
+            path.chmod(0o700)
+        return base / ("Pressure" + run.EXE)
+
     def test_missing_editor(self):
-        folder = self.root / "empty"
-        folder.mkdir()
+        folder = self.root / "missing"
+        self.distribution(folder).unlink()
         self.rejected(folder, "expected one Pressure")
 
     def test_archive_escape(self):
@@ -40,17 +56,30 @@ class Controls(unittest.TestCase):
         self.rejected(archive, "unsafe package path")
 
     def test_wrong_hash(self):
+        folder = self.root / "complete"
+        self.distribution(folder)
         bad = self.root / "corrupt.zip"
-        bad.write_bytes(b"changed")
+        with zipfile.ZipFile(bad, "w") as z:
+            for member in folder.rglob("*"):
+                if member.is_file():
+                    z.write(member, member.relative_to(folder))
         self.rejected(bad, "SHA-256 mismatch", "--sha256", "0" * 64)
 
     def test_bad_binary(self):
         folder = self.root / "broken"
-        folder.mkdir()
-        for name in ("LICENSE", "NOTICE", "notices", "faust", "Pressure" + run.EXE):
-            (folder / name).write_bytes(b"damaged")
-            (folder / name).chmod(0o700)
-        self.rejected(folder, "PE" if run.WIN else "CalledProcessError" if run.MAC else "ELF")
+        self.distribution(folder).write_bytes(b"damaged")
+        self.rejected(folder, "PE" if run.WIN else "bad Mach-O header" if run.MAC else "ELF")
+
+    def test_mac_negative_fixture(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.multiple(run, MAC=True, WIN=False, EXE=""), patch.object(run, "mac_attributes", return_value=[]):
+            folder = self.root / "broken"
+            editor = self.distribution(folder)
+            editor.write_bytes(b"damaged")
+            suite = run.Suite(SimpleNamespace(package=folder, sha256=None), self.root)
+            with self.assertRaisesRegex(run.Failure, "bad Mach-O header"):
+                suite.package()
 
     def test_secret_in_copy(self):
         suite = run.Suite(None, self.root)
@@ -58,6 +87,18 @@ class Controls(unittest.TestCase):
         (suite.work / "leak.p1copy").write_bytes(b"x" * (2**20 - 8) + suite.key.encode("utf-16le"))
         with self.assertRaisesRegex(run.Failure, "canary exposed"):
             suite.secrets()
+
+    def test_short_stem_fixture(self):
+        source = self.root / "source.wav"
+        with wave.open(str(source), "wb") as stream:
+            stream.setparams((2, 2, 44100, 0, "NONE", ""))
+            stream.writeframes(b"\\x01\\x10" * (2 * 44100 * 7))
+        before = run.digest(source)
+        clip = run.excerpt(source, 6)
+        self.assertEqual(run.audio(clip)[0], (44100, 2, 2 * 44100 * 6))
+        self.assertEqual(run.digest(source), before)
+        with self.assertRaisesRegex(run.Failure, "shorter"):
+            run.excerpt(source, 30)
 
     def test_audio_oracles(self):
         def write(name, level, frames=128):
@@ -165,7 +206,7 @@ class Controls(unittest.TestCase):
         resources.mkdir()
         for name in run.PROGRAMS:
             path = binary / name
-            path.write_bytes(b"Mach-O fixture")
+            path.write_bytes(bytes.fromhex("cafebabe") + b"Mach-O fixture")
             path.chmod(0o700)
         for name in ("LICENSE", "NOTICE", "notices", "faust"):
             (resources / name).write_bytes(b"fixture")

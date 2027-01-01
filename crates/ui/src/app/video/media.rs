@@ -64,7 +64,7 @@ fn input(path: &Path, probe: bool) -> Result<Command> {
         .map(|dir| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
         .find(|p| p.is_file())
         .ok_or("Install FFmpeg and ffprobe on PATH, then restart Pressure One.")?;
-    let mut cmd = Command::new(executable);
+    let mut cmd = suhina_child::command(executable);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

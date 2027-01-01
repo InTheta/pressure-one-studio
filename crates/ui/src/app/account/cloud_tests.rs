@@ -151,3 +151,19 @@ fn deleting_is_separate_from_download_and_bound_to_the_signed_in_list() {
     assert!(account.cloud.deleting.is_none());
     assert!(account.cloud.projects.is_none());
 }
+
+#[test]
+fn missing_plugins_pause_open_and_keep_the_verified_mix_offer() {
+    let mut app = App::new();
+    let a = &mut app.account;
+    a.apply(&json!({"state":"signed_in","email":"me@example.invalid"}));
+    a.apply(&json!({"state":"cloud_list","projects":[{"id":"copy","mix":{"sha256":"mix","bytes":42}}]}));
+    a.restore("copy", true);
+    a.pending = None;
+    a.receive(json!({"state":"cloud_restored","path":std::env::temp_dir().join("fixture.p1proj"),"missingPlugins":"Missing plug-ins: Delay"}));
+    assert!(a.ready.is_none() && a.open);
+    assert!(a.cloud.missing.contains("Delay"));
+    assert_eq!(a.cloud.listen.as_ref().unwrap()["mix"]["sha256"], "mix");
+    a.apply(&json!({"error":"changed_account"}));
+    assert!(a.cloud.listen.is_none() && a.cloud.downloaded.is_none());
+}

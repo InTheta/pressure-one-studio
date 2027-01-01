@@ -332,6 +332,9 @@ fn provider_problems_stay_visible_and_scope_opens_on_request() {
     h.get_by_label("Claude Code not connected");
     // The mark names the problem, and the line under it spells it out.
     assert_eq!(h.query_all_by_label("Offline · Check provider sign-in").count(), 2);
+    h.state_mut().status = Some(json!({"Claude Code":"Check Claude login"}));
+    h.run();
+    h.get_by_label("Claude Code is not installed on this computer, or not signed in.");
 }
 
 #[test]
@@ -456,7 +459,10 @@ fn copied_mcp_config_is_valid_json_with_and_without_the_cli() {
     h.run();
     h.state_mut().0.access = false;
     h.run();
-    assert_eq!(h.query_all_by_label("Editor access off · Enable AI agents in Settings").count(), 2);
+    assert_eq!(h.query_all_by_label("Agents cannot edit projects yet").count(), 2);
+    h.get_by_label(ALLOW).click();
+    h.run();
+    assert!(h.state().0.allow, "asked for in place");
     assert!(h.get_by_label("Check local MCP").accesskit_node().is_disabled());
     h.state_mut().0.access = true;
     h.run();

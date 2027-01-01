@@ -14,6 +14,7 @@ path = "src/main.rs"
 asio = ["suhina-output/asio"]
 
 [dependencies]
+suhina-child.workspace = true
 suhina-engine.workspace = true
 suhina-als.workspace = true
 suhina-session.workspace = true

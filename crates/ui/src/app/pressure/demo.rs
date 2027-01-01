@@ -22,7 +22,13 @@ type Built = Result<(Session, Peaks, Staging), String>;
 
 // The worker owns only this new directory, never a user-supplied path.
 // Keep the files only once the editor actually accepts the session.
-struct Staging(Option<PathBuf>);
+pub(super) struct Staging(Option<PathBuf>);
+impl Staging {
+    /// The editor took the project: its files stay.
+    pub(super) fn keep(&mut self) {
+        self.0 = None;
+    }
+}
 impl Drop for Staging {
     fn drop(&mut self) {
         if let Some(dir) = self.0.take() {
@@ -34,13 +40,23 @@ impl Drop for Staging {
 #[derive(Default)]
 pub(super) struct Demo {
     pub(super) requested: bool,
+    /// An agent asked for it, to run the mastering review: it opens there.
+    review: bool,
     pending: Option<Receiver<Built>>,
     origin: Option<Target>,
     pub(super) owner: Option<Target>,
+    /// Every demo opened from its staging folder: the song, and the mix made for a split.
+    staged: Vec<Target>,
     peaks: Peaks,
-    error: Option<String>,
+    pub(super) error: Option<String>,
 }
 impl Demo {
+    /// Whether the project still is the demo in its staging folder, which nobody chose. Saved
+    /// anywhere else it is a project like any other.
+    pub(super) fn staged(&self, id: u32, s: &Session, path: &Path) -> bool {
+        (self.staged.contains(&(id, s.studio_identity())) || self.active(Some(id), s))
+            && path.parent().and_then(Path::parent).is_some_and(|p| p.ends_with("Pressure Demos"))
+    }
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -110,6 +126,8 @@ fn build(dir: &Path) -> Built {
     for ((name, _), [r, g, b]) in peaks.iter().zip(COLORS) {
         let color = format!("#{r:02x}{g:02x}{b:02x}");
         s.execute("track.setColor", &json!({"track":name,"color":color})).map_err(|e| e.to_string())?;
+        // Its clip shows the track's color.
+        s.execute("clip.setColor", &json!({"track":name,"color":"none"})).map_err(|e| e.to_string())?;
     }
     // Ordinary saves keep absolute fallback paths for relinking. A shareable
     // example only needs the six neighboring WAVs, never a local account name.
@@ -134,22 +152,93 @@ fn build(dir: &Path) -> Built {
     Ok((session, peaks, staging))
 }
 
-fn prepare(root: PathBuf) -> Built {
+/// A new folder of its own below `root`, with the music's license in it.
+fn folder(root: &Path, name: &str) -> Result<PathBuf, String> {
     use std::fs;
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_err(|_| "Cannot allocate a demo ID")?;
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let dir = root.join(format!("Night Signal {:016x}", u64::from_le_bytes(bytes)));
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let dir = root.join(format!("{name} {:016x}", u64::from_le_bytes(bytes)));
     fs::create_dir(&dir).map_err(|e| e.to_string())?;
     for (name, text) in
         [("README.md", include_str!("demo/README.md")), ("LICENSE-CC0.txt", include_str!("demo/LICENSE-CC0.txt"))]
     {
         fs::write(dir.join(name), text).map_err(|e| e.to_string())?;
     }
-    build(&dir)
+    Ok(dir)
+}
+
+fn prepare(root: PathBuf) -> Built {
+    build(&folder(&root, "Night Signal")?)
+}
+
+fn write_mix(path: &Path, mix: &[[f32; 2]]) -> Result<(), String> {
+    let spec = AudioFileSpec::float_wav(48000);
+    write_audio_file(path, mix.as_flattened(), &spec, WriteMode::Export { overwrite: false })
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+/// Four bars of Night Signal with a sung line, as one stereo clip in a project of its own, for
+/// splitting into stems.
+pub(super) fn prepare_mix(root: &Path) -> Result<(Session, Staging), String> {
+    let dir = folder(root, "Night Signal mix")?;
+    let staging = Staging(Some(dir.clone()));
+    let mix = music::sung_mix();
+    let audio = dir.join("Night Signal mix.wav");
+    write_mix(&audio, &mix)?;
+    let mut s = Session::new(blank_project_with(false));
+    let ids = s.project().tracks.iter().map(|t| t.id.0).collect::<Vec<_>>();
+    s.execute("transport.setTempo", &json!({"bpm":132})).map_err(|e| e.to_string())?;
+    let files = json!({"paths":[audio],"separate":true,"requireAll":true,"start":0,"warp":"off"});
+    s.execute("clip.addFiles", &files).map_err(|e| e.to_string())?;
+    s.execute("track.delete", &json!({"tracks":ids})).map_err(|e| e.to_string())?;
+    let path = dir.join("Night Signal mix.p1proj");
+    s.save(&path, false).map_err(|e| e.to_string())?;
+    drop(s);
+    let (session, warnings) =
+        Projects::new().open_path(&path, OpenOptions { audio: true }).map_err(|e| e.to_string())?;
+    if !warnings.is_empty() || session.loaded_audio_paths().len() != 1 {
+        return Err(format!("Could not reopen the demo mix. {}", warnings.join(" ")));
+    }
+    Ok((session, staging))
+}
+
+/// The sung line of the mix on its own, to compare a split with.
+#[cfg(test)]
+pub(super) fn sung_line() -> Vec<[f32; 2]> {
+    music::voice(4)
+}
+
+/// Eight bars of the demo's drums in a file of their own: something to start a song from.
+pub(super) fn prepare_beat(root: &Path) -> Result<PathBuf, String> {
+    let path = folder(root, "Starter beat")?.join("Starter beat.wav");
+    write_mix(&path, &music::beat(8))?;
+    Ok(path)
 }
 
 impl App {
+    /// Where the demos' own folders are made.
+    pub(super) fn demo_root(&mut self) -> Result<PathBuf, String> {
+        let settings = self.projects.file_library_mut().settings().ok_or("No local settings folder")?;
+        Ok(settings.join("Pressure Demos"))
+    }
+
+    /// Opens a finished demo project in a tab of its own and gets the sound ready.
+    pub(super) fn open_demo_tab(&mut self, s: Session) -> Result<suhina_session::ProjectId, String> {
+        self.demo_available()?;
+        let identity = s.studio_identity();
+        let id = self.open_project(s, &[], OpenAs::NewTab).ok_or("Cannot open a new demo tab")?;
+        self.engineer.demo.staged.push((id.0, identity));
+        if self.projects.audio_system().is_some()
+            && let Err(e) = self.projects.open_output(Some(id))
+        {
+            self.status = Status::Error(e.to_string());
+        }
+        self.shown = crate::app::View::Arrangement;
+        Ok(id)
+    }
+
     fn demo_available(&self) -> Result<(), String> {
         let e = &self.engineer;
         if !self.studio_enabled()
@@ -180,8 +269,7 @@ impl App {
             return Err("Night Signal is already open. Select its tab and choose Mastering.".into());
         }
         let ctx = self.frame_ctx.clone().ok_or("Editor is starting")?;
-        let root =
-            self.projects.file_library_mut().settings().ok_or("No local settings folder")?.join("Pressure Demos");
+        let root = self.demo_root()?;
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("night-signal".into())
@@ -190,7 +278,8 @@ impl App {
                 ctx.request_repaint();
             })
             .map_err(|e| e.to_string())?;
-        self.engineer.demo = Demo { origin: self.studio_target(), pending: Some(rx), ..Demo::default() };
+        let staged = std::mem::take(&mut self.engineer.demo.staged);
+        self.engineer.demo = Demo { origin: self.studio_target(), pending: Some(rx), staged, ..Demo::default() };
         Ok(())
     }
 
@@ -204,6 +293,7 @@ impl App {
         staging.0 = None;
         self.engineer.demo.peaks = peaks;
         self.engineer.demo.owner = self.studio_target();
+        self.engineer.demo.staged.extend(self.engineer.demo.owner);
         self.engineer.assistant = Default::default();
         self.status = if self.projects.audio_system().is_some() {
             match self.projects.open_output(Some(id)) {
@@ -216,7 +306,7 @@ impl App {
         };
         self.shown = crate::app::View::Arrangement;
         if let Some(ctx) = self.frame_ctx.clone() {
-            self.engineer.show_demo(&ctx);
+            self.engineer.show_demo(&ctx, self.engineer.demo.review);
         }
         Ok(())
     }
@@ -232,7 +322,7 @@ impl App {
         let result = if std::mem::take(&mut self.engineer.demo.requested) {
             if self.engineer.demo.owner.is_some() && self.engineer.demo.owner == self.studio_target() {
                 if let Some(ctx) = self.frame_ctx.clone() {
-                    self.engineer.show_demo(&ctx);
+                    self.engineer.show_demo(&ctx, false);
                 }
                 Ok(())
             } else {
@@ -259,7 +349,7 @@ impl App {
     }
 
     #[cfg(test)]
-    fn wait_demo(&mut self) {
+    pub(super) fn wait_demo(&mut self) {
         let r = self.engineer.demo.pending.take().unwrap().recv().unwrap();
         let (tx, rx) = channel();
         assert!(tx.send(r).is_ok());
@@ -287,6 +377,7 @@ impl App {
         }
         if id == "studio.demoOpen" {
             self.begin_demo()?;
+            self.engineer.demo.review = true;
         }
         let d = &self.engineer.demo;
         let state = if d.busy() {

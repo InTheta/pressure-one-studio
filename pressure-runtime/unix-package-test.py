@@ -27,6 +27,7 @@ class Packaging(unittest.TestCase):
             mark = Path(__file__).resolve().parents[1] / "assets/pressure-one/mark.png"
             archive.write(mark, "assets/pressure-one/mark.png")
             for name in ("Cargo.toml", "Cargo.lock", "pressure-runtime/Cargo.toml",
+                         "crates/child/Cargo.toml", "crates/child/src/lib.rs",
                          "pressure-runtime/Cargo.lock", "LICENSE", "NOTICE", "ATTRIBUTION.md",
                          "third_party/faust-libraries/all.lib", "devices/fm-synth/LICENSE-APACHE",
                          "crates/stretch/LICENSE-signalsmith.txt"):

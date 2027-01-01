@@ -266,8 +266,9 @@ impl Updates {
             let value_at = Rect::from_min_max(Pos2::new(rect.left() + 90.0, rect.top()), rect.max);
             widgets::text_in(&painter, value_at, Align2::LEFT_CENTER, value, font.clone(), ink);
         };
-        let version = pressure_version();
-        fact(line(&mut y), "This build", if version.is_empty() { "Local development build" } else { version });
+        let version = project_dialog::version();
+        let local = format!("{version}, local development build");
+        fact(line(&mut y), "This build", if pressure_version().is_empty() { &local } else { version });
         fact(line(&mut y), "Channel", "Pressure One releases");
 
         // What the last check found, and the one action it leads to.
@@ -275,7 +276,7 @@ impl Updates {
             Phase::Idle if !published => ("Automatic updates require a published Windows build.".into(), None),
             Phase::Idle => ("Not checked yet".into(), None),
             Phase::Checking => ("Checking…".into(), None),
-            Phase::CheckFailed(reason) => (format!("The check failed: {reason}"), None),
+            Phase::CheckFailed(reason) => (check_trouble(reason).into(), Some(("Try again", Choice::Check))),
             Phase::NoPackage { version } => (format!("Pressure One {version} has no build for this system yet"), None),
             Phase::Checked { newer: Some(build), .. } => (
                 format!("{}: {}", available(build), build.version),
@@ -320,6 +321,21 @@ impl Updates {
             y += LINE;
         }
 
+        // The network's own words, only on request.
+        let details = Id::unique("update-check-details");
+        let raw = match &phase {
+            Phase::CheckFailed(reason) => Some(reason),
+            _ => None,
+        };
+        let open = raw.is_some() && ui.ctx().data(|d| d.get_temp::<bool>(details).unwrap_or(false));
+        if let Some(reason) = raw.filter(|_| open) {
+            let rect = Rect::from_min_size(Pos2::new(panel.left(), y - LINE), Vec2::new(panel.width(), LINE));
+            widgets::text_in(&painter, rect, Align2::LEFT_CENTER, reason, font.clone(), hint);
+            ui.interact(rect, details.with("words"), egui::Sense::hover())
+                .on_hover_text(reason)
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, reason));
+        }
+
         let busy = self.updater.busy();
         if let Some(note) = &self.note {
             widgets::text_in(&painter, line(&mut y), Align2::LEFT_CENTER, note, font.clone(), fault);
@@ -330,7 +346,9 @@ impl Updates {
         // it is busy.
         if !busy {
             let mut buttons = vec![
-                if published {
+                if raw.is_some() {
+                    dialog_box::Action::new("Details", "Details of the failed check")
+                } else if published {
                     dialog_box::Action::new("Check now", "Check for updates now")
                 } else {
                     dialog_box::Action::new("View releases", "View Pressure One releases")
@@ -341,6 +359,9 @@ impl Updates {
                 buttons.push(dialog_box::Action::new(text, text).wide(WIDE_BUTTON.x));
             }
             match dialog_box::actions(ui, &painter, panel, &buttons) {
+                Some(0) if raw.is_some() => {
+                    ui.ctx().data_mut(|d| d.insert_temp(details, !open));
+                }
                 Some(0) => chosen = Some(if published { Choice::Check } else { Choice::Open(RELEASES.into()) }),
                 Some(2) => chosen = action.map(|(_, choice)| choice),
                 _ => {}
@@ -350,6 +371,17 @@ impl Updates {
             chosen = Some(Choice::Close);
         }
         chosen
+    }
+}
+
+/// A failed check in words a person can act on.
+fn check_trouble(reason: &str) -> &'static str {
+    // curl's own numbers for no name, no route, a timeout and a broken connection.
+    let network = ["(5)", "(6)", "(7)", "(28)", "(35)", "(52)", "(56)"].iter().any(|code| reason.contains(code));
+    if network {
+        "Could not check for updates. Check your internet connection, then try again."
+    } else {
+        "Could not check for updates. Try again in a few minutes."
     }
 }
 

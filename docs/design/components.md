@@ -597,13 +597,13 @@ chosen in the field; cancelling leaves it as it was. The dialog opens in the fie
 
 ## Start panel
 
-Pressure One offers **Continue offline** and **Sign in or create account** at first setup, as
-two buttons of one size. The card says that saving and exporting need no account, and that agents
-and sound sources connect separately. Its words wrap and its buttons stack in a narrow window.
-The Cloud tab lists verified account projects beside local work. Opening a desktop
-copy downloads it into a new folder and opens a separate tab. **File › Save to Cloud…**
-shows a review before upload. **Agents and services…** opens the setup guide on **What you can
-connect**: the account, AI agents and sound sources, each optional, with a button to its topic.
+At a first start Pressure One asks one question over everything else on the page: **Hear and edit
+the demo** or **Start my own song**, two buttons of one size with the demo's the main one. The card
+says that no account is needed, and **New project** waits until it is gone. It goes once either is chosen or the setup guide is put away.
+The Cloud tab lists verified account projects beside local work, and is where to sign in. Opening
+a desktop copy downloads it into a new folder and opens a separate tab. **File › Save to Cloud…**
+shows a review before upload. **Agents and services…** opens the setup guide on **Connections** and
+**Stem splitting…** on **Stem splitting** ([spec](../spec/pressure.md#first-run)).
 
 While no project is open, the start panel (`start_panel.rs`) fills the area below the menu and
 control bar on `window.background`; the browser is hidden while it shows (Ctrl+B's setting keeps
@@ -614,8 +614,8 @@ top. Files dropped anywhere on it open as on the rest of the window.
 
 | Part | Spec |
 |---|---|
-| Actions | 132 × 24 px buttons along the top, 6 px apart, on a second line where they do not fit one: **New project** (a blank one), **From a template** (shows the Templates tab), **Open…** (the system's file dialog; a project chosen opens), **Agents and services…** where the setup guide is available |
-| Drop hint | One line under the actions, 11 px `text.secondary`: "Drop a project (.p1proj, .suhina, .als, .flp or .dawproject) here to open it"; the status bar says the same at start |
+| Actions | 132 × 24 px buttons along the top, 6 px apart, on a second line where they do not fit one: **New project** (a blank one), **From a template** (shows the Templates tab; both only once there is a template), **Open…** (the system's file dialog; a project chosen opens), **Agents and services…** where the setup guide is available |
+| Drop hint | One line under the actions, 11 px `text.secondary`: "Drop a project (.p1proj, .suhina, .als, .flp or .dawproject) here to open it" |
 | List | A `panel.background` card with a 1 px `border`: the tabs **Recent**, **Templates** and **Cloud** when accounts are enabled (11 px, the chosen one `text.primary` over a 2 px `accent` line, the other `text.hint`) and a search field up to 200 px wide on the right (hint "Search") that filters both lists by name, ignoring case |
 | Recent | The projects opened and saved lately, newest first, as 20 px rows: the name, and on the right when it was last saved in words ("Just now", "5 minutes ago", "Yesterday", "3 weeks ago", "Last year"), or its folder when that cannot be read; the whole path as the tooltip. A click opens it as File › Open would; right-click › **Remove from list** takes it off `recent.txt`. "No projects yet: start a new one, or drop a project here" when there are none |
 | Templates | The templates folder's projects as in the project dialog; a click makes a new project from one; the folder in 10 px `text.hint` at the bottom |

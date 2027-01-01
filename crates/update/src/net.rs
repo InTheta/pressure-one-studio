@@ -14,7 +14,7 @@ const CHECK_SECONDS: &str = "15";
 const CONNECT_SECONDS: &str = "5";
 
 fn command(program: &str) -> Command {
-    let mut command = Command::new(program);
+    let mut command = suhina_child::command(program);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {

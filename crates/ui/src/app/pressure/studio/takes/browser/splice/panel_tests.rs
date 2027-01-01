@@ -246,6 +246,75 @@ fn a_splice_sample_drags_into_the_project_as_a_clip() {
     assert!(root.join("Dust Pack/Loops/amber_loop_120.wav").is_file(), "the download stays where it was");
 }
 
+/// From the panel to the Arrangement's timeline: a clip where it was dropped, taken back in one undo.
+#[test]
+fn a_splice_sample_drags_onto_the_timeline_and_undo_takes_it_off() {
+    let temp = Temp::new();
+    let root = temp.samples("Splice/Samples");
+    let mut h = window(&temp, 420, Found { samples: Some(root.clone()), ..Found::default() });
+    press(&mut h, "Add samples to Browser");
+    h.state_mut().shown = crate::app::View::Arrangement;
+    h.state_mut().browser.search = "amber".into();
+    for _ in 0..4 {
+        h.step();
+    }
+    let clips = |h: &Harness<'_, App>| {
+        let project = h.state().session().unwrap().project();
+        project.arrangement.lanes.iter().map(|l| l.clips.len()).sum::<usize>()
+    };
+    assert_eq!(clips(&h), 0);
+    let from = h.get_by_label("Browser amber_loop_120.wav").rect().center();
+    let ruler = h.get_by_label("Ruler").rect();
+    let lane = h.get_by_label("Track 3 Audio").rect();
+    let to = egui::pos2(ruler.left() + 60., lane.center().y);
+    pointer(&mut h, from, None);
+    pointer(&mut h, from, Some(true));
+    pointer(&mut h, from + egui::vec2(12., 4.), None);
+    pointer(&mut h, to, None);
+    pointer(&mut h, to, Some(false));
+    h.state_mut().finish_drop();
+    h.step();
+    assert_eq!(clips(&h), 1);
+    let played = h.state().session().unwrap().project().contents.len();
+    assert!(played >= 1);
+    h.state_mut().run(&crate::kit::widgets::Action::new("edit.undo", json!({})));
+    h.step();
+    assert_eq!(clips(&h), 0);
+    assert!(root.join("Dust Pack/Loops/amber_loop_120.wav").is_file(), "the download stays where it was");
+}
+
+#[test]
+fn an_empty_folder_says_so_before_and_after_it_is_listed() {
+    let temp = Temp::new();
+    let empty = temp.0.join("Splice/Samples");
+    fs::create_dir_all(&empty).unwrap();
+    let words = "No samples in this folder yet. Download one in Splice, or choose another folder.";
+    let mut h = window(&temp, 420, Found { samples: Some(empty.clone()), empty: true, ..Found::default() });
+    h.get_by_label(words);
+    press(&mut h, "Add samples to Browser");
+    assert_eq!(h.state().browser.place, Some(Place::Folder(empty)));
+    h.get_by_label(words);
+    h.get_by_label("Choose folder…");
+}
+
+#[test]
+fn a_listed_folder_that_moved_away_is_not_offered_to_browse() {
+    let temp = Temp::new();
+    let root = temp.samples("Splice/Samples");
+    let mut h = window(&temp, 420, Found { samples: Some(root.clone()), ..Found::default() });
+    press(&mut h, "Add samples to Browser");
+    fs::rename(&root, temp.0.join("Splice/Elsewhere")).unwrap();
+    h.state_mut().projects.execute("library.refresh", &json!({})).unwrap();
+    h.state_mut().browser.place = Some(Place::Studio("splice"));
+    h.state_mut().engineer.studio.library.panel = Some(Panel { found: Some(Found::default()), ..Panel::default() });
+    for _ in 0..4 {
+        h.step();
+    }
+    h.get_by_label("This folder is not available. Reconnect its drive or choose another.");
+    assert!(h.query_by_label("Browse samples").is_none() && h.query_by_label("Add samples to Browser").is_none());
+    h.get_by_label("Choose folder…");
+}
+
 #[test]
 fn choosing_a_folder_opens_and_remembers_it_and_closing_the_dialog_changes_nothing() {
     let temp = Temp::new();
@@ -304,6 +373,7 @@ fn everything(temp: &Temp) -> Found {
     let exe = temp.file("app.exe");
     Found {
         samples: Some(temp.samples("Splice/Samples")),
+        empty: false,
         missing: None,
         exports: Some(temp.0.clone()),
         apps: [Some(exe.clone()), Some(exe)],
