@@ -866,6 +866,9 @@ impl StreamWorkerContext {
             -1 // Don't timeout, wait forever.
         };
 
+        #[cfg(target_os = "linux")]
+        let poll_timeout = period_timeout(poll_timeout, stream.period_size, stream.sample_rate);
+
         // Pre-allocate a period-sized working buffer. Contents are overwritten each callback.
         let transfer_buffer = vec![0u8; stream.period_size * stream.frame_size].into_boxed_slice();
 
@@ -1058,6 +1061,50 @@ fn try_resume(handle: &alsa::PCM) -> Result<Poll, Error> {
     }
 }
 
+// Local Linux patch (VENDORED.md). A negotiated ALSA period can exceed the
+// requested one. Allow at least two periods, preserving infinite and zero polls.
+#[cfg(target_os = "linux")]
+fn period_timeout(ms: i32, frames: usize, rate: u32) -> i32 {
+    if ms <= 0 {
+        return ms;
+    }
+    let two_periods = (frames as u128 * 2000).div_ceil(rate.max(1) as u128);
+    ms.max(two_periods.min(i32::MAX as u128) as i32)
+}
+
+// Coalesce timeout diagnostics across playback streams until the control
+// thread reads them. No formatting, logging or allocation on the ALSA worker.
+#[cfg(target_os = "linux")]
+static TIMEOUTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Drain Linux playback timeout observations since the previous read.
+#[cfg(target_os = "linux")]
+pub fn take_alsa_output_timeouts() -> impl Iterator<Item = &'static str> {
+    let bits = TIMEOUTS.swap(0, Ordering::Relaxed);
+    [
+        "Prepared",
+        "Running",
+        "XRun",
+        "Suspended",
+        "Disconnected",
+        "Paused",
+        "Other",
+        "writable period",
+    ]
+    .into_iter()
+    .enumerate()
+    .filter_map(move |(index, label)| (bits & (1 << index) != 0).then_some(label))
+}
+
+#[cfg(target_os = "linux")]
+fn check_writable(direction: DeviceDirection, state: alsa::pcm::State) -> bool {
+    direction == DeviceDirection::Output
+        && matches!(
+            state,
+            alsa::pcm::State::Prepared | alsa::pcm::State::Running
+        )
+}
+
 enum Poll {
     Pending,
     Ready {
@@ -1083,7 +1130,22 @@ fn poll_for_period(
         // Timeout expired with no events. Query PCM state to handle cases where
         // POLLERR/POLLHUP was not delivered before the timeout fired (e.g. some
         // power-management suspend paths or VM/container ALSA shims).
-        match stream.handle.state() {
+        let state = stream.handle.state();
+        #[cfg(target_os = "linux")]
+        if stream.direction == DeviceDirection::Output {
+            use alsa::pcm::State;
+            let bit = match state {
+                State::Prepared => 0,
+                State::Running => 1,
+                State::XRun => 2,
+                State::Suspended => 3,
+                State::Disconnected => 4,
+                State::Paused => 5,
+                _ => 6,
+            };
+            TIMEOUTS.fetch_or(1 << bit, Ordering::Relaxed);
+        }
+        match state {
             alsa::pcm::State::Disconnected => {
                 return Err(Error::with_message(
                     ErrorKind::DeviceNotAvailable,
@@ -1096,10 +1158,17 @@ fn poll_for_period(
             }
             // Suspend with POLLHUP/POLLERR missed: attempt hardware resume.
             alsa::pcm::State::Suspended => return try_resume(&stream.handle),
-            // No events and no error state: spurious wakeup, poll again.
-            _ => {}
+            // A sound server can miss POLLOUT after prepare(). Only play()
+            // releases the worker latch. Never feed paused streams or capture.
+            #[cfg(target_os = "linux")]
+            _ if *poll_timeout > 0
+                && !stream.dropping.load(Ordering::Acquire)
+                && check_writable(stream.direction, state) =>
+            {
+                return available_period(stream, true);
+            }
+            _ => return Ok(Poll::Pending),
         }
-        return Ok(Poll::Pending);
     }
 
     if descriptors[0].revents != 0 {
@@ -1121,6 +1190,10 @@ fn poll_for_period(
             "Device disconnected",
         ));
     }
+    available_period(stream, false)
+}
+
+fn available_period(stream: &StreamInner, _timed_out: bool) -> Result<Poll, Error> {
     // POLLERR signals an xrun or suspend; avail_delay() below returns an error accordingly.
     // POLLIN/POLLOUT: data is ready, fall through to process it.
     let (avail_frames, delay_frames) = match stream.handle.avail_delay() {
@@ -1142,6 +1215,10 @@ fn poll_for_period(
     // naturally fails the guard rather than wrapping to a huge usize that passes it.
     if avail_frames < stream.period_size as alsa::pcm::Frames {
         return Ok(Poll::Pending);
+    }
+    #[cfg(target_os = "linux")]
+    if _timed_out {
+        TIMEOUTS.fetch_or(1 << 7, Ordering::Relaxed);
     }
 
     let audio_ts_type = match stream.timestamp_mode {
