@@ -240,7 +240,7 @@ impl App {
         let mapping = widgets::text_width(ui, "Map", font.clone());
         let scale = scale_width(ui);
         // One bounded control even when many clients share the same display name.
-        let agents_width = widgets::text_width(ui, "MCP 999+", font.clone()) + 18.0;
+        let agents_width = widgets::text_width(ui, "MCP", font.clone()) + 18.0;
         let module = |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(control);
         let full =
             |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(height.max(1.0));
@@ -625,28 +625,51 @@ impl App {
             "agents" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
                 let count = self.agents.len();
-                let label = if count > 999 { "MCP 999+".to_owned() } else { format!("MCP {count}") };
                 let response =
-                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), &label, &label, false);
-                egui::Popup::menu(&response).id(response.id.with("connections")).width(310.0).show(|ui| {
-                    crate::kit::menu::heading(ui, "Connected agents");
-                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for (id, client) in &self.agents {
-                            let title = format!("Disconnect #{id} · {client}");
-                            let clicked = ui
-                                .push_id(*id, |ui| {
-                                    crate::kit::menu::entry(ui, &title, None, true).on_hover_text(&title).clicked()
-                                })
-                                .inner;
-                            if clicked {
-                                self.agent_disconnects.push(*id);
-                                self.status = Status::Done(format!("Disconnected {client}"));
-                                ui.close();
+                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), "MCP", "MCP", false);
+                egui::Popup::menu(&response)
+                    .id(response.id.with("connections"))
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .width(310.0)
+                    .show(|ui| {
+                        crate::kit::menu::heading(ui, "MCP connections");
+                        ui.small("One app can open several connections. Each has its own access.");
+                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                            // Group for display only. Client names are neither unique nor proof of identity.
+                            let mut groups = std::collections::BTreeMap::<&str, Vec<u64>>::new();
+                            for (id, client) in &self.agents {
+                                groups.entry(client).or_default().push(*id);
                             }
-                        }
+                            for (client, ids) in groups {
+                                let mut entries = |ui: &mut Ui| {
+                                    for &id in &ids {
+                                        let title = format!("Disconnect #{id} · {client}");
+                                        let clicked = ui
+                                            .push_id(id, |ui| {
+                                                crate::kit::menu::entry(ui, &title, None, true)
+                                                    .on_hover_text(&title)
+                                                    .clicked()
+                                            })
+                                            .inner;
+                                        if clicked {
+                                            self.agent_disconnects.push(id);
+                                            self.status =
+                                                Status::Done(format!("Disconnect requested for {client} #{id}"));
+                                            ui.close();
+                                        }
+                                    }
+                                };
+                                if ids.len() == 1 {
+                                    entries(ui);
+                                } else {
+                                    egui::CollapsingHeader::new(format!("{client} · {} connections", ids.len()))
+                                        .id_salt(("mcp-client", client))
+                                        .show(ui, entries);
+                                }
+                            }
+                        });
                     });
-                });
-                response.on_hover_text(format!("Manage {count} connected MCP clients"));
+                response.on_hover_text(format!("Manage MCP connections ({count})"));
             }
             _ => {}
         }
