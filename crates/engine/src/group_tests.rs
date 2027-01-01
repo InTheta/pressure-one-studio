@@ -589,13 +589,9 @@ fn oversized_nested_edit_needs_a_graph_and_leaves_the_queue_usable() {
     use crate::{ControlError, MIXER_NESTED, compact_nested, nested_param};
 
     let song = project(vec![note(0.0, 8.0, 69)], 8.0, vec![]);
-    let mut renderer = crate::Renderer::build(
-        &song,
-        RenderInputs::new(suhina_device_registry::factory()),
-        SR,
-        RenderOptions::PLAYING,
-    )
-    .unwrap();
+    let mut renderer =
+        crate::Renderer::build(&song, RenderInputs::new(suhina_device_registry::factory()), SR, RenderOptions::PLAYING)
+            .unwrap();
     let mut controller = renderer.controller();
     let overflow = nested_param(0, 0, 0, compact_nested::PARAMS);
     assert!(matches!(
