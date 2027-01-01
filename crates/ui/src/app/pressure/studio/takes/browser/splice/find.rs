@@ -278,8 +278,6 @@ pub(super) fn start(app: &Path) -> std::io::Result<()> {
     if let Some(folder) = app.parent() {
         command.current_dir(folder);
     }
-    // Another company's app gets no key of ours.
-    command.env_remove("OPENROUTER_API_KEY");
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
 }
 
