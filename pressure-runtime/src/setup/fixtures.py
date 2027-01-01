@@ -332,7 +332,7 @@ def test(root):
         owned = not windows or windows_owned_target(target, env)
         result = run("apply", "--yes", "--clients", "codex")
         if owned:
-            assert result.get("codex.pressure") == "ready", result
+            assert result.get("codex.pressure") == "ready", (result, run.steps["codex.cli"]["detail"])
             assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
             run("undo", code=0)
         else:

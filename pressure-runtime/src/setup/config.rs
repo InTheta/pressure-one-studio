@@ -40,17 +40,78 @@ pub(super) fn resolve(file: &Path) -> R<PathBuf> {
         }
     }
     #[cfg(windows)]
-    {
-        let shell = PathBuf::from(env::var_os("SystemRoot").ok_or("link owner")?)
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let mut cmd = subscription_command(&shell);
-        // Read the resolved target, never interpolate a file name into script.
-        let target_name = target.to_str().ok_or("link owner")?;
-        cmd.env("PRESSURE_LINK_TARGET", target_name.strip_prefix(r"\\?\").unwrap_or(target_name));
-        cmd.args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop'; $acl=Get-Acl -LiteralPath $env:PRESSURE_LINK_TARGET; if ($acl.AreAccessRulesProtected -or $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {exit 1}"#]);
-        crate::run(cmd, "", 5).map_err(|_| "link owner")?;
-    }
+    verify_windows_target(windows_target_probe(&target)?)?;
     Ok(target)
+}
+
+// Avoid Get-Acl module discovery, the PowerShell drive provider and localized
+// owner names. Keep the canonical path intact, including a verbatim UNC prefix.
+#[cfg(windows)]
+fn windows_target_probe(target: &Path) -> R<Command> {
+    let system = PathBuf::from(env::var_os("SystemRoot").ok_or("link probe")?).join("System32");
+    if !system.is_absolute() || !target.is_absolute() {
+        return Err("link probe".into());
+    }
+    let mut cmd = subscription_command(&system.join("WindowsPowerShell/v1.0/powershell.exe"));
+    cmd.current_dir(system).env("PRESSURE_LINK_TARGET", target).args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        r#"$ErrorActionPreference='Stop'
+$acl = [System.IO.File]::GetAccessControl($env:PRESSURE_LINK_TARGET)
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+if ($acl.AreAccessRulesProtected -or !$user.Equals($acl.GetOwner($user.GetType()))) { 'denied' } else { 'owned' }"#,
+    ]);
+    Ok(cmd)
+}
+
+#[cfg(windows)]
+fn verify_windows_target(cmd: Command) -> R<()> {
+    match crate::run(cmd, "", 15).map_err(|_| "link probe")?.trim() {
+        "owned" => Ok(()),
+        "denied" => Err("link owner".into()),
+        _ => Err("link probe".into()),
+    }
+}
+
+// Exercise the actual ACL check even on Windows machines without symlink privileges.
+#[cfg(all(test, windows))]
+#[test]
+fn windows_target_requires_own_sid_and_inherited_permissions() -> R<()> {
+    let root = tempfile::tempdir()?;
+    let file = root.path().join("config [É] 'linked'.toml");
+    fs::write(&file, "# fixture")?;
+    let target = fs::canonicalize(&file)?;
+    let probe = || -> R<()> {
+        let mut cmd = windows_target_probe(&target)?;
+        cmd.env("PATH", root.path()).env("PSModulePath", root.path());
+        verify_windows_target(cmd)
+    };
+    // A runner may assign new files to Administrators. Give this disposable
+    // file to the calling SID and copy inherited rules before protecting it.
+    let set_protected = |protected: bool| -> R<()> {
+        let system = PathBuf::from(env::var_os("SystemRoot").ok_or("system")?).join("System32");
+        let mut cmd = subscription_command(&system.join("WindowsPowerShell/v1.0/powershell.exe"));
+        cmd.env("FIXTURE_FILE", &target).env("PROTECT", if protected { "1" } else { "0" }).args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r#"$ErrorActionPreference='Stop'
+$acl = [System.IO.File]::GetAccessControl($env:FIXTURE_FILE)
+$acl.SetOwner([System.Security.Principal.WindowsIdentity]::GetCurrent().User)
+$acl.SetAccessRuleProtection(($env:PROTECT -eq '1'), $true)
+[System.IO.File]::SetAccessControl($env:FIXTURE_FILE, $acl)"#,
+        ]);
+        crate::run(cmd, "", 15)?;
+        Ok(())
+    };
+    set_protected(false)?;
+    probe()?;
+    set_protected(true)?;
+    assert_eq!(probe().unwrap_err().to_string(), "link owner");
+    fs::remove_file(file)?;
+    assert_eq!(probe().unwrap_err().to_string(), "link probe");
+    Ok(())
 }
 
 pub(super) fn read(p: &Path) -> R<Option<String>> {

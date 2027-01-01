@@ -38,6 +38,13 @@ fn action(mut v: V, kind: &str, value: &str) -> V {
 }
 fn failed(id: &str, error: Box<dyn std::error::Error>) -> V {
     let detail = match error.to_string().as_str() {
+        "link probe" => {
+            return step(
+                id,
+                "needs_person",
+                "Windows could not check the configuration link permissions. Check access and try again.",
+            );
+        }
         "link owner" => {
             return step(
                 id,
