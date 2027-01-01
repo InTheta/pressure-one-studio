@@ -7,11 +7,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: beta5-setup-jan1-6e5603655
+  group: beta5-setup-jan1-e11a118fa
   cancel-in-progress: true
 env:
   PRESSURE_ONE_VERSION: 0.1.0-beta.5
-  SOURCE: 6e5603655cde32ce44605bb6c8326041e4690cc5
+  SOURCE: e11a118faf9c4fe49d4d12ed4612dd5d046b0a78
 jobs:
   package:
     if: github.repository == 'InTheta/pressure-one-studio'
@@ -179,3 +179,20 @@ jobs:
             kill -0 "$editor" || { tail -40 editor.log; exit 1; }
             kill "$editor"
           fi
+      - name: Exercise the distributed archive offline
+        shell: python
+        run: |
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+          temp = Path(os.environ["RUNNER_TEMP"])
+          archive, = [p for p in (temp / "out").glob("Pressure-One-*") if p.name != "Pressure-One-source.zip"]
+          with archive.open("rb") as f:
+              sha = hashlib.file_digest(f, "sha256").hexdigest()
+          report = temp / "archive-tests"
+          stages = "package,setup_check,setup,music,terms,slicing,splice,cloud,secrets"
+          subprocess.run([sys.executable, "-I", "scripts/e2e/run.py", "--package", str(archive),
+                          "--sha256", sha, "--out", str(report), "--only", stages], check=True)
+          results = json.loads((report / "report.json").read_text(encoding="utf8"))
+          if {r["id"]: r["status"] for r in results["stages"]} != dict.fromkeys(stages.split(","), "pass"):
+              sys.exit("Incomplete archive tests")
+          print(archive.name, sha, "passed all nine offline stages")
