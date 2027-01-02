@@ -383,6 +383,8 @@ hide one with samples. A folder without samples says so, and one that cannot be 
 offered to browse. The buttons over the samples open detected Splice apps, browse Create
 exports, scan for INSTRUMENT and Bridge, and add a scanned plug-in on a new track. **What to
 install** lists each part, whether it was found, and its official page, as the setup guide does.
+In the guide, **Open Splice in Browser** stays below the scrolling checklist so it remains in view
+and keeps keyboard focus when the scan results arrive.
 Splice handles catalogue search, licensing and downloads.
 See [Splice setup](../../pressure-runtime/splice.md).
 ## Suno in the browser

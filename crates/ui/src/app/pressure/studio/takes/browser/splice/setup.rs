@@ -123,6 +123,15 @@ pub(in crate::app::pressure) struct Checklist {
 }
 
 impl Checklist {
+    /// Let a guide test deliver an empty disk scan at a specific frame.
+    #[cfg(test)]
+    pub(in crate::app::pressure) fn pending_test_scan(&mut self) -> impl FnOnce() + use<> {
+        let (send, receive) = mpsc::channel();
+        self.found = None;
+        self.finding = Some(receive);
+        move || send.send(Found::default()).unwrap()
+    }
+
     /// Looks on the disk when it is first shown, on a thread of its own.
     pub(in crate::app::pressure) fn draw(&mut self, ui: &mut Ui, plugins: &[BrowserItem]) {
         if self.found.is_none() && self.finding.is_none() {
