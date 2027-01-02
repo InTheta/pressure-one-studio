@@ -7,11 +7,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: beta5-setup-jan1-579b4f6e2
+  group: beta5-setup-jan1-873bcb707
   cancel-in-progress: true
 env:
   PRESSURE_ONE_VERSION: 0.1.0-beta.5
-  SOURCE: 579b4f6e2fb8fcb4635ff6d9f0e93180e2eba758
+  SOURCE: 873bcb7078ca80b69d2b97b59f7a7ca4a7884cb6
 jobs:
   package:
     if: github.repository == 'InTheta/pressure-one-studio'
