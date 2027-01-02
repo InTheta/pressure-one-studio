@@ -49,6 +49,12 @@
     "lowSolo": 0.0,
     "midSolo": 0.0,
     "highSolo": 0.0,
-    "meterRange": 60.0
+    "meterRange": 60.0,
+    "lowKey": 2.0,
+    "midKey": 3.0,
+    "highKey": 4.0,
+    "lowTarget": 0.0,
+    "midTarget": 0.0,
+    "highTarget": 0.0
   }
 }
