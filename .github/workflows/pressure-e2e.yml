@@ -1,17 +1,6 @@
-name: Pressure One packaged E2E
+name: Pressure One Intel Mac E2E
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - scripts/e2e/**
-      - .github/workflows/pressure-e2e.yml
-      - pressure-runtime/**
-      - apps/**
-      - crates/**
-      - devices/**
-      - Cargo.*
-      - rust-toolchain.toml
-
 permissions:
   contents: read
 
@@ -23,11 +12,10 @@ jobs:
   package:
     if: github.repository == 'InTheta/pressure-one-studio'
     timeout-minutes: 90
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -39,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 873bcb7078ca80b69d2b97b59f7a7ca4a7884cb6
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -116,3 +105,56 @@ jobs:
           name: pressure-e2e-${{ runner.os }}
           path: results/report.*
           retention-days: 7
+
+  check-macos:
+    name: tests (macos-15-intel)
+    if: github.repository == 'InTheta/pressure-one-studio'
+    timeout-minutes: 180
+    env:
+      RUSTFLAGS: -D warnings
+      CARGO_TERM_COLOR: always
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 873bcb7078ca80b69d2b97b59f7a7ca4a7884cb6
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "873bcb7078ca80b69d2b97b59f7a7ca4a7884cb6"
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
+      - name: Install cargo-nextest
+        run: scripts/install_nextest.sh
+      # The corpus tests need Live Sets that are not in the repository, so the `corpus` feature
+      # stays off here.
+      - run: cargo clippy --workspace --all-targets --features suhina-engine/render-path-prototype -- -D warnings
+      - run: cargo nextest run --workspace --profile "$PROFILE"
+        env:
+          PROFILE: ci
+      - run: cargo test --workspace --doc
+      - run: cargo clippy -p suhina-plugin-host --lib --tests --features device-exports -- -D warnings
+      - run: cargo nextest run --workspace --lib --features suhina-plugin-host/device-exports -E "package(=suhina-plugin-host)" --profile ci
+      - run: python3 scripts/device_exports.py test
+      - name: Build pinned official VST3 validator (external MIT test tool)
+        run: |
+          git init "$RUNNER_TEMP/suhina-vst3-sdk"
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" remote add origin https://github.com/steinbergmedia/vst3sdk.git
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" fetch --depth 1 origin 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/suhina-vst3-sdk" submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cmake -S "$RUNNER_TEMP/suhina-vst3-sdk" -B "$RUNNER_TEMP/suhina-vst3-validator" -DCMAKE_BUILD_TYPE=Release -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_CODE_SIGN_IDENTITY_MAC=-
+          cmake --build "$RUNNER_TEMP/suhina-vst3-validator" --target validator --config Release --parallel 3
+      - name: Validate packaged VST3 with the official macOS loader and tests
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          root = Path(os.environ["RUNNER_TEMP"]) / "suhina-vst3-validator"
+          candidates = [p for p in root.rglob("validator") if p.is_file() and os.access(p, os.X_OK)]
+          if len(candidates) != 1:
+              raise RuntimeError(f"Expected one built SDK validator, found {candidates}")
+          target = Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+          subprocess.run([str(candidates[0]), str(target / "device-exports" / "SuhinaDevices.vst3")], check=True)
+          PY
