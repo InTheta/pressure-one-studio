@@ -1188,6 +1188,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "suhina-device-lion"
+version = "0.0.1"
+dependencies = [
+ "suhina-device-api",
+ "suhina-device-sdk",
+ "suhina-dsp",
+]
+
+[[package]]
 name = "suhina-device-master-tools"
 version = "0.0.1"
 dependencies = [
@@ -1272,6 +1281,7 @@ dependencies = [
  "suhina-device-instrument",
  "suhina-device-lfo",
  "suhina-device-limiter",
+ "suhina-device-lion",
  "suhina-device-master-tools",
  "suhina-device-maximizer",
  "suhina-device-multiband",

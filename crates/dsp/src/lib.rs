@@ -48,6 +48,7 @@ pub mod maximizer;
 pub mod measurement;
 pub mod modal;
 pub mod multimode;
+pub mod noise;
 pub mod oscillator;
 pub mod oversample;
 pub mod pan;
