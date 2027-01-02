@@ -17,6 +17,13 @@ else:
 
 
 class PublicGuides(unittest.TestCase):
+    def test_homepage_device_count_matches_the_registry(self):
+        registry = (SOURCE.parent / "crates/device-registry/src/lib.rs").read_text(encoding="utf8")
+        count = re.search(r"pub const ENTRIES: \[Entry; (\d+)\]", registry)
+        self.assertIsNotNone(count)
+        home = (SOURCE / "index.html").read_text(encoding="utf8")
+        self.assertIn(f"{count[1]} devices in the source registry", home)
+
     def test_canonical_pages_and_internal_links_with_and_without_setup(self):
         base = f"https://{HOST}/"
         for setup in (False, True):
