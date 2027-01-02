@@ -108,8 +108,9 @@ fn an_audio_clip_is_sliced_at_its_transients_or_by_hand_and_undo_joins_it_again(
         harness.get_by_label_contains("Clip clicks on").click_secondary();
         harness.run();
         harness.get_by_label(entry).click();
-        harness.run();
-        // The starts are found in the background; then the command goes.
+        // Deliver the click first. The worker can request another repaint while the menu
+        // closes, so wait for its result before asking the UI to settle.
+        harness.step();
         suhina_ui::detail::audio_editor::await_transients(&harness.ctx);
         harness.run();
     };
