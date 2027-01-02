@@ -37,7 +37,8 @@ name="cargo-nextest-${VERSION}-${target}.tar.gz"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-curl -sSfL -o "$work/$name" \
+# Retry transient TLS setup failures on hosted runners. Check the pinned digest before extraction.
+curl -sSfL --retry 3 --retry-all-errors --retry-max-time 90 --connect-timeout 20 --max-time 120 -o "$work/$name" \
   "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${VERSION}/${name}"
 # Compared here rather than with `--check`: macOS's sha256sum is BSD's, which has no long options.
 if [ "$(uname -s)" = Darwin ]; then

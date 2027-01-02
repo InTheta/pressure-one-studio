@@ -240,16 +240,10 @@ impl Guide {
             }
             Page::Splice => {
                 self.splice.draw(ui, &facts.plugins);
-                let mut go = None;
-                ui.horizontal_wrapped(|ui| {
-                    if click(ui, "Open Splice in Browser", true) {
-                        go = Some(Go::Splice);
-                    }
-                    if click(ui, "Check Splice again", true) {
-                        self.splice.again();
-                    }
-                });
-                go
+                if click(ui, "Check Splice again", true) {
+                    self.splice.again();
+                }
+                self.main.ask("Open Splice in Browser").then_some(Go::Splice)
             }
             Page::More => {
                 self.more(ui, facts.access, facts.accounts);
