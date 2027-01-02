@@ -12,6 +12,8 @@ pub(super) enum Ask {
     Check,
     /// A provider's own sign-in, in the browser.
     SignIn(&'static str),
+    Install(&'static str),
+    Register(&'static str),
     Suno(&'static str),
     KeyStatus,
     KeySave(String),
@@ -84,6 +86,10 @@ mod worker {
 
     pub(super) fn answer(ask: Ask, known: bool) -> Value {
         match ask {
+            Ask::Install(client) => reply(&["setup-install", client], 315).unwrap_or_default(),
+            Ask::Register(client) => {
+                reply(&["setup", "apply", "--clients", client, "--yes", "--json"], 120).unwrap_or_default()
+            }
             Ask::Check => match engine() {
                 Some(v) => json!({"engine": true, "steps": v["steps"]}),
                 None => json!({"engine": false, "status": review(json!({"op":"status"})).unwrap_or_default()}),
@@ -182,6 +188,8 @@ pub(super) enum State {
     Changed,
     /// An older worker cannot tell a missing app from a missing sign-in.
     Unclear,
+    /// It answered, and the account may not do this.
+    Denied,
     Failed,
     Unchecked,
 }
@@ -194,6 +202,7 @@ impl State {
             Self::Missing => "Not set up",
             Self::Changed => "Set up differently",
             Self::Unclear => "Not signed in or not installed",
+            Self::Denied => "No access",
             Self::Failed => "Could not check",
             Self::Unchecked => "Not checked yet",
         }
@@ -204,6 +213,7 @@ impl State {
 #[derive(Default)]
 pub(super) struct Services {
     checked: Option<Value>,
+    pub(super) notice: Option<String>,
     pub(super) suno: Option<Value>,
     /// Sign-ins tried since the last good answer.
     tried: [bool; 2],
@@ -229,6 +239,7 @@ impl Services {
     pub(super) fn receive(&mut self, ask: &Ask, value: Value) {
         match ask {
             Ask::Check => {
+                self.suno = None;
                 self.checked = Some(value);
                 for (tried, (name, ..)) in self.tried.iter_mut().zip(WRITERS) {
                     *tried &= Self::state_in(self.checked.as_ref(), name) != State::Ready;
@@ -242,6 +253,23 @@ impl Services {
                 if !self.engine() {
                     self.checked = Some(json!({"engine": false, "status": value}));
                 }
+            }
+            Ask::Install(_) => {
+                self.notice =
+                    Some(value["message"].as_str().unwrap_or("Could not confirm installation. Check again.").to_owned())
+            }
+            Ask::Register(client) => {
+                let ready = ["pressure", "pressure_live"].iter().all(|name| {
+                    Self::step(Some(&value), &format!("{client}.{name}")).is_some_and(|v| v["state"] == "ready")
+                });
+                self.notice = Some(
+                    if ready {
+                        "Connected. Start a new agent session and approve access in Pressure One."
+                    } else {
+                        "Could not confirm the connection. Check client settings. Custom entries are preserved."
+                    }
+                    .to_owned(),
+                );
             }
             Ask::Suno(_) => self.suno = Some(value),
             _ => {}
@@ -271,6 +299,10 @@ impl Services {
             let optional = step.is_some_and(|s| s["optional"] == true);
             return match step.and_then(|s| s["state"].as_str()) {
                 Some("ready") => State::Ready,
+                Some("needs_person") if name == "Suno" && step.is_some_and(|s| s["indeterminate"] == true) => {
+                    State::Failed
+                }
+                Some("needs_person") if step.is_some_and(|s| s["code"] == "access_denied") => State::Denied,
                 Some("needs_person") => State::SignIn,
                 Some("missing" | "skipped") => State::Missing,
                 Some("changed") => State::Changed,
@@ -294,8 +326,10 @@ impl Services {
             return match v["code"].as_str() {
                 _ if v["ok"] == true => State::Ready,
                 Some("quota_exhausted") => State::Ready,
-                Some("sign_in_required" | "access_denied") => State::SignIn,
+                Some("sign_in_required") => State::SignIn,
+                Some("access_denied") => State::Denied,
                 Some("provider_missing") => State::Missing,
+                Some("connection_changed") => State::Changed,
                 _ => State::Failed,
             };
         }
@@ -316,13 +350,21 @@ impl Services {
         };
         // The state says the rest.
         let state = self.state(name);
-        if !matches!(state, State::Failed | State::Changed) {
+        if !matches!(state, State::Failed | State::Changed | State::Denied) {
             return "";
         }
         Self::step(self.checked.as_ref(), id).and_then(|s| s["detail"].as_str()).unwrap_or(match state {
             State::Failed => "The worker beside the app did not answer. Reinstall Pressure One if this stays.",
             _ => "",
         })
+    }
+
+    /// Suno gave no answer, which a lost connection and a refused sign-in both look like.
+    fn suno_silent(&self) -> bool {
+        match &self.suno {
+            Some(v) => v["ok"] != true && v["code"] == "unreachable",
+            None => Self::step(self.checked.as_ref(), "codex.suno").is_some_and(|s| s["indeterminate"] == true),
+        }
     }
 
     fn tried(&self, name: &str) -> bool {
@@ -382,6 +424,9 @@ impl Guide {
         }
         ui.label("All optional. Pressure One edits, saves and exports without any of these.");
         let free = !self.line.busy();
+        if let Some(message) = &self.services.notice {
+            ui.label(message);
+        }
         for ((name, _, login, get), plan) in WRITERS
             .into_iter()
             .zip(["Edits by request, on your ChatGPT plan.", "Edits by request, on your Claude plan."])
@@ -411,8 +456,87 @@ impl Guide {
                 }
             }
             self.words(ui, name, state, plan);
+            let client = if name == "Codex" { "codex" } else { "claude" };
+            if cfg!(windows)
+                && state == State::Missing
+                && self.services.engine()
+                && click(ui, &format!("Install {name} with WinGet"), free)
+            {
+                self.ask(Ask::Install(client), &ctx);
+            }
+            if cfg!(target_os = "macos") && get_it && self.services.engine() {
+                let install =
+                    if client == "codex" { "Install Codex with Homebrew" } else { "Install Claude Code with Homebrew" };
+                if click(ui, install, free) {
+                    self.ask(Ask::Install(client), &ctx);
+                }
+            }
+            if state == State::Ready
+                && self.services.engine()
+                && ["pressure", "pressure_live"].iter().any(|tool| {
+                    Services::step(self.services.checked.as_ref(), &format!("{client}.{tool}"))
+                        .is_some_and(|s| s["state"] == "missing")
+                })
+            {
+                let label = if client == "codex" {
+                    "Connect Codex to Pressure One"
+                } else {
+                    "Connect Claude Code to Pressure One"
+                };
+                if click(ui, label, free) {
+                    self.ask(Ask::Register(client), &ctx);
+                }
+            }
         }
         ui.separator();
+        let state = if self.services.state("Codex") == State::Missing && self.services.engine() {
+            State::Missing
+        } else {
+            self.services.state("Suno")
+        };
+        let label = match state {
+            State::Ready => ("Browse songs", "Browse Suno songs"),
+            State::SignIn => ("Sign in", "Sign in to Suno"),
+            State::Missing if cfg!(windows) && self.services.state("Codex") == State::Missing => {
+                ("Install Codex", "Install Codex for Suno with WinGet")
+            }
+            State::Missing if self.services.state("Codex") == State::Missing => ("Get Codex", "Get Codex for Suno"),
+            State::Missing => ("Connect", "Connect Suno"),
+            State::Changed => ("Show steps", "Show Suno steps"),
+            _ => ("Check", "Check Suno"),
+        };
+        if row(ui, "Suno", state.words(), state == State::Ready, label, free || state == State::Changed) {
+            match state {
+                State::Ready => want = Some(Want::SunoSongs),
+                State::SignIn => self.ask(Ask::Suno("suno_login"), &ctx),
+                State::Missing if self.services.state("Codex") == State::Missing => {
+                    if cfg!(windows) {
+                        self.ask(Ask::Install("codex"), &ctx);
+                    } else {
+                        ctx.open_url(egui::OpenUrl::new_tab(CODEX));
+                    }
+                }
+                State::Missing => self.ask(Ask::Suno("suno_login"), &ctx),
+                State::Changed => want = Some(Want::SunoSteps),
+                _ => self.ask(Ask::Suno("suno_status"), &ctx),
+            }
+        }
+        self.words(ui, "Suno", state, "Your Suno songs. Looking spends no credits.");
+        if state == State::Failed && self.services.suno_silent() && click(ui, "Sign in to Suno again", free) {
+            self.ask(Ask::Suno("suno_login"), &ctx);
+        }
+        if state == State::Missing {
+            ui.small(if self.services.state("Codex") == State::Missing {
+                "Install Codex above, then check connections again. Suno needs Codex even if you use Claude."
+            } else {
+                "Connect adds Suno to Codex and opens your browser. No credits used."
+            });
+        }
+        if click(ui, "Check connections again", free) {
+            self.ask(Ask::Check, &ctx);
+        }
+        ui.separator();
+        ui.label("Optional connections");
         let state = self.services.state("OpenRouter");
         let label = if state == State::Ready {
             ("Key settings", "OpenRouter key settings")
@@ -423,30 +547,10 @@ impl Guide {
             want = Some(Want::Key);
         }
         self.words(ui, "OpenRouter", state, "Other models, billed by use.");
-        ui.separator();
-        let state = self.services.state("Suno");
-        let label = match state {
-            State::Ready => ("Browse songs", "Browse Suno songs"),
-            State::SignIn => ("Sign in", "Sign in to Suno"),
-            State::Missing | State::Changed => ("Show steps", "Show Suno steps"),
-            _ => ("Check", "Check Suno"),
-        };
-        if row(
-            ui,
-            "Suno",
-            state.words(),
-            state == State::Ready,
-            label,
-            free || matches!(state, State::Missing | State::Changed),
-        ) {
-            match state {
-                State::Ready => want = Some(Want::SunoSongs),
-                State::SignIn => self.ask(Ask::Suno("suno_login"), &ctx),
-                State::Missing | State::Changed => want = Some(Want::SunoSteps),
-                _ => self.ask(Ask::Suno("suno_status"), &ctx),
-            }
+        if cfg!(target_os = "macos") && self.services.engine() && click(ui, "Install T3 Code with Homebrew", free) {
+            self.ask(Ask::Install("t3"), &ctx);
         }
-        self.words(ui, "Suno", state, "Your Suno songs. Looking spends no credits.");
+        link(ui, "Download T3 Code", T3);
         ui.separator();
         let words = if splice { "Ready" } else { "Not set up" };
         if row(ui, "Splice", words, splice, ("Open", "Open Splice samples"), true) {
@@ -469,6 +573,9 @@ impl Guide {
     /// What is under way, and the way out of a sign-in that never came back.
     pub(super) fn waiting(&mut self, ui: &mut Ui) {
         let text = match self.line.asked() {
+            Some(Ask::Install(_)) if cfg!(windows) => "Installing with WinGet. This can take a few minutes.",
+            Some(Ask::Install(_)) => "Installing with Homebrew. This can take a few minutes.",
+            Some(Ask::Register(_)) => "Connecting Pressure One to your agent…",
             Some(Ask::SignIn(_)) => "Finish signing in on the page that opened in your browser.",
             Some(Ask::Suno("suno_login")) => "Finish signing in to Suno in your browser.",
             Some(Ask::Suno(_)) => "Checking Suno…",
@@ -476,7 +583,7 @@ impl Guide {
         };
         ui.separator();
         ui.label(text);
-        if click(ui, "Stop waiting", true) {
+        if !matches!(self.line.asked(), Some(Ask::Install(_) | Ask::Register(_))) && click(ui, "Stop waiting", true) {
             self.line.leave();
         }
     }

@@ -192,6 +192,25 @@ fn exercise(dir: &Path) -> PathBuf {
 }
 
 #[test]
+fn beta5_saved_arrangement_opens_on_tracks_and_remembers_panels() {
+    let profile = Profile::new();
+    let mut app = editor(&profile.0);
+    app.request_night_signal();
+    app.poll_demo();
+    app.wait_demo();
+    let path = app.session().unwrap().source().unwrap().to_owned();
+    let mut app = editor(&profile.0);
+    app.set_session(Session::open(&path).unwrap().0, &[]);
+    assert!(!app.detail_open && !app.mixer_open());
+    app.detail_open = true;
+    app.mixer_visible = Some(true);
+    let tab = app.tab_snapshot()["tabs"][0].clone();
+    app.set_session(Session::open(&path).unwrap().0, &[]);
+    app.restore_tab_position(&tab);
+    assert!(app.detail_open && app.mixer_open());
+}
+
+#[test]
 fn offline_demo_rejects_replaced_session_in_same_tab() {
     let profile = Profile::new();
     let mut app = editor(&profile.0);
@@ -208,6 +227,43 @@ fn offline_demo_rejects_replaced_session_in_same_tab() {
     assert_eq!(app.studio_target(), Some(replacement));
     assert!(app.session().unwrap().source().is_none());
     assert!(control(&mut app, "measure", &Value::Null).is_err());
+}
+
+#[test]
+fn beta5_demo_saves_travel_after_undo_and_save_as() {
+    let profile = Profile::new();
+    let mut app = editor(&profile.0);
+    app.request_night_signal();
+    app.poll_demo();
+    app.wait_demo();
+    let original = app.session().unwrap().source().unwrap().to_owned();
+    let files = Profile::new();
+    let first = files.0.join("First/song.p1proj");
+    let second = files.0.join("Second/song.p1proj");
+    for path in [&first, &second] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        app.save_active(true);
+        let prompt = app.save_prompt.take().unwrap();
+        if prompt.collect {
+            assert!(app.collect_into(path));
+        }
+        assert!(matches!(app.save_to(path, false, None), crate::app::SaveResult::Saved));
+        assert_eq!(fs::read_dir(path.parent().unwrap().join("Samples/Collected")).unwrap().count(), 6);
+        app.projects.execute("edit.undo", &json!({})).unwrap();
+        app.save_active(false);
+        assert!(app.save_prompt.is_none());
+    }
+    assert!(original.exists());
+    drop(app);
+    drop(profile);
+    for path in [&first, &second] {
+        let (mut song, warnings) = Session::open(path).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let (pool, warnings) = suhina_media::load_project_audio(song.project(), path.parent().unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        song.set_audio(pool);
+        check_stems(&song);
+    }
 }
 
 #[test]
@@ -303,4 +359,32 @@ fn offline_demo_local_entry_works_without_agent_access() {
     assert_eq!(app.engineer.demo.owner, Some(target));
     assert!(!app.settings.agents);
     check_stems(app.session().unwrap());
+}
+
+#[test]
+fn beta5_first_pass_stays_folded_until_a_second_pass() {
+    let profile = Profile::new();
+    let mut app = editor(&profile.0);
+    let mut p = crate::demo::demo_project();
+    let lane = p.arrangement.lanes.iter().find(|l| l.track.is_some() && !l.clips.is_empty()).unwrap();
+    let track = lane.track.unwrap();
+    let mut clip = lane.clips[0].clone();
+    clip.id = Default::default();
+    let take = suhina_engine::model::TakeLane { track, name: "Take 1".into(), clips: vec![clip], color: None };
+    p.arrangement.takes.push(take);
+    p.assign_ids().unwrap();
+    app.set_session(Session::new(p), &[]);
+    app.shown = crate::app::View::Arrangement;
+    app.engineer.show_arrangement();
+    let mut h = egui_kittest::Harness::builder()
+        .allow_missing_glyphs()
+        .with_size((1280., 720.))
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    crate::kit::theme::install(&h.ctx);
+    h.run_steps(5);
+    assert!(h.state().arrangement.takes_hidden.contains(&track));
+    h.state_mut().run(&crate::kit::widgets::Action::new("take.add", serde_json::json!({"track":track.0})));
+    h.run_steps(5);
+    assert_eq!(h.state().session().unwrap().project().arrangement.takes.len(), 2);
+    assert!(!h.state().arrangement.takes_hidden.contains(&track));
 }

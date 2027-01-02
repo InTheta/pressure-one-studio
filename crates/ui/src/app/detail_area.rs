@@ -18,6 +18,17 @@ pub(super) fn device_index_of(session: &Session, track: TrackId, device: DeviceI
     session.project().channel_of_track(track)?.devices.iter().position(|d| d.id == device)
 }
 
+/// Stores the sample read heads `state` published for a Sampler panel. A busy publication leaves
+/// the last coherent positions in place until the audio thread finishes writing the table.
+pub(super) fn store_sample_positions(ctx: &egui::Context, id: egui::Id, state: suhina_engine::SamplePositions) {
+    let positions = match state {
+        suhina_engine::SamplePositions::Positions(positions) => positions,
+        suhina_engine::SamplePositions::Absent => [None; 32],
+        suhina_engine::SamplePositions::Busy => return,
+    };
+    ctx.data_mut(|d| d.insert_temp(id.with("position"), positions));
+}
+
 /// Only the assigned host may open here. A missing report means it is still loading.
 pub(super) fn ara_editor(
     session: &Session,
@@ -539,61 +550,6 @@ impl App {
         // draws in the room it shares with the view; its panel clips what it holds (`overflow`).
         let mut styled_ui = styled_ui.clipped_to(area.union(splitter));
         let ui = &mut *styled_ui;
-        if self.engineer.creating() {
-            self.end_other_ara_preview(None);
-            self.place_editors(&[]);
-            self.piano_roll.focused = false;
-            self.audio_editor.set_focused(false);
-            actions.extend(self.piano_roll.stop_audition());
-            actions.extend(self.piano_roll.settle_on_hide());
-            self.arrangement.focus = None;
-            self.detail_drop = None;
-            if splitter.is_positive() {
-                let divider = crate::kit::divider::show(
-                    ui,
-                    crate::kit::divider::Divider {
-                        name: "detail-splitter",
-                        key: Id::unique("detail-splitter"),
-                        strip: splitter,
-                        across: false,
-                        label: "Create panel splitter",
-                        size: laid.height(),
-                        grows_forward: laid.center().y < main.center().y,
-                        bounds: (0., area.height()),
-                        closed: false,
-                    },
-                );
-                if divider.response.double_clicked() {
-                    self.engineer.workspace.create_height = 0.;
-                } else if let Some(h) = divider.size {
-                    self.engineer.workspace.create_height = h.max(120.);
-                }
-                paint_splitter(ui, splitter, &divider.style, false);
-            }
-            let content = panel_style.paint(ui.painter(), laid).content.shrink(5.);
-            if content.is_positive() {
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .id_salt("create-detail")
-                        .max_rect(content)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                    |ui| {
-                        ui.set_clip_rect(ui.clip_rect().intersect(content));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.strong("Create");
-                            if self.engineer.studio.upload_header(ui, content) {
-                                self.ask_pick(super::PickField::SunoAudio);
-                            }
-                            if crate::kit::controls::button(ui, "Return to clip / devices").clicked() {
-                                self.engineer.show_arrangement();
-                            }
-                        });
-                        self.engineer.studio.job_panel(ui);
-                    },
-                );
-            }
-            return main;
-        }
         // The detail view's track-scoped temp state (ARA tab, stage order) is per project.
         detail_view::set_list_project(ui.ctx(), self.projects.active().map_or(0, |project| project.0));
         let stacked = self.settings.device_layout == DeviceLayout::Stack;
@@ -1201,7 +1157,6 @@ impl App {
                     {
                         continue;
                     }
-                    let index = path.first().copied().unwrap_or(0);
                     let id = crate::detail::device_canvas::sample_source_id_at(track.id, &path);
                     ui.ctx().data_mut(|d| {
                         let version = (self.projects.active(), self.revision);
@@ -1224,9 +1179,10 @@ impl App {
                             d.remove::<std::sync::Arc<[f64]>>(id.with("manual-points"));
                         }
                     });
-                    let position =
-                        session.player().map_or([None; 32], |p| p.meter_monitor().sample_positions(track.id, index));
-                    ui.ctx().data_mut(|d| d.insert_temp(id.with("position"), position));
+                    let positions = session.player().map_or(suhina_engine::SamplePositions::Absent, |p| {
+                        p.meter_monitor().sample_positions_state_at(track.id, &path)
+                    });
+                    store_sample_positions(ui.ctx(), id, positions);
                     let channels =
                         session.player().and_then(suhina_session::Player::output_info).map_or(0, |i| i.input_channels);
                     ui.ctx().data_mut(|d| {

@@ -322,6 +322,25 @@ impl Renderer {
         self.transport.chase = true;
     }
 
+    /// Set a temporary playback loop without rebuilding an arrangement of direct
+    /// audio and notes. Stretched clips need a second voice prepared at a wrap.
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_direct_loop(&mut self, range: Option<(f64, f64)>) -> bool {
+        if !self.graph.stretch_events.is_empty()
+            || range.is_some_and(|(start, end)| {
+                !start.is_finite()
+                    || !end.is_finite()
+                    || start < 0.0
+                    || end <= start
+                    || self.frame_of_beat(end) <= self.frame_of_beat(start)
+            })
+        {
+            return false;
+        }
+        self.graph.loop_beats = range;
+        true
+    }
+
     /// The loop region as arrangement frames, while playback repeats it: the region is on and
     /// at least one frame long.
     pub(crate) fn loop_frames(&self) -> Option<(u64, u64)> {

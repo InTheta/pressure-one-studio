@@ -42,6 +42,7 @@ pub(super) fn show(
     let mut styled_ui = style_class.ui(ui);
     let ui = &mut *styled_ui;
     let whole = ui.max_rect();
+    crate::kit::keys::bar(ui.ctx(), whole);
     // The window's buttons, where Suhina draws them (Windows), keep their own room at the right
     // end: they are the system's, like the title bar, and no sheet moves or hides them.
     let custom_controls = crate::kit::platform::current().draws_own_title_bar();
@@ -93,12 +94,7 @@ pub(super) fn show(
                 egui::StrokeKind::Inside,
             );
         }
-        if button.clicked() {
-            button.surrender_focus();
-            true
-        } else {
-            false
-        }
+        button.clicked()
     } else {
         false
     };
@@ -178,7 +174,7 @@ pub(super) fn show(
             super::pressure::toggle(ui.ctx());
         }
     }
-    let drag = ui.interact(body, ui.scope_id().with("application-bar-drag"), Sense::click_and_drag());
+    let drag = ui.interact(body, ui.scope_id().with("application-bar-drag"), Sense::CLICK | Sense::DRAG);
     drag.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Pressure application bar"));
     if custom_controls && drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);

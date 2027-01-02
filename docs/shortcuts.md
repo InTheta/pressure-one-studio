@@ -26,6 +26,17 @@ Keys go to the actions, not to moving between buttons: Tab and the arrow keys ne
 keyboard focus from widget to widget (a button holding it would also make every shortcut wait).
 Only a text field keeps the keys while it is being typed in.
 
+The start screen, the setup guide, the sign-in window and the dialogs are the exception: nothing behind
+them acts on the keys, so Tab and Shift+Tab go through the controls of the one on top, in reading order
+and around again (`crates/ui/src/kit/keys.rs`). Enter and Space press the control in focus, which has a
+ring around it. Up and Down go through an open menu or list. Escape closes the one on top, and the
+focus goes back to the control that had it before. On the start screen the page comes before the
+window's bars, so the first Tab lands on its main button.
+
+Over the editor, F6 goes to the bars at the top, and Tab goes on through them. A control there is
+pressed with Enter: **Space always plays and stops**. The setup guide stands beside the editor: until
+Tab goes into it the editor keeps its keys, Space included; in it Space presses the control in focus.
+
 ## Changing keys
 
 Options › Settings › **Keys** lists every action with its keys. **Change** waits for the next

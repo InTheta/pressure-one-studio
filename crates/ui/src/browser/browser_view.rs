@@ -538,13 +538,15 @@ fn search_field(ui: &mut Ui, rect: Rect, state: &mut BrowserState, key: &str, ou
     // field had the keyboard is remembered from the frame before.
     let focused = ui.ctx().memory(|m| m.has_focus(id)) || state.search_focused;
     if focused {
-        // The list's keys, taken before the field sees them.
+        // The list's keys, taken before the field sees them. Escape belongs to a drag under way,
+        // so the field leaves it alone then.
+        let dragging = state.drag.is_some();
         let (down, up, enter, escape) = ui.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::Enter),
-                i.consume_key(Modifiers::NONE, Key::Escape),
+                !dragging && i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
         if down || up {
@@ -1730,7 +1732,11 @@ fn results_view(
         };
         // A folder is carried too: a tag row it is dropped on tags the folder as a whole; the
         // project and the file manager take only the files ([#1254] review).
-        let items: Vec<BrowserItem> = items.into_iter().filter(|i| i.kind != ItemKind::Heading).collect();
+        let songs = state.studio.accepts_songs;
+        let items: Vec<BrowserItem> = items
+            .into_iter()
+            .filter(|i| i.kind != ItemKind::Heading || songs && state.studio.songs.contains_key(&i.key))
+            .collect();
         if !items.is_empty() {
             // The preview goes on while dragging (a press held still also starts a drag); it
             // stops when the items are dropped into the project.

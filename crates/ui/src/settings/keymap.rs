@@ -130,7 +130,7 @@ pub struct Action {
 }
 
 /// Actions the window does itself or on the selection, with their labels.
-const WINDOW_ACTIONS: [(&str, &str, &str); 109] = [
+const WINDOW_ACTIONS: [(&str, &str, &str); 110] = [
     ("selection.color", "Open the selected tracks' color window", "Tracks"),
     ("file.new", "New project or open one", "File"),
     ("file.open", "Open a project", "File"),
@@ -144,6 +144,7 @@ const WINDOW_ACTIONS: [(&str, &str, &str); 109] = [
     ("view.toggle", "Switch between Launcher and Arrangement", "View"),
     ("view.session", "Show the Launcher view", "View"),
     ("view.arrangement", "Show the Arrangement view", "View"),
+    ("view.suno", "Show the Suno view, or go back to the editor", "View"),
     ("settings.open", "Open or close Settings", "View"),
     ("view.detail", "Show or hide the detail area", "View"),
     ("view.editor", "Hide the clip editor, or show it again", "View"),
@@ -281,7 +282,7 @@ const IN_PIANO_ROLL_NAMESPACES: [&str; 6] = ["pianoRoll.", "file.", "edit.", "pr
 
 /// The other actions that run while the piano roll has the keyboard: the edit keys and the mute
 /// key, which act on its notes there, playback, and the window's views and panes.
-const IN_PIANO_ROLL: [&str; 27] = [
+const IN_PIANO_ROLL: [&str; 28] = [
     "selection.copy",
     "selection.cut",
     "selection.paste",
@@ -296,6 +297,7 @@ const IN_PIANO_ROLL: [&str; 27] = [
     "view.toggle",
     "view.session",
     "view.arrangement",
+    "view.suno",
     "view.detail",
     "view.editor",
     "view.devices",
@@ -331,10 +333,11 @@ pub fn not_in_piano_roll(action: &str) -> bool {
 const FROM_PLUGIN_WINDOW_NAMESPACES: [&str; 6] = ["file.", "edit.", "project.", "help.", "settings.", "transport."];
 
 /// The views a key pressed in a plug-in's editor window switches.
-const FROM_PLUGIN_WINDOW: [&str; 9] = [
+const FROM_PLUGIN_WINDOW: [&str; 10] = [
     "view.toggle",
     "view.session",
     "view.arrangement",
+    "view.suno",
     "view.detail",
     "view.editor",
     "view.devices",
@@ -572,7 +575,7 @@ const PRESET_KEY: &str = "preset";
 /// The duplicate key of Draw-first, and the browser's key otherwise.
 const CTRL_B: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::B);
 
-const DEFAULTS: [(&str, &[&str]); 109] = [
+const DEFAULTS: [(&str, &[&str]); 110] = [
     ("selection.color", &["F2"]),
     ("file.new", &["Ctrl+N"]),
     ("track.addAudio", &["Ctrl+T"]),
@@ -588,6 +591,7 @@ const DEFAULTS: [(&str, &[&str]); 109] = [
     ("view.computerKeyboard", &["Ctrl+K"]),
     ("transport.toggleRecord", &["F9"]),
     ("view.toggle", &["Tab"]),
+    ("view.suno", &["F7"]),
     ("view.detail", &["Shift+Tab"]),
     ("view.editor", &["Ctrl+Shift+E"]),
     ("view.mappingMode", &["Ctrl+M"]),

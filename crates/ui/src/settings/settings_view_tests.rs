@@ -132,7 +132,13 @@ fn settings_tree_does_not_cover_the_material_with_opaque_rows() {
     let ctx = egui::Context::default();
     motion::set_enabled(&ctx, false);
     let mut output = ctx.run_ui(Default::default(), |ui| {
-        page_list(ui, ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::new(140.0, 300.0)), Some(Page::Projects));
+        page_list(
+            ui,
+            ui.painter(),
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(140.0, 300.0)),
+            Some(Page::Projects),
+            false,
+        );
     });
     assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(shape) if shape.fill.is_opaque())));

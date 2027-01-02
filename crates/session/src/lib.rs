@@ -77,6 +77,7 @@ mod macros;
 mod main_waveform;
 mod mapping;
 mod master;
+mod portable;
 pub use master::{MasterPlan, MasterReview};
 mod meters;
 mod metronome_sounds;
@@ -1202,6 +1203,7 @@ impl Session {
         self.sync.comparing = false;
         self.sync.suspended = None;
         self.sync.output_open_failed = false;
+        self.sync.recovery = None;
         self.configure_player(&mut player);
         // Takes of the engine this one replaces end where it was; a new engine records anew.
         self.end_takes_now();
@@ -1448,6 +1450,7 @@ impl Session {
     pub fn detach_player(&mut self) -> Option<Player> {
         self.sync.comparing = false;
         self.sync.output_open_failed = false;
+        self.sync.recovery = None;
         self.plugins.stop_all();
         self.end_takes_now();
         self.sync.player.take()
@@ -1458,6 +1461,7 @@ impl Session {
     /// plug-ins with the output still on silenced them one after another.
     pub fn release_player(&mut self) {
         self.sync.output_open_failed = false;
+        self.sync.recovery = None;
         self.end_takes_now();
         drop(self.sync.player.take());
         if let Some(suspended) = self.sync.suspended.take() {
@@ -1470,6 +1474,7 @@ impl Session {
 
     /// Parks a project's renderer while handing its open device to the caller.
     pub(crate) fn suspend_output(&mut self) -> Result<Option<Player>, CommandError> {
+        self.sync.recovery = None;
         self.end_comparison()?;
         if self.sync.player.is_none() {
             return Ok(None);
@@ -1500,6 +1505,7 @@ impl Session {
     /// Uses the already open device, preserving this session's plug-in instances.
     pub(crate) fn resume_output(&mut self, idle: &mut Player, cue_gain: f32) -> Result<(), CommandError> {
         self.sync.output_open_failed = false;
+        self.sync.recovery = None;
         // Build every destination graph with assets at the device's rate, including
         // projects edited while suspended and first opens on a retained device.
         self.sync_device_files_at(idle.sample_rate());
@@ -1564,6 +1570,7 @@ impl Session {
             self.retain_plugins_at_player_rate();
         }
         self.sync.output_open_failed = false;
+        self.sync.recovery = None;
         Ok(())
     }
 

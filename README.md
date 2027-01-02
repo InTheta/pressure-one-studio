@@ -231,7 +231,7 @@ You can also load compatible Ozone or FabFilter plug-ins beside the built-in eff
 - **[Cloud Studio](https://mobile.pressureone.app/) (live beta).** Use a phone for quick drafts and listening, or a tablet and desktop browser for arrangement and mixing. Fit eight tracks into 10 MiB and six minutes combined. Google sign-in is limited to designated testers. [Follow a project across devices](#start-on-a-phone-and-finish-on-desktop).
 - **Timing and key.** Inspect transients before cutting, check the detected key and Camelot code with `clip.beatGrid`, and use warp markers to follow tempo changes.
 - **[Browser views](docs/spec/browser.md#views).** Press `Ctrl+Alt+B` to cycle through List, Detail, Wave and Image. Scan sample shapes and MIDI notes, compare tempo and key, or browse by local cover art. Choose a default under **Settings → Browser → Results view**.
-- **Appearance.** New desktop profiles start in Wave view with the dark or light Pressure Night theme based on the system setting. Existing profiles keep their saved choices. Open Settings from the cog in the Windows title bar or press `Ctrl+,`.
+- **Appearance.** New desktop profiles start in Wave view with **Follow system** selected. Pressure One switches between light and dark with your computer. To keep one look, open Settings with `Ctrl+,` or the Windows title bar cog, then choose **Light** or **Dark** under **Appearance → Color mode**. Existing profiles keep their saved theme until you choose a color mode. Your theme files stay on disk.
 - **Agent sessions.** Choose a provider, model and reasoning effort in Agents. Keep a separate thread for each idea, review the requested scope, then approve that task. The External MCP view provides a configuration you can copy into your client. Voice input focuses the prompt for system dictation.
 - **[AirLift FX](devices/airlift/README.md).** Use Reverse for swells, Halo for room tails, Throw for dotted-eighth repeats or Flutter for movement. [BreakLab](devices/breaklab/README.md) remains experimental and hidden from the release browser.
 - **Playback review.** After stopping, review sustained renderer load, missed plug-in deadlines and peaks. The assistant suggests next steps without changing tracks. For a recorded set, choose a marker and preview a phrase before splitting it or preparing a scoped request.
@@ -377,6 +377,7 @@ Software licensed under GPL-3.0-or-later · [License](LICENSE) · [Notices](NOTI
 <details>
 <summary><strong>Upstream Suhina README</strong> · Features, platform dependencies and contributor guides</summary>
 
+The theme gallery and custom theme imports described below are available in upstream Suhina only. Pressure One offers **Follow system**, **Light** and **Dark** under **Settings → Appearance → Color mode**.
 
 ## Upstream Suhina
 
@@ -486,7 +487,8 @@ What comes next, and in what order: [`ROADMAP.md`](ROADMAP.md) and
   the song's tempo.
 - **Instruments and effects.** FM Synth (six operators, reads DX7 voices), Subtractive (two
   oscillators, sub oscillator, 24 dB low-pass, two LFOs, envelopes, modulation matrix and MPE), Drum Synth (one-shot Kick, Snare, Hi-hat, Clap, Tom and Cymbal voices), Violin, Viola, Cello and Double Bass (bowed-string instruments powered by the vendored Spectral FFT engine, with always-on simple four-voice polyphony, sounding point, bow noise, vibrato, articulation, harmonics, mute, expression and room/finish), Sampler (sample, slice
-  and grain playback), EQ, Compressor, Drum Enhancer, Multiband, Limiter, Delay, Reverb, Saturator, Overdrive,
+  and grain playback), EQ, Compressor, Bus Compressor, Drum Enhancer, Multiband, Limiter, Delay,
+  Reverb, Saturator, Overdrive,
   Vinyl Distortion, DJ EQ, Auto Pan, Utility, LFO with up to eight parameter mappings, NAM Amp
   Modeler, NAM Cab Loader and the Pitch MIDI effect. Every change to a control is one undo step,
   and automation can take it over.

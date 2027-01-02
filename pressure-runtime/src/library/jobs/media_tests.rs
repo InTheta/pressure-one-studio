@@ -5,6 +5,25 @@ use super::tests::{journal, wav};
 use super::*;
 
 #[test]
+fn local_upload_distinguishes_missing_damaged_and_valid_audio() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("Private_ Take vs. Mix (Part III).wav");
+    let request = json!({"upload_path":path});
+    let check = |reason: &str| {
+        let result = upload::review_upload(&request);
+        assert_eq!(result["ok"], false);
+        assert!(result["message"].as_str().unwrap().contains(reason), "{result}");
+        assert!(!result.to_string().contains("Private"));
+        assert!(result.get("upload_sha256").is_none());
+    };
+    check("Could not read");
+    fs::write(&path, [0; 64]).unwrap();
+    check("could not be decoded");
+    fs::write(&path, wav()).unwrap();
+    assert_eq!(upload::review_upload(&request)["ok"], true);
+}
+
+#[test]
 fn upload_binds_review_to_bytes_and_keeps_session_private() {
     let root = tempfile::tempdir().unwrap();
     let j = journal(root.path());

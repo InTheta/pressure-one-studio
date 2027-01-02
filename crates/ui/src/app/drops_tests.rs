@@ -3,6 +3,45 @@
 
 use super::*;
 
+#[test]
+fn pressure_drops_keep_project_prompts_and_never_import_themes() {
+    #[derive(Debug)]
+    struct File(PathBuf);
+    impl egui::DroppedFile for File {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+    }
+    let hover = |name: &str| egui::HoveredFile { path: Some(name.into()), ..Default::default() };
+    for name in ["song.suhina", "song.p1proj", "song.ZIP"] {
+        assert_eq!(drop_prompt(&[hover(name)], true), Some("Drop to open"));
+    }
+    let mut input = egui::RawInput::default();
+    for name in ["blue.THEME.SUHINA", "skin.css", "night.json", "no-project.zip"] {
+        assert_eq!(drop_prompt(&[hover(name)], false), Some("Drop to bring in the theme"));
+        if !name.ends_with(".zip") {
+            assert_eq!(drop_prompt(&[hover(name)], true), None);
+        }
+        input.dropped_files.push(std::sync::Arc::new(File(name.into())));
+    }
+    let mut app = App::new();
+    app.enable_pressure_appearance();
+    egui::Context::default()
+        .run_ui(input, |ui| {
+            assert!(app.dropped_files(ui).is_empty());
+        })
+        .textures_delta
+        .clear();
+    assert!(app.take_theme_actions().is_empty());
+    assert!(matches!(app.status, Status::Error(ref message) if !message.contains("theme")));
+    app.request_open("blue.theme.suhina".into());
+    assert!(app.take_theme_actions().is_empty());
+    assert!(matches!(app.status, Status::Hint(_)));
+}
+
 fn covered_lane(items: &[BrowserItem]) -> App {
     let mut app = App::new();
     app.set_session(suhina_session::Session::new(suhina_session::blank_project()), &[]);

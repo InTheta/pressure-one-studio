@@ -433,6 +433,7 @@ impl Page {
 /// being set (the next key pressed becomes its key).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageState {
+    pub pressure_appearance: bool,
     pub page: Page,
     /// Settings lives in a separate native viewport until Dock is chosen.
     pub window: bool,
@@ -732,6 +733,24 @@ impl Cx<'_> {
     /// Shows `note` under the name in place of the entry's own note.
     pub fn note(&mut self, note: impl Into<String>) {
         self.note = Some(note.into());
+    }
+
+    pub fn color_mode(&mut self, row: Rect) {
+        let options = [
+            ("Follow system".to_owned(), ""),
+            ("Light".to_owned(), "pressure-night@light"),
+            ("Dark".to_owned(), "pressure-night"),
+        ];
+        let current = if self.settings.follow_system_theme { "" } else { self.settings.theme.as_str() };
+        if let Some(id) = choice_dropdown(self.ui, self.painter, row, self.name, &options, &current) {
+            self.settings.follow_system_theme = id.is_empty();
+            if self.settings.follow_system_theme {
+                self.settings.resolve_pressure_theme(self.ui.ctx().system_theme());
+            } else {
+                self.settings.theme = id.into();
+            }
+            self.outcome.changed = true;
+        }
     }
 
     /// A segmented control on the right of `row` for the setting `field` gives: a click sets
@@ -1278,7 +1297,9 @@ pub fn show(ui: &mut Ui, settings: &mut Settings, sources: Sources<'_>, state: &
         Pos2::new(whole.left(), field.bottom() + 8.0),
         Pos2::new(whole.left() + SIDEBAR, whole.bottom()),
     );
-    if let Some(picked) = page_list(ui, &painter, sidebar, (!searching).then_some(state.page)) {
+    if let Some(picked) =
+        page_list(ui, &painter, sidebar, (!searching).then_some(state.page), state.pressure_appearance)
+    {
         if unsaved {
             ask_leave(state, Leave::Page(picked));
         } else {
@@ -1421,6 +1442,11 @@ fn page_body(
     };
     let sizes_match = !words.is_empty() && entries().iter().any(|e| sizes(e) && e.matches(&words));
     for entry in entries() {
+        if (cx.state.pressure_appearance && entry.page == Page::Theme)
+            || (!cx.state.pressure_appearance && entry.keys == ["follow_system_theme"])
+        {
+            continue;
+        }
         let listed =
             if words.is_empty() { entry.page == shown } else { entry.matches(&words) || (sizes_match && sizes(entry)) };
         if !listed || !(entry.shown)(cx.settings) {
@@ -1519,9 +1545,10 @@ fn page_body(
 }
 
 /// The list of pages, `shown` filled. Returns the page clicked, if it is not the one shown.
-fn page_list(ui: &Ui, painter: &egui::Painter, rect: Rect, shown: Option<Page>) -> Option<Page> {
+fn page_list(ui: &Ui, painter: &egui::Painter, rect: Rect, shown: Option<Page>, pressure: bool) -> Option<Page> {
     let mut picked = None;
-    for (index, (page, name)) in Page::ALL.into_iter().enumerate() {
+    let pages = Page::ALL.into_iter().filter(|(page, _)| !pressure || *page != Page::Theme);
+    for (index, (page, name)) in pages.enumerate() {
         let row = Rect::from_min_size(
             Pos2::new(rect.left(), rect.top() + index as f32 * SIDEBAR_ROW),
             Vec2::new(rect.width(), SIDEBAR_ROW),

@@ -9,6 +9,9 @@ use egui_kittest::{
 
 fn panel(job: Value) -> Harness<'static, Studio> {
     let mut s = Studio { prompt: "Quiet piano".into(), ..Studio::default() };
+    if job["provider"] == "lyria" {
+        s.jobs.suno = false;
+    }
     s.jobs.current = Some(job);
     Harness::builder()
         .allow_missing_glyphs()
@@ -63,7 +66,7 @@ fn narrow_create_panel_uses_native_controls_and_stages_without_a_worker() {
     h.state_mut().create_from_browser("song-1", "Same title", "create").unwrap();
     h.run();
     let labels = ["Mode: Simple", "Mode: Advanced", "Audio", "Voice", "Inspo", "Weirdness: Auto", "Select workspace"];
-    for label in labels.into_iter().chain(["Save draft", "Save preset", "Review draft", "Visuals"]) {
+    for label in labels.into_iter().chain(["Save draft", "Save preset", "Create song", "Upload audio…", "Visuals"]) {
         assert!(h.get_by_label(label).rect().right() <= 246., "{label}");
     }
     h.get_by_label("Mode: Advanced").click();
@@ -118,7 +121,7 @@ fn remix_forms_share_the_reference_but_keep_lyrics_and_media_separate() {
     }
     h.get_by_label("Songs").click();
     h.run();
-    from_menu(&mut h, "Audio", "Upload audio…");
+    from_menu(&mut h, "Audio", "Upload a file…");
     assert_eq!(h.state().editor_request()["operation"], "upload");
     assert!(h.query_by_label("Save draft").is_none());
     h.get_by_label("New song").click();
@@ -318,7 +321,7 @@ fn sounds_match_the_project_on_request_and_say_what_they_need() {
     h.state_mut().jobs.account = json!({"features":["generate.simple"],"tools":["audio-create"]});
     h.run();
     assert!(h.state().unsupported().unwrap().contains("Pro or Premier"));
-    assert!(h.get_by_label("Review draft").accesskit_node().is_disabled());
+    assert!(h.get_by_label("Create sound").accesskit_node().is_disabled());
 }
 
 #[test]
@@ -347,7 +350,7 @@ fn a_wide_panel_puts_the_cards_side_by_side() {
     s.edit_draft(&json!({"provider":"suno","mode":"custom","suno":{}}), false).unwrap();
     let mut h = Harness::builder()
         .allow_missing_glyphs()
-        .with_size(egui::vec2(1100., 300.))
+        .with_size(egui::vec2(1100., 420.))
         .build_ui_state(|ui, studio: &mut Studio| studio.job_panel(ui), s);
     h.run();
     let cards = ["Lyrics section", "Styles section", "More options section"].map(|name| h.get_by_label(name).rect());
@@ -356,8 +359,8 @@ fn a_wide_panel_puts_the_cards_side_by_side() {
         assert_eq!(pair[0].top(), pair[1].top());
     }
     // The way to the review and the sliders need no scrolling.
-    for label in ["Review draft", "Weirdness: Auto"] {
-        assert!(h.get_by_label(label).rect().bottom() <= 300., "{label}");
+    for label in ["Create song", "Weirdness: Auto"] {
+        assert!(h.get_by_label(label).rect().bottom() <= 420., "{label}");
     }
 }
 
@@ -391,11 +394,24 @@ fn accepting_cost_unlocks_only_confirmation() {
 }
 
 #[test]
+fn cancelled_jobs_keep_status_for_sent_or_unclassified_receipts() {
+    for (message, status) in [
+        ("Cancelled before submission.", false),
+        ("Local publication cancelled. Provider charges may still apply.", true),
+        ("Cancelled", true),
+    ] {
+        let mut h = panel(json!({"id":"job","state":"cancelled","provider":"suno","message":message}));
+        h.run();
+        assert_eq!(h.query_by_label("Check status").is_some(), status, "{message}");
+    }
+}
+
+#[test]
 fn uncertain_requests_never_offer_resubmission() {
     let mut h = panel(json!({"id":"test","state":"unknown","provider":"suno","paid":true}));
     h.run();
     h.get_by_label("Check status");
-    assert!(h.query_by_label("Review draft").is_none());
+    assert!(h.query_by_label("Create song").is_none());
     assert!(h.query_by_label("Submit paid request").is_none());
     h.state_mut().jobs.history.push(json!({"id":"test","state":"running"}));
     h.get_by_label("Leave in history").click();

@@ -1,0 +1,62 @@
+name: WebAssembly engine
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "devices/**"
+      - "wasm-bridge/**"
+      - ".github/workflows/wasm.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wasm:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: rustup target add wasm32-wasip1
+      - run: cargo check --locked --manifest-path wasm-bridge/Cargo.toml --target wasm32-wasip1 --all-features
+      - run: cargo test --locked -p suhina-engine --lib --target wasm32-wasip1 nested -- --test-threads=1
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node ${{ github.workspace }}/wasm-bridge/test-runner.cjs
+
+  device-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: wasm-bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: rustup target add wasm32-wasip1
+      - run: cargo build --locked --release --lib --features probe --target wasm32-wasip1
+        env:
+          RUSTFLAGS: -Ctarget-feature=+simd128
+      - name: Compare device output with the native build
+        run: |
+          root="$PWD"
+          mkdir "$RUNNER_TEMP/wasm-probe"
+          cd "$RUNNER_TEMP/wasm-probe"
+          cargo run --locked --manifest-path "$root/Cargo.toml" --features probe --example probe > devices.txt
+          node "$root/compare.cjs" "$root/target/wasm32-wasip1/release/suhina_web.wasm"
+
+  release-module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-wasip1
+      - name: Build the path-remapped module and record its source and digest
+        run: python3 wasm-bridge/build-release.py "$RUNNER_TEMP/suhina_web.wasm"
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/release-target
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-engine
+          path: |
+            ${{ runner.temp }}/suhina_web.wasm
+            ${{ runner.temp }}/suhina_web.wasm.json
+          if-no-files-found: error

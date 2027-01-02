@@ -29,6 +29,11 @@ pub(super) fn options(ui: &mut Ui, v: &mut Value, key: &str, label: &str, choice
     });
 }
 
+/// Two columns where the words and their options each have room.
+pub(super) fn halves(ui: &Ui) -> usize {
+    if ui.available_width() >= 2. * super::song::COLUMN { 2 } else { 1 }
+}
+
 pub(super) fn optional_flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) {
     ui.push_id(key, |ui| {
         help::label(ui, label, help::text("", key));
@@ -46,7 +51,18 @@ pub(super) fn optional_flag(ui: &mut Ui, v: &mut Value, key: &str, label: &str) 
 
 impl Editor {
     pub(super) fn upload(&mut self, ui: &mut Ui, takes: &BTreeMap<Take, Vec<TakeFile>>) {
-        ui.small("Drop a WAV or MP3 here, browse or paste a path");
+        let path = std::path::Path::new(self.source.trim());
+        if let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(name);
+                if action(ui, "Remove file", None) {
+                    self.source.clear();
+                }
+            });
+        } else {
+            ui.label("No file yet. Drop one here, choose it above, or paste its path.");
+        }
+        ui.small("File path");
         let edit = text_input(
             ui,
             egui::TextEdit::singleline(&mut self.source).desired_width(ui.available_width()).char_limit(4096),
@@ -87,6 +103,13 @@ impl Editor {
             });
         }
         line(ui, &mut self.settings, "upload", "title", "Title");
+        let words = "Inspo starts a new song from it. Either way the song stays in your Suno account.";
+        help::label(ui, "After the upload", words);
+        let after = [("Keep as a song", false), ("Use in Inspo", true)];
+        if let Some(inspo) = switch(ui, "After the upload", &after, self.upload_to_inspo) {
+            self.upload_to_inspo = inspo;
+        }
+        ui.small("The upload is its own request. Your song form waits under New song.");
         ui.small("Submit only audio you have permission to share with Suno.");
     }
 
@@ -98,13 +121,24 @@ impl Editor {
             std::mem::swap(&mut self.settings, &mut self.alternate_speech);
         }
         help::stated(ui, "Model", "Suno default", help::text("speech", "model"));
+        let count = halves(ui);
+        ui.columns(count, |columns| {
+            if let Some(ui) = columns.first_mut() {
+                if self.spoken_prompt {
+                    self.words_card(ui, f, ("speech", "prompt", "Prompt", "Describe what the speaker should say"), 4);
+                } else {
+                    self.words_card(ui, f, ("speech", "script", "Script", "Read word for word"), 6);
+                    self.words_card(ui, f, ("speech", "style", "Tone", "Tone, pacing, mood and setting"), 3);
+                }
+            }
+            if let Some(ui) = columns.last_mut() {
+                self.speech_options(ui, f);
+            }
+        });
+    }
+
+    fn speech_options(&mut self, ui: &mut Ui, f: &mut Form) {
         let refused = f.refused();
-        if self.spoken_prompt {
-            self.words_card(ui, f, ("speech", "prompt", "Prompt", "Describe what the speaker should say"), 4);
-        } else {
-            self.words_card(ui, f, ("speech", "script", "Script", "Read word for word"), 6);
-            self.words_card(ui, f, ("speech", "style", "Tone", "Tone, pacing, mood and setting"), 3);
-        }
         let v = &mut self.settings;
         const KEYS: [&str; 6] =
             ["negative_style", "vocal_gender", "backing_music", "duration", "duration_guidance", "duration_strict"];
@@ -175,20 +209,26 @@ impl Editor {
         ui.small("Makes two short sounds or loops from text, each for credits. Needs Suno Pro or Premier.");
         ui.small("They do not hear your project and are not stems of it. Set the tempo and key to match.");
         help::stated(ui, "Model", "Chosen by Suno", help::text("sounds", "model"));
-        self.words_card(ui, f, ("sounds", "description", "Sound", "Describe the sound you want"), 3);
-        let v = &mut self.settings;
-        const KEYS: [&str; 3] = ["loop", "tempo", "key"];
-        let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
-        let project = f.project;
-        let hit = section(ui, "Advanced options", f.layout.open("sound-options"), &tools, |ui| {
-            sound_options(ui, v, project);
+        let count = halves(ui);
+        ui.columns(count, |columns| {
+            if let Some(ui) = columns.first_mut() {
+                self.words_card(ui, f, ("sounds", "description", "Sound", "Describe the sound you want"), 3);
+            }
+            let Some(ui) = columns.last_mut() else { return };
+            let v = &mut self.settings;
+            const KEYS: [&str; 3] = ["loop", "tempo", "key"];
+            let tools = [(Glyph::Clear, "Reset options", KEYS.iter().any(|key| v.get(key).is_some()))];
+            let project = f.project;
+            let hit = section(ui, "Advanced options", f.layout.open("sound-options"), &tools, |ui| {
+                sound_options(ui, v, project);
+            });
+            match hit {
+                Some(Hit::Fold) => f.layout.flip("sound-options"),
+                Some(Hit::Tool(_)) => forget(v, &KEYS),
+                None => (),
+            }
+            line(ui, v, "sounds", "title", "Title");
         });
-        match hit {
-            Some(Hit::Fold) => f.layout.flip("sound-options"),
-            Some(Hit::Tool(_)) => forget(v, &KEYS),
-            None => (),
-        }
-        line(ui, v, "sounds", "title", "Title");
     }
 }
 

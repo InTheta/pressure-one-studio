@@ -276,6 +276,12 @@ impl Graph {
                             }
                             let timing = audio::Timing { clock: clock.clone(), sample_rate };
                             audio_events.extend(AudioEvent::new(clip, data.clone(), timing, gains).map(|event| {
+                                #[cfg(target_arch = "wasm32")]
+                                let event = {
+                                    let mut event = event;
+                                    event.ranges = audio.ranges.get(region.pool_key().as_ref()).cloned();
+                                    event
+                                };
                                 ArrangedAudio {
                                     event,
                                     column,

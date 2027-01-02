@@ -149,6 +149,7 @@ fn early_cancel_blocks_a_late_submit_and_is_listed() {
     let id = Uuid::new_v4().to_string();
     let receipt = dispatch(root.path(), &json!({"op":"generation_cancel","id":id})).unwrap();
     assert_eq!(receipt["state"], "cancelled");
+    assert_eq!(receipt["code"], "cancelled_before_submission");
     let j = Journal { dir: root.path().join("GenerationJobs"), id };
     assert_eq!(j.submit(&paid(), || panic!("submitted despite early cancellation")).unwrap(), receipt);
     assert_eq!(dispatch(root.path(), &json!({"op":"generation_list"})).unwrap()["jobs"][0], receipt);
@@ -172,9 +173,12 @@ fn lost_receipt_recovers_in_history_without_resubmission() {
 #[test]
 fn denied_and_expired_requests_keep_uncertainty_and_do_not_leak_errors() {
     let root = tempfile::tempdir().unwrap();
-    for (err, code) in
-        [("login", "sign_in_required"), ("access_denied", "access_denied"), ("private error", "outcome_unknown")]
-    {
+    for (err, code) in [
+        ("login", "sign_in_required"),
+        ("access_denied", "access_denied"),
+        ("unreachable", "outcome_unknown"),
+        ("private error", "outcome_unknown"),
+    ] {
         let j = journal(root.path());
         let result = j.submit(&paid(), || Err(err.into())).unwrap();
         assert_eq!(result["code"], code);

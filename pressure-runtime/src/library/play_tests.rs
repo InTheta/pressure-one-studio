@@ -181,9 +181,12 @@ fn locked_pending_and_failed_songs_say_why_and_leave_no_file() {
         assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!(code)), "{reply}");
         assert!(reply["path"].is_null() && !reply["message"].as_str().unwrap().is_empty());
     }
-    for (error, code) in
-        [("login", "sign_in_required"), ("Suno unavailable", "provider_missing"), ("Unavailable", "tool_missing")]
-    {
+    for (error, code) in [
+        ("login", "sign_in_required"),
+        ("Suno unavailable", "provider_missing"),
+        ("Unavailable", "tool_missing"),
+        ("unreachable", "unreachable"),
+    ] {
         let reply = play(root.path(), &v, |_, _| Err(error.into()), |_| panic!("fetched")).unwrap();
         assert_eq!(reply["code"], code);
     }

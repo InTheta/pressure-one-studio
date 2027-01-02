@@ -199,7 +199,7 @@ impl App {
             ctx.request_repaint();
             return Ok(reply);
         } else if !matches!(id, "studio.state" | "studio.stop" | "studio.generationStatus") && self.engineer.full() {
-            return Err("Select Arrangement or Generation first".into());
+            return Err("Select the arrangement or generation workspace first".into());
         } else if id == "studio.cue" && !self.engineer.creating() && !self.studio_browser_visible() {
             return Err("Open the take browser before previewing".into());
         }
@@ -257,7 +257,7 @@ impl App {
             result["destination"]["beat"] = params["start"].clone();
         }
         result["browser_open"] = json!(self.settings.browser_open);
-        result["create_open"] = json!(self.engineer.creating() && self.detail_open);
+        result["create_open"] = json!(self.engineer.creating());
         result["import_pending"] = json!(self.pending_drop.is_some());
         result["notice"] = json!(self.engineer.studio.remote_notice());
         result["project"] = json!(target.0);
@@ -325,13 +325,13 @@ mod tests {
     }
 
     #[test]
-    fn generation_shares_the_arrangement_and_detail_area() {
+    fn generation_opens_the_suno_view_and_leaves_the_editors_panels_alone() {
         let (mut app, id) = app();
         app.detail_open = false;
         app.settings.browser_open = false;
         let r = app.studio_command(Some(id), "studio.workspace", &json!({"view":"generation"})).unwrap();
         assert_eq!(r["create_open"], true);
-        assert!(app.settings.browser_open && !app.engineer.full() && app.detail_open);
+        assert!(!app.settings.browser_open && !app.engineer.full() && !app.detail_open);
         let request = json!({"provider":"suno","mode":"custom","suno":{"style":"house","instrumental":true}});
         let edit = app.studio_command(Some(id), "studio.editDraft", &request).unwrap();
         assert_eq!(edit["editor"]["suno"], request["suno"]);
@@ -340,6 +340,7 @@ mod tests {
         let same = app.studio_command(Some(id), "studio.generationStatus", &json!({})).unwrap();
         assert_eq!(same["editor"], edit["editor"]);
         assert!(!app.session().unwrap().can_undo());
+        app.settings.browser_open = true;
         assert!(app.studio_command(Some(id + 1), "studio.browser.open", &json!({"source":"closed"})).is_err());
         assert!(app.settings.browser_open);
         app.studio_command(Some(id), "studio.browser.open", &json!({"source":"closed"})).unwrap();

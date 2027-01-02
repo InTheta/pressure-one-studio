@@ -160,8 +160,16 @@ fn source_tools() -> V {
     V::Array(items)
 }
 pub fn serve(scope: Option<PathBuf>) -> R<()> {
+    serve_mode(scope, false)
+}
+
+pub fn serve_setup() -> R<()> {
+    serve_mode(None, true)
+}
+
+fn serve_mode(scope: Option<PathBuf>, setup_only: bool) -> R<()> {
     let mut agent = scope.map(agents::Session::open).transpose()?;
-    let tools = agent.as_ref().map_or_else(source_tools, |s| s.tools());
+    let tools = if setup_only { setup::mcp::tools() } else { agent.as_ref().map_or_else(source_tools, |s| s.tools()) };
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let req: V = serde_json::from_str(&line?)?;
@@ -189,6 +197,8 @@ pub fn serve(scope: Option<PathBuf>) -> R<()> {
                         Err("Tool unavailable".into())
                     } else if a["operation"] == "upload" {
                         Err("Uploads require the native file picker.".into())
+                    } else if setup_only {
+                        setup::mcp::call(name, &a)
                     } else if let Some(s) = agent.as_mut() {
                         s.call(name, &a)
                     } else {

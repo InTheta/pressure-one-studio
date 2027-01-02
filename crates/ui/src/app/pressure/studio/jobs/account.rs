@@ -11,7 +11,6 @@ pub(super) struct SyncState {
     pub(super) pending: Option<Worker>,
     pub(super) problem: Option<String>,
     pub(super) split: Option<(Value, Instant, u8)>,
-    drop_area: Option<(u64, egui::Rect)>,
 }
 
 pub(super) fn price(account: &Value, request: &Value) -> Option<String> {
@@ -44,52 +43,12 @@ pub(super) fn price(account: &Value, request: &Value) -> Option<String> {
 }
 
 impl Studio {
-    pub(in crate::app) fn upload_header(&mut self, ui: &mut Ui, rect: egui::Rect) -> bool {
-        self.jobs.sync.drop_area = Some((ui.ctx().cumulative_frame_nr(), rect));
-        let enabled = !self.upload_locked();
-        button_if(ui, "Browse audio…", enabled)
-            .on_hover_text("Choose or drop one WAV or MP3 on Create to review a Suno upload. Nothing is sent until you confirm and submit.")
-            .on_disabled_hover_text("Finish the current operation first").clicked()
-    }
-
-    pub(in crate::app) fn upload_contains(&self, ui: &Ui, pos: egui::Pos2) -> bool {
-        self.jobs
-            .sync
-            .drop_area
-            .is_some_and(|(frame, rect)| frame == ui.ctx().cumulative_frame_nr() && rect.contains(pos))
-    }
-
-    fn upload_locked(&self) -> bool {
+    pub(super) fn upload_locked(&self) -> bool {
         self.pending.is_some()
             || self.jobs.busy()
             || self.take_preview
             || self.destination.is_none()
             || self.jobs.current.as_ref().is_some_and(|j| matches!(j["state"].as_str(), Some("running" | "unknown")))
-    }
-
-    pub(in crate::app) fn stage_upload(&mut self, files: &[PathBuf]) {
-        if self.upload_locked() {
-            self.status = "Select a project and finish the current operation before choosing audio.".into();
-            return;
-        }
-        let [file] = files else {
-            self.status = "Drop one local WAV or MP3 file.".into();
-            return;
-        };
-        let Some(path) = file.to_str().filter(|_| {
-            file.is_absolute()
-                && file
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("mp3"))
-        }) else {
-            self.status = "Choose a local WAV or MP3 file.".into();
-            return;
-        };
-        self.invalidate_job();
-        self.jobs.suno = true;
-        self.jobs.editor.set_upload_file(path);
-        self.status = "Audio selected locally. Review the file before uploading.".into();
     }
 
     pub(super) fn poll_account(&mut self, ctx: &egui::Context) {
@@ -174,27 +133,6 @@ mod tests {
         p["operation"] = json!("create");
         assert!(price(&account, &p).is_none());
         assert!(price(&Value::Null, &p).is_none());
-    }
-
-    #[test]
-    fn choosing_audio_stages_only_one_file_and_revokes_review() {
-        let mut studio = Studio::default();
-        studio.set_destination(Some((1, 1)), "Test");
-        let file = std::env::temp_dir().join("input.WAV");
-        studio.jobs.current = Some(json!({"state":"confirmed"}));
-        studio.confirmed = true;
-        studio.stage_upload(&[file.clone(), file.clone()]);
-        assert!(studio.confirmed);
-        studio.stage_upload(&[file.with_extension("exe")]);
-        assert!(studio.confirmed);
-        studio.stage_upload(std::slice::from_ref(&file));
-        let request = studio.editor_request();
-        assert_eq!(request["operation"], "upload");
-        assert_eq!(request["upload_path"], json!(file));
-        assert!(!studio.confirmed && studio.jobs.current.is_none() && !studio.jobs.busy());
-        studio.jobs.current = Some(json!({"state":"running"}));
-        studio.stage_upload(&[file.with_extension("mp3")]);
-        assert_eq!(request, studio.editor_request());
     }
 
     #[test]

@@ -3,8 +3,30 @@
 
 //! The native generation panel sends the same staged requests as Studio MCP.
 use super::*;
-use crate::app::pressure::workspaces::composer::wrap_for;
+use crate::app::pressure::workspaces::{composer::wrap_for, page_keys};
 use crate::kit::element::{accent_ink, error_ink, hint_ink, warning_ink};
+
+/// The least width of a column beside the form, and the gap between them.
+const SIDE: f32 = 290.;
+const GAP: f32 = 16.;
+
+/// How many parts stand side by side: the form, its helpers and the results. The form keeps the
+/// width of its three cards before anything is put beside it.
+fn page_columns(width: f32) -> usize {
+    let form = 950.;
+    if width >= form + 2. * (SIDE + GAP) {
+        3
+    } else if width >= form + SIDE + GAP {
+        2
+    } else {
+        1
+    }
+}
+
+/// Room for the local drafts beside the cost. Elsewhere they are under the form.
+fn wide_header(ui: &Ui) -> bool {
+    ui.available_width() >= 900.
+}
 
 pub(super) fn action(ui: &mut Ui, label: &str, disabled: Option<&str>) -> bool {
     // A button in a scope of its own does not start a new line by itself.
@@ -89,7 +111,7 @@ impl Studio {
                         .or_else(|| self.unsupported())
                         .or((!self.jobs.suno && self.prompt.trim().is_empty()).then_some("Describe the music first"));
                     let size = egui::vec2(room.min(110.), HEIGHT);
-                    ui.allocate_ui(size, |ui| review = cards::main_action(ui, "Review draft", reason));
+                    ui.allocate_ui(size, |ui| review = cards::main_action(ui, self.review_label(), reason));
                 }
                 if room > 420. {
                     self.account_line(ui);
@@ -126,6 +148,26 @@ impl Studio {
         ui.small(plan).on_hover_text("As Suno reported at the last check. Checking spends no credits.");
     }
 
+    /// What the request on screen costs, as far as Suno said it, before it is reviewed.
+    fn cost_line(&self) -> String {
+        if !self.jobs.suno {
+            return "One paid OpenRouter request. Its cost shows once it is done.".into();
+        }
+        let request = self.editor_request();
+        if let Some(price) = account::price(&self.jobs.account, &request) {
+            return price;
+        }
+        match request["operation"].as_str() {
+            Some("upload") => "No song is generated and no credits are asked for.",
+            Some("full_song") => "Suno lists this join as free.",
+            Some("image" | "video") => "The quote has the price, before you accept it.",
+            _ => "Paid with Suno credits. Suno gives no price for this here.",
+        }
+        .into()
+    }
+
+    /// The form, its helpers and the results. A wide page has them side by side, each with a scroll
+    /// of its own, so the form keeps its place. Otherwise they follow each other, the form first.
     pub(in crate::app) fn job_panel(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = egui::vec2(6., 5.);
         self.refresh_suno(ui);
@@ -134,110 +176,217 @@ impl Studio {
         let locked = busy || matches!(state, Some("running" | "unknown")) || self.pending.is_some();
         let preparing = self.jobs.current.as_ref().is_some_and(|j| j["audio_id"].is_string() && !j["suno"].is_object())
             && matches!(state, Some("draft" | "confirmed" | "running"));
-        if !preparing {
-            self.job_header(ui, locked);
+        let columns = page_columns(ui.available_width());
+        if columns == 1 {
+            self.page_header(ui, preparing, locked);
+            egui::ScrollArea::vertical().id_salt("generation-jobs").auto_shrink([false, true]).show(ui, |ui| {
+                page_keys(ui);
+                // What waits for a decision comes before the form it was made from.
+                self.review_card(ui);
+                if !preparing {
+                    self.request_form(ui, locked);
+                    ui.add_enabled_ui(!locked, |ui| self.helpers(ui, false));
+                }
+                ui.separator();
+                self.recent_jobs(ui);
+            });
+            return;
         }
-        egui::ScrollArea::vertical().id_salt("generation-jobs").auto_shrink([false, true]).show(ui, |ui| {
-            // What waits for a decision comes before the form it was made from.
-            if let Some(job) = self.jobs.current.clone() {
-                cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
+        let area = ui.available_rect_before_wrap();
+        let side = (area.width() * 0.2).clamp(SIDE, 360.);
+        let form = area.width() - (columns - 1) as f32 * (side + GAP);
+        let part = |index: usize| {
+            let (left, width) =
+                if index == 0 { (0., form) } else { (form + GAP + (index - 1) as f32 * (side + GAP), side) };
+            egui::Rect::from_min_size(area.min + egui::vec2(left, 0.), egui::vec2(width, area.height()))
+        };
+        for index in 0..columns {
+            let rect = part(index);
+            if index > 0 {
+                let line = egui::Stroke::new(1., ui.visuals().widgets.noninteractive.bg_stroke.color);
+                ui.painter().vline(rect.left() - GAP / 2., rect.y_range(), line);
             }
-            if !preparing {
-                ui.add_enabled_ui(!locked, |ui| {
-                    if ui.available_width() >= 920. {
-                        ui.columns(2, |columns| {
-                            self.form_panel(&mut columns[0]);
-                            self.stem_brief(&mut columns[1]);
-                        });
+            let layout = egui::Layout::top_down(egui::Align::Min);
+            let mut child =
+                ui.new_child(egui::UiBuilder::new().id_salt(("suno-part", index)).max_rect(rect).layout(layout));
+            let ui = &mut child;
+            ui.set_clip_rect(ui.clip_rect().intersect(rect.expand(2.)));
+            if index == 0 {
+                self.page_header(ui, preparing, locked);
+            }
+            let scroll = egui::ScrollArea::vertical().id_salt(("suno-scroll", index)).auto_shrink([false, true]);
+            scroll.show(ui, |ui| {
+                if index == 0 {
+                    page_keys(ui);
+                    if preparing {
+                        ui.label("Prepare or cancel the audio beside this form first.");
                     } else {
-                        self.form_panel(ui);
-                        self.stem_brief(ui);
+                        self.request_form(ui, locked);
                     }
-                    let before = self.reviewed_request();
-                    if self.jobs.suno {
-                        self.suno_settings(ui);
-                    } else {
-                        ui.small("OpenRouter · Text to music");
-                        let edit = text_area(
-                            ui,
-                            egui::TextEdit::multiline(&mut self.prompt)
-                                .desired_width(ui.available_width())
-                                .desired_rows(3)
-                                .char_limit(4000)
-                                .hint_text("Describe tempo, instrumentation and arrangement..."),
-                        );
-                        edit.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Music prompt")
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            if action(ui, "Load latest MCP draft", None) {
-                                self.invalidate_job();
-                                self.submit(ui, json!({"op":"studio_draft"}));
-                            }
-                            ui.small(format!("{} / 4000", self.prompt.chars().count()));
-                        });
+                }
+                if index == 1 && columns == 3 && !preparing {
+                    ui.add_enabled_ui(!locked, |ui| self.helpers(ui, true));
+                }
+                if index + 1 == columns {
+                    self.review_card(ui);
+                    if columns == 2 && !preparing {
+                        ui.add_enabled_ui(!locked, |ui| self.helpers(ui, false));
+                        ui.separator();
                     }
-                    if before.is_some_and(|request| self.editor_request() != request) {
-                        self.invalidate_job();
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, command) in [
-                            ("Save draft", "studio.saveDraft"),
-                            ("Load draft", "studio.loadDraft"),
-                            ("Save preset", "studio.savePreset"),
-                            ("Load preset", "studio.loadPreset"),
-                        ] {
-                            if (command == "studio.savePreset" && !self.jobs.suno)
-                                || (matches!(command, "studio.savePreset" | "studio.saveDraft") && self.uploading())
-                            {
-                                continue;
-                            }
-                            if action(ui, label, None) {
-                                self.job_action(ui, command, json!({}));
-                            }
-                        }
-                    });
-                    ui.small("Review and local saves cost no credits.");
-                });
-            }
-            if !self.status.is_empty() && !self.jobs.current.as_ref().is_some_and(|j| j["message"] == self.status) {
-                ui.small(&self.status);
-            }
-            ui.separator();
-            let blocked = self.jobs.busy()
-                || self
-                    .jobs
-                    .current
-                    .as_ref()
-                    .is_some_and(|j| matches!(j["state"].as_str(), Some("draft" | "confirmed" | "running")));
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("Recent jobs");
-                if action(ui, "Refresh history", blocked.then_some("Finish or cancel the current job first")) {
-                    self.job_action(ui, "studio.generationList", json!({}));
+                    self.recent_jobs(ui);
                 }
             });
-            let mut selected = None;
-            for job in self.jobs.history.iter().take(24) {
-                let Some(id) = job["id"].as_str() else { continue };
-                let label = format!("{} · {} · {id}", provider(job), stage(job));
-                ui.push_id(id, |ui| {
-                    ui.add_enabled_ui(!blocked, |ui| {
-                        let open = choice(ui, &label, self.jobs.current.as_ref().is_some_and(|j| j["id"] == id))
-                            .on_hover_text(&label)
-                            .on_disabled_hover_text("Finish or cancel the current job first");
-                        show_focus(ui, &open);
-                        if open.clicked() {
-                            selected = Some(id.to_owned());
-                        }
-                    });
+        }
+        ui.advance_cursor_after_rect(area);
+    }
+
+    fn page_header(&mut self, ui: &mut Ui, preparing: bool, locked: bool) {
+        if !preparing {
+            self.job_header(ui, locked);
+            let cost = format!("Review before sending · {}", self.cost_line());
+            if wide_header(ui) {
+                ui.horizontal(|ui| {
+                    ui.small(cost);
+                    // At the right end, and still walked from left to right.
+                    let font = theme::ui_font(theme::TEXT_SMALL);
+                    let gap = ui.spacing().item_spacing.x;
+                    let taken: f32 = self
+                        .draft_actions()
+                        .iter()
+                        .map(|(label, _)| (widgets::text_width(ui, label, font.clone()) + 16.).ceil() + gap)
+                        .sum();
+                    ui.add_space((ui.available_width() - taken).max(0.));
+                    ui.add_enabled_ui(!locked, |ui| self.local_drafts(ui));
+                });
+            } else {
+                ui.small(cost);
+            }
+        }
+        self.attach_notice(ui);
+    }
+
+    fn review_card(&mut self, ui: &mut Ui) {
+        let Some(job) = self.jobs.current.as_ref() else { return };
+        // Older receipts only identify an early cancellation by its fixed worker message.
+        if job["state"] == "cancelled"
+            && (job["code"] == "cancelled_before_submission"
+                || (job["code"].is_null() && job["message"] == "Cancelled before submission."))
+        {
+            ui.small("Cancelled before submission.");
+            return;
+        }
+        let job = job.clone();
+        cards::card(ui, egui::Id::unique("create-review"), true, |ui| self.job_details(ui, &job));
+    }
+
+    /// Ways to a draft that are not the form itself.
+    fn helpers(&mut self, ui: &mut Ui, beside: bool) {
+        self.form_panel(ui, beside);
+        self.stem_brief(ui);
+    }
+
+    fn request_form(&mut self, ui: &mut Ui, locked: bool) {
+        ui.add_enabled_ui(!locked, |ui| {
+            let before = self.reviewed_request();
+            if self.jobs.suno {
+                self.suno_settings(ui);
+            } else {
+                self.source_row_at(None);
+                ui.small("OpenRouter · Text to music");
+                let edit = text_area(
+                    ui,
+                    egui::TextEdit::multiline(&mut self.prompt)
+                        .desired_width(ui.available_width())
+                        .desired_rows(8)
+                        .char_limit(4000)
+                        .hint_text("Describe tempo, instrumentation and arrangement..."),
+                );
+                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Music prompt"));
+                ui.horizontal_wrapped(|ui| {
+                    if action(ui, "Load latest MCP draft", None) {
+                        self.invalidate_job();
+                        self.submit(ui, json!({"op":"studio_draft"}));
+                    }
+                    ui.small(format!("{} / 4000", self.prompt.chars().count()));
                 });
             }
-            if let Some(id) = selected {
-                self.confirmed = false;
-                self.job_action(ui, "studio.generationStatus", json!({"id":id}));
+            if before.is_some_and(|request| self.editor_request() != request) {
+                self.invalidate_job();
             }
-            self.connection_summary(ui);
+            if !wide_header(ui) {
+                self.local_drafts(ui);
+            }
+            ui.small("Review and local saves cost no credits.");
         });
+        if !self.status.is_empty() && !self.jobs.current.as_ref().is_some_and(|j| j["message"] == self.status) {
+            ui.small(&self.status);
+        }
+    }
+
+    /// What can be saved and loaded now. A file to upload is part of neither.
+    fn draft_actions(&self) -> Vec<(&'static str, &'static str)> {
+        let all = [
+            ("Save draft", "studio.saveDraft"),
+            ("Load draft", "studio.loadDraft"),
+            ("Save preset", "studio.savePreset"),
+            ("Load preset", "studio.loadPreset"),
+        ];
+        let kept = all.into_iter().filter(|(_, command)| match *command {
+            "studio.saveDraft" => !self.uploading(),
+            "studio.savePreset" => self.jobs.suno && !self.uploading(),
+            _ => true,
+        });
+        kept.collect()
+    }
+
+    /// Drafts and presets on this computer.
+    fn local_drafts(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (label, command) in self.draft_actions() {
+                if action(ui, label, None) {
+                    self.job_action(ui, command, json!({}));
+                }
+            }
+        });
+    }
+
+    fn recent_jobs(&mut self, ui: &mut Ui) {
+        let blocked = self.jobs.busy()
+            || self
+                .jobs
+                .current
+                .as_ref()
+                .is_some_and(|j| matches!(j["state"].as_str(), Some("draft" | "confirmed" | "running")));
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Recent jobs");
+            if action(ui, "Refresh history", blocked.then_some("Finish or cancel the current job first")) {
+                self.job_action(ui, "studio.generationList", json!({}));
+            }
+        });
+        if self.jobs.history.is_empty() && self.jobs.current.is_none() {
+            ui.small("Progress and results show here.");
+        }
+        let mut selected = None;
+        for job in self.jobs.history.iter().take(24) {
+            let Some(id) = job["id"].as_str() else { continue };
+            let label = format!("{} · {} · {id}", provider(job), stage(job));
+            ui.push_id(id, |ui| {
+                ui.add_enabled_ui(!blocked, |ui| {
+                    let open = choice(ui, &label, self.jobs.current.as_ref().is_some_and(|j| j["id"] == id))
+                        .on_hover_text(&label)
+                        .on_disabled_hover_text("Finish or cancel the current job first");
+                    show_focus(ui, &open);
+                    if open.clicked() {
+                        selected = Some(id.to_owned());
+                    }
+                });
+            });
+        }
+        if let Some(id) = selected {
+            self.confirmed = false;
+            self.job_action(ui, "studio.generationStatus", json!({"id":id}));
+        }
+        self.connection_summary(ui);
     }
 
     fn job_details(&mut self, ui: &mut Ui, job: &Value) {
@@ -391,7 +540,15 @@ impl Studio {
                 }
             }
             "complete" => {
-                ui.small("Preview the result before adding it to the arrangement.");
+                let blocked = wait.or(self.pending.is_some().then_some("Wait for the local take library"));
+                if let Some(path) = job["path"].as_str()
+                    && action(ui, "Add to arrangement", blocked)
+                {
+                    match self.generation("studio.generationPreview", &json!({"id":id}), ui.ctx()) {
+                        Ok(_) => self.jobs.add_result = Some((id.to_owned(), path.into())),
+                        Err(message) => self.status = message,
+                    }
+                }
                 if action(
                     ui,
                     "Preview result",
@@ -425,7 +582,13 @@ impl Studio {
                         );
                     }
                 } else {
-                    ui.small("Choose an unlocked result to prepare for preview.");
+                    if job["operation"] == "upload" {
+                        ui.small("Upload submitted. Check status for your source, then choose how to use it.");
+                    } else {
+                        ui.small(
+                            "Choose a download or review a stem split. Preview downloaded audio to add it to Arrange.",
+                        );
+                    }
                 }
                 for audio in job["audio_ids"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     ui.push_id(audio, |ui| {
@@ -434,16 +597,29 @@ impl Studio {
                             if action(ui, "Copy ID", None) {
                                 ui.ctx().copy_text(audio.to_owned());
                             }
-                            if action(ui, "Use as reference", wait)
-                                && let Err(message) = self.create_from_browser(audio, "", "create")
-                            {
-                                self.status = message;
+                            let uploaded = job["operation"] == "upload";
+                            for (label, what) in [
+                                ("Use as reference", "create"),
+                                ("Cover this audio", "cover"),
+                                ("Extend this audio", "extend"),
+                            ] {
+                                if (what == "create" || uploaded)
+                                    && action(ui, label, wait)
+                                    && let Err(message) = self.create_from_browser(audio, "", what)
+                                {
+                                    self.status = message;
+                                }
                             }
                         });
-                        if action(ui, "Prepare draft", wait) {
-                            self.confirmed = false;
-                            self.job_action(ui, "studio.generationDraft", json!({"provider":"suno","audio_id":audio}));
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for (label, what) in [("Download WAV", "wav"), ("MP3", "mp3"), ("Get stems", "split")] {
+                                if action(ui, label, wait)
+                                    && let Err(message) = self.create_from_browser(audio, "", what)
+                                {
+                                    self.status = message;
+                                }
+                            }
+                        });
                     });
                 }
             }

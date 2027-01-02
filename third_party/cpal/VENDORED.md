@@ -63,3 +63,8 @@ After a missed wake-up the worker therefore feeds playback on its own short cloc
 (OwnClock), a quarter of a period, until 50 real wake-ups in a row. Eight
 underruns without 500 good periods between them are reported as a backend error,
 so that the application opens the output again.
+
+For Linux playback, preserve the pending period across zero-frame writes and
+EAGAIN before any frame is accepted. Repeatedly calling the application for
+fresh audio would lose the pending samples and hide the stall from its output
+watchdog. The timeout_tests module exercises this clock with a simulated server.

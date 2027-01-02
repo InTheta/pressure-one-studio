@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 
@@ -18,17 +19,37 @@ def fake():
     assert not any("sk-or-" in a for a in args)
     print("sk-or-" + "synthetic-private-output", file=sys.stderr)
     claude = client == "claude"
+    if args == ["--version"]:
+        print(client, "1.0.0")
+        return
     if args == ["auth", "status", "--json"]:
         config = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
         if not config.exists():
             config.touch()
-        print(json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
+        probe = os.environ.get("FIXTURE_CLAUDE")
+        if probe == "silent":
+            time.sleep(18)
+        if probe == "refused":
+            print(json.dumps(dict(loggedIn=False)))
+            raise SystemExit(1)
+        print("Welcome" if probe == "banner" else json.dumps(dict(loggedIn=True, authMethod="claude.ai")))
+        return
+    if args == ["auth", "login", "--claudeai"]:
+        assert claude
+        (Path(os.environ["CLAUDE_CONFIG_DIR"]) / "claude-login").touch()
         return
     if args == ["login", "status"]:
         print("Logged in using ChatGPT", file=sys.stderr)
         return
     auth = os.environ.get("FIXTURE_AUTH", "oauth")
+    if args == ["mcp", "login", "suno"]:
+        assert not claude
+        if auth == "denied":
+            raise SystemExit(1)
+        return
     if args == ["app-server"]:
+        if auth == "unknown":
+            raise SystemExit(1)
         for line in sys.stdin:
             req = json.loads(line)
             if "id" not in req:
@@ -38,19 +59,21 @@ def fake():
                 result = {}
             elif method == "mcpServerStatus/list":
                 result = {"data": [{"name":"suno", "authStatus":"notLoggedIn" if auth == "not_logged_in" else "oAuth",
-                                   "tools":{"account-usage":{}}}]}
+                                   "tools":{"empty":{}, "no_access":{"audio-list":{}}}.get(auth, {"account-usage":{}})}]}
             elif method == "thread/start":
                 result = {"thread":{"id":"fixture"}}
             else:
                 assert method == "mcpServer/tool/call" and req["params"]["tool"] == "account-usage"
                 result = {"structuredContent":{"suno_account":{"plan":{"name":"synthetic-private-output"}}}}
+                if auth == "quota":
+                    result = {"isError":True,"structuredContent":{"code":"quota_exhausted"}}
             print(json.dumps({"id":req["id"],"result":result}), flush=True)
         return
     if args == ["mcp", "list", "--json"]:
         print(json.dumps([dict(name="openrouter",enabled=True,transport={"url":"https://mcp.openrouter.ai/mcp"},auth_status=auth)]))
         return
     if args == ["mcp", "get", "openrouter"]:
-        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}[auth])
+        print("Status: " + {"oauth":"Connected","unknown":"Failed to connect","not_logged_in":"Needs authentication"}.get(auth, "Failed to connect"))
         return
     assert args[0] == "mcp"
     operation = args[1]
@@ -84,6 +107,21 @@ def fake():
             f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in data.items()
         )
     file.write_bytes(body.encode())
+
+
+def windows_owned_target(target, env):
+    # Elevated runners may give new files to Administrators. Establish the
+    # expected outcome from the file itself before asking setup to touch it.
+    shell = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = ("$ErrorActionPreference='Stop'; "
+              "$acl = Get-Acl -LiteralPath $env:FIXTURE_TARGET; "
+              "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; "
+              "$user.Equals($acl.GetOwner($user.GetType())) -and !$acl.AreAccessRulesProtected")
+    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                            env=dict(env, FIXTURE_TARGET=str(target)), cwd=target.parent,
+                            capture_output=True, timeout=90, check=True)
+    assert result.stdout.strip() in (b"True", b"False")
+    return result.stdout.strip() == b"True"
 
 
 def test(root):
@@ -128,6 +166,88 @@ def test(root):
     def snapshot():
         return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
 
+    def mcp(*actions, server="setup-mcp"):
+        requests = [dict(method="initialize"), dict(method="tools/list")]
+        requests.extend(dict(method="tools/call",params=dict(name="pressure_setup",arguments=a)) for a in actions)
+        data = "".join(json.dumps(dict(q, id=i, jsonrpc="2.0")) + "\n" for i,q in enumerate(requests))
+        r = subprocess.run([worker,server], env=env,cwd=root,input=data.encode(),capture_output=True,timeout=90,check=True)
+        assert planted.encode() not in r.stdout+r.stderr and b"synthetic-private-output" not in r.stdout+r.stderr
+        results = [json.loads(row)["result"] for row in r.stdout.splitlines()]
+        assert ("pressure_setup" in {t["name"] for t in results[1]["tools"]}) == (server=="setup-mcp")
+        return [None if row.get("isError") else json.loads(row["content"][0]["text"]) for row in results[2:]]
+
+    helper = Path(__file__).resolve().parents[3] / "skills/pressure-one-setup/scripts/setup_mcp.py"
+
+    def skill(action, declined=False):
+        result = subprocess.run([sys.executable, helper, worker], env=env, cwd=root,
+                                input=json.dumps(action).encode(), capture_output=True, timeout=90)
+        assert planted.encode() not in result.stdout + result.stderr
+        assert b"synthetic-private-output" not in result.stdout + result.stderr
+        if declined:
+            assert result.returncode == 1 and not result.stdout
+            assert b"Check the current state" in result.stderr and b"Traceback" not in result.stderr
+            return
+        result.check_returncode()
+        return json.loads(result.stdout)
+
+    if windows:
+        # No real package manager or agent is available in this profile. A WinGet
+        # alias should be found even before the editor inherits the updated PATH.
+        links = root / "Microsoft/WinGet/Links"
+        links.mkdir(parents=True)
+        for name in ("codex", "claude"):
+            def install_probe():
+                reply = subprocess.run([worker, "setup-install", name], cwd=root,
+                                       env=dict(env, PATH=str(app)), timeout=30, check=True, capture_output=True)
+                return json.loads(reply.stdout)
+            assert not install_probe()["ok"]
+            package = "OpenAI.Codex" if name == "codex" else "Anthropic.ClaudeCode"
+            portable = links.parent / "Packages" / (package + "_Microsoft.Winget.Source_8wekyb3d8bbwe")
+            portable.mkdir(parents=True)
+            for directory in (links, portable):
+                alias = directory / (name + ".exe")
+                alias.touch()
+                failed = install_probe()
+                assert not failed["ok"] and "version check" in failed["message"]
+                alias.unlink()
+            assert skill(dict(action="install", client=name, confirmed=True))["ok"]
+        assert not skill(dict(action="install", client="t3", confirmed=True))["ok"]
+    result = subprocess.run([worker, "setup-install", "unknown"], env=env, cwd=root,
+                            capture_output=True, timeout=90, check=True)
+    install = json.loads(result.stdout)
+    assert install["schema"] == 1 and install["ok"] is False and install["message"] == "Unknown app."
+    ids = {step["id"] for step in skill(dict(action="plan", client="claude"))["steps"]}
+    assert "claude.pressure" in ids and not ids.intersection({"claude.openrouter_mcp", "codex.suno", "codex.pressure"})
+    connect = dict(action="connect_suno",confirmed=True)
+    skill(dict(action="connect_suno"), declined=True)
+    assert mcp(connect, server="sources") == [None]
+    assert mcp(dict(action="apply"),dict(action="undo"),dict(action="connect_suno"),
+               dict(action="install",client="codex"),dict(action="install",client="other",confirmed=True),
+               dict(action="check",secret="no")) == [None]*6
+    assert all(p.read_bytes()==b for p,b in originals.items())
+    env["FIXTURE_AUTH"]="denied"
+    assert skill(connect)["code"] == "sign_in_required"
+    assert b"mcp_servers.suno" in codex.read_bytes() and b"pressure_live" not in codex.read_bytes()
+    del env["FIXTURE_AUTH"]
+    saved_config = codex.read_bytes()
+    assert skill(connect)["ok"] and codex.read_bytes()==saved_config
+    undo = dict(action="undo",confirmed=True)
+    assert skill(undo)["ok"]
+    assert codex.read_bytes()==originals[codex]
+    codex.write_bytes(b"[mcp_servers.suno]\nurl='https://example.invalid/'\n")
+    assert mcp(connect)[0]["code"]=="connection_changed"
+    assert b"example.invalid" in codex.read_bytes()
+    codex.write_bytes(originals[codex])
+    plan = dict(action="plan",client="codex",suno=True)
+    apply = dict(plan,action="apply",confirmed=True)
+    reports = mcp(plan,apply,apply,dict(action="check",client="codex"),undo)
+    assert [next(s["state"] for s in r["steps"] if s["id"]=="codex.suno") for r in reports[:4]] == ["missing","needs_person","needs_person","ready"]
+    assert all(p.read_bytes()==b for p,b in originals.items())
+    claude_apply = dict(action="apply",client="claude",confirmed=True)
+    added = mcp(claude_apply)[0]
+    assert next(s["state"] for s in added["steps"] if s["id"]=="claude.pressure")=="ready"
+    assert b"openrouter" not in claude.read_bytes() and codex.read_bytes()==originals[codex]
+    assert mcp(undo)[0]["ok"] and claude.read_bytes()==originals[claude]
     before = snapshot()
     assert run("plan", "--with", "stems")["stems.model"] == "missing"
     run("apply")
@@ -149,10 +269,42 @@ def test(root):
     env["FIXTURE_AUTH"] = "not_logged_in"
     checked = run("check")
     assert all(checked[k] == "needs_person" for k in remotes), checked
+    assert "indeterminate" not in run.steps["codex.suno"]
     env["FIXTURE_AUTH"] = "unknown"
-    run("check", code=0)
-    assert all(run.steps[k]["optional"] for k in remotes[1:])
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    assert all(run.steps[k]["optional"] is True for k in remotes)
+    assert run.steps["codex.suno"]["indeterminate"] is True
     assert "claude.cli" not in run("check","--clients","codex",code=0)
+    # Codex lists Suno without tools both offline and after a refused sign-in.
+    env["FIXTURE_AUTH"] = "empty"
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    unsure = run.steps["codex.suno"]
+    assert unsure["indeterminate"] is True and "sign in again" in unsure["detail"]
+    assert unsure["action"] == dict(kind="command", value="codex mcp login suno")
+    reply = json.loads(subprocess.run([worker], env=env, cwd=root, input=b'{"op":"suno_status"}',
+                                      capture_output=True, timeout=90, check=True).stdout)
+    assert reply["ok"] is False and reply["code"] == "unreachable" and reply["needs_login"] is False
+    # Suno answered, so another sign-in is never the advice.
+    env["FIXTURE_AUTH"] = "no_access"
+    assert run("check", code=0)["codex.suno"] == "needs_person"
+    refused = run.steps["codex.suno"]
+    assert refused["code"] == "access_denied" and refused["action"]["kind"] == "none"
+    assert "indeterminate" not in refused and "permissions" in refused["detail"]
+    env["FIXTURE_AUTH"] = "quota"
+    assert run("check", code=0)["codex.suno"] == "ready"
+    assert "limit" in run.steps["codex.suno"]["detail"] and run.steps["codex.suno"]["action"]["kind"] == "none"
+    # A Claude that answers without proving a sign-in can sign in. One that says nothing starts no browser.
+    marker = root / "claude-login"
+    for probe, opens in (("refused", True), ("banner", True), ("silent", False)):
+        env["FIXTURE_CLAUDE"] = probe
+        subprocess.run([worker], env=env, cwd=root, input=b'{"op":"claude_login"}',
+                       capture_output=True, timeout=90, check=True)
+        assert marker.exists() == opens, probe
+        marker.unlink(missing_ok=True)
+    del env["FIXTURE_CLAUDE"]
+    del env["FIXTURE_AUTH"]
+    assert run("check", code=0)["codex.suno"] == "ready"
+    assert "indeterminate" not in run.steps["codex.suno"]
     if windows:
         (tools/"claude.cmd").rename(tools/"hidden")
         assert run("check",code=0)["claude.cli"]=="missing"
@@ -242,10 +394,16 @@ def test(root):
             raise
         print("Windows link creation unavailable")
     else:
+        owned = not windows or windows_owned_target(target, env)
         result = run("apply", "--yes", "--clients", "codex")
-        assert result["codex.pressure"] == "ready", result
-        assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
-        run("undo", code=0)
+        if owned:
+            assert result.get("codex.pressure") == "ready", (result, run.steps["codex.cli"]["detail"])
+            assert codex.is_symlink() and b"mcp_servers.pressure" in target.read_bytes()
+            run("undo", code=0)
+        else:
+            assert result["codex.cli"] == "needs_person", result
+            assert "user-owned" in run.steps["codex.cli"]["detail"]
+            assert "codex.pressure" not in result and "codex.pressure_live" not in result
         assert codex.is_symlink() and target.read_bytes() == b"# read only"
         target.unlink()
         assert run("plan","--clients","codex")["codex.cli"] == "needs_person"

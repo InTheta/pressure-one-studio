@@ -4,8 +4,10 @@
 //! Generation is staged in the active editor. Only submission reaches a paid endpoint.
 use super::*;
 mod account;
+mod attach;
 mod cards;
 mod connections;
+pub(super) mod drafts;
 mod editor;
 mod form;
 mod insight;
@@ -15,13 +17,19 @@ mod stem_brief;
 #[cfg(test)]
 mod suno_qa;
 mod writing;
+pub(in crate::app) use attach::{Carried, Slot, pasted_files};
+
+#[cfg(test)]
+thread_local! {
+    /// How many workers this test asked for. A drop asks for none.
+    pub(in crate::app) static WORKERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn visual(job: &Value) -> bool {
     matches!(job["operation"].as_str(), Some("image" | "video"))
 }
 
 type Worker = (String, Receiver<Result<Value, String>>);
-#[derive(Default)]
 pub(super) struct Jobs {
     current: Option<Value>,
     stem_part: String,
@@ -29,10 +37,13 @@ pub(super) struct Jobs {
     history: Vec<Value>,
     suno: bool,
     editor: editor::Editor,
+    attach: attach::Attach,
     writing: writing::Writing,
     form: form::Form,
     insight: insight::Insight,
     layout: cards::Layout,
+    // Set only by an explicit local Add click. Never set by MCP preview.
+    add_result: Option<(String, PathBuf)>,
     validating: Option<Value>,
     quoting: Option<Value>,
     library_request: Option<Value>,
@@ -49,6 +60,42 @@ pub(super) struct Jobs {
     library_update: Option<Value>,
     reveal: Option<&'static str>,
     error: Option<String>,
+}
+
+// A new song opens on Suno. Loading a draft restores its own provider.
+impl Default for Jobs {
+    fn default() -> Self {
+        Self {
+            current: Default::default(),
+            stem_part: Default::default(),
+            brief_start: Default::default(),
+            history: Default::default(),
+            suno: true,
+            editor: Default::default(),
+            attach: Default::default(),
+            writing: Default::default(),
+            form: Default::default(),
+            insight: Default::default(),
+            layout: Default::default(),
+            add_result: Default::default(),
+            validating: Default::default(),
+            quoting: Default::default(),
+            library_request: Default::default(),
+            account: Default::default(),
+            sync: Default::default(),
+            connections: Default::default(),
+            status_id: Default::default(),
+            video_models: Default::default(),
+            picker: Default::default(),
+            request: Default::default(),
+            browse: Default::default(),
+            play: Default::default(),
+            result: Default::default(),
+            library_update: Default::default(),
+            reveal: Default::default(),
+            error: Default::default(),
+        }
+    }
 }
 
 fn fresh(uuid: bool) -> Result<String, String> {
@@ -89,6 +136,8 @@ impl Jobs {
         payload: Value,
         run: impl FnOnce(Value) -> Result<Value, String> + Send + 'static,
     ) -> Result<Worker, String> {
+        #[cfg(test)]
+        WORKERS.with(|n| n.set(n.get() + 1));
         let op = payload["op"].as_str().ok_or("Missing operation")?.to_owned();
         let (tx, rx) = channel();
         std::thread::Builder::new()
@@ -193,6 +242,7 @@ impl Studio {
             match state {
                 "draft" | "confirmed" => {
                     j["state"] = json!("cancelled");
+                    j["code"] = json!("cancelled_before_submission");
                     j["message"] = json!("Cancelled before submission.");
                 }
                 "running" | "unknown" => {
@@ -244,6 +294,10 @@ impl Studio {
                     }
                 }
                 self.jobs.send(request)?;
+                if let Some((slot, name)) = self.upload_for() {
+                    j["attach_to"] = json!(slot);
+                    j["attach_name"] = json!(name);
+                }
                 j["state"] = json!("running");
                 j["message"] = json!("Submitted once. Check status before any further action.");
             }
@@ -367,6 +421,7 @@ impl Studio {
                     return Err("Wait for verified local audio and the take library".into());
                 }
                 self.jobs.send(json!({"op":"studio_files"}))?;
+                self.jobs.add_result = None;
             }
             "studio.generationLibrary" => {
                 let op = match p["action"].as_str() {
@@ -546,7 +601,16 @@ impl Studio {
                 if let Some(prev) = &self.jobs.current
                     && prev["id"] == v["id"]
                 {
-                    for field in ["destination", "model", "credit_impact", "audio_id", "paid"] {
+                    for field in [
+                        "destination",
+                        "model",
+                        "credit_impact",
+                        "audio_id",
+                        "paid",
+                        "operation",
+                        "attach_to",
+                        "attach_name",
+                    ] {
                         if v[field].is_null() {
                             v[field] = prev[field].clone();
                         }
@@ -566,6 +630,7 @@ impl Studio {
                             Some((v["id"].clone(), std::time::Instant::now() + Duration::from_secs(5), 0));
                     }
                 }
+                self.finish_attached_upload(&mut v);
                 self.jobs.current = Some(v);
             }
             "studio_files" => {
@@ -591,6 +656,12 @@ impl Studio {
                     })
                     .ok_or("Published file unavailable in the take library")?;
                 let name = row.name.clone();
+                if let Some((job_id, expected)) = self.jobs.add_result.take() {
+                    if expected != path || !self.jobs.current.as_ref().is_some_and(|j| j["id"] == job_id) {
+                        return Err("The result changed. Choose the file again.".into());
+                    }
+                    return self.add_verified_result(&take, index);
+                }
                 self.active = take;
                 self.page = Page::Stems;
                 let state = self.take_command("studio.state", &json!({}))?;
@@ -639,6 +710,20 @@ impl Studio {
     }
 }
 
+#[cfg(test)]
+impl Studio {
+    /// The account as a check would have left it.
+    pub(in crate::app) fn assume_account(&mut self, account: Value) {
+        self.jobs.account = account;
+        self.jobs.connections = connections::Connections::default();
+    }
+
+    /// The form as reviewed, before anything is confirmed.
+    pub(in crate::app) fn assume_review(&mut self) {
+        let request = self.editor_request();
+        self.draft_job(&request).unwrap();
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

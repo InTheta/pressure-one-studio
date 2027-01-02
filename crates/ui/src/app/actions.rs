@@ -134,6 +134,17 @@ impl App {
             "file.save" => self.save_active(false),
             "file.saveAs" => self.save_active(true),
             "file.saveTemplate" => self.save_template(),
+            "view.suno" if !self.engineer.studio_enabled => {}
+            "view.suno" if self.engineer.creating() => self.engineer.show_arrangement(),
+            "view.suno" => {
+                if self.close_settings()
+                    && let Some(ctx) = self.frame_ctx.clone()
+                {
+                    self.open_studio_create(&ctx, None);
+                }
+            }
+            // Back to the view that was there, not past it.
+            "view.toggle" if self.engineer.creating() => self.engineer.show_arrangement(),
             "view.toggle" => {
                 self.shown = match self.shown {
                     View::Session => View::Arrangement,
@@ -141,6 +152,7 @@ impl App {
                 };
             }
             "view.session" => {
+                self.engineer.show_arrangement();
                 self.shown = View::Session;
                 self.close_large_map();
             }
@@ -218,6 +230,7 @@ impl App {
                 }
             }
             "view.arrangement" => {
+                self.engineer.show_arrangement();
                 self.shown = View::Arrangement;
                 self.close_large_map();
             }

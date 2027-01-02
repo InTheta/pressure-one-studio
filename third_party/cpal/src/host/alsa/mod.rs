@@ -990,6 +990,10 @@ fn output_stream_worker(
 
     let mut ctxt = StreamWorkerContext::new(&timeout, stream, &rx);
 
+    // A nonblocking write may return EAGAIN even after a writable poll. Keep
+    // that period until ALSA takes it. Otherwise the callback drains the ring
+    // and appears to make progress while the device plays nothing.
+    let mut period = PlaybackPeriod::default();
     loop {
         if stream.dropping.load(Ordering::Acquire) {
             return;
@@ -1005,6 +1009,7 @@ fn output_stream_worker(
                 status,
                 delay_frames,
                 data_callback,
+                &mut period,
             ),
             Err(err) => Err(err),
         };
@@ -1246,6 +1251,11 @@ fn check_writable(direction: DeviceDirection, state: alsa::pcm::State) -> bool {
         )
 }
 
+#[inline]
+fn has_period(available: alsa::pcm::Frames, frames: usize) -> bool {
+    available >= frames as alsa::pcm::Frames
+}
+
 enum Poll {
     Pending,
     Ready {
@@ -1376,7 +1386,7 @@ fn available_period(stream: &StreamInner) -> Result<Poll, Error> {
     //
     // Compare in Frames (i64) so that a negative avail_frames from a buggy driver
     // naturally fails the guard rather than wrapping to a huge usize that passes it.
-    if avail_frames < stream.period_size as alsa::pcm::Frames {
+    if !has_period(avail_frames, stream.period_size) {
         return Ok(Poll::Pending);
     }
 
@@ -1451,6 +1461,27 @@ fn process_input(
     Ok(())
 }
 
+#[derive(Default)]
+struct PlaybackPeriod {
+    pending: bool,
+}
+
+impl PlaybackPeriod {
+    fn transfer(
+        &mut self,
+        buffer: &mut [u8],
+        fill: impl FnOnce(&mut [u8]),
+        write: impl FnOnce(&[u8]) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        if !self.pending {
+            fill(buffer);
+        }
+        let result = write(buffer);
+        self.pending = cfg!(target_os = "linux") && matches!(result, Ok(false));
+        result
+    }
+}
+
 // Request data from the user's function and write it via ALSA. Whether the device took it.
 fn process_output(
     stream: &StreamInner,
@@ -1458,22 +1489,32 @@ fn process_output(
     status: alsa::pcm::Status,
     delay_frames: usize,
     data_callback: &mut (dyn FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static),
+    period: &mut PlaybackPeriod,
 ) -> Result<bool, Error> {
-    // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
-    stream.equilibrium.fill(buffer);
+    period.transfer(
+        buffer,
+        |buffer| {
+            // Pre-fill buffer with equilibrium; user callback overwrites what it wants.
+            stream.equilibrium.fill(buffer);
 
-    let data = buffer.as_mut_ptr() as *mut ();
-    let mut data = unsafe { Data::from_parts(data, stream.period_samples, stream.sample_format) };
-    let callback_instant = stream.callback_instant(&status);
-    let delay_duration = frames_to_duration(delay_frames as FrameCount, stream.sample_rate);
-    let playback = callback_instant + delay_duration;
-    let timestamp = OutputStreamTimestamp {
-        callback: callback_instant,
-        playback,
-    };
-    let info = OutputCallbackInfo { timestamp };
-    data_callback(&mut data, &info);
+            let data = buffer.as_mut_ptr() as *mut ();
+            let mut data =
+                unsafe { Data::from_parts(data, stream.period_samples, stream.sample_format) };
+            let callback_instant = stream.callback_instant(&status);
+            let delay_duration = frames_to_duration(delay_frames as FrameCount, stream.sample_rate);
+            let playback = callback_instant + delay_duration;
+            let timestamp = OutputStreamTimestamp {
+                callback: callback_instant,
+                playback,
+            };
+            let info = OutputCallbackInfo { timestamp };
+            data_callback(&mut data, &info);
+        },
+        |buffer| write_period(stream, buffer),
+    )
+}
 
+fn write_period(stream: &StreamInner, buffer: &[u8]) -> Result<bool, Error> {
     let mut frames_written = 0;
     while frames_written < stream.period_size {
         match stream
@@ -1481,6 +1522,8 @@ fn process_output(
             .io_bytes()
             .writei(&buffer[frames_written * stream.frame_size..])
         {
+            Ok(0) if frames_written == 0 => return Ok(false),
+            Ok(0) => return Err(ErrorKind::Xrun.into()),
             Ok(n) => frames_written += n,
             // EAGAIN = device cannot currently accept more frames: skip this cycle if no
             // progress was made, otherwise treat as an underrun (partial period cannot be
@@ -1957,5 +2000,46 @@ impl From<alsa::Error> for Error {
             libc::EPIPE => ErrorKind::Xrun.into(),
             _ => Error::with_message(ErrorKind::BackendError, err.to_string()),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod timeout_tests {
+    use super::*;
+    mod own_clock;
+    use alsa::pcm::State;
+
+    #[test]
+    fn deadline_covers_two_negotiated_periods_and_preserves_explicit_poll_modes() {
+        assert_eq!(period_timeout(100, 512, 48_000), 100);
+        assert_eq!(period_timeout(100, 4096, 44_100), 186);
+        assert_eq!(period_timeout(100, 8192, 8000), 2048);
+        assert_eq!(period_timeout(0, 8192, 8000), 0);
+        assert_eq!(period_timeout(-1, 8192, 8000), -1);
+    }
+
+    #[test]
+    fn only_active_playback_checks_for_a_lost_wakeup() {
+        for state in [State::Running, State::Prepared] {
+            assert!(check_writable(DeviceDirection::Output, state));
+            assert!(!check_writable(DeviceDirection::Input, state));
+        }
+        for state in [
+            State::Paused,
+            State::Suspended,
+            State::Disconnected,
+            State::XRun,
+        ] {
+            assert!(!check_writable(DeviceDirection::Output, state));
+        }
+    }
+
+    #[test]
+    fn insufficient_room_always_requires_another_poll() {
+        for available in [-32, -1, 0, 511] {
+            assert!(!has_period(available, 512));
+        }
+        assert!(has_period(512, 512));
+        assert!(has_period(1024, 512));
     }
 }

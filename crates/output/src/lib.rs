@@ -55,6 +55,7 @@ mod diagnostic;
 mod exclusive;
 mod input;
 pub mod monitor;
+mod watchdog;
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -1342,6 +1343,7 @@ fn open_fitting(choice: &OutputChoice) -> Result<(Output, DeviceStream, rtrb::Pr
 /// What keeps a player's output open: closing it ends the stream on the owner's thread, which
 /// hands back the renderer's plug-ins.
 struct Owner {
+    watchdog: watchdog::Watchdog,
     close: mpsc::Sender<OwnerRequest>,
     back: Option<mpsc::Receiver<Option<(u32, Plugins)>>>,
     /// Tests synchronize with channels instead of depending on the scheduler
@@ -1365,9 +1367,17 @@ enum OwnerRequest {
 
 impl suhina_session::OutputHandle for Owner {
     fn can_exchange_renderer(&self) -> bool {
-        true
+        !self.watchdog.closing
+    }
+
+    fn poll_recovery(&mut self, running: bool, info: &OutputInfo) -> suhina_session::audio::OutputRecovery {
+        self.poll_output(Instant::now(), running, info)
     }
     fn exchange_renderer(&mut self, renderer: Box<Renderer>) -> Result<Box<Renderer>, String> {
+        if self.watchdog.closing {
+            return Err("the previous audio device is still closing".into());
+        }
+        self.watchdog = watchdog::Watchdog::default();
         let (reply, answer) = mpsc::channel();
         self.close
             .send(OwnerRequest::Exchange { renderer, reply })
@@ -1444,12 +1454,16 @@ impl Owner {
         Ok(Self {
             close,
             back: Some(back),
+            watchdog: watchdog::Watchdog::default(),
             #[cfg(test)]
             wait_without_timeout: false,
         })
     }
 
     fn finish(&mut self, keep_plugins: bool, timeout: Duration) -> Option<(u32, Plugins)> {
+        if self.watchdog.closing {
+            return self.watchdog.returned.take();
+        }
         let back = self.back.take()?;
         let _ = self.close.send(OwnerRequest::Close { keep_plugins });
         #[cfg(test)]

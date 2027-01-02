@@ -197,6 +197,16 @@ pub(super) fn duration(ui: &mut Ui, v: &mut Value, operation: &str, project: Opt
     {
         v["duration"] = json!(seconds);
     }
+    if !matches!(operation, "" | "speech") {
+        return;
+    }
+    if v["duration"].is_number() {
+        optional_flag(ui, v, "duration_guidance", "Fit written words to the duration");
+        optional_flag(ui, v, "duration_strict", "Never run longer");
+    } else {
+        let words = format!("{}\n{}", help::text("", "duration_guidance"), help::text("", "duration_strict"));
+        help::unavailable(ui, "Duration rules", &words, "Set a custom duration first.");
+    }
 }
 
 fn toggle(ui: &mut Ui, v: &mut Value, key: &str, label: &str) -> Option<egui::Id> {
@@ -325,10 +335,6 @@ impl Editor {
     pub(super) fn detail_fields(&mut self, ui: &mut Ui) {
         let op = self.operation.as_str();
         let v = &mut self.settings;
-        if (op.is_empty() || op == "speech") && v["duration"].is_number() {
-            optional_flag(ui, v, "duration_guidance", "Fit written words to the duration");
-            optional_flag(ui, v, "duration_strict", "Never run longer");
-        }
         if op != "speech" {
             // An ID from elsewhere, for an account that lists none.
             field(ui, v, "model", "Model ID", 1);
@@ -442,16 +448,12 @@ impl Studio {
             send: None,
             close_picker: false,
             browse: false,
+            row: None,
+            choose: None,
         };
         let mut pick = None;
         ui.push_id((editor.operation.clone(), editor.custom), |ui| match editor.operation.as_str() {
-            "upload" => {
-                ui.strong("Upload audio");
-                editor.upload(ui, takes);
-                if action(ui, "New song", None) {
-                    pick = Some("");
-                }
-            }
+            "upload" => pick = editor.upload_page(ui, &mut f, takes),
             "sounds" => editor.sounds(ui, &mut f),
             "speech" => editor.speech(ui, &mut f),
             "image" | "video" => {
@@ -459,7 +461,7 @@ impl Studio {
             }
             _ => pick = editor.song_page(ui, &mut f),
         });
-        let (send, close, reveal) = (f.send, f.close_picker, f.browse);
+        let (send, close, reveal, row, choose) = (f.send, f.close_picker, f.browse, f.row, f.choose);
         let pick = tab.or(pick);
         if let Some(op) = pick {
             editor.switch(op);
@@ -469,6 +471,10 @@ impl Studio {
         }
         if reveal {
             self.jobs.reveal = Some("suno");
+        }
+        self.source_row_at(row);
+        if let Some(slot) = choose {
+            self.ask_file(slot);
         }
         if let Some(reason) = self.unsupported() {
             ui.colored_label(warning_ink(), reason);

@@ -62,6 +62,14 @@ pub(super) fn no_codex(error: &str) -> bool {
     error == missing("codex")
 }
 
+pub(super) fn winget_package(stem: &str) -> Option<&'static str> {
+    match stem {
+        "codex" => Some("OpenAI.Codex"),
+        "claude" => Some("Anthropic.ClaudeCode"),
+        _ => None,
+    }
+}
+
 pub(super) fn binary(name: &str) -> R<PathBuf> {
     #[cfg(windows)]
     if name == "Codex"
@@ -85,6 +93,20 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
         "Claude Code" => "claude",
         _ => return Err("Unknown provider".into()),
     };
+    #[cfg(target_os = "macos")]
+    if name == "Codex" {
+        // Finder does not inherit shell startup files. The desktop app ships a native CLI.
+        let resource = "Codex.app/Contents/Resources/codex";
+        let bundled = [PathBuf::from("/Applications").join(resource)]
+            .into_iter()
+            .chain(user_home().map(|p| p.join("Applications").join(resource)));
+        if let Some(path) = bundled.filter(|p| executable(p)).find(|_| {
+            !env::split_paths(&env::var_os("PATH").unwrap_or_default())
+                .any(|p| p.is_absolute() && executable(&p.join("codex")))
+        }) {
+            return Ok(path);
+        }
+    }
     let dirs = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
     #[cfg(windows)]
     let appdata = env::var_os("APPDATA").map(PathBuf::from);
@@ -92,6 +114,24 @@ pub(super) fn binary(name: &str) -> R<PathBuf> {
     let appdata = None;
     candidates(stem, cfg!(windows), dirs, user_home(), appdata)
         .find(|p| executable(p))
+        // The running editor predates the PATH update made by WinGet.
+        .or_else(|| {
+            if !cfg!(windows) {
+                return None;
+            }
+            let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
+            if !local.is_absolute() {
+                return None;
+            }
+            // Without symlink privileges WinGet adds the portable package directory
+            // itself to PATH. Only consider the exact default source and package.
+            let root = local.join("Microsoft/WinGet");
+            let package = winget_package(stem)?;
+            [root.join("Links"), root.join(format!("Packages/{package}_Microsoft.Winget.Source_8wekyb3d8bbwe"))]
+                .into_iter()
+                .map(|dir| dir.join(format!("{stem}.exe")))
+                .find(|path| executable(path))
+        })
         .ok_or_else(|| missing(stem).into())
 }
 

@@ -18,6 +18,7 @@ on:
       - devices/**
       - apps/**
       - scripts/check_child_commands.py
+      - scripts/updater_source.py
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -51,6 +52,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The fork does not run upstream pull_request_target automation.
+      # Check the merged tree with the base commit's updater rules before any PR code runs.
+      - name: Check updater sources against the base branch
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git show "$BASE:scripts/updater_source.py" | python3 -I - --ref HEAD
       - run: python scripts/check_child_commands.py
       - name: No agent CLI or provider key on this runner
         shell: bash

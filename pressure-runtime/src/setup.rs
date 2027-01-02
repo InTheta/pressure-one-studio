@@ -5,9 +5,10 @@ use super::*;
 use cli::Server;
 use config::Profile;
 use sha2::{Digest, Sha256};
-mod cli;
+pub(crate) mod cli;
 mod config;
 pub(crate) mod keys;
+pub(super) mod mcp;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +38,13 @@ fn action(mut v: V, kind: &str, value: &str) -> V {
 }
 fn failed(id: &str, error: Box<dyn std::error::Error>) -> V {
     let detail = match error.to_string().as_str() {
+        "link probe" => {
+            return step(
+                id,
+                "needs_person",
+                "Windows could not check the configuration link permissions. Check access and try again.",
+            );
+        }
         "link owner" => {
             return step(
                 id,
@@ -174,6 +182,27 @@ impl Records {
     }
 }
 
+/// The Connect button is consent for the Suno entry only, never the editor or other providers.
+pub(super) fn connect_suno(exe: &Path) -> Result<(), &'static str> {
+    let server = Server { client: "codex", name: "suno", target: "https://api.suno.com/mcp", args: &[] };
+    let options = Options { verb: "apply", explicit: true, clients: vec!["codex"], extras: vec!["suno"], yes: true };
+    let entry = {
+        let mut records = Records::open(true).map_err(|_| "setup")?;
+        registration(&options, &mut records, &server, Some(exe), "codex.suno").map_err(|_| "setup")?
+    };
+    match entry["state"].as_str() {
+        Some("changed") => return Err("changed"),
+        Some("needs_person" | "ready") => (),
+        _ => return Err("setup"),
+    }
+    // Do not hold the setup lock during interactive OAuth or forward CLI output.
+    match cli::invoke(exe, &["mcp", "login", "suno"], None, 150) {
+        Ok((true, _, _)) => Ok(()),
+        Err(e) if e.to_string() == "timeout" => Err("timeout"),
+        _ => Err("login"),
+    }
+}
+
 fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option<&Path>, id: &str) -> R<V> {
     let path = config::path(server.client)?;
     let profile = digest(path.to_str().ok_or("profile")?);
@@ -209,9 +238,41 @@ fn registration(o: &Options, records: &mut Records, server: &Server, exe: Option
                 Ok(Some(false)) => {
                     return action(step(id, "needs_person", "Sign in through your browser."), "command", &command);
                 }
+                Err(ref e) if id == "codex.suno" && e.to_string() == "quota_exhausted" => {
+                    return step(id, "ready", "Signed in. The Suno usage limit is reached for now.");
+                }
+                Err(ref e) if id == "codex.suno" && e.to_string() == "access_denied" => {
+                    let mut v = step(
+                        id,
+                        "needs_person",
+                        "Suno answered without account access. Check its permissions in Codex.",
+                    );
+                    v["optional"] = json!(true);
+                    v["code"] = json!("access_denied");
+                    return v;
+                }
                 _ => {
                     let timed =
                         result.err().is_some_and(|e| matches!(e.to_string().as_str(), "timeout" | "Provider timeout"));
+                    if id == "codex.suno" {
+                        // A refused sign-in can look like this too, so name both ways on.
+                        let mut v = action(
+                            step(
+                                id,
+                                "needs_person",
+                                if timed {
+                                    "Suno took too long to reply. Check your connection and try again."
+                                } else {
+                                    "Could not reach Suno. Check your connection. If you are online, sign in again."
+                                },
+                            ),
+                            "command",
+                            &command,
+                        );
+                        v["optional"] = json!(true);
+                        v["indeterminate"] = json!(true);
+                        return v;
+                    }
                     let mut v = action(
                         step(
                             id,
@@ -602,7 +663,7 @@ fn inspect(o: &Options, worker: &Path) -> R<Vec<V>> {
     Ok(steps)
 }
 
-pub(super) fn run(args: &[String]) -> i32 {
+fn report(args: &[String]) -> (i32, V) {
     let options = Options::parse(args);
     let steps = match &options {
         Some(o) => env::current_exe()
@@ -624,13 +685,19 @@ pub(super) fn run(args: &[String]) -> i32 {
     } else {
         0
     };
+    (
+        code,
+        json!({"schema":1,"ok":code==0,"version":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,"steps":steps}),
+    )
+}
+
+pub(super) fn run(args: &[String]) -> i32 {
+    let (code, result) = report(args);
     if args.iter().any(|s| s == "--json") {
-        println!(
-            "{}",
-            json!({"schema":1,"ok":code==0,"version":env!("CARGO_PKG_VERSION"),"platform":env::consts::OS,"steps":steps})
-        );
+        println!("{result}");
     } else {
-        for s in steps {
+        let options = Options::parse(args);
+        for s in result["steps"].as_array().into_iter().flatten() {
             println!(
                 "{} [{}{}] {} {}",
                 s["title"].as_str().unwrap_or_default(),

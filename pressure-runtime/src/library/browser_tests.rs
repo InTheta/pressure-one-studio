@@ -110,6 +110,7 @@ fn a_failed_page_says_what_to_repair() {
         ("login", "sign_in_required"),
         ("Suno unavailable", "provider_missing"),
         ("Unavailable", "tool_missing"),
+        ("unreachable", "unreachable"),
         ("access_denied", "access_denied"),
         ("dropped", "suno_failed"),
     ] {

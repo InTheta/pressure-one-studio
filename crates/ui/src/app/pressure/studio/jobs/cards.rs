@@ -24,6 +24,8 @@ fn font() -> egui::FontId {
 pub(super) struct Layout {
     folded: std::collections::BTreeSet<&'static str>,
     pub(super) tall_lyrics: bool,
+    /// Three cards stand side by side in a tall page, so the lyrics can have more lines.
+    pub(super) roomy: bool,
     pub(super) paste_references: bool,
     /// Which page of style suggestions shows.
     pub(super) styles: usize,

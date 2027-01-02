@@ -13,9 +13,7 @@ impl App {
     /// wins over the full width, unless it shows a clip's editor.
     pub(super) fn window_place(&self, has_project: bool) -> (DetailPlace, Option<BrowserSide>) {
         // With the devices stacked, a clip's editor still lies along the bottom.
-        let detail = if self.engineer.creating() {
-            DetailPlace::Below
-        } else if !self.editor_along_bottom() {
+        let detail = if !self.editor_along_bottom() {
             DetailPlace::Beside
         } else if has_project
             && self.settings.device_layout != DeviceLayout::Stack
@@ -55,13 +53,12 @@ impl App {
             input.set(Region::Browser, [Some(self.browser_width_in(size.x) * self.browser_part.clamp(0.0, 1.0)), None]);
         }
         input.set(Region::Main, [None, None]);
-        if has_project {
+        // The Suno view has the room of the views and of the detail area. What was open stays open
+        // behind it.
+        if has_project && !self.engineer.creating() {
             // Closed, the detail area keeps its place with no size, for its splitter in the gap.
             let open = self.detail_open;
-            let size = if open && self.engineer.creating() {
-                let height = self.engineer.workspace.create_height;
-                [None, Some((if height > 0. { height } else { 285.0_f32 }).min((size.y * 0.55).max(0.)))]
-            } else if detail == DetailPlace::Beside {
+            let size = if detail == DetailPlace::Beside {
                 [Some(if open { self.detail_shown.x } else { 0.0 }), None]
             } else {
                 [None, Some(if open { self.detail_shown.y } else { 0.0 })]

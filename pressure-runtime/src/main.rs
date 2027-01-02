@@ -69,6 +69,14 @@ fn key() -> R<zeroize::Zeroizing<String>> {
 }
 fn command(path: &Path) -> Command {
     let mut c = suhina_child::command(path);
+    #[cfg(target_os = "macos")]
+    if let Some(dir) = path.parent().filter(|p| p.is_absolute()) {
+        // npm launchers use /usr/bin/env node, even when the launcher itself was found.
+        let path = env::var_os("PATH").unwrap_or_default();
+        if let Ok(value) = env::join_paths(env::split_paths(&path).chain([dir.to_owned()])) {
+            c.env("PATH", value);
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -120,12 +128,14 @@ fn status(name: &str) -> R<&'static str> {
         key()?;
         return Ok("Connected · OpenRouter");
     }
+    if name == "Codex" {
+        return paired::check_sign_in(name)?
+            .then_some("Connected · Codex")
+            .ok_or_else(|| "Sign in with ChatGPT".into());
+    }
     let dir = tempfile::tempdir()?;
     let mut c = subscription_command(&binary(name)?);
     c.current_dir(dir.path());
-    if name == "Codex" {
-        return paired::signed_in(name).then_some("Connected · Codex").ok_or_else(|| "Sign in with ChatGPT".into());
-    }
     c.args(["auth", "status", "--json"]);
     let v: V = serde_json::from_str(&run(c, "", 15)?)?;
     if paired::claude_subscription(&v) {
@@ -164,7 +174,7 @@ fn dispatch(v: &V) -> R<V> {
         "feedback" => Ok(feedback::submit(v)),
         "codex_login" | "claude_login" => {
             let name = if v["op"] == "codex_login" { "Codex" } else { "Claude Code" };
-            if !paired::signed_in(name) {
+            if !paired::check_sign_in(name)? {
                 let dir = tempfile::tempdir()?;
                 let mut c = command(&binary(name)?);
                 c.current_dir(dir.path());
@@ -243,6 +253,12 @@ fn main() -> R<()> {
         Some("copy-pack" | "copy-restore") => account::cloud::transfer(&env::args().skip(1).collect::<Vec<_>>()),
         Some("recover") => recover::run(),
         Some("sources") => rpc::serve(None),
+        Some("setup-mcp") => rpc::serve_setup(),
+        Some("setup-install") => {
+            let client = env::args().nth(2).ok_or("Missing app")?;
+            println!("{}", setup::mcp::install(&client));
+            Ok(())
+        }
         Some("session") => rpc::serve(Some(PathBuf::from(env::args_os().nth(2).ok_or("Missing scope")?))),
         Some("setup") => std::process::exit(setup::run(&env::args().skip(2).collect::<Vec<_>>())),
         Some(op @ ("key" | "save-router-key")) => {

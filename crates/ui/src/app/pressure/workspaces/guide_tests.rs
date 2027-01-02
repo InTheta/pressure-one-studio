@@ -202,6 +202,19 @@ fn the_demo_is_heard_edited_and_put_back_in_a_press_each() {
 
 /// The first page says what each way holds, and the demo's words stand right above its button.
 #[test]
+fn beta5_guide_describes_the_actual_song() {
+    let h = on(Page::Music, (900., 600.));
+    assert!(!says(&h, "Keys and drums are ready."));
+    let mut app = studio();
+    app.set_session(App::starter_session(false).unwrap(), &[]);
+    app.typing.on = false;
+    let mut h = bar(app, (900., 600.));
+    press(&mut h, "Start my own song");
+    assert!(says(&h, "Your instruments are ready."));
+    assert!(!EDIT.contains("bass"));
+}
+
+#[test]
 fn the_first_page_says_what_is_ready_beside_each_button() {
     for size in SIZES {
         let h = on(Page::Music, size);
@@ -209,9 +222,9 @@ fn the_first_page_says_what_is_ready_beside_each_button() {
         let button = h.get_by_label("Play the demo song").rect();
         let gap = button.top() - note.bottom();
         assert!((0. ..16.).contains(&gap) && button.bottom() < size.1, "{size:?}: {note:?} {button:?}");
-        assert!(says(&h, "Keys and drums are ready."));
+        assert!(says(&h, "Add a starter beat or your own audio files."));
     }
-    // And they are, in the project that button asks for.
+    // A fresh starter session still supplies both instruments.
     let song = App::starter_session(false).unwrap();
     let names: Vec<_> = song.project().tracks.iter().take(2).map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Keys", "Drums"]);
@@ -577,6 +590,25 @@ fn the_real_model_splits_the_demo_into_four_stems() {
 }
 
 #[test]
+fn one_click_connects_only_the_selected_writer_and_rechecks() {
+    for (client, label) in
+        [("codex", "Connect Codex to Pressure One"), ("claude", "Connect Claude Code to Pressure One")]
+    {
+        let mut h = on(Page::Connections, (740., 700.));
+        let status = format!("{client}.cli");
+        let source = format!("{client}.pressure");
+        let live = format!("{client}.pressure_live");
+        let values = |state| steps(&[(&status, "ready"), (&source, state), (&live, state)]);
+        is_ask(&answer(&mut h, values("missing")), &Ask::Check);
+        press(&mut h, label);
+        is_ask(&answer(&mut h, values("ready")), &Ask::Register(client));
+        is_ask(&answer(&mut h, values("ready")), &Ask::Check);
+        assert!(!says(&h, label));
+        assert!(!guide(&mut h).line.busy());
+    }
+}
+
+#[test]
 fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs() {
     let mut h = on(Page::Connections, (740., 700.));
     let states = [
@@ -591,12 +623,13 @@ fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs()
     for label in ["Codex: Ready", "Claude Code: Needs sign-in", "Suno: Not set up", "OpenRouter: Not set up"] {
         h.get_by_label(label);
     }
-    for label in
-        ["Use Codex", "Sign in to Claude Code", "Show Suno steps", "Add an OpenRouter key", "Open Splice samples"]
+    for label in ["Use Codex", "Sign in to Claude Code", "Connect Suno", "Add an OpenRouter key", "Open Splice samples"]
     {
         h.get_by_label(label);
     }
     assert!(!says(&h, "codex mcp add"), "no command unless it is asked for");
+    press(&mut h, "Connect Suno");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_login"));
     press(&mut h, "Sign in to Claude Code");
     h.get_by_label("Finish signing in on the page that opened in your browser.");
     is_ask(&answer(&mut h, json!({})), &Ask::SignIn("claude_login"));
@@ -612,6 +645,70 @@ fn opening_connections_checks_once_and_each_row_has_the_button_its_state_needs()
     let w = &h.state().engineer.workspace;
     assert!(w.view == View::Agents && !w.external && !w.consent && w.task.is_none());
     assert_eq!((h.state().engineer.provider, w.goal.as_str()), (1, EDIT), "loaded for review, not sent");
+}
+
+#[test]
+fn an_inconclusive_suno_check_retries_without_starting_login() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["indeterminate"] = json!(true);
+    reply["steps"][1]["detail"] = json!("Check your connection and try again.");
+    is_ask(&answer(&mut h, reply), &Ask::Check);
+    h.get_by_label("Check your connection and try again.");
+    assert!(
+        h.get_by_label("Check connections again").rect().top() < h.get_by_label("Optional connections").rect().top()
+    );
+    assert!(h.query_by_label("Sign in to Suno").is_none());
+    press(&mut h, "Check Suno");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_status"));
+    h.get_by_label("Browse Suno songs");
+}
+
+/// Offline and a refused sign-in look the same, so the row offers a way on for each.
+#[test]
+fn a_silent_suno_offers_another_check_and_another_sign_in() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["indeterminate"] = json!(true);
+    answer(&mut h, reply);
+    h.get_by_label("Sign in to Suno again");
+    press(&mut h, "Check Suno");
+    let silent = json!({"ok":false,"code":"unreachable","needs_login":false,"message":"Suno did not answer."});
+    is_ask(&answer(&mut h, silent), &Ask::Suno("suno_status"));
+    h.get_by_label("Suno: Could not check");
+    h.get_by_label("Suno did not answer.");
+    h.get_by_label("Check Suno");
+    press(&mut h, "Sign in to Suno again");
+    is_ask(&answer(&mut h, json!({"ok":true,"message":"Connected"})), &Ask::Suno("suno_login"));
+    h.get_by_label("Browse Suno songs");
+    assert!(h.query_by_label("Sign in to Suno again").is_none());
+}
+
+/// Suno answered, so the guide never answers with another sign-in.
+#[test]
+fn a_suno_permission_or_limit_is_not_a_sign_in() {
+    let mut h = on(Page::Connections, (740., 700.));
+    let mut reply = steps(&[("codex.cli", "ready"), ("codex.suno", "needs_person")]);
+    reply["steps"][1]["optional"] = json!(true);
+    reply["steps"][1]["code"] = json!("access_denied");
+    reply["steps"][1]["detail"] = json!("Check its permissions in Codex.");
+    answer(&mut h, reply);
+    for _ in 0..2 {
+        h.get_by_label("Suno: No access");
+        h.get_by_label("Check its permissions in Codex.");
+        for label in ["Sign in to Suno", "Sign in to Suno again"] {
+            assert!(h.query_by_label(label).is_none(), "{label}");
+        }
+        press(&mut h, "Check Suno");
+        let denied = json!({"ok":false,"code":"access_denied","message":"Check its permissions in Codex."});
+        is_ask(&answer(&mut h, denied), &Ask::Suno("suno_status"));
+    }
+    press(&mut h, "Check Suno");
+    answer(&mut h, json!({"ok":false,"code":"quota_exhausted","message":"Check the Suno usage limit."}));
+    h.get_by_label("Browse Suno songs");
+    assert!(h.query_by_label("Sign in to Suno again").is_none());
 }
 
 /// A worker from before the setup engine: what it cannot tell apart is said so.
@@ -1137,4 +1234,34 @@ fn a_new_tab_keeps_the_side_and_width_of_the_track_headers() {
     assert_eq!(h.state().arrangement.header_width, 300.);
     h.run_steps(3);
     assert_eq!((h.state().arrangement.headers_left, h.state().settings.track_headers), before);
+}
+
+#[test]
+fn beta5_demo_card_stays_until_a_recent_song_exists() {
+    let mut app = studio();
+    app.settings.studio_guide_seen = true;
+    assert!(app.start_extras().first_run);
+    app.project_lists.recent.push("Song.p1proj".into());
+    assert!(!app.start_extras().first_run);
+}
+
+#[cfg(windows)]
+#[test]
+fn missing_windows_clients_offer_only_the_selected_install_then_recheck() {
+    for (label, client) in [
+        ("Install Codex with WinGet", "codex"),
+        ("Install Claude Code with WinGet", "claude"),
+        ("Install Codex for Suno with WinGet", "codex"),
+    ] {
+        let mut h = on(Page::Connections, (740., 700.));
+        let missing = steps(&[("codex.cli", "missing"), ("claude.cli", "missing")]);
+        is_ask(&answer(&mut h, missing), &Ask::Check);
+        assert!(!guide(&mut h).line.busy());
+        press(&mut h, label);
+        is_ask(&answer(&mut h, json!({"ok":true})), &Ask::Install(client));
+        let status = format!("{client}.cli");
+        is_ask(&answer(&mut h, steps(&[(&status, "ready")])), &Ask::Check);
+        assert!(!says(&h, label));
+        assert!(!guide(&mut h).line.busy());
+    }
 }

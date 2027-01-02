@@ -504,7 +504,7 @@ fn workspace_switches_follow_the_view_switch_setting() {
         app.settings.view.view_icons = icons;
         let mut h = window(app, (1280., 800.));
         h.run_steps(4);
-        for page in ["Generation", "Mastering", "Agents"] {
+        for page in ["Suno view", "Mastering", "Agents"] {
             let rect = h.get_by_label(page).rect();
             assert_eq!(rect.width() == 34., icons, "{page} {rect:?}");
             h.get_by_label(page).click();

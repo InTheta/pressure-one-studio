@@ -71,7 +71,7 @@ usage: suhina [<project.p1proj> | <project.suhina> | <project.als> | --demo] [--
   --no-animations    turn the interface's animations off this time
   --new-instance     start another window even though this build is running (for
                      development); it serves no agents
-  --data-dir <folder>  keep the settings, keys, themes and recent projects in <folder> this
+  --data-dir <folder>  keep the settings, keys and recent projects in <folder> this
                      time, for a portable or test install; SUHINA_DATA=<folder> does the same
   --trace <file>     append a diagnostic log to <file>, the plug-in hosts' too (for
                      development, docs/debugging.md); SUHINA_TRACE=<file> does the same
@@ -81,9 +81,8 @@ Options > Settings > Agents and updates > AI agents edit projects is on.
 Without a project the window opens what Options > Settings > Projects and backups > Startup project says (the
 New or open dialog unless changed); Ctrl+T makes a new one or opens one, and a .p1proj or .suhina
 or .als or .flp file dropped on it opens.
-Settings are kept in settings.txt, the keys in keymap.json and themes in themes/<name>/,
-in Suhina's folder of the user's app data (or --data-dir). Themes can be kept elsewhere:
-Options > Settings > Theme > Themes folder, or SUHINA_THEMES=<folder>, which wins over it.";
+Settings are kept in settings.txt and the keys in keymap.json
+in Suhina's folder of the user's app data (or --data-dir).";
 
 /// The folder eframe keeps Suhina's window state in; the settings file lives beside it.
 const APP_ID: &str = "Suhina";
@@ -100,6 +99,10 @@ const SETTINGS_FILE: &str = "settings.txt";
 const KEYMAP_FILE: &str = "keymap.json";
 const THEMES_FOLDER: &str = "themes";
 const RECENT_FILE: &str = "recent.txt";
+/// Where a crash leaves its file (`crash_log`).
+const CRASHES_FOLDER: &str = "crashes";
+/// How long moving the settings folder waits for the backups being written.
+const MOVE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Debug, PartialEq)]
 enum Source {
@@ -181,7 +184,7 @@ fn main() -> ExitCode {
     }
     // A crash leaves a file in <data>/crashes/, which a start from the desktop otherwise loses.
     if let Some(folder) = data_dir() {
-        crash_log::install(folder.join("crashes"));
+        crash_log::install(folder.join(CRASHES_FOLDER));
     }
     // One app per build: a second start hands its project to the first and exits.
     let repaint = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -201,12 +204,12 @@ fn main() -> ExitCode {
     let copied: Vec<String> =
         old_folders.into_iter().filter_map(|(old, new)| suhina_plugins::library::adopt_old_folder(old, new)).collect();
     let first_start = settings_path().is_some_and(|path| matches!(path.try_exists(), Ok(false)));
-    let (mut settings, mut settings_warnings) = load_settings();
+    let (mut settings, mut settings_warnings) = load_settings(data_dir().as_deref());
     // The settings folder is named outside the settings (`data_folder`).
     settings.data_folder =
         default_data_dir().and_then(|d| data_folder::pointed(&d)).map_or_else(String::new, |f| f.display().to_string());
     settings_warnings.extend(copied);
-    let (keymap, keymap_warnings) = load_keymap();
+    let (keymap, keymap_warnings) = load_keymap(data_dir().as_deref());
     settings_warnings.extend(keymap_warnings);
     let renderer = args.renderer.unwrap_or(match settings.graphics {
         Graphics::Gpu => eframe::Renderer::Wgpu,
@@ -248,6 +251,7 @@ fn main() -> ExitCode {
         blurred: false,
         themes,
         themes_folder,
+        folder_moved: false,
         data_folder: settings.data_folder.clone(),
         theme_error: None,
         recent,
@@ -267,14 +271,7 @@ fn main() -> ExitCode {
         window.app.set_window_frame(title_bar, corner);
     }
     window.app.projects_mut().set_audio_system(std::sync::Arc::new(suhina_output::DeviceOutput::new()));
-    window.app.projects_mut().set_output_choice(settings.output_choice());
-    // Each audio device keeps its input and its default track input (Settings › Audio,
-    // `audio.setTrackInput`): new audio tracks hear the chosen device's.
-    window.app.projects_mut().set_device_inputs(settings.device_inputs());
-    // The MIDI controllers, every port on but the ones the settings turn off (Settings › MIDI,
-    // `midi.*`, ADR 0017).
-    window.app.projects_mut().set_midi_mpe(settings.midi_mpe.clone());
-    window.app.projects_mut().set_midi_inputs_off(settings.midi_inputs_off.clone());
+    use_device_settings(&mut window.app, &settings);
     let midi_warnings = window.app.projects_mut().set_midi_system(std::sync::Arc::new(suhina_midi::Midi::new()));
     if let Some(start_up) = window.start_up.as_mut() {
         start_up.warnings.extend(midi_warnings);
@@ -284,6 +281,15 @@ fn main() -> ExitCode {
     window.app.use_music_folder();
     window.app.set_default_themes_folder(themes_env().or(default_themes).unwrap_or_default());
     window.app.set_default_data_folder(default_data_dir().unwrap_or_default());
+    if let Some(folder) = data_dir() {
+        window.app.keep_suno_drafts_in(folder.join(data_folder::DRAFTS));
+        // A different editor may have switched the settings pointer while this one was starting.
+        // Do not run against the old settings with the generation of the newly vacated folder.
+        if suhina_plugins::library::resolve_data_folder(data_override(), default_data_dir()).as_ref() != Some(&folder) {
+            eprintln!("The settings folder moved during startup. Open Pressure One again.");
+            return ExitCode::FAILURE;
+        }
+    }
     // The NAM devices' folders: the defaults exist from the start, so a user's first step is
     // only to drop files in ([docs/spec/nam-amp-and-cab.md]). The defaults are the library's
     // Sounds folders ([issue 1279]).
@@ -368,11 +374,11 @@ fn main() -> ExitCode {
             // an explicit choice of Suhina Studio.
             if first_start {
                 settings.view.browser_view = suhina_ui::settings::view_settings::BrowserView::Wave;
-                settings.theme = match cc.egui_ctx.system_theme() {
-                    Some(eframe::egui::Theme::Light) => "pressure-night@light",
-                    _ => "pressure-night",
-                }
-                .into();
+                settings.follow_system_theme = true;
+            }
+            window.app.enable_pressure_appearance();
+            if settings.follow_system_theme {
+                settings.resolve_pressure_theme(cc.egui_ctx.system_theme());
             }
             suhina_ui::kit::theme::install(&cc.egui_ctx);
             // The graphics card's adapter, a lost device and its errors, and each frame's size, in
@@ -513,8 +519,12 @@ struct Window {
     /// The system blurs what shows through: on while the theme has a see-through background.
     blurred: bool,
     themes: theme_io::ThemeIo,
-    /// The folder `themes` reads, to start reading another when the setting changes.
+    /// The folder `themes` reads, to start reading another when the setting changes; `None` when
+    /// it reads none, so it starts again.
     themes_folder: Option<PathBuf>,
+    /// A folder was just moved, and the status bar says how: reading the themes again after it
+    /// says nothing unless it fails.
+    folder_moved: bool,
     /// Settings › Projects and backups › Settings folder as last applied: empty for the default.
     data_folder: String,
     /// The theme files' last error in the status bar, cleared once they read without one.
@@ -554,10 +564,15 @@ impl eframe::App for Window {
     fn logic(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         // A hidden window can receive logic-only passes. Service the same queue
         // without raising the window or changing the usual authorization path.
-        if ctx.input(|i| i.viewport().visible() == Some(false)) && self.start_up.is_none() && self.app.studio_enabled()
-        {
-            self.serve_agents(ctx);
-            self.answer_agents();
+        if ctx.input(|i| i.viewport().visible() == Some(false)) {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                self.app.defer_hidden_close(ctx);
+                return;
+            }
+            if self.start_up.is_none() && self.app.studio_enabled() {
+                self.serve_agents(ctx);
+                self.answer_agents();
+            }
         }
     }
 
@@ -603,6 +618,7 @@ impl eframe::App for Window {
         {
             suhina_plugins::trace!("cannot save tab positions: {error}");
         }
+        self.app.flush_suno_drafts();
         let finished_in_time = self.app.finish_backups();
         suhina_plugins::trace!("quit: backups written ({finished_in_time}) at {:?}", started.elapsed());
         let let_go_in_time = self.app.let_go_of_projects();
@@ -824,10 +840,8 @@ impl Window {
             self.share_about();
         }
         if let Some(settings) = self.app.take_changed_settings() {
-            if let Err(e) = save_settings(&settings) {
-                self.app.set_status(Status::Error(e));
-            }
-            self.move_data_folder(settings.data_folder.trim());
+            let saved = save_settings(&settings);
+            self.settings_saved(ui.ctx(), saved, settings.data_folder.trim());
         }
         if let Some(keymap) = self.app.take_changed_keymap()
             && let Err(e) = save_file(KEYMAP_FILE, &keymap.to_json())
@@ -955,13 +969,7 @@ impl Window {
     /// Settings › Projects and backups › Startup project says without one.
     fn start(&mut self, start_up: StartUp) {
         let StartUp { source, output_choice, mut warnings } = start_up;
-        // The browser's library: browser.json and the folder indexes beside the settings (ADR 0012).
-        let mut library = suhina_library::Library::new(data_dir());
-        warnings.extend(library.take_warnings());
-        if let Err(e) = library.start() {
-            warnings.push(e);
-        }
-        self.app.set_file_library(library);
+        warnings.extend(self.start_library());
         // The extensions store lives beside the library's indexes (ADR 0015), unless
         // SUHINA_EXTENSIONS named another root at start-up.
         if let Some(settings) = data_dir() {
@@ -972,8 +980,6 @@ impl Window {
             // warnings.
             warnings.extend(self.app.projects_mut().install_shipped_scripts());
         }
-        // The sample map analyses the library's samples in the background (ADR 0013).
-        self.app.projects_mut().start_sound_map();
         // What a crash left in the backups folder is offered (`docs/spec/backups.md`).
         self.app.offer_recovery();
         // Shown first, so what opening the project says comes after it.
@@ -1037,11 +1043,22 @@ impl Window {
         opened > 0
     }
 
+    /// Reads the browser's library in the data folder (browser.json and the folder indexes beside
+    /// the settings, ADR 0012), and starts it and the sample map, which analyses its samples in the
+    /// background (ADR 0013). Returns what went wrong.
+    fn start_library(&mut self) -> Vec<String> {
+        let mut library = suhina_library::Library::new(data_dir());
+        let mut warnings = library.take_warnings();
+        warnings.extend(library.start().err());
+        self.app.set_file_library(library);
+        self.app.projects_mut().start_sound_map();
+        warnings
+    }
+
     /// Opens a project in a new tab or in place of the active project: imports it, decodes its
     /// audio and starts playing it, stopped.
     fn open(&mut self, path: &Path, how: OpenAs) {
-        // A theme package (a double-click on it, or handed over by a second start) is brought in.
-        // A zipped project asks where to unpack it first (the app's prompt), then opens from there.
+        // The app rejects theme packages in Pressure One and prompts before unpacking zipped projects.
         if suhina_ui::app::is_theme_package(path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
             self.app.request_open(path.to_path_buf());
             return;
@@ -1112,10 +1129,22 @@ impl Window {
         }
     }
 
+    /// After the settings were `saved`, moves the settings folder when they choose another one.
+    /// When they could not be saved the folder stays, so nothing moves without them.
+    fn settings_saved(&mut self, ctx: &eframe::egui::Context, saved: Result<(), String>, chosen: &str) {
+        match saved {
+            Ok(()) => self.move_data_folder(ctx, chosen),
+            Err(error) => {
+                self.app.revert_data_folder(self.data_folder.clone());
+                self.app.set_status(Status::Error(error));
+            }
+        }
+    }
+
     /// Settings › Projects and backups › Settings folder changed (the person confirmed the move): a backup of
     /// Suhina's data is made beside it, the data moves into the folder chosen (what is there
     /// already is kept) and is used from now on; empty moves it back to the default.
-    fn move_data_folder(&mut self, chosen: &str) {
+    fn move_data_folder(&mut self, ctx: &eframe::egui::Context, chosen: &str) {
         if chosen == self.data_folder {
             return;
         }
@@ -1138,32 +1167,57 @@ impl Window {
         // The extension store rides when it is the settings folder's own: an independent
         // `SUHINA_EXTENSIONS` root keeps its place (the session refuses a caller's root then).
         let extensions_rides = std::env::var_os("SUHINA_EXTENSIONS").is_none();
-        let moved = data_folder::move_data(&from, &to, false, extensions_rides)
-            .and_then(|(backup, count)| data_folder::point(&default, pointer).map(|()| (backup, count)));
+        // Nothing may write in the folder while it moves: the backups being written finish, the
+        // themes in it are written out, and the library and the sample map let go of it. All three
+        // start again, in the folder that is then in use: the themes in `sync_themes`.
+        let old_themes = from.join(THEMES_FOLDER);
+        // A link stays where it is, and so does a Themes folder setting that names it.
+        let themes_ride = data_folder::is_folder(&old_themes);
+        let moved = if !self.app.prepare_suno_drafts_for_move() {
+            Err("The settings folder stayed in place because the Suno draft could not be saved.".into())
+        } else if self.app.projects_mut().pause_backups(MOVE_WAIT) {
+            if self.themes_folder.as_ref() == Some(&old_themes) {
+                self.release_themes();
+            }
+            self.app.set_file_library(suhina_library::Library::new(None));
+            let switch = || data_folder::point(&default, pointer);
+            let moved =
+                self.app.move_suno_drafts(&to, || data_folder::move_data(&from, &to, false, extensions_rides, switch));
+            if moved.is_ok()
+                && let Ok(mut current) = MOVED_DATA_DIR.lock()
+            {
+                *current = Some(to.clone());
+            }
+            for warning in self.start_library() {
+                eprintln!("warning: {warning}");
+            }
+            moved
+        } else {
+            Err("the settings folder stays: a backup is still being written; try again in a moment".into())
+        };
+        self.folder_moved = true;
         match moved {
-            Ok((backup, count)) => {
-                if let Ok(mut current) = MOVED_DATA_DIR.lock() {
-                    *current = Some(to.clone());
-                }
-                self.recent.set_file(Some(to.join(RECENT_FILE)));
-                self.app.projects_mut().set_backup_folder(Some(to.join(suhina_session::backup::SETTINGS_SUBFOLDER)));
+            Ok(data_folder::Moved { backup, files, left }) => {
+                let settings_kept = self.use_kept_files(ctx, &to, &files);
+                self.app.projects_mut().backups_moved_to(to.join(suhina_session::backup::SETTINGS_SUBFOLDER), &files);
+                crash_log::set_folder(to.join(CRASHES_FOLDER));
                 self.app.set_default_themes_folder(to.join(THEMES_FOLDER));
+                if themes_ride {
+                    self.app.themes_folder_moved(&old_themes);
+                }
                 // The extension store reads the new folder's from now on; an independent
                 // `SUHINA_EXTENSIONS` root was not moved and the session keeps it.
                 if extensions_rides {
                     self.app.projects_mut().set_extensions_root(&to.join("extensions"));
                 }
-                // The settings were moved with the rest; they are written there whole now.
+                // The settings were moved with the rest; they are written there whole now, unless
+                // the folder had its own.
                 let settings = self.app.settings().clone();
-                if let Err(e) = save_settings(&settings) {
+                if !settings_kept && let Err(e) = save_settings(&settings) {
                     self.app.set_status(Status::Error(e));
                     return;
                 }
-                self.app.set_status(Status::Done(format!(
-                    "Moved {count} files to {}; a backup of them is in {}",
-                    to.display(),
-                    backup.display()
-                )));
+                self.app.set_status(moved_status(&format!("{} files", files.len()), &to, &backup, left));
             }
             Err(error) => {
                 // The setting goes back too: left at the folder refused, every later change of
@@ -1175,6 +1229,47 @@ impl Window {
         }
     }
 
+    /// Uses the settings, keys and recent projects the folder `to` had before the move that made
+    /// the copies `files`, as the next start would: they were kept, and the ones in use would be
+    /// written over them at the next change. Whether `to` had settings.
+    fn use_kept_files(&mut self, ctx: &eframe::egui::Context, to: &Path, files: &[(PathBuf, PathBuf)]) -> bool {
+        let kept = |name: &str| {
+            let file = to.join(name);
+            file.is_file() && !files.iter().any(|(_, copy)| *copy == file)
+        };
+        if kept(RECENT_FILE) {
+            self.recent = recent::Recent::load(Some(to.join(RECENT_FILE)));
+        } else {
+            self.recent.set_file(Some(to.join(RECENT_FILE)));
+        }
+        let mut warnings = Vec::new();
+        if kept(KEYMAP_FILE) {
+            let (keymap, unread) = load_keymap(Some(to));
+            self.app.set_keymap(keymap);
+            warnings.extend(unread);
+        }
+        let settings_kept = kept(SETTINGS_FILE);
+        if settings_kept {
+            let (mut settings, unread) = load_settings(Some(to));
+            settings.data_folder.clone_from(&self.data_folder);
+            // An output that is open stays; the next one opens on the device they name.
+            use_device_settings(&mut self.app, &settings);
+            self.app.set_settings(ctx, settings);
+            warnings.extend(unread);
+        }
+        for warning in warnings {
+            eprintln!("warning: {warning}");
+        }
+        settings_kept
+    }
+
+    /// Writes out the themes edited and ends their worker, so nothing writes in their folder;
+    /// [`Window::sync_themes`] starts another, on the folder then in use.
+    fn release_themes(&mut self) {
+        self.themes.finish();
+        self.themes_folder = None;
+    }
+
     /// Does what Settings asked of the theme files (write, rename, read again, back up, export
     /// the template, bring in a dropped file, show the folder) and reads a theme file saved
     /// elsewhere. While a theme file is in use the folder is looked at every second.
@@ -1183,27 +1278,33 @@ impl Window {
         // themes go to the new one before it is read.
         if let Some((from, to)) = self.app.take_theme_move()
             && from != to
-            && from.is_dir()
+            // A folder that is a link stays where it is, with its themes.
+            && data_folder::is_folder(&from)
         {
-            match data_folder::move_data(&from, &to, true, false) {
-                Ok((backup, count)) => self.app.set_status(Status::Done(format!(
-                    "Moved {count} theme files to {}; a backup of them is in {}",
-                    to.display(),
-                    backup.display()
-                ))),
-                Err(error) => self.app.set_status(Status::Error(error)),
+            match data_folder::move_data(&from, &to, true, false, || Ok(())) {
+                Ok(data_folder::Moved { backup, files, left }) => {
+                    let what = format!("{} theme files", files.len());
+                    self.app.set_status(moved_status(&what, &to, &backup, left));
+                }
+                Err(error) => {
+                    self.app.revert_themes_folder(&from);
+                    self.app.set_status(Status::Error(error));
+                }
             }
+            self.folder_moved = true;
         }
+        let moved = std::mem::take(&mut self.folder_moved);
         // Settings › Themes › Themes folder changed: the themes are read from the new one.
         let wanted = themes_env().or_else(|| Some(self.app.themes_folder()));
-        // A folder that is not there (a path half typed) is not read; the default is made.
-        let default = self.app.settings().themes_folder.trim().is_empty();
-        if wanted != self.themes_folder && (default || wanted.as_ref().is_some_and(|f| f.is_dir())) {
+        // A folder that is not there (a path half typed) is not read; the default is made, and so
+        // is one while no worker reads any, since themes are saved through it.
+        let make = self.app.settings().themes_folder.trim().is_empty() || self.themes_folder.is_none();
+        if wanted != self.themes_folder && (make || wanted.as_ref().is_some_and(|f| f.is_dir())) {
             match theme_io::ThemeIo::new(theme_files::ThemeFiles::new(wanted.clone())) {
                 Ok(themes) => {
                     self.themes = themes;
-                    self.themes.queue(suhina_ui::settings::themes::FileAction::Reload);
-                    if let Some(folder) = &wanted {
+                    self.themes.queue(suhina_ui::settings::themes::FileAction::Reload { quiet: moved });
+                    if let Some(folder) = wanted.as_ref().filter(|_| !moved) {
                         self.app.set_status(Status::Done(format!("Reading themes from {}", folder.display())));
                     }
                 }
@@ -1335,6 +1436,16 @@ fn is_bundle_program(exe: &Path) -> bool {
     up.next() == Some(Some("MacOS"))
         && up.next() == Some(Some("Contents"))
         && up.next().flatten().is_some_and(|app| app.ends_with(".app"))
+}
+
+/// What the status bar says once `what` moved to `to`: where the backup is, and what could not be
+/// taken out of the old folder.
+fn moved_status(what: &str, to: &Path, backup: &Path, left: Option<String>) -> Status {
+    let done = format!("Moved {what} to {}; a backup of them is in {}", to.display(), backup.display());
+    match left {
+        None => Status::Done(done),
+        Some(left) => Status::Hint(format!("{done}; the old folder is not empty: {left}")),
+    }
 }
 
 /// The app id whose folder holds the settings: the old one while only its folder exists
@@ -1517,9 +1628,22 @@ fn settings_path() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join(SETTINGS_FILE))
 }
 
-/// The saved settings, or the defaults when there are none yet.
-fn load_settings() -> (Settings, Vec<String>) {
-    let text = match settings_path().map(std::fs::read_to_string) {
+/// Gives the projects the audio device, its inputs and the MIDI ports of `settings`.
+fn use_device_settings(app: &mut App, settings: &Settings) {
+    let projects = app.projects_mut();
+    projects.set_output_choice(settings.output_choice());
+    // Each audio device keeps its input and its default track input (Settings › Audio,
+    // `audio.setTrackInput`): new audio tracks hear the chosen device's.
+    projects.set_device_inputs(settings.device_inputs());
+    // The MIDI controllers, every port on but the ones the settings turn off (Settings › MIDI,
+    // `midi.*`, ADR 0017).
+    projects.set_midi_mpe(settings.midi_mpe.clone());
+    projects.set_midi_inputs_off(settings.midi_inputs_off.clone());
+}
+
+/// The settings saved in `folder`, or the defaults when there are none yet.
+fn load_settings(folder: Option<&Path>) -> (Settings, Vec<String>) {
+    let text = match folder.map(|folder| std::fs::read_to_string(folder.join(SETTINGS_FILE))) {
         Some(Ok(text)) => Some(text),
         Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {
             return (Settings::default(), vec![format!("could not read the settings: {e}")]);
@@ -1541,10 +1665,9 @@ fn save_settings(settings: &Settings) -> Result<(), String> {
     save_file(SETTINGS_FILE, &settings.to_text())
 }
 
-/// The saved keymap over the default keys, or the defaults when there is none yet.
-fn load_keymap() -> (Keymap, Vec<String>) {
-    let path = data_dir().map(|dir| dir.join(KEYMAP_FILE));
-    match path.map(std::fs::read_to_string) {
+/// The keymap saved in `folder` over the default keys, or the defaults when there is none yet.
+fn load_keymap(folder: Option<&Path>) -> (Keymap, Vec<String>) {
+    match folder.map(|folder| std::fs::read_to_string(folder.join(KEYMAP_FILE))) {
         Some(Ok(text)) => Keymap::from_json(&text),
         Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {
             (Keymap::default(), vec![format!("could not read the keymap: {e}")])
@@ -1562,8 +1685,12 @@ fn save_file(name: &str, text: &str) -> Result<(), String> {
 
 /// Writes `text` to `path` whole or not at all: into a file beside it, then renamed over it, so a
 /// crash or a full disk while writing never leaves the settings half written (they would then be
-/// read as defaults).
+/// read as defaults). A link stays, and the file it names is written; a link to a file that is not
+/// there is an error, since writing over it would replace the link.
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return suhina_fs::write_atomic(&std::fs::canonicalize(path)?, text);
+    }
     suhina_fs::write_atomic(path, text)
 }
 

@@ -11,8 +11,11 @@ mod service;
 mod stems;
 mod tour;
 
-pub(super) const EDIT: &str = "Lower the bass track by 2 dB. Leave the other tracks unchanged.";
+pub(super) const EDIT: &str = "List the tracks in this song and suggest one mix change. Do not edit anything.";
 
+#[cfg(target_os = "macos")]
+const CODEX: &str = "https://openai.com/codex/";
+#[cfg(not(target_os = "macos"))]
 const CODEX: &str = "https://developers.openai.com/codex/cli";
 const CLAUDE: &str = "https://code.claude.com/docs/en/setup";
 const OPENROUTER: &str = "https://openrouter.ai/settings/keys";
@@ -147,6 +150,12 @@ enum Go {
     Leave,
 }
 
+impl Engineer {
+    pub(in crate::app) fn guide_open(&self) -> bool {
+        self.studio_enabled && self.workspace.guide.open
+    }
+}
+
 impl Workspace {
     pub(in crate::app::pressure) fn setup_agent(&mut self, name: &str) {
         self.guide.show(if name == "OpenRouter" { Page::Key } else { Page::Connections });
@@ -184,7 +193,7 @@ impl Guide {
         if click(ui, "Start my own song", true) {
             go = Some(Go::Song);
         }
-        ui.small("Keys and drums are ready. Add a starter beat or your own audio files.");
+        ui.small("Add a starter beat or your own audio files.");
         go
     }
 
@@ -308,7 +317,9 @@ impl Guide {
         let changed = self.router.receive(&ask, value.clone());
         self.services.receive(&ask, value);
         // What a sign-in or a key changed is read again from its source.
-        let again = changed || (matches!(ask, service::Ask::SignIn(_)) && self.services.engine());
+        let again = changed
+            || (matches!(ask, service::Ask::SignIn(_) | service::Ask::Install(_) | service::Ask::Register(_))
+                && self.services.engine());
         if again {
             self.line.send(service::Ask::Check, self.services.engine(), ctx);
         }
@@ -444,6 +455,7 @@ impl App {
         let mut go = None;
         if self.first_run() && !self.engineer.workspace.guide.open && arrangement && project {
             egui::Panel::top("studio-setup-invite").min_size(34.).show(ui, |ui| {
+                crate::kit::keys::bar(ui.ctx(), ui.max_rect());
                 ui.horizontal_wrapped(|ui| {
                     if primary_word(ui, "Play the demo song", true) {
                         go = Some(Go::Demo);
@@ -499,6 +511,7 @@ impl App {
             .default_pos(corner)
             .default_width(width)
             .show(ctx, |ui| {
+                crate::kit::keys::window(ui, true);
                 ui.set_width(width);
                 guide.steps(ui);
                 let had_main = guide.main.label.take().is_some();
@@ -512,6 +525,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 7.;
                         go = guide.body(ui, &facts);
+                        crate::kit::keys::reveal(ui);
                     });
                 guide.main.draw(ui);
                 ui.separator();

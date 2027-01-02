@@ -11,6 +11,8 @@ use std::collections::HashSet;
 use std::fmt;
 
 mod audio_data;
+#[cfg(target_arch = "wasm32")]
+pub use audio_data::FrameCache;
 pub mod automation;
 mod build;
 mod clip_audio;

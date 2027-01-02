@@ -22,6 +22,7 @@ const SR: u32 = 48_000;
 /// Opens players on renderers it keeps, so a test can run them, and records each choice.
 #[derive(Default)]
 struct Stand {
+    recovery: Arc<Mutex<std::collections::VecDeque<suhina_session::audio::OutputRecovery>>>,
     panel_open: Arc<std::sync::atomic::AtomicBool>,
     reject_next_open: std::sync::atomic::AtomicBool,
     renderers: Mutex<Vec<Renderer>>,
@@ -58,6 +59,22 @@ impl LiveOutput for Live {
             fallback: self.2,
             ..OutputInfo::default()
         }
+    }
+}
+
+struct Recovery(Arc<Mutex<std::collections::VecDeque<suhina_session::audio::OutputRecovery>>>);
+
+impl suhina_session::OutputHandle for Recovery {
+    fn poll_recovery(&mut self, running: bool, _: &OutputInfo) -> suhina_session::audio::OutputRecovery {
+        use suhina_session::audio::OutputRecovery;
+        if running {
+            return self.0.lock().unwrap().pop_front().unwrap_or(OutputRecovery::Healthy);
+        }
+        OutputRecovery::Healthy
+    }
+
+    fn close(self: Box<Self>) -> Option<(u32, suhina_engine::Plugins)> {
+        None
     }
 }
 
@@ -108,7 +125,7 @@ impl AudioSystem for Stand {
         self.failed.lock().unwrap().push(Arc::clone(&failed));
         let player = Player::with_output(
             renderer.controller(),
-            None,
+            Some(Box::new(Recovery(Arc::clone(&self.recovery)))),
             Arc::new(Live(choice, failed, fallback, Arc::clone(&self.panel_open))),
         );
         self.renderers.lock().unwrap().push(renderer);
@@ -271,6 +288,119 @@ fn nothing_reopens_while_no_project_plays() {
     // A transport command needs no reopen to reach the new player.
     let mut player = projects.session_mut(None).unwrap().detach_player().unwrap();
     player.send(LaunchCommand::Play).unwrap();
+}
+
+#[test]
+fn stalled_output_waits_for_shutdown_then_resumes_at_the_same_position() {
+    use suhina_session::audio::OutputRecovery::{Closed, Closing, Started};
+    let (mut projects, stand) = with_stand(None);
+    projects.add(Session::new(project()), None).unwrap();
+    projects.open_output(None).unwrap();
+    run(&mut projects, "audio.setOutput", json!({"device":"USB"})).unwrap();
+    let session = projects.session_mut(None).unwrap();
+    session.execute("transport.setPosition", &json!({"beats":2.0})).unwrap();
+    session.execute("transport.play", &json!({})).unwrap();
+    stand.run_latest();
+    let beat = session.player().unwrap().monitor().beat();
+    stand.recovery.lock().unwrap().extend([Started, Closing, Closing, Closed]);
+    assert_eq!(projects.check_output().len(), 1);
+    assert!(projects.check_output().is_empty());
+    assert!(projects.check_output().is_empty());
+    assert_eq!(stand.opened.lock().unwrap().len(), 2);
+    assert!(projects.check_output().is_empty());
+    assert_eq!(stand.opened.lock().unwrap()[2].0.device.as_deref(), Some("USB"));
+    stand.run_latest();
+    let monitor = projects.session_mut(None).unwrap().player().unwrap().monitor();
+    assert!(monitor.running());
+    assert!(monitor.beat() >= beat);
+    assert_eq!(monitor.start_beat(), 2.);
+    stand.failed.lock().unwrap()[2].store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(projects.check_output().is_empty());
+    assert_eq!(stand.opened.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn a_failed_reopen_retries_quietly_and_restores_the_transport() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use suhina_session::audio::OutputRecovery::{Closed, Started};
+    for (playing, stall) in [(true, true), (true, false), (false, false)] {
+        let (mut projects, stand) = with_stand(None);
+        projects.add(Session::new(project()), None).unwrap();
+        projects.open_output(None).unwrap();
+        let session = projects.session_mut(None).unwrap();
+        session.execute("transport.setPosition", &json!({"beats":2.0})).unwrap();
+        if playing {
+            session.execute("transport.play", &json!({})).unwrap();
+        }
+        stand.run_latest();
+        let beat = session.player().unwrap().monitor().beat();
+        let now = Instant::now();
+        if stall {
+            stand.recovery.lock().unwrap().extend([Started, Closed]);
+        } else {
+            stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+        }
+        stand.reject_next_open.store(true, Ordering::Relaxed);
+        let said = projects.check_output_at(now);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("keep trying"));
+        assert!(projects.check_output_at(now).is_empty());
+        assert!(projects.session_mut(None).unwrap().player().is_none());
+        stand.reject_next_open.store(true, Ordering::Relaxed);
+        for ms in [1, 1999, 2000, 3999] {
+            assert!(projects.check_output_at(now + Duration::from_millis(ms)).is_empty());
+        }
+        assert_eq!(stand.opened.lock().unwrap().len(), 3);
+        assert_eq!(projects.check_output_at(now + Duration::from_secs(4)), ["Audio is connected again."]);
+        stand.run_latest();
+        let monitor = projects.session_mut(None).unwrap().player().unwrap().monitor();
+        assert_eq!(monitor.running(), playing);
+        assert_eq!(monitor.start_beat(), 2.);
+        assert!(monitor.beat() >= beat && monitor.beat() < beat + 0.2);
+        assert!(projects.check_output_at(now + Duration::from_secs(6)).is_empty());
+        assert_eq!(stand.opened.lock().unwrap().len(), 4);
+    }
+}
+
+#[test]
+fn choosing_a_new_device_during_recovery_restores_once_on_that_device() {
+    use std::sync::atomic::Ordering;
+    let (mut projects, stand) = with_stand(None);
+    projects.add(Session::new(project()), None).unwrap();
+    projects.open_output(None).unwrap();
+    let session = projects.session_mut(None).unwrap();
+    session.execute("transport.setPosition", &json!({"beats":8.0})).unwrap();
+    session.execute("transport.play", &json!({})).unwrap();
+    stand.run_latest();
+    stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+    stand.reject_next_open.store(true, Ordering::Relaxed);
+    let now = std::time::Instant::now();
+    projects.check_output_at(now);
+    run(&mut projects, "audio.setOutput", json!({"device":"USB"})).unwrap();
+    stand.run_latest();
+    let monitor = projects.session_mut(None).unwrap().player().unwrap().monitor();
+    assert!(monitor.running());
+    assert_eq!(monitor.start_beat(), 8.);
+    assert!(projects.check_output_at(now + std::time::Duration::from_secs(3)).is_empty());
+    let opened = stand.opened.lock().unwrap();
+    assert_eq!(opened.len(), 3);
+    assert_eq!(opened[2].0.device.as_deref(), Some("USB"));
+}
+
+#[test]
+fn deliberately_releasing_the_player_cancels_recovery() {
+    use std::sync::atomic::Ordering;
+    let (mut projects, stand) = with_stand(None);
+    projects.add(Session::new(project()), None).unwrap();
+    projects.open_output(None).unwrap();
+    stand.failed.lock().unwrap()[0].store(true, Ordering::Relaxed);
+    stand.reject_next_open.store(true, Ordering::Relaxed);
+    let now = std::time::Instant::now();
+    projects.check_output_at(now);
+    projects.session_mut(None).unwrap().release_player();
+    assert!(projects.check_output_at(now + std::time::Duration::from_secs(3)).is_empty());
+    assert_eq!(stand.opened.lock().unwrap().len(), 2);
 }
 
 #[test]

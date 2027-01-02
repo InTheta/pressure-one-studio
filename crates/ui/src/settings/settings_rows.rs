@@ -104,7 +104,7 @@ pub(crate) static ROWS: &[Entry] = &[
         Page::Projects,
         "Projects",
         "Settings folder",
-        "The folder Pressure One keeps its settings, keys, recent projects and themes in, used from the next start",
+        "The folder Pressure One keeps its settings, keys, themes, browser library and backups in",
         &[],
         |cx, r| {
             let (default, value) = (cx.about.data_default.clone(), cx.settings.data_folder.clone());
@@ -1208,6 +1208,14 @@ pub(crate) static ROWS: &[Entry] = &[
         "The keys for every action",
         KEYMAP,
         crate::settings::settings_view::shortcuts_block,
+    ),
+    row(
+        Page::Appearance,
+        "Window",
+        "Color mode",
+        "Follow the system or keep Pressure One light or dark",
+        &["follow_system_theme"],
+        |cx, r| cx.color_mode(r),
     ),
     row(
         Page::Appearance,

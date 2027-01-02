@@ -44,16 +44,16 @@ session. Opening the view sends nothing. A button requests account usage or rece
 When authentication is required the user can start browser sign-in. These actions run off the UI
 thread and send no project data. They cannot generate music or spend credits.
 
-Selecting Suno in **Generation** checks plan, entitlements, audio and download balances,
+Opening the **Suno** view checks plan, entitlements, audio and download balances,
 visual credits and available prices in the background. These reads use the connected
 account without sending any project media. A new check is eligible after five minutes
 or a submission. **Refresh plan** requests a fresh reading. Review shows the last
 reported two-stem, twelve-stem or sound price when available. The audio price list
 does not quote standard song generation. Visuals use a separate quote.
 
-Use **Browse audio…** or drop one local WAV or MP3 onto Create from the system
-or the Pressure browser. Choosing the file only stages a local path. **Review draft**
-validates the audio and fingerprints the bytes. Confirm and submit separately to
+Use **Upload audio…**, paste a file's path, or drop one local WAV or MP3 on the Suno view
+(see [What can be dropped](#what-can-be-dropped-on-the-suno-view)). Choosing the file only
+stages a local path. **Review upload** validates the audio and fingerprints the bytes. Confirm and submit separately to
 upload. Replacing a source invalidates its approval. Uploads are limited to 400 MB.
 After an approved split, Create checks the returned group for ready stems for up
 to six reads while the panel is open. **Find split stems** can check again without
@@ -187,7 +187,7 @@ Stem import sets `clip.addFiles` to `warp: "off"` to preserve original speed acr
 ## Native Studio mode
 
 The Studio launcher enables an application-wide workspace switcher. With tab restoration selected and no tabs to restore it starts with a blank project. Arrangement retains
-the upstream editor and F10 drawer. Generation focuses the native browser and opens Create below the timeline.
+the upstream editor and F10 drawer. The Suno view takes the room of the timeline and the mixer.
 Agents separates frozen meter review from explicitly authorized live MCP tasks.
 Mastering uses the current Main channel with device.add, device.addPlugin,
 device.read, device.setParam and device.setEnabled. The workspace and provider state
@@ -298,7 +298,7 @@ signal-path delay. A longer compensation path does not by itself imply a miss.
 
 ### Controls and narrow windows
 
-Generation keeps the editor transport. Agents and Mastering share a compact transport. Play becomes Pause while
+The Suno view keeps the editor transport. Agents and Mastering share a compact transport. Play becomes Pause while
 running. Pause uses transport.stop with return set to here, which also ends an
 active take. Stop follows the editor's normal return behavior. Record uses the
 Arrangement recorder and Undo uses the session history. The main stereo meter
@@ -310,11 +310,11 @@ audio have icon targets with names and hover hints. Add to arrangement uses
 the same guarded stem import for prepared songs and selected files.
 
 Press F6 outside a text field to focus the current workspace. Left and Right
-cycle through Arrangement, Generation, Agents and Mastering. Tab and Shift+Tab
+cycle through Editor, Suno, Agents and Mastering. F7 opens the Suno view and goes back. Tab and Shift+Tab
 move focus through the full workspace controls. Page Down and Page Up reveal
 the lower rows. With multiple projects open, use the second row or Ctrl+Tab
 to change projects without changing workspace. Changing projects cancels a
-pending task and clears the previous draft and approval.
+pending task and its approval. The Suno form of each tab waits there for it.
 
 Right-click a project tab or press the Menu key on the active tab to open its
 menu. Choose to close that tab, the other tabs, tabs to its left or
@@ -431,10 +431,24 @@ by its song and group IDs over MCP. Unavailable split IDs cannot be inferred
 from a title. The clip menu can reference audio still in its original Suno
 cache by ID. No clip audio is uploaded.
 
-Generation opens the native detail area under the arrangement. The provider, the plan
-as Suno last reported it and **Review draft** stay in view while the form scrolls. A draft
-that waits for a decision comes before the form. Save draft keeps local inputs and Save
-preset stores reusable settings. Switch back to Arrangement to see clip and device controls.
+The **Suno** view has the whole room of the timeline, the mixer and the detail area. Open it
+with its switch, **View → Suno** or F7. The transport and the Browser stay, and Ctrl+B hides the
+Browser. Nothing in the editor is changed by it: F7, **Editor**, the Launcher and Arrangement
+buttons or the mixer button go back to the same panels, scroll and zoom. Every way to a draft
+(**Use in Create**, a clip's Suno entries, F10's Create) opens this view. There is no second
+form under the timeline. Over MCP the view keeps its name `generation`.
+
+The provider, the plan as Suno last reported it, the cost as far as it is known and the button
+that leads to the review (**Create song**, **Review upload** and so on) stay in view while the
+form scrolls. That button sends nothing. Save draft keeps local inputs and Save preset stores
+reusable settings.
+
+| Room for the view | Layout |
+| --- | --- |
+| from 1562 points | the form, its helpers (**Draft from one brief**, **New stem brief**) and the results side by side |
+| from 1256 points | the form, then results and helpers beside it |
+| less | one page that scrolls down: a draft that waits for a decision, the form, the helpers, the results |
+
 Paid operations use a separate validation, review, confirmation and single submission.
 See [Create requests](../../pressure-runtime/README.md#native-browser-and-create-requests).
 
@@ -447,17 +461,53 @@ The cards fold, and stand in up to three columns where each has 310 points.
 | Part | What it does |
 | --- | --- |
 | Model | the account's `allowed_models`, and its custom models. Before a check there is only the default |
-| Audio | Cover, Extend, Mashup, Join full song, Split stems, Upload audio |
+| Upload audio… | choose a local file for the review |
+| Audio | Cover, Extend, Mashup, Join full song, Split stems, Upload a file |
 | Voice | a voice listed by the account |
-| Inspo | reference songs, with a Simple description only |
+| Inspo | reference songs, with a Simple description only, or a file to upload for it |
 | Lyrics | section names, a count, and a warning for a bracket left open |
 | Styles | suggested terms, and what Suno says about a finished song |
-| More options | excluded styles, the sliders, vocal gender, duration, Max mode, then timing and IDs |
+| More options | excluded styles, the sliders, vocal gender, duration and its rules, Max mode, then IDs to paste |
 | Title and workspace | the title, with Advanced only, and where Suno saves the result |
 
 Nothing outside the form enters a request. A control the last account check did not list is
 disabled with the reason. The plan's name decides nothing. An account that was not checked
 blocks nothing here, and the worker still checks.
+
+#### What can be dropped on the Suno view
+
+| From | What happens |
+| --- | --- |
+| Explorer, Finder or a Linux file manager | the file is attached for an upload review |
+| the Browser: samples, library, takes, pinned, recent | the same, for WAV and MP3 |
+| the Browser: Suno songs and their stems, on this computer or not | the song is referred to by its ID. Nothing is uploaded |
+| an audio clip of the arrangement | the clip is rendered to a WAV in **Clip uploads** beside the project (or the temporary folder), with its warping, loop, gain and fades and without its track's devices, and attached |
+
+Hold a dragged clip, row or file over the Suno switch for half a second to open the view. A
+clip's menu has **Use clip in Suno…** for the same. A clip may last 10 minutes. Launcher clips,
+MIDI clips and whole tracks are not taken.
+
+While something is dragged, the view shows three targets with what each does, or why it does not.
+
+- **Audio:** a file to upload, or a song to rework. A song becomes a Cover unless the form
+  already reworks one.
+- **Inspo:** up to ten songs, which takes the form to Simple and keeps what Advanced holds. A
+  file is uploaded first and becomes a reference once Suno reports its ID.
+- **Voice:** nothing. Suno's tools take only voices saved in the account. **Put it in Audio**
+  offers the other way.
+- **Anywhere else:** a file goes to Audio, a song to Inspo, or to Audio while the form reworks a song.
+
+One file at a time, WAV or MP3, up to 400 MB, on a local drive. Another type, a folder, a link, a
+missing, empty or too large file, or several files change nothing, and the view says why.
+**Undo drop** brings the form back while nothing else changed. A drop, a paste or a chosen file
+starts no worker, uploads nothing and spends nothing, and ends an approval made before it.
+
+#### Drafts
+
+Each project tab has its own form. It stays through other views and tabs. For a saved project
+the words and choices are also kept in `suno-drafts.json` in the settings folder and are there
+after a restart. The path of a file to upload, an approval and a price are never kept. A request
+that was on its way when its tab was left comes back as **Outcome unknown** and is never sent again.
 
 **Visuals.** Image and Video keep separate prompts. **Browse models** asks Suno for the
 selected media type. The picker shows labels, and the request uses the model ID.

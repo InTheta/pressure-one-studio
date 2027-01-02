@@ -231,6 +231,7 @@ pub(super) const FIELDS: &[Field] = &[
             ok
         },
     },
+    switch!("follow_system_theme", follow_system_theme),
     text!("projects_folder", projects_folder),
     text!("templates_folder", templates_folder),
     text!("nam_models_folder", nam_models_folder),

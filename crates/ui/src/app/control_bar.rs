@@ -240,7 +240,7 @@ impl App {
         let mapping = widgets::text_width(ui, "Map", font.clone());
         let scale = scale_width(ui);
         // One bounded control even when many clients share the same display name.
-        let agents_width = widgets::text_width(ui, "MCP 999+", font.clone()) + 18.0;
+        let agents_width = widgets::text_width(ui, "MCP", font.clone()) + 18.0;
         let module = |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(control);
         let full =
             |id: &str, width: f32| Item::named("toolbar-module", id).width(width.max(1.0)).height(height.max(1.0));
@@ -547,7 +547,9 @@ impl App {
                     Pos2::new(rect.left() + VIEW_WIDTH * 0.5, rect.center().y),
                     Vec2::new(VIEW_WIDTH, rect.height().min(28.)),
                 );
-                let on = self.mixer_open();
+                // The Suno view has the room of all three: a press on one leads back to it.
+                let suno = self.engineer.creating();
+                let on = self.mixer_open() && !suno;
                 let response = widgets::button_area(ui, at, Id::unique("toggle-mixer"), "Toggle mixer")
                     .on_hover_text(if on { "Hide mixer" } else { "Show mixer" });
                 response.widget_info(|| {
@@ -566,6 +568,7 @@ impl App {
                     painter.rect_filled(Rect::from_center_size(c + Vec2::new(0., y), Vec2::new(5., 3.)), 1., ink);
                 }
                 if response.clicked() {
+                    self.engineer.show_arrangement();
                     self.mixer_visible = Some(!on);
                 }
                 // The view switch, the current view underlined. A clip dragged in the Arrangement
@@ -578,7 +581,8 @@ impl App {
                 let (shown_ink, other_ink) = (scope.color(), caption_ink());
                 let target = crate::kit::element::DROP_TARGET.attribute("kind", "area").look().color();
                 for (view, name) in [(View::Session, "Launcher"), (View::Arrangement, "Arrangement")] {
-                    let color = if self.shown == view { shown_ink } else { other_ink };
+                    let on = self.shown == view && !suno;
+                    let color = if on { shown_ink } else { other_ink };
                     let label = (!self.settings.view.view_icons)
                         .then(|| widgets::fitted(painter, name, theme::ui_font(theme::TEXT), color, 120.0));
                     let width = label.as_ref().map_or(VIEW_WIDTH, |g| g.size().x);
@@ -586,18 +590,15 @@ impl App {
                     left = at.right() + gap;
                     let response = widgets::button_area(ui, at, Id::unique(("view", name)), format!("{name} view"));
                     if response.clicked() {
+                        self.engineer.show_arrangement();
                         self.shown = view;
                     }
                     // Only where the button shows: a button cut by its group or the bar is not a target.
                     let shown_at = ui.clip_rect();
-                    if carrying
-                        && self.shown != view
-                        && pointer.is_some_and(|p| at.expand(4.0).contains(p) && shown_at.contains(p))
-                    {
+                    if carrying && !on && pointer.is_some_and(|p| at.expand(4.0).contains(p) && shown_at.contains(p)) {
                         *hovered_switch = Some(view);
                         painter.rect_stroke(at.expand(3.0), 0.0, theme::hairline(target), egui::StrokeKind::Inside);
                     }
-                    let on = self.shown == view;
                     let face = crate::kit::element::BUTTON
                         .attribute("kind", "view")
                         .attr(crate::kit::element::Checked, on)
@@ -617,7 +618,7 @@ impl App {
                         view_icon(painter, at.center(), view, color);
                         (at.center().x - 9.0, at.center().y + 10.0, 18.0, shown_ink)
                     };
-                    if self.shown == view {
+                    if on {
                         *underline = Some(line);
                     }
                 }
@@ -625,28 +626,51 @@ impl App {
             "agents" => {
                 scope.paint_with(painter, outer, surface(egui::Color32::TRANSPARENT));
                 let count = self.agents.len();
-                let label = if count > 999 { "MCP 999+".to_owned() } else { format!("MCP {count}") };
                 let response =
-                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), &label, &label, false);
-                egui::Popup::menu(&response).id(response.id.with("connections")).width(310.0).show(|ui| {
-                    crate::kit::menu::heading(ui, "Connected agents");
-                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for (id, client) in &self.agents {
-                            let title = format!("Disconnect #{id} · {client}");
-                            let clicked = ui
-                                .push_id(*id, |ui| {
-                                    crate::kit::menu::entry(ui, &title, None, true).on_hover_text(&title).clicked()
-                                })
-                                .inner;
-                            if clicked {
-                                self.agent_disconnects.push(*id);
-                                self.status = Status::Done(format!("Disconnected {client}"));
-                                ui.close();
+                    widgets::button_with_id(ui, painter, rect, Id::unique("connected-agents"), "MCP", "MCP", false);
+                egui::Popup::menu(&response)
+                    .id(response.id.with("connections"))
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .width(310.0)
+                    .show(|ui| {
+                        crate::kit::menu::heading(ui, "MCP connections");
+                        ui.small("One app can open several connections. Each has its own access.");
+                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                            // Group for display only. Client names are neither unique nor proof of identity.
+                            let mut groups = std::collections::BTreeMap::<&str, Vec<u64>>::new();
+                            for (id, client) in &self.agents {
+                                groups.entry(client).or_default().push(*id);
                             }
-                        }
+                            for (client, ids) in groups {
+                                let mut entries = |ui: &mut Ui| {
+                                    for &id in &ids {
+                                        let title = format!("Disconnect #{id} · {client}");
+                                        let clicked = ui
+                                            .push_id(id, |ui| {
+                                                crate::kit::menu::entry(ui, &title, None, true)
+                                                    .on_hover_text(&title)
+                                                    .clicked()
+                                            })
+                                            .inner;
+                                        if clicked {
+                                            self.agent_disconnects.push(id);
+                                            self.status =
+                                                Status::Done(format!("Disconnect requested for {client} #{id}"));
+                                            ui.close();
+                                        }
+                                    }
+                                };
+                                if ids.len() == 1 {
+                                    entries(ui);
+                                } else {
+                                    egui::CollapsingHeader::new(format!("{client} · {} connections", ids.len()))
+                                        .id_salt(("mcp-client", client))
+                                        .show(ui, entries);
+                                }
+                            }
+                        });
                     });
-                });
-                response.on_hover_text(format!("Manage {count} connected MCP clients"));
+                response.on_hover_text(format!("Manage MCP connections ({count})"));
             }
             _ => {}
         }

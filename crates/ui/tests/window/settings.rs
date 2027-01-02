@@ -72,6 +72,45 @@ fn settings_change_right_away_and_are_handed_out_to_be_saved() {
 }
 
 #[test]
+fn pressure_appearance_offers_only_system_light_and_dark_and_saves_the_choice() {
+    use suhina_ui::settings::Settings;
+    let mut app = demo_app();
+    app.enable_pressure_appearance();
+    let mut settings = Settings { follow_system_theme: true, ..Default::default() };
+    settings.resolve_pressure_theme(Some(egui::Theme::Light));
+    assert_eq!(settings.theme, "pressure-night@light");
+    settings.resolve_pressure_theme(Some(egui::Theme::Dark));
+    assert_eq!(settings.theme, "pressure-night");
+    app.set_settings(&egui::Context::default(), settings);
+    let mut h = window(app);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    h.run();
+    assert!(h.query_by_label("Settings page: Themes").is_none());
+    h.get_by_label("Settings page: Appearance").click();
+    h.run();
+    for (from, to, id) in [
+        ("Follow system", "Light", "pressure-night@light"),
+        ("Light", "Dark", "pressure-night"),
+        ("Dark", "Follow system", ""),
+    ] {
+        h.get_by_label(&format!("Color mode: {from}")).click();
+        h.run();
+        h.get_by_label(to).click();
+        h.run();
+        h.get_by_label(&format!("Color mode: {to}"));
+        let saved = h.state_mut().take_changed_settings().unwrap();
+        let (restored, _) = Settings::from_text(&saved.to_text());
+        assert_eq!(restored.follow_system_theme, id.is_empty());
+        if !id.is_empty() {
+            assert_eq!(restored.theme, id);
+        }
+    }
+    let (legacy, _) = Settings::from_text("theme = high-contrast\n");
+    assert!(!legacy.follow_system_theme);
+    assert_eq!(legacy.theme, "high-contrast");
+}
+
+#[test]
 fn a_theme_picked_in_settings_colors_the_window_and_is_saved() {
     let mut harness = window(demo_app());
     let mut colors = theme::Colors::new();

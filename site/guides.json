@@ -5,19 +5,19 @@
     "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "anywhere",
-    "summary": "Install the desktop beta, play a demo, make one edit and export a WAV. Then connect an agent or continue on another computer.",
+    "summary": "Install the free desktop DAW, play a demo, make one edit and export a WAV. Then connect Codex or Claude Code, or open a copy on another computer.",
     "sections": [
       [
         "Install the desktop app",
-        "Use the one-line installer on the setup page, or download the build for your computer and extract the whole folder. The Windows app is unsigned and the Mac app is not notarized, so your system may stop it once. On Windows choose More info, then Run anyway. On a Mac open System Settings → Privacy & Security within about an hour and choose Open, then Open Anyway. Leave system protections on."
+        "If this build offers a one-line installer, use the setup page. Otherwise download the archive for your computer, compare its SHA-256 with SHA256SUMS, and extract the whole folder. Stop if the hashes differ. The Windows app is unsigned and the Mac app is not notarized, so your system may stop it once. On Windows choose More info, then Run anyway. On a Mac open System Settings → Privacy & Security within about an hour and choose Open, then Open Anyway. Leave system protections on."
       ],
       [
         "Play the demo",
-        "Press Play the demo song. Pressure One makes six tracks on your computer and plays them: Kick, Snare, Hats, Sub bass, Cloud keys and Signal. Follow the row above the song to mute the melody and undo it. Space plays and stops. If you hear nothing, check your output under Options → Settings → Audio. The demo is also under Help → Open Night Signal demo."
+        "On a first screen that offers Play the demo song, press it. Pressure One makes six tracks on your computer and plays them: Kick, Snare, Hats, Sub bass, Cloud keys and Signal. If that button is not there, choose Continue offline, then Help → Open Night Signal demo. Space plays and stops. If you hear nothing, check your output under Options → Settings → Audio."
       ],
       [
         "Ask an agent for one change",
-        "Turn on AI agents edit projects under Options → Settings → Agents and updates. It is off by default. Open Setup guide → Connections and sign in to Codex or Claude Code, or add an OpenRouter key. Choose Agents, then In-app. Type “Lower Hats by 6 dB and leave other tracks unchanged”. Select Allow this task and send it. Play the result."
+        "Turn on AI agents edit projects under Options → Settings → Agents and updates. It is off by default. Open the setup or connections guide and sign in to Codex or Claude Code, or add an OpenRouter key. Choose Agents, then In-app. Type “Lower Hats by 6 dB and leave other tracks unchanged”. Select Allow this task and send it. Play the result."
       ],
       [
         "Undo it",
@@ -25,7 +25,7 @@
       ],
       [
         "Save and export",
-        "Choose File → Save as… and pick a name and folder. Use File → Export… to make a WAV. It goes to Pressure One in your Music folder, and you can play it or open its folder from the app. None of this needs an account."
+        "Choose File → Save as… and pick a name and folder. If the menu also offers Collect and save, use it to copy the demo audio into that folder. Use File → Export… to make a WAV. On a build that writes to Music, the file goes to Pressure One in your Music folder. None of this needs an account."
       ],
       [
         "Continue on another computer",
@@ -43,11 +43,15 @@
     "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "editor",
-    "summary": "Record, arrange and mix in a native Rust digital audio workstation. Export locally without a subscription or a Pressure One account.",
+    "summary": "Record, arrange and mix in a native Rust DAW on Windows, Mac or Linux. Export locally without a subscription or a Pressure One account.",
     "sections": [
       [
+        "What is an open-source DAW?",
+        "A digital audio workstation records, edits and mixes music. Open source means the program’s source is published under a license you can inspect. Pressure One is a fork of Suhina, written in Rust, under GPL-3.0 or later. The desktop app is free. Online agents, third-party plug-ins and sample libraries can have their own fees and licenses."
+      ],
+      [
         "Start with a short session",
-        "Follow the download instructions for your platform. Press Play the demo song to check playback offline. Then press Start my own song: a new project has keys and a drum kit ready. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
+        "Follow the download instructions for your platform. Play the demo to check playback offline: use Play the demo song if that button is on the first screen, or Help → Open Night Signal demo. Then start a new project. A ready project with keys and a drum kit is available on builds that offer Start my own song. Import a drum loop, put a second sound on a new track and loop four bars. Check that each track plays on its own before adding effects."
       ],
       [
         "Record a better take",
@@ -59,25 +63,67 @@
       ],
       [
         "Can I use it offline?",
-        "Yes. Desktop editing and export work locally. The source is GPLv3 or later. Online agents, third-party plug-ins and sample libraries can have their own fees and licences."
+        "Yes. Desktop editing and export work locally after the app is installed. Building from source is a separate path from the packaged download. External services, stem models, samples and plug-ins have their own terms."
+      ],
+      [
+        "Is this the best open-source DAW?",
+        "There is no single best choice. Match the tool to the job: recording and mixing, clip launching, pattern sequencing, or agent control. Use the evaluation guide to compare license, platforms, offline export and project exchange before you switch a working session."
+      ]
+    ]
+  },
+  {
+    "slug": "choose-open-source-daw",
+    "title": "How to choose a free open-source DAW",
+    "edition": "Desktop {{beta}} · Evaluation",
+    "image": "night-arrangement",
+    "anchor": "editor",
+    "summary": "Looking for the best open-source DAW for your music? Test a recording, a MIDI part and a stem mix before moving your projects.",
+    "sections": [
+      [
+        "What should I check first?",
+        "Write the job down: record a band, launch clips, sequence a beat, mix stems, or let an agent edit a session. Then check the license, the computers you own, whether export works offline, and whether you can leave with WAV or MIDI. A list titled “best open-source DAW” cannot make that choice for you."
+      ],
+      [
+        "Match the tool to the work",
+        "For recording, try two takes and punch in a correction. For beats, program a bar, duplicate it and change the last hit. For mixing, import a set of stems and automate a fade. Compare how much work those tasks take in Pressure One and the other editors on your shortlist."
+      ],
+      [
+        "Read the license and the extras",
+        "Confirm the program license, then list extras that are not part of it: stem models, sample libraries, commercial plug-ins, cloud generation and agent plans. Pressure One’s desktop app is GPL-3.0 or later. HTDemucs weights, Suno, Splice, Codex, Claude and OpenRouter each have separate terms. A free editor does not make those extras free."
+      ],
+      [
+        "Test playback, editing and export",
+        "Install the build for your computer. Play a demo or a short loop. Mute one track, undo that mute, save a copy and export a WAV. Reopen the WAV and check the first downbeat. If any of those steps fails, stop before you move a full project."
+      ],
+      [
+        "Check platforms and plug-ins",
+        "Pressure One publishes Windows x64, macOS universal and Linux x86_64 betas. Those betas are unsigned or not notarized. Compatible CLAP, VST3 and VST2 plug-ins can load when you already own them. Audio Units, Max for Live and another DAW’s native devices stay in the host that provides them."
+      ],
+      [
+        "When is Pressure One a poor fit?",
+        "Keep your current DAW if you need that product’s native devices, a certified plug-in list, a signed installer, or a project format the other app must reopen. Pressure One can read supported parts of some other projects and can exchange WAV and MIDI. It is still a beta. Work on copies."
       ]
     ]
   },
   {
     "slug": "agentic-music-production",
-    "title": "Agentic music production with MCP",
+    "title": "Agentic AI music production in an MCP DAW",
     "edition": "Desktop · MCP",
     "image": "night-agents",
     "anchor": "agents",
-    "summary": "Connect an AI assistant such as Codex or Claude to Pressure One. Give it a specific section to edit, then audition and revise the result in the DAW.",
+    "summary": "Let Codex or Claude Code edit one section of a session, then audition the result. Set limits, review the plan and keep every change on the timeline.",
     "sections": [
+      [
+        "What is agentic music production here?",
+        "An agent reads the open project as text and measurements, then requests edits through the same commands you can run yourself. It does not hear the mix as audio. You set the scope, approve the task, listen, and undo anything that does not help. Generation of a new song is a separate, paid provider step."
+      ],
       [
         "Define what can change",
         "Save a copy. Identify the track, bar range and any automation that must stay. Connect an MCP client to the running editor, review the access request and ask it to confirm the active project and tempo before editing."
       ],
       [
         "Choose an account",
-        "Codex uses your ChatGPT sign-in and Claude Code uses your Claude account, within that plan’s limits. OpenRouter bills each request separately. In T3 Code, the thread’s own model, permissions and billing apply. The in-app prompt sends track names, levels, devices and clip timing, not audio."
+        "Codex uses your ChatGPT sign-in and Claude Code uses your Claude account, within that plan’s limits. OpenRouter bills each request separately. In T3 Code, the thread’s own model, permissions and billing apply. The in-app prompt sends track names, levels, devices and clip timing, not audio. ChatGPT in a web browser cannot attach to the local desktop editor."
       ],
       [
         "Try a dub breakdown",
@@ -99,7 +145,7 @@
     "edition": "Cloud beta · Desktop {{beta}}",
     "image": "night-create",
     "anchor": "agents",
-    "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and Pressure One fit into the process.",
+    "summary": "Shape a song brief, draft lyrics and styles, then arrange audio you control. See where Suno, OpenRouter and a DAW fit, including stem editing.",
     "sections": [
       [
         "Start with the musical idea",
@@ -111,7 +157,7 @@
       ],
       [
         "Move from a take to an edit",
-        "In the mobile beta, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop or import an authorized MP3 or WAV into the mixer to cut, balance and export."
+        "In Cloud Studio, connect Suno and choose Use in Create to attach title, style and duration. Review that context before sharing it. Save a draft for desktop, or import an authorized WAV or MP3 into the mixer to cut, balance and export. Stem files from one Suno export should share a start point."
       ],
       [
         "Use Lyria or make a video",
@@ -119,7 +165,41 @@
       ],
       [
         "Does the free DAW include Suno credits?",
-        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop {{beta}} can preview an eligible unlocked download after caching it."
+        "No. Suno manages account access, generation and download rights. Saving a cloud draft does not generate audio. Desktop can preview an eligible unlocked download after caching it. A locked song stays locked."
+      ]
+    ]
+  },
+  {
+    "slug": "suno-stems",
+    "title": "Import Suno stems into Ableton Live or a DAW",
+    "edition": "Desktop {{beta}} · Stem exchange",
+    "image": "night-wave",
+    "anchor": "agents",
+    "summary": "Export unlocked Suno WAV stems, line them up from one start, and edit them in Ableton Live or Pressure One. Keep Live Sets and Suno rights separate.",
+    "sections": [
+      [
+        "How do I get Suno audio into a DAW?",
+        "Use a Suno plan that allows the download you need. Export WAV stems or a mix you are allowed to save. Keep every file from that one export together, including any silence before the first note. Import those files into Ableton Live, Pressure One or another DAW that can place several WAVs at the same start. Pressure One does not unlock a song or grant extra download rights."
+      ],
+      [
+        "Move stems from Suno into Ableton Live",
+        "Save the original Live Set. In Live, set the project tempo to the Suno song if you know it. Place every stem at the same start on its own track. Put a stereo reference on another track and mute it while you mix. If the parts stay together but drift from the click, check tempo and warp before you slide a clip. Leave Live’s own devices and racks in Live."
+      ],
+      [
+        "Move stems from Ableton Live toward Suno",
+        "In Live, render a short selection you own as a stereo WAV. Check that you have permission to upload every part of it. Use Suno’s audio upload option and review the source and any cost before confirming. You can also keep the recording local and work on it in Pressure One."
+      ],
+      [
+        "Edit the same stems in Pressure One",
+        "Drag the WAVs you downloaded into the arrangement. Place each stem on its own track at the same start. Mute the source mix while the stems play, or you will hear the song twice. Solo a part to check for bleed before you EQ it."
+      ],
+      [
+        "Can I go back to Live after editing here?",
+        "Export aligned WAV tracks from Pressure One and import those files into a new Live Set. Pressure One cannot save a Live Set. Rebuilding Live devices, racks and automation from the stems is manual work. Keep the original Set and the original Suno downloads."
+      ],
+      [
+        "What stays outside Pressure One?",
+        "Suno generation, stem extraction on Suno’s servers, credit charges and download permissions stay with Suno. Ableton Live project control stays with Live or with a Live-specific MCP connection. Pressure One’s MCP server edits the project open in Pressure One."
       ]
     ]
   },
@@ -146,6 +226,10 @@
       [
         "How do I check the ceiling?",
         "Measure the exported file with an independent true-peak meter. Peaks between samples can exceed a limiter setting. If necessary, lower the ceiling and export again. Check the encoded version too."
+      ],
+      [
+        "Does the agent master the song by itself?",
+        "No. An approved task can propose or apply settings you can inspect. Listen at matched loudness, then keep or undo the change. A measurement is not a listening test, and a louder file is not automatically a better master."
       ]
     ]
   },
@@ -155,19 +239,19 @@
     "edition": "Desktop {{beta}}",
     "image": "night-wave",
     "anchor": "stems",
-    "summary": "Split a song into drums, bass, vocals and other on your own computer, or into Low, Mid and High without a model.",
+    "summary": "Split a song into drums, bass, vocals and other on your computer, or into Low, Mid and High without a model. Audio stays local after model setup.",
     "sections": [
       [
         "Choose a splitter",
-        "For drums, bass, vocals and other, download HTDemucs 4 from the app. To split audio into Low, Mid and High bands without a model, use the built-in frequency split. Its bands are frequency ranges, so you may hear the same instrument in several. You can also load stems from your own Suno songs or any stems you have."
+        "For drums, bass, vocals and other, use HTDemucs 4 when you have permission to run it. On a build that offers the download, get HTDemucs 4 from the app. To split audio into Low, Mid and High bands without a model, use the built-in frequency split. Its bands are frequency ranges, so you may hear the same instrument in several. You can also load stems from your own Suno songs or any stems you have."
       ],
       [
         "Check the model terms",
-        "HTDemucs 4 is not part of Pressure One. The app downloads it (166 MB) from Hugging Face when you ask for it and accept its author’s terms. The download {{stems_choice}}. The author provides the weights for scientific purposes only. If you make music to release, check whether you may use them. The app checks that the file is complete, which says nothing about your rights to use it."
+        "HTDemucs 4 is not part of Pressure One. When the app offers the download, it fetches the file (166 MB) from Hugging Face after you accept the author’s terms. The download {{stems_choice}}. The author provides the weights for scientific purposes only. If you make music to release, check whether you may use them. If this build does not offer that download, import a compatible ONNX file you are allowed to use under Options → Separation models. The app checks that the file is complete, which says nothing about your rights to use it."
       ],
       [
         "Split a short passage",
-        "Right-click an audio clip on the arrangement and choose Separate stems…. Keep about 2 GB of memory free. The app warns you when less is free. Time depends on your computer: a short clip can take a minute or more, and a whole song much longer. Listen for leakage where vocals and drums overlap."
+        "Stop playback, right-click an audio clip on the arrangement and choose Separate stems…. Keep about 2 GB of memory free. A build that tracks free memory warns you when less is free. Time depends on your computer: a short clip can take a minute or more, and a whole song much longer. Listen for leakage where vocals and drums overlap."
       ],
       [
         "Rebalance without doubling",
@@ -175,7 +259,7 @@
       ],
       [
         "Does my audio leave the computer?",
-        "No. Separation runs on your computer after the model is downloaded. A cloud music provider’s own stem generation is a separate service with separate terms and credit rules."
+        "No. Separation runs on your computer after the model is available locally. A cloud music provider’s own stem generation is a separate service with separate terms and credit rules."
       ]
     ]
   },
@@ -185,11 +269,15 @@
     "edition": "Desktop workflow",
     "image": "night-arrangement",
     "anchor": "compare",
-    "summary": "Compare clip launching, arrangement editing, plug-in hosting and stem exchange before moving an Ableton Live project into Pressure One.",
+    "summary": "Open a copy of an Ableton Live Set, check what transferred, and use aligned WAV tracks or MIDI for parts that need rebuilding.",
     "sections": [
       [
+        "Can I open an Ableton Live Set?",
+        "You can open a copy of your own .als file. Pressure One imports supported parts and saves a separate project. It cannot save a Live Set. Live devices, Max for Live patches and some routing choices will not translate. Keep the original Set."
+      ],
+      [
         "Decide what needs to stay editable",
-        "Keep the original Live Set. Export MIDI for parts you plan to revoice and render audio for sounds that depend on Live instruments, racks or automation. Include effect tails and give every file a common start."
+        "Check the imported copy for missing media and devices. For sounds that depend on Live instruments, racks or automation, render separate WAV files in Live with a common start. Export MIDI for parts you want to revoice."
       ],
       [
         "Rebuild the arrangement",
@@ -197,11 +285,49 @@
       ],
       [
         "Test plug-ins separately",
-        "Pressure One hosts compatible CLAP, VST3 and VST2 plug-ins. Check the actual plug-in version, licence and preset on the destination machine. Print a safety copy of any sound you cannot reproduce."
+        "Pressure One hosts compatible CLAP, VST3 and VST2 plug-ins. Check the actual plug-in version, license and preset on the destination machine. Print a safety copy of any sound you cannot reproduce."
+      ],
+      [
+        "Can an AI assistant control Ableton Live through Pressure One?",
+        "The Pressure One MCP server controls the project open in Pressure One. To edit inside Live, you need an Ableton MCP connection that works with Live itself. The Windows listener check in Pressure One does not transfer audio or control Live. To try AI editing here, open a copy of the set, ask the assistant to list the tracks and check the imported arrangement before making edits."
       ],
       [
         "Is this an open-source edition of Ableton?",
-        "No. Pressure One is an independent DAW built on Suhina. It does not include Live devices or guarantee that every Live Set, Max for Live patch or routing choice will translate."
+        "No. Pressure One is an independent DAW built on Suhina. It does not include Live devices or guarantee that every Live Set, Max for Live patch or routing choice will translate. It is one Ableton Live alternative among several, including other open-source DAWs and other commercial hosts."
+      ]
+    ]
+  },
+  {
+    "slug": "ableton-live-alternatives",
+    "title": "How to evaluate Ableton Live alternatives",
+    "edition": "Desktop · Project exchange",
+    "image": "night-arrangement",
+    "anchor": "compare",
+    "summary": "Compare clip launching, Live Set import, plug-ins, stems and agent control before you leave Ableton Live. Keep the original Set and test a copy.",
+    "sections": [
+      [
+        "What should an Ableton Live alternative prove?",
+        "Open a copy of a real session. Check clip launching, arrangement editing, tempo and warp, plug-in recall, stem import and a WAV export. A feature list is not enough. Pressure One can launch clips and arrange on a timeline. Live remains the app that edits native Live Sets."
+      ],
+      [
+        "Free, open source, or a lower-cost host?",
+        "Those are different choices. A free proprietary edition can still require an account. An open-source DAW publishes its source under a license such as GPL. Pressure One is open source and free to run. Other open-source DAWs, including Ardour and LMMS, fit different jobs. Paid hosts can still be the right answer if you need their devices and libraries."
+      ],
+      [
+        "Check Live Set import separately from clip launching",
+        "A DAW can feel familiar and still fail to open a Set. Pressure One reads supported parts of an .als file and saves a separate project. Render tracks that depend on Live devices. Export MIDI for parts you will revoice. If a tool claims lossless Set editing, verify that on your own files."
+      ],
+      [
+        "Compare stems, Splice and Suno as file workflows",
+        "Try one licensed Splice loop and a set of Suno stems you can download. Align the stems at the same start, then loop eight bars across the join. Check whether the loop drifts, whether your fades survive reopening and whether the stems stay in sync after export."
+      ],
+      [
+        "Compare agent control without mixing products",
+        "Pressure One includes an MCP server for the project open in Pressure One. Community MCP tools for Live talk to Live. Those are separate connections. ChatGPT on the web does not attach to a local desktop editor. Codex and Claude Code can attach when they run on the same computer and you approve the connection."
+      ],
+      [
+        "When should you stay in Live?",
+        "Stay if the Set depends on Live instruments, racks, Max for Live, Search with Sound, or a collaboration that must reopen in Live. Use Pressure One when you want a free clip-launching editor, local export, or agent edits you can inspect and undo. Test both on copies."
       ]
     ]
   },
@@ -265,11 +391,11 @@
     "edition": "Desktop {{beta}}",
     "image": "night-artwork",
     "anchor": "editor",
-    "summary": "Browse local samples, audition a break against the project and turn a loop into an editable pattern with Sampler or the cloud Pattern editor.",
+    "summary": "Browse Splice samples already on disk, audition a break against the project, and turn a loop into an editable pattern. Catalog search stays in Splice.",
     "sections": [
       [
         "Find the right sound",
-        "Open Browser → Splice to find the samples you have already downloaded with the Splice app. Search, preview and drag them in, also offline. Add other folders of licensed sounds to the browser. Use Sample Map to audition similar hits, and Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
+        "Download samples with the Splice app first. In Pressure One, open Browser → Splice, or add the folder of licensed sounds you already have. Search, preview and drag them in, also offline. Use Sample Map to audition similar hits, and Ctrl+Alt+B to cycle through List, Detail, Wave and Image views."
       ],
       [
         "Align the first hit",
@@ -280,18 +406,56 @@
         "Use Sampler or a drum kit for individual hits. In Cloud Studio, use the Pattern editor to slice a loop. Keep the kick fixed, repeat the final snare, slow the last slice and audition a reverse transition with AirLift."
       ],
       [
+        "How is this different from Splice in Live or Logic?",
+        "A search of files on your computer sees only downloads you have saved. For a fair comparison, use the same local WAV in Live, Logic and Pressure One. Check the first transient and loop end after each app applies its tempo settings."
+      ],
+      [
         "Can I browse the entire Splice catalogue?",
-        "No. Searching the catalogue, licensing and downloading stay in Splice. Pressure One works with the samples on your computer and needs no Splice key. Check licensing before sharing a project that includes raw samples."
+        "No. Acquire samples through your own Splice account. Check licensing before sharing a project that includes raw samples. Splice does not list Pressure One among the DAWs it tests Splice Bridge with."
+      ]
+    ]
+  },
+  {
+    "slug": "logic-splice",
+    "title": "Use Splice samples in Logic Pro and Pressure One",
+    "edition": "Desktop · Sample exchange",
+    "image": "night-artwork",
+    "anchor": "editor",
+    "summary": "Keep Splice downloads on disk, use them in Logic Pro, and bring the same WAV files into Pressure One. Catalog rights stay with Splice.",
+    "sections": [
+      [
+        "Where do Splice samples live?",
+        "The Splice desktop app saves downloaded samples in a Splice folder on your computer. Logic Pro, Ableton Live and Pressure One can then read those files if they can see that folder. Licensing and new downloads still happen in Splice."
+      ],
+      [
+        "Use the files in Logic Pro",
+        "Drag the downloaded WAV from Finder onto an audio track in Logic Pro. For a one-shot, try Quick Sampler and play it from a keyboard. Listen against the click before applying a time stretch."
+      ],
+      [
+        "Use the same files in Pressure One",
+        "Find the folder containing your downloaded WAV files. Open the folder in the Pressure One browser, preview a loop and drag it onto a track. Align the first kick, check the tempo and slice only after the downbeat is stable."
+      ],
+      [
+        "Move a Logic arrangement that uses Splice loops",
+        "Pressure One cannot open a .logicx project. In Logic, bounce a stereo reference and export the tracks you need as WAV files with a shared start. Export MIDI for parts you will revoice. Import those files into Pressure One and compare against the muted reference."
+      ],
+      [
+        "Can I send a Pressure One session back to Logic?",
+        "Export WAV tracks or a stereo mix from Pressure One and import those files into Logic. Rebuild Logic instruments, Flex edits and plug-in chains by hand. Share processed stems when the other computer lacks a plug-in or a sample license."
+      ],
+      [
+        "What about Splice Create, INSTRUMENT and Bridge?",
+        "An exported audio loop stays audio. To recall an instrument or plug-in instead, check the plug-in format, preset and license on the destination computer. Render a WAV in the original session before handing it off."
       ]
     ]
   },
   {
     "slug": "music-production",
-    "title": "Music production with MIDI, loops and automation",
+    "title": "MIDI and audio editing in the Arrangement",
     "edition": "Desktop {{beta}}",
     "image": "night-arrangement",
     "anchor": "engine",
-    "summary": "Turn a loop into a finished arrangement. Combine MIDI instruments, warped audio and recorded takes, then automate a transition into the chorus.",
+    "summary": "Edit MIDI notes, trim audio clips and automate a transition in Pressure One. Build a groove from a loop and check the chorus against your original.",
     "sections": [
       [
         "Build the groove",
@@ -307,14 +471,14 @@
       ],
       [
         "How can I check a busy arrangement?",
-        "In desktop {{beta}}, show the Main RGB waveform, solo a track and compare its peaks with the full mix. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
+        "Show the Main waveform, solo a track and compare its peaks with the full mix. RGB waveforms, when the build offers them, show a track’s sound behind its MIDI notes. Add markers at important changes. Use the waveform to locate a hit and your ears to judge its level."
       ]
     ]
   },
   {
     "slug": "audio-plugins",
     "title": "Using VST3, CLAP and native audio effects",
-    "edition": "Windows desktop",
+    "edition": "Desktop {{beta}}",
     "image": "night-master",
     "anchor": "tools",
     "summary": "Choose between native Rust effects and compatible third-party plug-ins. Build a vocal chain and check that it survives a project reopen.",
@@ -325,7 +489,7 @@
       ],
       [
         "Add a plug-in",
-        "Install the Windows version of a plug-in you own, scan for devices and add the effect after EQ. The desktop host supports compatible VST3, VST2 and CLAP plug-ins. Check the vendor’s licence and activation on the machine doing the render."
+        "Install a plug-in you own for this computer, scan for devices and add the effect after EQ. The desktop host supports compatible VST3, VST2 and CLAP plug-ins. Check the vendor’s license and activation on the machine doing the render. We have not certified individual plug-ins."
       ],
       [
         "Verify the recall",
@@ -333,7 +497,79 @@
       ],
       [
         "Are Ozone and FabFilter included?",
-        "No. Pressure One has its own processors for overlapping tasks such as dynamic EQ, multiband compression and limiting. The comparison table distinguishes the native controls and remaining gaps. Individual third-party plug-ins require separate testing."
+        "No. Pressure One has its own processors for overlapping tasks such as dynamic EQ, multiband compression and limiting. Similar controls can sound different. Individual third-party plug-ins require separate testing. Pressure One is not affiliated with iZotope or FabFilter."
+      ]
+    ]
+  },
+  {
+    "slug": "daw-mcp",
+    "title": "MCP for music production with Codex and Claude Code",
+    "edition": "Desktop · Agent setup",
+    "image": "night-agents",
+    "anchor": "agents",
+    "summary": "Connect a local AI agent to Pressure One, check the active project and try a reversible mixer edit. Learn where GPT, Claude Code and MCP fit.",
+    "sections": [
+      [
+        "Which client can control the DAW?",
+        "The Model Context Protocol (MCP) lets an AI client use tools exposed by an application. In Pressure One, a local client such as Codex or Claude Code can connect to the open editor. GPT is a model family. Typing into a chat window alone does not give a model access to your tracks."
+      ],
+      [
+        "Start with a copy",
+        "Open a copy of the project and stop playback. Choose a client you already use and check its account and usage limits. To keep the first session local, edit by hand without connecting an agent."
+      ],
+      [
+        "Choose how to connect",
+        "Enable agent editing in Pressure One settings. Configure your client to launch the bundled suhina-cli executable with the arguments mcp and --attach. Use the editor’s connection prompt to review the request before granting access."
+      ],
+      [
+        "Check the target first",
+        "Ask “List my open projects and identify the active one. Tell me the tempo and the names of the tracks. Make no changes.” Check the answer against the tab in front of you. The client can discover commands with command_list and run project.list and project.info through command_run."
+      ],
+      [
+        "Audition a single change",
+        "Ask “On this copy, lower the kick track by 2 dB. Leave every other track and Main alone.” Review the request, then listen to the same four bars before and after. Undo the edit if the kick loses its place in the mix."
+      ],
+      [
+        "What if I change tabs?",
+        "Ask the client to read the active project again before another edit. If a connection drops, check the project state before repeating any request. A missing reply can mean an edit already happened."
+      ],
+      [
+        "Does this control Ableton Live or Logic Pro?",
+        "No. This MCP server edits the project open in Pressure One. Live or Logic needs its own connection if you want an agent inside those apps. Exchange WAV or MIDI if you want to continue the music in another DAW."
+      ]
+    ]
+  },
+  {
+    "slug": "logic-pro-workflow",
+    "title": "Move a Logic Pro arrangement with WAV and MIDI",
+    "edition": "Desktop · Project exchange",
+    "image": "night-wave",
+    "anchor": "editor",
+    "summary": "Bring a Logic Pro project into Pressure One as aligned audio tracks and editable MIDI. Keep a reference mix and check the timing before making changes.",
+    "sections": [
+      [
+        "Keep a reference in Logic Pro",
+        "Save the original project and bounce a stereo reference. Note the tempo, meter and any tempo changes. Choose an export range that starts before the first note and ends after the last reverb tail."
+      ],
+      [
+        "Export the parts you need",
+        "Use Logic Pro’s track export to make separate WAV files over the same range, including any opening silence. Print sounds that depend on an instrument or effect. For a bass line you want to rewrite, also export its MIDI region as a Standard MIDI File."
+      ],
+      [
+        "Line up the audio",
+        "In a new Pressure One project, match the tempo. Place each WAV on a separate track at the same starting point. Listen to the first kick and a late snare against the reference, keeping the reference muted when you play the full mix."
+      ],
+      [
+        "Change a phrase",
+        "Add the MIDI file as a clip on an instrument track. Line it up with the original bass phrase, choose a sound and move the final note in the piano roll. Mute the rendered bass while auditioning the replacement."
+      ],
+      [
+        "What about Logic Pro as a DAW alternative?",
+        "Keep the original Logic project if you need its instruments, Flex edits or automation. Exchange audio and MIDI when the next editor works on Windows or Linux, or when you want to continue in Pressure One on a Mac."
+      ],
+      [
+        "Can Pressure One open a Logic Pro project directly?",
+        "No. Keep the .logicx project in Logic Pro. This workflow exchanges WAV and MIDI files. MIDI carries note events, while the audio preserves the sound of the original instruments and effects."
       ]
     ]
   }

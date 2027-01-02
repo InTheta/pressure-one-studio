@@ -84,6 +84,7 @@ enum Press {
     Beat,
     Browser,
     Play,
+    Stop,
     Audio,
     Heard,
     Mastering,
@@ -232,7 +233,8 @@ impl App {
         let (sound, undo, redo) = (session.player().is_some(), session.can_undo(), session.can_redo());
         let nothing = empty(session);
         let muted = melody_muted(session);
-        let ready = self.typing.on && has_instrument(session);
+        let instruments = nothing && has_instrument(session);
+        let ready = self.typing.on && instruments;
         let tour = &mut self.engineer.workspace.guide.tour;
         if tour.target.is_none() || tour.target != target {
             return;
@@ -255,6 +257,7 @@ impl App {
         let error = tour.error.clone();
         let mut press = None;
         egui::Panel::top("studio-first-steps").min_size(34.).show(ui, |ui| {
+            crate::kit::keys::bar(ui.ctx(), ui.max_rect());
             let mut act = |ui: &mut Ui, label: &str, main: bool, on: bool, what: Press| {
                 let pressed = if main { primary_word(ui, label, on) } else { click(ui, label, on) };
                 if pressed {
@@ -263,6 +266,9 @@ impl App {
             };
             let text = match step {
                 Step::Fill if ready => "Your song is ready. Play the keys A to K, or add a beat to start from.",
+                Step::Fill if instruments => {
+                    "Your instruments are ready. Add a starter beat or drop in your own audio files."
+                }
                 Step::Fill => "Your song is empty. Add a beat to start from, or drop in your own audio files.",
                 Step::Listen if !sound => {
                     "No sound output is open, so nothing can be heard yet. Choose your speakers or headphones."
@@ -315,7 +321,12 @@ impl App {
                         }
                     }
                     Step::Stems => {
-                        act(ui, "Play the stems", true, sound && !playing, Press::Play);
+                        // Off only without a sound output. While it plays it stops, which the undo needs.
+                        if playing {
+                            act(ui, "Stop the stems", true, true, Press::Stop);
+                        } else {
+                            act(ui, "Play the stems", true, sound, Press::Play);
+                        }
                         if redo && !undo {
                             act(ui, "Redo split", false, true, Press::Redo);
                         } else {
@@ -338,6 +349,7 @@ impl App {
             Press::Beat => self.make_beat(),
             Press::Browser => self.set_browser_open(true),
             Press::Play => self.run(&Run::new("transport.play", json!({}))),
+            Press::Stop => self.run(&Run::new("transport.stop", json!({}))),
             Press::Audio => self.show_audio_settings(),
             Press::Mastering => {
                 self.engineer.workspace.guide.tour = Tour::default();
@@ -400,7 +412,11 @@ fn melody_muted(session: &Session) -> bool {
 fn has_instrument(session: &Session) -> bool {
     let p = session.project();
     let mut tracks = p.tracks.iter().filter(|t| t.content.notes);
-    tracks.any(|t| t.channel.and_then(|c| p.channel(c)).is_some_and(|c| !c.devices.is_empty()))
+    tracks.any(|t| {
+        t.channel
+            .and_then(|c| p.channel(c))
+            .is_some_and(|c| (0..c.devices.len()).any(|i| session.device_is_instrument(t.id, &[i]) == Some(true)))
+    })
 }
 
 /// Whether nothing is in the song yet, on the timeline or in a slot.

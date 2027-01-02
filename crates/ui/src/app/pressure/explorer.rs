@@ -217,7 +217,7 @@ impl Remote {
                 (_, Some("wav_unavailable")) => ("No WAV", Ask),
                 (_, Some("quota_exhausted")) => ("Limit reached", Ask),
                 (_, Some("sign_in_required")) => ("Sign in", Ask),
-                (_, Some("provider_missing" | "worker_missing")) => ("Not connected", Ask),
+                (_, Some("provider_missing" | "worker_missing" | "unreachable")) => ("Not connected", Ask),
                 (_, Some("check_download")) => ("Check download", Ask),
                 _ => ("Remote", Ask),
             };

@@ -458,8 +458,9 @@ async fn connect_desktop(key: &str, wait: Duration) -> io::Result<Box<dyn Stream
 /// attached tool surface locally, without constructing a standalone project.
 pub async fn attach_stdio(folder: &std::path::Path) -> Result<(), String> {
     let key = endpoint::build_key(folder);
-    let stream = endpoint::connect(&key, Endpoint::Mcp).await.ok();
-    run_bridge(&key, stream, tokio::io::stdin(), tokio::io::stdout()).await
+    // Hosts often start one proxy per workspace just to enumerate tools. Discovery
+    // and pings need no project access, approval prompt or desktop connection.
+    run_bridge(&key, None, tokio::io::stdin(), tokio::io::stdout()).await
 }
 
 fn offline_inventory() -> Box<dyn Stream> {
@@ -491,6 +492,7 @@ async fn run_bridge(
     let mut init = None;
     let mut pending: Vec<Value> = Vec::new();
     let mut inventory = stream.is_none();
+    let mut needs_list = false;
     let mut pipe = Some(BufReader::new(stream.unwrap_or_else(offline_inventory)));
     let mut answer = Vec::new();
     let mut listing: Option<Value> = None;
@@ -533,41 +535,64 @@ async fn run_bridge(
                 let Some(mut line) = next.map_err(|e| e.to_string())? else { return Ok(()) };
                 let v = serde_json::from_str::<Value>(&line).unwrap_or_default();
                 line.push('\n');
-                // Modern Codex uses discovery alone. A client falling back to the older
-                // protocol follows discovery with initialize, which takes precedence.
-                if v["method"] == "initialize" || (init.is_none() && v["method"] == "server/discover") {
-                    init = Some(line.clone());
-                }
                 let id = v.get("id").filter(|_| v.get("method").is_some());
                 // MCP heartbeat probes the bridge, including during a desktop restart.
                 if v["method"] == "ping" && let Some(id) = id {
-                    let pong = json!({"jsonrpc":"2.0","id":id,"result":{}});
-                    output.write_all(format!("{pong}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                    output.flush().await.map_err(|e| e.to_string())?;
+                    pong(&mut output, id).await?;
                     continue;
                 }
-                if inventory && v["method"] == "tools/call" {
-                    if !fresh_list(&v) || !pending.is_empty() || id.is_none() {
-                        if let Some(id) = id {
-                            offline(&mut output, id).await?;
-                        }
-                        continue;
+                if let Some(list) = listing.as_ref() {
+                    if cancels(&v, list) {
+                        // The fresh listing is the sole request on this desktop session.
+                        // Closing it withdraws its grant and any outstanding approval prompt.
+                        pending.retain(|p| p != list);
+                        pipe = None;
+                        answer.clear();
+                        listing = None;
+                    } else if let Some(id) = id {
+                        offline(&mut output, id).await?;
                     }
-                    inventory = false;
-                    pipe = None;
-                    answer.clear();
+                    continue;
                 }
-                if pipe.is_none() || listing.is_some() {
+                let first = inventory && v["method"] == "tools/call";
+                if first || pipe.is_none() {
                     let Some(id) = id else { continue };
-                    if pipe.is_none() && fresh_list(&v) && let Some(greeting) = &init
-                        && let Ok(Ok(reader)) = tokio::time::timeout(Duration::from_secs(35), reconnect(key, greeting)).await
-                    {
-                        pipe = Some(reader);
-                        listing = Some(id.clone());
-                    } else {
+                    let list = fresh_list(&v);
+                    if !pending.is_empty() || init.is_none() || (!list && (!first || needs_list)) {
                         offline(&mut output, id).await?;
                         continue;
                     }
+                    // Only a fresh list may wait for an absent editor. A failed or
+                    // cancelled first attempt must never send a later edit to a new one.
+                    needs_list = true;
+                    if list {
+                        pipe = None;
+                        inventory = false;
+                        answer.clear();
+                    }
+                    let wait = if list { Duration::from_secs(30) } else { Duration::ZERO };
+                    let greeting = init.as_deref().unwrap_or_default();
+                    let connect = reconnect(key, greeting, wait);
+                    let deadline = tokio::time::sleep(wait + Duration::from_secs(5));
+                    match await_connection(connect, deadline, &mut input, &mut output, id).await? {
+                        Opening::Ready(reader) => pipe = Some(reader),
+                        Opening::Failed => {
+                            offline(&mut output, id).await?;
+                            continue;
+                        }
+                        Opening::Cancelled => continue,
+                        Opening::InputClosed => return Ok(()),
+                    }
+                    inventory = false;
+                    answer.clear();
+                    if list {
+                        listing = Some(id.clone());
+                    }
+                }
+                // Remember only a greeting we actually forward. Modern Codex can use
+                // discovery alone; an older client's initialize takes precedence.
+                if v["method"] == "initialize" || (init.is_none() && v["method"] == "server/discover") {
+                    init = Some(line.clone());
                 }
                 if let Some(id) = id {
                     pending.push(id.clone());
@@ -593,6 +618,61 @@ fn fresh_list(v: &Value) -> bool {
         && v["params"]["arguments"]["id"] == "project.list"
 }
 
+fn cancels(v: &Value, id: &Value) -> bool {
+    v.get("id").is_none() && v["method"] == "notifications/cancelled" && v["params"].get("requestId") == Some(id)
+}
+
+async fn pong(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) -> Result<(), String> {
+    let pong = json!({"jsonrpc":"2.0","id":id,"result":{}});
+    output.write_all(format!("{pong}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+    output.flush().await.map_err(|e| e.to_string())
+}
+
+enum Opening {
+    Ready(BufReader<Box<dyn Stream>>),
+    Failed,
+    Cancelled,
+    InputClosed,
+}
+
+/// Service the client while an endpoint starts or a desktop handshake is in flight.
+/// Dropping the future closes a partial connection without delivering the tool call.
+async fn await_connection<R: tokio::io::AsyncBufRead + Unpin>(
+    connect: impl Future<Output = io::Result<BufReader<Box<dyn Stream>>>>,
+    deadline: impl Future<Output = ()>,
+    input: &mut tokio::io::Lines<R>,
+    output: &mut (impl tokio::io::AsyncWrite + Unpin),
+    id: &Value,
+) -> Result<Opening, String> {
+    tokio::pin!(connect, deadline);
+    loop {
+        tokio::select! {
+            // The deadline still expires under continuous traffic. Until then, process
+            // queued cancellation or EOF before handing the original request to the editor.
+            biased;
+            () = &mut deadline => return Ok(Opening::Failed),
+            line = input.next_line() => {
+                let Some(line) = line.map_err(|e| e.to_string())? else { return Ok(Opening::InputClosed) };
+                let v = serde_json::from_str::<Value>(&line).unwrap_or_default();
+                if cancels(&v, id) {
+                    return Ok(Opening::Cancelled);
+                }
+                if let Some(other) = v.get("id").filter(|_| v.get("method").is_some()) {
+                    if v["method"] == "ping" {
+                        pong(output, other).await?;
+                    } else {
+                        offline(output, other).await?;
+                    }
+                }
+            },
+            result = &mut connect => return Ok(match result {
+                Ok(reader) => Opening::Ready(reader),
+                Err(_) => Opening::Failed,
+            }),
+        }
+    }
+}
+
 async fn offline(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) -> Result<(), String> {
     let reply = json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,
         "message":"Pressure disconnected. An interrupted edit may have run. Call project.list to reconnect and check tab IDs before editing."}});
@@ -600,8 +680,8 @@ async fn offline(output: &mut (impl tokio::io::AsyncWrite + Unpin), id: &Value) 
     output.flush().await.map_err(|e| e.to_string())
 }
 
-async fn reconnect(key: &str, init: &str) -> io::Result<BufReader<Box<dyn Stream>>> {
-    let mut reader = BufReader::new(connect_desktop(key, Duration::from_secs(30)).await?);
+async fn reconnect(key: &str, init: &str, wait: Duration) -> io::Result<BufReader<Box<dyn Stream>>> {
+    let mut reader = BufReader::new(connect_desktop(key, wait).await?);
     reader.get_mut().write_all(init.as_bytes()).await?;
     let mut line = String::new();
     reader.read_line(&mut line).await?;
@@ -630,6 +710,52 @@ async fn reconnect(key: &str, init: &str) -> io::Result<BufReader<Box<dyn Stream
 }
 
 #[test]
+fn discovery_only_clients_leave_a_running_desktop_alone() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let key = format!("inventory-{}", std::process::id());
+        let mut listener = Listener::bind(&key, Endpoint::Mcp).unwrap();
+        let (client, bridge) = tokio::io::duplex(65536);
+        let (read, write) = tokio::io::split(bridge);
+        let scenario = async {
+            let (read, mut send) = tokio::io::split(client);
+            let mut replies = BufReader::new(read).lines();
+            let hello = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test","version":"1"},"capabilities":{}}});
+            send.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+            assert!(replies.next_line().await.unwrap().unwrap().contains("serverInfo"));
+            for v in [
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+                json!({"jsonrpc":"2.0","method":"tools/list","id":2}),
+                json!({"jsonrpc":"2.0","method":"ping","id":3}),
+            ] {
+                send.write_all(format!("{v}\n").as_bytes()).await.unwrap();
+            }
+            for _ in 0..2 {
+                assert!(replies.next_line().await.unwrap().is_some());
+            }
+            assert!(tokio::time::timeout(Duration::from_millis(80), listener.accept()).await.is_err());
+            let call = json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"project.info"}}});
+            send.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+            let (read, mut write) = tokio::io::split(listener.accept().await.unwrap());
+            let mut incoming = BufReader::new(read).lines();
+            assert_eq!(incoming.next_line().await.unwrap().unwrap(), hello.to_string());
+            write.write_all(format!("{}\n",json!({"id":1,"result":{}})).as_bytes()).await.unwrap();
+            assert!(incoming.next_line().await.unwrap().unwrap().contains("notifications/initialized"));
+            assert_eq!(incoming.next_line().await.unwrap().unwrap(), call.to_string());
+            // Keep the client alive until the editor has answered. Dropping both ends
+            // with a pending request races the bridge's disconnect reply against EOF.
+            let reply = json!({"jsonrpc":"2.0","id":4,"result":{"content":[]}}).to_string();
+            write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            assert_eq!(replies.next_line().await.unwrap().unwrap(), reply);
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let (result, ()) = tokio::join!(run_bridge(&key, None, read, write), scenario);
+            result.unwrap();
+        }).await.unwrap();
+    });
+}
+
+#[test]
 fn offline_start_lists_attached_tools_then_connects_to_the_first_editor() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
@@ -651,11 +777,13 @@ fn offline_start_lists_attached_tools_then_connects_to_the_first_editor() {
             let inventory: Value = serde_json::from_str(&replies.next_line().await.unwrap().unwrap()).unwrap();
             assert!(inventory["result"]["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "command_run"));
             let call = |id, cmd| json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":"command_run","arguments":{"id":cmd,"params":{}}}});
-            for (id, cmd) in [(3, "project.save"), (4, "project.list")] {
-                send.write_all(format!("{}\n",call(id,cmd)).as_bytes()).await.unwrap();
-            }
+            send.write_all(format!("{}\n", call(3,"project.save")).as_bytes()).await.unwrap();
             assert!(replies.next_line().await.unwrap().unwrap().contains("-32001"));
             let mut listener = Listener::bind(&key, Endpoint::Mcp).unwrap();
+            // A newly opened editor must not receive edits meant for the missing one.
+            send.write_all(format!("{}\n", call(5,"project.save")).as_bytes()).await.unwrap();
+            assert!(replies.next_line().await.unwrap().unwrap().contains("-32001"));
+            send.write_all(format!("{}\n", call(4,"project.list")).as_bytes()).await.unwrap();
             let (read, mut write) = tokio::io::split(listener.accept().await.unwrap());
             let mut incoming = BufReader::new(read).lines();
             assert_eq!(incoming.next_line().await.unwrap().unwrap(),hello.to_string());

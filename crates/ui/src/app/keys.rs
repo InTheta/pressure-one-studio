@@ -194,6 +194,13 @@ impl App {
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false)))) {
             self.arrangement.lose_focus();
         }
+        // A browser drag owns Escape before any focused field or the map do: cancelling the drag
+        // never clears the search text or closes the map instead.
+        if (self.browser.drag.is_some() || self.map_window.drag.is_some())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.clear_browser_drag(ui);
+        }
         let drag_owns_escape = self.drag_owns_escape();
         if self.arrangement.gesture_under_way() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.arrangement.cancel_gesture();
@@ -215,9 +222,11 @@ impl App {
         {
             self.typing_keys(ui);
         }
-        // On a Studio page a button can hold the focus, which keeps the other keys off. Space plays
-        // and stops all the same, as everywhere: Enter presses the button.
-        if self.engineer.studio_keyboard(ui.ctx())
+        // On a Studio page and in the bars over the editor a button can hold the focus, which keeps
+        // the other keys off. Space plays and stops all the same: Enter presses the button. In the
+        // setup guide and in a dialog both press it.
+        if (self.engineer.studio_keyboard(ui.ctx()) || crate::kit::keys::in_bar(ui.ctx()))
+            && !crate::kit::keys::held(ui.ctx())
             && !ui.ctx().text_edit_focused()
             && !widgets::value_active(ui.ctx())
             && !self.settings_open
@@ -241,15 +250,20 @@ impl App {
         {
             // The Configure dialog leaves the computer keyboard's held notes no release event to
             // read; end them here instead of letting them sound on.
-            if self.plugin_configure.is_some() || self.engineer.full() {
+            if self.plugin_configure.is_some() || self.engineer.full() || self.engineer.creating() {
                 self.release_typing_keys();
             }
             return;
         }
         // Full Studio pages own Tab, arrows and page keys. Never edit an invisible
         // Arrangement selection or play notes while moving around their controls.
-        if self.engineer.full() {
+        // The Suno view covers the same ones. It has the browser beside it, with its own keys.
+        let suno = self.engineer.creating();
+        if self.engineer.full() || suno {
             self.release_typing_keys();
+            if suno && self.browser_part > 0.001 {
+                crate::browser::browser_view::list_keys(ui, &mut self.browser);
+            }
             let pressed = ui.input_mut(|input| {
                 self.keymap.pressed(input, |id| {
                     id.starts_with("file.")
@@ -262,7 +276,9 @@ impl App {
                                 | "view.zoomIn"
                                 | "view.zoomOut"
                                 | "view.zoomReset"
+                                | "view.suno"
                         )
+                        || suno && matches!(id, "view.browser" | "browser.search" | "browser.nextView")
                 })
             });
             for action in pressed {

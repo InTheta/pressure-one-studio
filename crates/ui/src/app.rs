@@ -223,6 +223,7 @@ type DecodedDrop = (PathBuf, Option<u16>, std::sync::Arc<suhina_engine::AudioDat
 /// A project's view state, kept while another project's tab is showing.
 #[derive(Default)]
 struct Stash {
+    panels: Option<(Option<bool>, bool, bool)>,
     view: SessionViewState,
     arrangement: Option<ArrangementViewState>,
     selected_device: Option<(TrackId, detail_view::DeviceAt)>,
@@ -578,6 +579,7 @@ pub struct App {
     save_then: Option<Leaving>,
     /// Every project with unsaved changes was answered for: the window may close.
     quit_confirmed: bool,
+    draft_quit_prompt: bool,
     /// Close the window on the next frame.
     quit_now: bool,
     /// Projects whose state checks are still on control workers before the save prompt.
@@ -1045,6 +1047,7 @@ impl App {
             unfreeze_shown: false,
             save_then: None,
             quit_confirmed: false,
+            draft_quit_prompt: false,
             quit_now: false,
             quit_checks: None,
             quit_after_source_editor: false,
@@ -1469,6 +1472,11 @@ impl App {
         // A song with everything on the timeline opens there, not on an empty launcher.
         if self.engineer.studio_enabled && self.projects.get(id).is_some_and(|s| only_arranged(s.project())) {
             self.shown = View::Arrangement;
+            if self.projects.get(id).is_some_and(|s| s.source().is_some()) {
+                self.detail_open = false;
+                self.editor_closed = false;
+                self.mixer_visible = Some(false);
+            }
         }
         Some(id)
     }
@@ -1534,6 +1542,10 @@ impl App {
         }
         // A theme package opened with Suhina (a double-click on it) is brought in, not opened.
         if is_theme_package(&path) {
+            if self.pressure_appearance() {
+                self.status = Status::Hint("Choose Light or Dark in Settings → Appearance.".into());
+                return;
+            }
             self.status = Status::Hint(format!("Bringing in the theme {}", path.display()));
             self.themes.import(path);
             return;
@@ -1663,6 +1675,21 @@ impl App {
         self.unsaved_prompt.is_some() || self.save_then.is_some()
     }
 
+    /// A hidden window gets logic-only frames. Carry the request into a drawn frame so
+    /// project and draft checks still run even when the Close event is gone.
+    pub fn defer_hidden_close(&mut self, ctx: &egui::Context) {
+        if self.quitting.is_some() || self.quit_confirmed {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        if !self.draft_quit_prompt && self.quit_checks.is_none() {
+            self.quit_checks = Some(self.projects.ids());
+        }
+        ctx.request_repaint();
+    }
+
     /// Before the window closes: when projects have unsaved changes, keeps it open and asks about
     /// each, then closes it once every one was answered.
     fn guard_quit(&mut self, ctx: &egui::Context) {
@@ -1729,6 +1756,16 @@ impl App {
     /// Every project was answered for: their backups are written, and they are let go of while
     /// the window says so ([`closing_dialog`]); it closes once they are, or after [`QUIT_WAIT`].
     fn start_quitting(&mut self, ctx: &egui::Context) {
+        if !self.engineer.studio.flush_drafts() {
+            self.draft_quit_prompt = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.request_repaint();
+            return;
+        }
+        self.finish_quit_checks(ctx);
+    }
+
+    fn finish_quit_checks(&mut self, ctx: &egui::Context) {
         self.cancel_ara_render();
         // A DAWproject copy already being packaged finishes before the process goes; its
         // temporary file is renamed whole or not at all.
@@ -2173,9 +2210,19 @@ impl App {
         true
     }
 
+    /// The desktop uses the compact appearance controls. Theme tools keep their gallery.
+    pub fn enable_pressure_appearance(&mut self) {
+        self.page.pressure_appearance = true;
+    }
+
+    pub fn pressure_appearance(&self) -> bool {
+        self.page.pressure_appearance
+    }
+
     pub fn use_theme(&mut self, ctx: &egui::Context, id: &str) {
         if self.themes.get(id).is_some() {
             self.themes.keep_draft_of(id);
+            self.settings.follow_system_theme = false;
             self.settings.theme = id.to_string();
             self.settings_changed = true;
             ctx.request_repaint();
@@ -2363,6 +2410,23 @@ impl App {
     /// The themes folder used while Settings › Themes › Themes folder is empty.
     pub fn set_default_themes_folder(&mut self, folder: PathBuf) {
         self.themes_default_folder = folder;
+    }
+
+    /// The themes could not leave `folder`, so it is where they are kept again, and the settings
+    /// are saved with it.
+    pub fn revert_themes_folder(&mut self, folder: &Path) {
+        let default = folder == self.themes_default_folder;
+        self.settings.themes_folder = if default { String::new() } else { folder.display().to_string() };
+        self.settings_changed = true;
+    }
+
+    /// The themes in `from` moved with the settings folder to the new default: a Themes folder
+    /// setting that names `from` goes back to the default, which is where they are.
+    pub fn themes_folder_moved(&mut self, from: &Path) {
+        if Path::new(self.settings.themes_folder.trim()) == from {
+            self.settings.themes_folder.clear();
+            self.settings_changed = true;
+        }
     }
 
     /// Suhina's default data folder, shown while Settings › Projects and backups › Settings folder is empty.
@@ -2667,9 +2731,7 @@ impl App {
                 return;
             }
             PickField::SunoAudio => {
-                if self.engineer.creating() {
-                    self.engineer.studio.stage_upload(&[path]);
-                }
+                self.engineer.studio.picked_file(path);
                 return;
             }
             PickField::SeparationModel => {
@@ -2765,7 +2827,9 @@ impl App {
     /// Saves the active project: to its own native file, or, the first time and when `ask`,
     /// to a name and folder the user gives.
     fn save_active(&mut self, ask: bool) {
-        self.save_active_collecting(ask, false);
+        // Keep a demo tab portable across Save As and an undo of the previous collection.
+        let demo = self.studio_target().is_some_and(|target| self.engineer.demo_tab(target));
+        self.save_active_collecting(ask, demo);
     }
 
     /// File › Collect and save: the audio the project plays from outside its folder is copied
@@ -3233,7 +3297,7 @@ impl App {
         }
         if let Some((field, to)) = self.folder_move.clone() {
             let what =
-                if field == PickField::DataFolder { "settings, keys, recent projects and themes" } else { "themes" };
+                if field == PickField::DataFolder { "settings, themes, browser library and backups" } else { "themes" };
             let target = to.clone().unwrap_or_else(|| {
                 if field == PickField::DataFolder {
                     self.data_default_folder.clone()
@@ -3756,6 +3820,10 @@ impl App {
             }
             return;
         }
+        if action.id == "studio.clipUpload" && self.studio_enabled() {
+            self.clip_to_suno(&action.params);
+            return;
+        }
         if action.id == "studio.browser.action" && self.studio_enabled() {
             if let Some(ctx) = self.frame_ctx.clone() {
                 match self.engineer.studio.create_from_browser(
@@ -4203,6 +4271,9 @@ impl App {
 
     /// Draws the window into `ui` and runs what the user asked for.
     pub fn ui(&mut self, ui: &mut Ui) {
+        if self.pressure_appearance() && self.settings.follow_system_theme {
+            self.settings.resolve_pressure_theme(ui.ctx().system_theme());
+        }
         let frame_start = self.engineer.studio_enabled.then(std::time::Instant::now);
         self.float_prompt_keys(ui.ctx());
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F10)) {
@@ -4276,6 +4347,12 @@ impl App {
         );
         // egui's widgets follow the sheet: the root's `Visuals` the frame's setup rebuilt.
         theme::follow_root_visuals(ui);
+        self.themed_content(ui, backdrop);
+        // Keep the frame's style scope alive until the focus ring has read its colors.
+        crate::kit::keys::ring(ui.ctx());
+    }
+
+    fn themed_content(&mut self, ui: &mut Ui, backdrop: Result<(), String>) {
         // Restore the active project's view before the selection follows it or the frame's
         // snapshot is taken, so a device a command set on the newly active project is neither
         // overwritten by the previous project's pick nor mistaken for this frame's click.
@@ -4329,6 +4406,30 @@ impl App {
         self.frame_trace.start();
         self.frame_trace.causes(ui.ctx());
         crate::kit::widgets::release_value_drag(ui.ctx());
+        if self.draft_quit_prompt {
+            let ctx = ui.ctx();
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            egui::Window::new("Could not save Suno drafts")
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Unsaved draft changes will be lost if you quit now.");
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Retry save").clicked() {
+                            self.draft_quit_prompt = false;
+                            self.start_quitting(ctx);
+                        } else if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            self.draft_quit_prompt = false;
+                        } else if ui.button("Quit without saving drafts").clicked() {
+                            self.draft_quit_prompt = false;
+                            self.finish_quit_checks(ctx);
+                        }
+                    });
+                });
+            self.frame_trace.finish();
+            return;
+        }
         // Closing: the dialog alone, so nothing of the window without its projects shows behind.
         if let Some((_, going)) = &self.quitting {
             let waiting: Vec<String> =
@@ -4461,14 +4562,23 @@ impl App {
         suhina_plugins::trace::timed("sample map analysis poll", || self.projects.poll_sound_map());
         self.frame_trace.mark("sample map analysis");
         let dropped = self.dropped_files(ui);
+        self.suno_paste(ui.ctx());
         let manual = self.map_window.drag.is_none() && drops::manual_handoff(ui, self.browser.drag.as_deref());
         let device_keyboard = crate::detail::device_canvas::owns_keyboard(ui.ctx());
         let studio_keyboard = self.engineer.studio_keyboard(ui.ctx());
-        let feedback_keyboard = self.feedback.open || ui.memory(|m| m.has_focus(egui::Id::unique("pressure-feedback")));
-        if !feedback_keyboard && !self.color_window_owns_keyboard(ui.ctx()) && !device_keyboard && !studio_keyboard {
+        // The start screen, the setup guide and the dialogs are gone through with Tab.
+        let guide = self.engineer.guide_open();
+        crate::kit::keys::begin(ui.ctx(), self.start_panel_open(), guide, self.settings_open || device_keyboard);
+        let held = crate::kit::keys::held(ui.ctx());
+        if !held
+            && !crate::kit::keys::in_bar(ui.ctx())
+            && !self.color_window_owns_keyboard(ui.ctx())
+            && !device_keyboard
+            && !studio_keyboard
+        {
             keys_for_shortcuts(ui.ctx());
         }
-        if !device_keyboard && !feedback_keyboard {
+        if !device_keyboard && !held {
             self.launch_keys(ui, &mut actions);
         }
         self.launch_notes(ui.ctx());
@@ -4709,7 +4819,9 @@ impl App {
             }
             if let Some(source) = self.engineer.studio.requested_source() {
                 if source == "suno" {
+                    let lent = self.engineer.creating() && !self.settings.browser_open;
                     self.set_browser_open(true);
+                    self.engineer.workspace.browser_lent |= lent;
                     self.browser.place = Some(crate::browser::Place::Studio("suno"));
                     self.browser.switch_source();
                 } else if let Err(message) =
@@ -4778,6 +4890,8 @@ impl App {
         // theme moves them). Each region draws in its rectangle and takes input only there; a
         // region the grid gives none is not drawn.
         self.missing.sync(&mut self.projects, self.revision);
+        self.follow_suno_view(ui.ctx());
+        let suno = self.engineer.creating() && grid.is_some();
         let prompting = self.open_prompt.is_some() || self.zip_prompt.is_some();
         let missing_bar = !prompting && self.missing.bar_shows();
         // A newer build is offered in a bar over an open project; the start panel has its own
@@ -4907,6 +5021,8 @@ impl App {
                         suhina_plugins::plugin_editor_at,
                     )
                 };
+            let sample_drop_pointer = self.sample_drop_pointer(ui, over_editor, system.as_ref());
+            detail_view::set_sample_drop_pointer(ui.ctx(), sample_drop_pointer);
             self.detail_drop = None;
             self.sample_drops.clear();
             self.pad_drops.clear();
@@ -4954,7 +5070,7 @@ impl App {
                 self.plugin_configure_project = None;
             }
             self.plugin_configure = None;
-            if !self.detail_open {
+            if !self.detail_open || suno {
                 detail_view::close_configure(ui.ctx());
                 self.plugin_configure_project = None;
             }
@@ -5049,7 +5165,7 @@ impl App {
             self.begin_clip_carry(ui.ctx());
             // A drag from the browser, or files from the system: the views say what is under the
             // pointer.
-            let dragged = if over_editor {
+            let dragged = if over_editor || suno {
                 None
             } else {
                 self.browser.drag.clone().or_else(|| system.as_ref().map(|(items, _)| items.clone()))
@@ -5094,6 +5210,7 @@ impl App {
                 self.device_carry = Some(start);
             }
             let probe = match (&self.carry, self.device_carry, ui.ctx().pointer_latest_pos()) {
+                _ if suno => None,
                 (Some(_), _, Some(pointer)) => Some(DropProbe::for_clip(pointer)),
                 (None, Some(_), Some(pointer)) => Some(DropProbe::for_device(pointer)),
                 _ => probe,
@@ -5130,7 +5247,12 @@ impl App {
             let styled_ui = main_style.ui(ui);
             let mut styled_ui = styled_ui.clipped_to(inner);
             let ui = &mut *styled_ui;
-            if self.sample_map.view.large && dragged.is_none() && inner.is_positive() {
+            if suno {
+                if inner.is_positive() {
+                    self.suno_page(ui, inner);
+                }
+                self.frame_trace.mark("suno view");
+            } else if self.sample_map.view.large && dragged.is_none() && inner.is_positive() {
                 let (panel, browser, projects, settings) =
                     (&mut self.sample_map, &mut self.browser, &mut self.projects, &mut self.settings);
                 if panel.show(ui, inner, browser, projects, settings, self.revision) {
@@ -5251,6 +5373,9 @@ impl App {
                                     // Stacked clips keep the sub-rows the last build gave them.
                                     let rows = before.map(|(_, _, t)| t.stack_rows).unwrap_or_default();
                                     let mut timeline = Timeline::build_after(session.project(), monitor, &rows);
+                                    if self.engineer.studio_enabled {
+                                        self.arrangement.fold_first_pass(&timeline);
+                                    }
                                     for lane in &mut timeline.lanes {
                                         lane.armed = session.is_armed(lane.track);
                                     }
@@ -5481,7 +5606,7 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-            drop_overlay(ui, view_area);
+            drop_overlay(ui, view_area, self.pressure_appearance());
             // Never over a dialog or a device's own panel, nor over where something carried can land.
             let carrying =
                 system.is_some() || self.browser.drag.is_some() || self.carry.is_some() || self.device_carry.is_some();
@@ -6193,6 +6318,10 @@ fn headers_left(side: Option<Side>) -> bool {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "app/keyboard_tests.rs"]
+mod keyboard_tests;
 
 /// What a copy or cut put on the clipboards last, for Ctrl+V.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

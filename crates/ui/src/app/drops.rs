@@ -77,6 +77,11 @@ pub(super) enum DropGuard {
     Take(take::Reviewed),
 }
 
+/// Whether every item in a drag is a sample (none for an empty drag).
+fn sample_items(items: &[BrowserItem]) -> bool {
+    !items.is_empty() && items.iter().all(|item| item.kind == crate::interaction::drop::ItemKind::Sample)
+}
+
 /// Whether `device` is a MIDI effect, from the model alone (no session or plug-in catalog needed).
 fn model_midi_effect(device: &suhina_engine::model::Device) -> bool {
     match &device.kind {
@@ -339,6 +344,9 @@ impl App {
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
+        if self.suno_system_drop(ui.ctx(), &dropped) {
+            return Vec::new();
+        }
         let is = |path: &PathBuf, ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
         let mut opened = false;
         let mut clips = Vec::new();
@@ -360,6 +368,10 @@ impl App {
                 self.request_open(path);
             } else if is_theme_package(&path) || is(&path, "json") || is(&path, "zip") || is(&path, "css") {
                 // Before projects: a package's name ends in `.suhina` too.
+                if self.pressure_appearance() {
+                    self.status = Status::Error("Drop a project, sample, MIDI file, plug-in preset or folder.".into());
+                    continue;
+                }
                 self.status = Status::Hint(format!("Bringing in the theme {}", path.display()));
                 self.themes.import(path);
             } else if (is(&path, "als")
@@ -372,7 +384,11 @@ impl App {
                 opened = true;
                 self.request_open(path);
             } else {
-                let what = "is not a sample, a MIDI file, a plug-in's preset, a project (.p1copy, .p1proj, .suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser";
+                let what = if self.pressure_appearance() {
+                    "is not a sample, MIDI file, plug-in preset, project, zipped project or folder"
+                } else {
+                    "is not a sample, a MIDI file, a plug-in's preset, a project (.p1copy, .p1proj, .suhina, .als, .flp or .dawproject, or a zip holding one), a theme package (.theme.suhina), a theme (.css or .json), a zip of themes or a folder for the browser"
+                };
                 self.status = Status::Error(format!("{} {what}", path.display()));
             }
         }
@@ -395,7 +411,31 @@ impl App {
         })
     }
 
-    fn clear_browser_drag(&mut self, ui: &Ui) {
+    /// The pointer of a sample drag (from the browser, the map's own window or the system) while
+    /// it hovers the main window, for a drum kit pad to outline; `None` as it releases, cancels
+    /// or leaves, or over a plug-in's editor.
+    pub(super) fn sample_drop_pointer(
+        &self,
+        ui: &Ui,
+        over_editor: bool,
+        system: Option<&(Vec<BrowserItem>, bool)>,
+    ) -> Option<Pos2> {
+        if over_editor || ui.input(|i| i.key_pressed(Key::Escape)) {
+            return None;
+        }
+        let active = if let Some(remote) = self.map_window.drag {
+            !remote.released && !remote.escape && self.browser.drag.as_deref().is_some_and(sample_items)
+        } else if let Some(items) = self.browser.drag.as_deref() {
+            ui.input(|i| i.pointer.primary_down()) && sample_items(items)
+        } else if let Some((items, dropped)) = system {
+            !*dropped && sample_items(items)
+        } else {
+            false
+        };
+        active.then(|| self.drag_pointer(ui.ctx())).flatten()
+    }
+
+    pub(super) fn clear_browser_drag(&mut self, ui: &Ui) {
         ui.ctx().stop_dragging();
         self.browser.drag = None;
         self.map_window.drag = None;
@@ -447,8 +487,9 @@ impl App {
             }
             return;
         }
-        if self.create_audio_drop(ui, pointer, &items, released) {
+        if self.suno_browser_drop(ui, pointer, &items, released) {
             if released {
+                browser_view::stop_preview(&mut self.browser, &mut self.projects);
                 self.browser.drag = None;
                 self.map_window.drag = None;
                 self.browser.drop_folder = None;
@@ -791,25 +832,6 @@ impl App {
         }
     }
 
-    fn create_audio_drop(&mut self, ui: &Ui, pointer: Option<Pos2>, items: &[BrowserItem], released: bool) -> bool {
-        if !self.engineer.creating() || self.dialog_holds_actions() || self.settings_open {
-            return false;
-        }
-        let Some(pos) = pointer.filter(|p| self.engineer.studio.upload_contains(ui, *p)) else { return false };
-        let files = drag_out_files(items);
-        if released {
-            if items.len() == 1 {
-                self.engineer.studio.stage_upload(&files);
-            } else {
-                self.engineer.studio.stage_upload(&[]);
-            }
-        } else {
-            let one = files.len() == 1 && items.len() == 1;
-            drag_pill(ui, pos, if one { "Review audio for Suno" } else { "Drop one local WAV or MP3" }, one);
-        }
-        true
-    }
-
     /// Samples and MIDI files from the system over the window: the label beside the pointer while
     /// they hover, and the drop where the views say. Without a pointer position (an OS drag on a
     /// platform that does not report one) they go where Enter puts them.
@@ -829,8 +851,13 @@ impl App {
             self.arrangement.drop = None;
             return;
         }
-        if self.create_audio_drop(ui, pointer, &items, dropped) {
+        // Its drop was taken before the view was drawn (`suno_system_drop`).
+        if !dropped && self.suno_system_hover(ui) {
             self.system_separate = None;
+            return;
+        }
+        if dropped && self.engineer.creating() {
+            self.status = Status::Hint("Drop audio on the Suno view, or go back to the editor to add it there".into());
             return;
         }
         let target = pointer.and_then(|at| self.pointer_drop_target(ui, &items, Some(at), dropped));
@@ -1113,6 +1140,7 @@ impl App {
             return;
         }
         self.switch_hover = None;
+        self.engineer.show_arrangement();
         self.shown = view;
         self.close_large_map();
     }
@@ -1158,7 +1186,7 @@ impl App {
             self.carry = Some(Carry { from: CarryFrom::Slot { track, scene }, name });
         }
         if self.carry.is_none()
-            && self.shown == View::Session
+            && (self.shown == View::Session || self.engineer.creating())
             && let Some((track, id)) = self.arrangement.dragged_clip()
         {
             // A clip deleted while its press or drag was held makes no carry: its release
@@ -1191,6 +1219,10 @@ impl App {
         // Ctrl (Cmd on macOS) held at the drop: a copy, as the keymap's rule has it.
         let copy = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
         let Some(carry) = carry else { return };
+        if self.engineer.creating() {
+            self.suno_carry(ui, &carry);
+            return;
+        }
         let (released, escape, pointer) =
             ui.input(|i| (!i.pointer.primary_down(), i.key_pressed(Key::Escape), i.pointer.latest_pos()));
         let target = match self.shown {
@@ -2076,28 +2108,33 @@ impl App {
     }
 }
 
-/// Darkens the view while a project file is dragged over the window, so it is clear the window
-/// takes the drop.
-pub(super) fn drop_overlay(ui: &Ui, area: Rect) {
+fn drop_prompt(files: &[egui::HoveredFile], pressure: bool) -> Option<&'static str> {
     let is = |f: &egui::HoveredFile, ext: &str| {
         f.path.as_ref().is_none_or(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)))
     };
-    let (project, themes) = ui.input(|i| {
-        let files = &i.raw.hovered_files;
-        (
-            files.iter().any(|f| {
-                is(f, "als")
-                    || is(f, "flp")
-                    || is(f, "p1copy")
-                    || is(f, "dawproject")
-                    || f.path.as_deref().is_some_and(|p| suhina_session::is_project_file(p) && !is_theme_package(p))
-            }),
-            files.iter().any(|f| {
-                is(f, "json") || is(f, "zip") || is(f, "css") || f.path.as_deref().is_some_and(is_theme_package)
-            }),
-        )
-    });
-    let shown = motion::toward(ui.ctx(), Id::unique("drop-overlay"), project || themes, motion::HOVER);
+    // Unknown names and project zips get a neutral prompt without opening files on hover.
+    if files.iter().any(|f| {
+        is(f, "als")
+            || is(f, "flp")
+            || is(f, "p1copy")
+            || is(f, "dawproject")
+            || (pressure && is(f, "zip"))
+            || f.path.as_deref().is_some_and(|p| suhina_session::is_project_file(p) && !is_theme_package(p))
+    }) {
+        return Some("Drop to open");
+    }
+    (!pressure
+        && files
+            .iter()
+            .any(|f| is(f, "json") || is(f, "zip") || is(f, "css") || f.path.as_deref().is_some_and(is_theme_package)))
+    .then_some("Drop to bring in the theme")
+}
+
+/// Darkens the view while a project file is dragged over the window, so it is clear the window
+/// takes the drop.
+pub(super) fn drop_overlay(ui: &Ui, area: Rect, pressure: bool) {
+    let prompt = ui.input(|i| drop_prompt(&i.raw.hovered_files, pressure));
+    let shown = motion::toward(ui.ctx(), Id::unique("drop-overlay"), prompt.is_some(), motion::HOVER);
     if shown <= 0.0 {
         return;
     }
@@ -2113,8 +2150,7 @@ pub(super) fn drop_overlay(ui: &Ui, area: Rect) {
             .gamma_multiply(DROP_DIM * shown),
     );
     let text = crate::kit::element::name_ink().gamma_multiply(shown);
-    // A file whose name is not known yet counts as both; a project is the likelier.
-    let what = if themes && !project { "Drop to bring in the theme" } else { "Drop to open" };
+    let what = prompt.unwrap_or("Drop to open");
     painter.text(area.center(), Align2::CENTER_CENTER, what, theme::ui_font(theme::TEXT + 2.0), text);
 }
 

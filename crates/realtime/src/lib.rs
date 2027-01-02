@@ -160,6 +160,10 @@ impl RealTime {
 
     /// The highest ordinary priority, or the normal one where even that is not allowed.
     fn highest(refused: Option<String>) -> Self {
+        // Browser audio scheduling belongs to the host.
+        #[cfg(target_family = "wasm")]
+        let priority = Priority::Normal;
+        #[cfg(not(target_family = "wasm"))]
         let priority = match thread_priority::set_current_thread_priority(thread_priority::ThreadPriority::Max) {
             Ok(()) => Priority::Highest,
             Err(_) => Priority::Normal,
