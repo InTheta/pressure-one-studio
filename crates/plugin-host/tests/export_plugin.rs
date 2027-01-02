@@ -360,12 +360,8 @@ fn a_cancelled_gather_starts_nothing_on_a_late_reply() {
     session.rack_mut().set_env(gated_env());
     // The gate is known before the plug-in's host process is born, which inherits it.
     let mut gate = StateGate::new();
-    let device = json!({ "track": 1, "device": 0 });
+    wait_for_gated_host(&mut session);
     let deadline = Instant::now() + Duration::from_secs(30);
-    session.sync_plugins();
-    until(&mut session, &mut renderer, "starting", |s| {
-        s.execute("device.plugin", &device).unwrap()["status"] == "running"
-    });
 
     // The read is out and held out, so the cancel happens while it is genuinely out, not
     // racing its answer; the late reply then lands and starts nothing — the round is gone
@@ -400,10 +396,7 @@ fn a_gather_past_its_deadline_says_which_plug_in_did_not_answer() {
     session.rack_mut().set_env(gated_env());
     // The gate is known before the plug-in's host process is born, which inherits it.
     let mut gate = StateGate::new();
-    session.sync_plugins();
-    until(&mut session, &mut renderer, "starting", |s| {
-        s.execute("device.plugin", &json!({ "track": 1, "device": 0 })).unwrap()["status"] == "running"
-    });
+    wait_for_gated_host(&mut session);
 
     // The read goes out and is held out (the start's own read was answered before the
     // plug-in ran), and the caller's deadline is already past: the round settles on the
@@ -465,6 +458,13 @@ impl StateGate {
     fn release(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
+}
+
+/// Let the rack finish starting the host before timing a state read.
+fn wait_for_gated_host(session: &mut Session) {
+    let notices = session.wait_for_plugins();
+    let plugin = session.execute("device.plugin", &json!({ "track": 1, "device": 0 })).unwrap();
+    assert_eq!(plugin["status"], "running", "{plugin}, {notices:?}");
 }
 
 impl Drop for StateGate {
