@@ -75,7 +75,7 @@ This beta has no paid Windows or Apple signature, so both may stop it the first 
 3. Or press **Start my own song**. New projects come with keys and a drum kit ready. Play the keys **A** to **K**, or drop in an audio file.
 4. Choose **File → Export…** for a WAV. It goes to **Pressure One** in your Music folder, with **Play** and **Show in folder** when it is done.
 
-**Set up extras** in the guide has the rest, and all of it is optional: [stem splitting](#split-a-recording-into-stems), [agents](#connect-an-agent), Suno, Splice and [OpenRouter](docs/guide/setup.md#openrouter). Work on copies of your projects. Beta 5 uses the same project format as Beta 4. Beta 3 cannot open projects saved by either.
+**Set up extras** in the guide has the rest, and all of it is optional: [stem splitting](#split-a-recording-into-stems), [agents](#connect-an-agent), Suno, Splice and [OpenRouter](docs/guide/setup.md#openrouter). Work on copies of your projects. Beta 5 uses the same project format as Beta 4. Projects using Lion or Drum Synth need Beta 5 to play those devices. Beta 3 cannot open projects saved by either.
 
 [Bring It demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Bring-It.mp4) · [Orbit demo](https://github.com/InTheta/pressure-one-studio/releases/download/pressure-v0.1.0-beta.1/Pressure-Studio-Orbit.mp4)
 
@@ -224,6 +224,7 @@ You can also load compatible Ozone or FabFilter plug-ins beside the built-in eff
 ### What you can try in desktop beta 5
 
 - **Setup guide.** Three short steps: music, stem splitting and connections. Each connection shows whether it is ready and has one button. Skip any of them.
+- **[Lion](docs/spec/lion.md).** Choose from 20 presets for multi-stage saturation, filtering and feedback.
 - **[Drum Synth](docs/spec/drum-synth.md).** Six synthesized voices: kick, snare, hi-hat, clap, tom and cymbal.
 - **Slice a clip.** Right-click an audio clip and slice it where its hits start.
 - **Report a problem.** Press **Report a bug or idea** at the top right. <!-- wording:cloud_report -->Reports cannot be sent from the app yet. Write yours and press **Send report**. The app says that it was not sent and offers **Copy report** and **Open on GitHub**. GitHub issues are public, so leave out anything private.<!-- /wording -->
