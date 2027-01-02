@@ -6851,6 +6851,7 @@ dependencies = [
 name = "suhina-device-multiband"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
  "suhina-device-api",
  "suhina-dsp",
 ]
