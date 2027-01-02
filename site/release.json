@@ -4,8 +4,8 @@
   "cloud": "now",
   "stems": "preselected",
   "bytes": {
-    "Pressure-One-Windows-x64.zip": null,
-    "Pressure-One-macOS-universal.zip": null,
-    "Pressure-One-Linux-x86_64.tar.gz": null
+    "Pressure-One-Windows-x64.zip": 83832553,
+    "Pressure-One-macOS-universal.zip": 166530420,
+    "Pressure-One-Linux-x86_64.tar.gz": 95756248
   }
 }
