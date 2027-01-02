@@ -55,11 +55,19 @@ fn bar(app: App, size: (f32, f32)) -> Harness<'static, App> {
     h
 }
 
-fn on(page: Page, size: (f32, f32)) -> Harness<'static, App> {
+fn guide_app(page: Page) -> App {
     let mut app = studio();
     app.set_session(Session::new(blank_project()), &[]);
     app.engineer.workspace.guide.show(page);
     app.engineer.workspace.guide.stems.assume(false);
+    app
+}
+
+fn on(page: Page, size: (f32, f32)) -> Harness<'static, App> {
+    let mut app = guide_app(page);
+    if page == Page::Splice {
+        app.engineer.workspace.guide.splice.pending_test_scan()();
+    }
     bar(app, size)
 }
 
@@ -872,6 +880,38 @@ fn the_agent_page_leads_to_the_private_key_page_without_a_request() {
         press(&mut h, "Done");
         assert!(!guide(&mut h).open && !h.state().engineer.workspace.consent);
     }
+}
+
+#[test]
+fn focused_splice_action_stays_visible_when_the_scan_finishes() {
+    const ACTION: &str = "Open Splice in Browser";
+    let mut app = guide_app(Page::Splice);
+    let finish_scan = app.engineer.workspace.guide.splice.pending_test_scan();
+    let mut h = bar(app, (640., 330.));
+    h.get_by_label("Looking for Splice on this computer…");
+    for _ in 0..20 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+        if h.get_by_label(ACTION).is_focused() {
+            break;
+        }
+    }
+    assert!(h.get_by_label(ACTION).is_focused(), "Tab must reach the primary action");
+    let initial = h.get_by_label(ACTION).rect();
+    assert!(initial.top() >= 0. && initial.bottom() <= 330., "{initial:?}");
+
+    finish_scan();
+    h.run_steps(3);
+    assert!(!shown(&h, "Looking for Splice on this computer…"));
+    let action = h.get_by_label(ACTION);
+    assert!(action.is_focused());
+    let rect = action.rect();
+    assert!(rect.top() >= 0. && rect.bottom() <= 330., "focused action after scan: {rect:?}");
+    assert_eq!(rect, initial, "the checklist must not move the focused action");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(!guide(&mut h).open);
+    assert!(matches!(h.state().browser.place, Some(crate::browser::Place::Studio("splice"))));
 }
 
 /// Each page's main action and its way out are inside the window and in reach of the keys.
