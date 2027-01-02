@@ -149,21 +149,46 @@ fn cancelled_upload_returns_to_song_controls_at_1024_by_768() {
     let mut h = window(first, (1024., 768.));
     open(&mut h);
     let at = h.get_by_label("Audio").rect().center();
-    drop_files(&mut h, at, &[files.add("Source.wav")]);
+    let file = files.add("Evening rehearsal - verse two - clean stereo mix for the upload review.wav");
+    drop_files(&mut h, at, &[file]);
     assert_eq!(request(&h)["operation"], "upload");
     // Stand in for the local audio validation reply. No worker opens the file or sends it.
-    h.state_mut().engineer.studio.assume_review();
+    h.state_mut().engineer.studio.assume_upload_review();
     h.run_steps(5);
-    h.get_by_label("Cancel job").scroll_to_me();
-    h.run_steps(5);
-    h.get_by_label("Cancel job").click();
+    let job = h.state().engineer.studio.generation_snapshot()["job"].clone();
+    assert_eq!(job["waveform"].as_array().unwrap().len(), 128);
+    h.get_by_label(job["credit_impact"].as_str().unwrap());
+    h.get_by_label("63.50 s · verified audio");
+    h.get_by_label("Review the request before confirming.");
+    let cancel = h.get_by_label("Cancel job").rect();
+    assert!(cancel.top() > 0. && cancel.bottom() < 768., "Cancel job: {cancel:?}");
+    let confirm = h.get_by_label("Confirm draft").rect();
+    h.hover_at(egui::pos2(confirm.center().x, 620.));
+    h.step();
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0., -250.),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run_steps(20);
+    let scrolled_confirm = h.get_by_label("Confirm draft").rect();
+    assert!(scrolled_confirm.top() < confirm.top() - 150., "{confirm:?} -> {scrolled_confirm:?}");
+    assert_eq!(h.get_by_label("Cancel job").rect(), cancel);
+    // Click screen coordinates. Accessibility can still describe a button hidden under the header.
+    click_at(&mut h, cancel.center());
     h.run_steps(5);
     let current = h.state().engineer.studio.generation_snapshot()["job"].clone();
     assert_eq!(current["code"], "cancelled_before_submission");
     assert!(h.query_by_label("Check status").is_none());
-    h.get_by_label("New song").scroll_to_me();
-    h.run_steps(5);
-    h.get_by_label("New song").click();
+    let new_song = h.get_by_label("New song").rect();
+    let header = h.get_by_label("Review upload").rect();
+    assert!(new_song.top() >= header.bottom() && new_song.bottom() <= 768., "{new_song:?}, header {header:?}");
+    eprintln!(
+        "1024x768: Cancel {cancel:?}, Confirm {confirm:?} -> {scrolled_confirm:?}, New song {new_song:?}, header {header:?}"
+    );
+    click_at(&mut h, new_song.center());
     h.run_steps(5);
     assert!(request(&h)["operation"].is_null());
     assert!(h.query_by_label("Check status").is_none());
@@ -172,6 +197,20 @@ fn cancelled_upload_returns_to_song_controls_at_1024_by_768() {
         assert!(rect.top() >= 0. && rect.bottom() <= 768. && rect.right() <= 1024., "{label}: {rect:?}");
     }
     assert_eq!(WORKERS.with(std::cell::Cell::get), 0);
+}
+
+fn click_at(h: &mut Harness<'static, App>, at: Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        h.step();
+    }
 }
 
 fn open(h: &mut Harness<'static, App>) {

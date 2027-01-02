@@ -32,6 +32,8 @@ fn visual(job: &Value) -> bool {
 type Worker = (String, Receiver<Result<Value, String>>);
 pub(super) struct Jobs {
     current: Option<Value>,
+    /// Return to the form after an unsubmitted review collapses in a single-column window.
+    reset_form_scroll: bool,
     stem_part: String,
     pub(super) brief_start: Option<f64>,
     history: Vec<Value>,
@@ -67,6 +69,7 @@ impl Default for Jobs {
     fn default() -> Self {
         Self {
             current: Default::default(),
+            reset_form_scroll: false,
             stem_part: Default::default(),
             brief_start: Default::default(),
             history: Default::default(),
@@ -241,6 +244,7 @@ impl Studio {
         if command == "studio.generationCancel" {
             match state {
                 "draft" | "confirmed" => {
+                    self.jobs.reset_form_scroll = true;
                     j["state"] = json!("cancelled");
                     j["code"] = json!("cancelled_before_submission");
                     j["message"] = json!("Cancelled before submission.");
@@ -722,6 +726,20 @@ impl Studio {
     pub(in crate::app) fn assume_review(&mut self) {
         let request = self.editor_request();
         self.draft_job(&request).unwrap();
+    }
+
+    /// The receipt of a locally verified upload, filled by the normal validation reply handler.
+    pub(in crate::app) fn assume_upload_review(&mut self) {
+        self.jobs.validating = Some(self.editor_request());
+        let peaks: Vec<_> = (0..128).map(|i| f64::from(i % 19 + 1) / 20.).collect();
+        self.finish_job(
+            "generation_validate",
+            json!({
+                "ok":true, "upload_sha256":"a".repeat(64), "upload_bytes":12_192_044,
+                "duration_seconds":63.5, "waveform":peaks,
+            }),
+        )
+        .unwrap();
     }
 }
 #[cfg(test)]
